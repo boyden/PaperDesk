@@ -57,7 +57,7 @@
 | [PD-STC-001](../../docs/PRODUCT_PROMPT.md#pd-stc-001) | P1 | 长短边界与默认打开 |
 | [PD-STC-002](../../docs/PRODUCT_PROMPT.md#pd-stc-002) | P1 | 查词的一次点击查询 |
 | [PD-STC-003](../../docs/PRODUCT_PROMPT.md#pd-stc-003) | P0 | 选区翻译任务与统一面板 |
-| [PD-STC-004](../../docs/PRODUCT_PROMPT.md#pd-stc-004) | P1 | 卡片位置、关闭与草稿 |
+| [PD-STC-004](../../docs/PRODUCT_PROMPT.md#pd-stc-004) | P1 | 卡片移动、边框缩放、关闭与草稿 |
 | [PD-STC-005](../../docs/PRODUCT_PROMPT.md#pd-stc-005) | P0 | 任务与选区身份 |
 | [PD-STC-006](../../docs/PRODUCT_PROMPT.md#pd-stc-006) | P1 | 查词结果与译文编辑 |
 | [PD-STC-007](../../docs/PRODUCT_PROMPT.md#pd-stc-007) | P1 | 慢响应、部分失败与重试 |
