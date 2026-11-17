@@ -45,6 +45,7 @@
 | [PD-RDR-010](../../docs/PRODUCT_PROMPT.md#pd-rdr-010) | P0 | 清晰度、缩放竞态与资源上限 |
 | [PD-RDR-011](../../docs/PRODUCT_PROMPT.md#pd-rdr-011) | P1 | 目录、缩略图和文内搜索 |
 | [PD-RDR-012](../../docs/PRODUCT_PROMPT.md#pd-rdr-012) | P2 | 外观、工具栏与全屏 |
+| [PD-RDR-013](../../docs/PRODUCT_PROMPT.md#pd-rdr-013) | P1 | 双文献对照与单窗恢复 |
 | [PD-SEL-001](../../docs/PRODUCT_PROMPT.md#pd-sel-001) | P0 | 单击正文 |
 | [PD-SEL-002](../../docs/PRODUCT_PROMPT.md#pd-sel-002) | P0 | 双击选中完整词 |
 | [PD-SEL-003](../../docs/PRODUCT_PROMPT.md#pd-sel-003) | P0 | 按字符拖选与反向选择 |
@@ -71,6 +72,7 @@
 | [PD-NTE-008](../../docs/PRODUCT_PROMPT.md#pd-nte-008) | P1 | 绘图和 PDF 自由文字 |
 | [PD-NTE-009](../../docs/PRODUCT_PROMPT.md#pd-nte-009) | P1 | 排序、删除与撤销重做 |
 | [PD-NTE-010](../../docs/PRODUCT_PROMPT.md#pd-nte-010) | P2 | 全库笔记按时间或标签整理 |
+| [PD-NTE-011](../../docs/PRODUCT_PROMPT.md#pd-nte-011) | P1 | 带原文语境的生词回顾 |
 | [PD-FIG-001](../../docs/PRODUCT_PROMPT.md#pd-fig-001) | P1 | 按真实图号组织图表 |
 | [PD-FIG-002](../../docs/PRODUCT_PROMPT.md#pd-fig-002) | P1 | 从正文与缩略图打开 |
 | [PD-FIG-003](../../docs/PRODUCT_PROMPT.md#pd-fig-003) | P1 | 浮窗默认尺寸与窗口移动 |
@@ -93,6 +95,7 @@
 | [PD-AI-008](../../docs/PRODUCT_PROMPT.md#pd-ai-008) | P2 | 自定义精读问题 |
 | [PD-AI-009](../../docs/PRODUCT_PROMPT.md#pd-ai-009) | P1 | 翻译分段与完整性 |
 | [PD-AI-010](../../docs/PRODUCT_PROMPT.md#pd-ai-010) | P1 | 唯一翻译面板、范围和临时引擎 |
+| [PD-AI-011](../../docs/PRODUCT_PROMPT.md#pd-ai-011) | P1 | 在线阅读时的原译文定位 |
 | [PD-NET-001](../../docs/PRODUCT_PROMPT.md#pd-net-001) | P0 | 远程预览和确认的适用范围 |
 | [PD-NET-002](../../docs/PRODUCT_PROMPT.md#pd-net-002) | P0 | 凭据、地址与本机边界 |
 | [PD-NET-003](../../docs/PRODUCT_PROMPT.md#pd-net-003) | P1 | 查词、翻译与模型分别设置 |
@@ -118,3 +121,6 @@
 | [PD-QLT-004](../../docs/PRODUCT_PROMPT.md#pd-qlt-004) | P0 | 数据安全与内容边界 |
 | [PD-QLT-005](../../docs/PRODUCT_PROMPT.md#pd-qlt-005) | P0 | 需求、功能状态与验收证据分开 |
 | [PD-QLT-006](../../docs/PRODUCT_PROMPT.md#pd-qlt-006) | P2 | 本地工作概况和价值指标 |
+| [PD-CMP-001](../../docs/PRODUCT_PROMPT.md#pd-cmp-001) | P1 | 有来源的对标基线 |
+| [PD-CMP-002](../../docs/PRODUCT_PROMPT.md#pd-cmp-002) | P1 | 相同任务的操作和质量比较 |
+| [PD-CMP-003](../../docs/PRODUCT_PROMPT.md#pd-cmp-003) | P0 | 超过的判定与退步阻断 |
