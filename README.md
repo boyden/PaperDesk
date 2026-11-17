@@ -25,13 +25,12 @@
 
 ## 文档入口
 
-- [产品需求](docs/PRODUCT_PROMPT.md)：范围和功能要求。
-- [操作行为规格](docs/READPAPER_BEHAVIOR_SPEC.md)：各功能操作及验收要求。
-- [划词与翻译设计](docs/SELECTION_TRANSLATION_DESIGN.md)：正在讨论的完整交互；第 10.1 节记录 Adobe 差异，暂不据此改代码。
-- [图表设计](docs/FIGURE_TABLE_BEHAVIOR.md)、[翻译接口](docs/TRANSLATION_ADAPTERS.md)：专项规则。
-- [使用说明](docs/USAGE.md)、[实现与历史验证对照](docs/READPAPER_IMPLEMENTATION.md)、[测试计划](docs/TEST_PLAN.md)。
+- [功能状态总表](docs/FEATURE_STATUS.md)：唯一的功能完成状态与边界来源。
+- [产品需求](docs/PRODUCT_PROMPT.md)：目标和验收要求。
+- [使用说明](docs/USAGE.md)：当前操作路径。
+- [测试计划](docs/TEST_PLAN.md)：测试执行；历史证据留在本地归档。
 
-设计目标不等于当前实现。旧实现记录可能描述此前版本，最新代码与本次测试结果决定实际完成状态。历史重构/验收报告归入 `archive/history/`，不另维护多份“当前状态”。
+专项设计文档仅导航到唯一需求正文，不另定义交互或维护完成清单。整理前正文保存在本地 Git 提交 `0407923`；后续直接修改原 PD 条目，不追加互相覆盖的版本。`extensions/` 中的 ReadPaper 官方插件只供本机参考，未修改，不跟踪或分发。
 
 ## Git 使用
 

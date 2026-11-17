@@ -1,95 +1,120 @@
-# 功能用例与覆盖矩阵
+# 当前需求的验收索引
 
-数据代号、优先级、判定规则见 `../TEST_PLAN.md`。以下为测试设计，不是本次执行结果。自动覆盖栏引用 `tests/` 下的文件；“部分”表示只覆盖 API/逻辑或数据，不证明实际 UI 可用。“待补”必须人工执行，缺环境时记 BLOCKED。
+行为及预期只维护在 [唯一需求正文](../../docs/PRODUCT_PROMPT.md#authority)，执行方法见 [测试计划](../../docs/TEST_PLAN.md)。本表是导航和执行覆盖索引，不是测试结果；本次不修改测试代码、不运行应用验收。
 
-每个用例按所列顺序操作，逐个核对预期；组合用例中任一断言失败，整项不能标 PASS。P0 为交付阻断核心行为，P1 为主要功能，P2 为非核心体验。所有写入使用测试库。
+每个编号至少逐项展开其正文“异常与验收”，并按适用情况覆盖正常、取消/关闭、持久化、失败/边界。场景 ID 格式为 `PD-编号 / 场景名`。旧自动测试仍可使用，但需人工登记与当前需求的覆盖关系，不能仅按旧 R/N/T 编号推定覆盖。
 
-## 阅读与定位（8 项）
-
-| ID / 优先级 | 数据 | 操作 | 通过标准 | 自动覆盖 / 人工缺口 |
-|---|---|---|---|---|
-| R01 / P0 | D1 | 连续滚过页边界；上/下页、PageUp/Down、左右键、Home/End、输入页码；首末页再翻；在编辑框输入这些键 | 实际页与页码一致、不越界；输入框不触发阅读器翻页 | `test_workflows.py` 部分页数据；键盘与滚动需浏览器 |
-| R02 / P0 | D1 | 第 2 页中部立即退出重开；改变缩放/侧栏；测试服务重启再开 | 页码和页内位置恢复，缩放/侧栏不跳回首页 | `test_reader_details.py` 部分持久字段；快速退出和视觉位置待浏览器 |
-| R03 / P1 | D1 | 输入有效/无效/越界缩放；适宽；全屏/退出；收起工具栏；切换背景并刷新 | 限制有效范围，不出现 NaN/崩溃；主题保存，PDF 内容颜色不被改写；缺入口记 GAP | `pdf-resolution.test.mjs` 部分；主题/全屏人工 |
-| R04 / P0 | D1/D2/D5 | 点目录与缩略图；搜已知词、无命中词；逐个点结果；打开无目录 PDF | 页码/摘要/原文高亮匹配；空结果明确；无目录有说明和缩略图替代 | `test_workflows.py`、`test_pdf_rotation.py` 部分；浏览器联动必测 |
-| R05 / P1 | D7 | 在其他页点摘录页码/原文；再点编辑 | 前者跳到原区域并临时提示；编辑只开编辑器，不误跳页 | `test_reader_details.py` 部分来源；点击传播待浏览器 |
-| R06 / P0 | D2/D3/D5 | 工具栏放大；浏览器缩放；真实双指手势；DPR 屏幕切换；快速反复缩放；越资源上限 | 新画面清晰、文字层不重影、不持续闪白；最终倍率正确；过期画面不覆盖新画面；达到上限提示 | `pdf-resolution.test.mjs`、`pdf-canvas-engine.test.mjs`、`pdfjs-documents.test.mjs`、`test_pdf_resolution.py`；真实手势和浏览器 worker 必测 |
-| R07 / P0 | D2/D3 | 当前页 100%→180%→400%→适宽；左右平移、手型拖动；保持原位置核对 | 纸张/标注一起缩放，侧栏尺寸不变；超宽可平移；页码/位置不丢；手型不选字 | `pdf-canvas-engine.test.mjs` 部分；实际缩放语义、锚点和手型人工 |
-| R08 / P1 | D1/D5 | 右栏打开笔记/图表；左栏切目录/缩略图/搜索并折叠；点结果 | 左右栏独立，右栏不被切走；中间 PDF 定位正确；无目录有替代入口 | 待补浏览器 E2E |
-
-## 图表与引用（6 项）
-
-| ID / 优先级 | 数据 | 操作 | 通过标准 | 自动覆盖 / 人工缺口 |
-|---|---|---|---|---|
-| F01 / P1 | D1/D2 | 正文图/侧栏缩略图打开；拖标题；滚轮/按钮缩放图；拖图；双击；Esc 关闭 | 打开正确图片；窗口移动与图像平移独立；关闭保留正文位置 | `figure-window-geometry.test.mjs` 部分；交互人工 |
-| F02 / P1 | D4 | 前后换图；核对页码/图注；固定侧栏；定位原文；漏检图手动框选 | 图像、图注、来源一致；换图保留窗口布局；定位正确；允许人工补漏 | `test_figure_catalog.py` 部分；固定与定位人工 |
-| F03 / P1 | D4 | 点 Fig./Figure/图/Table/表 编号；再点不存在或歧义编号 | 确定匹配才开对应图表；找不到明确说明，不随便打开其他图 | `test_figure_catalog.py` 部分；正文标号与弹窗联动待补 |
-| F04 / P1 | D1/D5 | 点 [1]、[2,3]、[4–6]、作者年份；查看跨页/双栏条目；定位/复制；核对 DOI 和本机匹配 | 正确条目与编号；不虚构 DOI/摘要/引用量；不确定时明确；已有本地记录才直接打开本地 PDF | `test_reference_catalog.py`、`reference_links.test.mjs`；浏览器点击人工，真实外链不属默认测试 |
-| F05 / P1 | D7 | 点 PDF 截图框、截图笔记图片、定位原文 | 选中对应笔记；图片可放大；跳回正确页和框 | `test_workflows.py` 部分截图数据；交互待浏览器 |
-| F06 / P1 | D4 | 核对图片/矢量/网格/三线表；预览/复制 TSV/下载 CSV；手动添加/重框/取消/隐藏/恢复/删除；刷新 | 单元格逐格正确；无可靠网格不编造；共享图注子图不乱拆；校正持久化；取消无变化；恢复不丢校正；CSV 公式单元格安全 | `test_figure_catalog.py`、`test_pdf_rotation.py`；剪贴板、窗口内表格、刷新人工 |
-
-## 选区、笔记和标注（11 项）
-
-| ID / 优先级 | 数据 | 操作 | 通过标准 | 自动覆盖 / 人工缺口 |
-|---|---|---|---|---|
-| N01 / P0 | D1/D3/D5 | 单击/双击词，跨行/双栏拖选，Cmd/Ctrl 多段跨页追加；普通新选替换；复制；翻页后保存；取消 | 无重复叠色和文字重影；原文/空格/标点合理；每段页码与坐标准确；翻页不改来源；取消清空 | `pdf-word-geometry.test.mjs`、`selection-actions.test.mjs`、`test_reader_details.py`；原生选区、双栏和剪贴板必须人工 |
-| N02 / P0 | D1 | 仅高亮；改色；重开；在标注视图定位/删除；看整理笔记 | 高亮立即持久化；不混入总结/摘录/词汇列表；颜色/位置正确 | `test_reader_details.py`；分类 UI 与定位人工 |
-| N03 / P0 | D7 | 创建总结/摘录/词汇/截图；编辑正文；刷新与重启；按分类/标签筛选 | 内容、来源片段、颜色、页码不丢；分类/筛选准确；成功保存有反馈 | `test_reader_details.py`、`test_workflows.py`；完整编辑链人工 |
-| N04 / P1 | D1 | 双击 PDF 空白/笔记栏空白；双击文字、图表、链接；使用浮动编辑器 | 仅空白双击建自由笔记；页码正确；其他双击无误创建；右栏收起仍可编辑 | 待补浏览器 E2E |
-| N05 / P1 | D7 | 同页笔记拖排序并刷新；锚定笔记拖其他页；自由笔记移动；跨页摘录排序 | 顺序持久；锚定来源不可改页；自由笔记按规则可移；跨页片段页码不被改写 | `test_reader_details.py`；拖动手柄与错误提示人工 |
-| N06 / P1 | D7 | Markdown 标题/列表/表格/代码/链接、行内/块公式、本地图片；显式标签和 #标签；全库搜索 | 编辑与预览一致；图片本地保存；公式可读；标签/正文/来源可检索；长文无静默截断 | `test_reader_details.py`、`test_reading_exports.py`；编辑预览与本机网络人工 |
-| N07 / P1 | D1/D3 | 点击截图或 Alt/Option+R；拖框、预览、加注释、保存；另一次取消 | 截图内容/页码正确；旋转和缩放不偏；取消不产生空记录 | `test_workflows.py`、`test_pdf_rotation.py` 部分；快捷键与框选人工 |
-| N08 / P0 | D3/D7 | 文字/矩形/椭圆/直线/箭头/笔迹各一个；缩放、重开、导出 | 各图形位置和方向准确；不串页；选文与绘制互斥；退出后恢复阅读 | `test_reader_details.py`、`test_pdf_rotation.py`；绘制手势与实际导出视觉人工 |
-| N09 / P0 | D7 | 新建/改色/编辑/删除/移动后撤销重做；刷新再撤销；撤销后新建；输入框 Cmd/Ctrl+Z；连续超过 60 步 | 内容与坐标正确恢复；新操作清空重做栈；输入框原生撤销；历史容量有边界且不损坏 | `test_reader_details.py` 部分；快捷键和容量边界需专项 |
-| N10 / P0 | D7 | 导出原 PDF、标注 PDF、Markdown、HTML；用独立查看器打开；比对原 PDF 哈希 | 原文件不变；标注各来源页对齐；正文笔记不混纯高亮；图/公式可见；Markdown 图片兼容限制说明清楚 | `test_workflows.py`、`test_reader_details.py`、`test_pdf_delivery.py`；独立查看器人工 |
-| N11 / P1 | D7 | 导出含全部 Markdown 元素/公式/图片的 HTML；断网打开；加入危险 HTML/链接/外部图 | 排版内容完整；无远程脚本/字体需求；危险 HTML/链接不执行；外图不自动加载 | `test_reading_exports.py`；断网实际展示人工 |
-
-## 翻译、查词与 AI（8 项）
-
-设计更新：选区相关 T01–T04、X04/X05 的完整目标以 [划词与选区翻译设计](../../docs/SELECTION_TRANSLATION_DESIGN.md) 及 STA01–STA14 为准。下表保留既有测试映射；“一次点击直接远程查询”等冲突表述不再作为验收要求。新设计待实现，不因历史测试通过而标记完成。
-
-| ID / 优先级 | 数据 | 操作 | 通过标准 | 自动覆盖 / 人工缺口 |
-|---|---|---|---|---|
-| T01 / P0 | D1/D7/D8 | 分别选区/当前页/全文翻译；跨页选区；超上下文/超长选区；失败与部分完成 | 请求范围与预览一致；来源页正确；超限明确拒绝或分段；不以摘要/假译文冒充成功 | `test_workflows.py`、`test_reader_details.py`、`test_translation_jobs.py`、`test_selection_actions.py`；UI 范围核对人工 |
-| T02 / P1 | D7 | 显示原译文；切来源页、回 PDF、保存为笔记；重开 | 对照关系正确且持久；保存笔记含真实来源；不声称原版排版复刻 | `test_reader_details.py`、`test_reading_exports.py`；对照 UI 人工 |
-| T03 / P0 | D8 | 配置不同引擎；普通整页/全文/远程 AI 预览、取消、Send（仅模拟）；改内容再发送；复用旧令牌；改接口地址 | 普通远程请求不能绕过完整预览和确认；内容变更要新预览；token 单次；无密钥回传/备份；新地址不带旧凭据；自动选区与查词另见 X04/X05 | `test_workflows.py`、`test_request_review.py`、`request-preview-actions.test.mjs`；浏览器请求计数待模拟环境 |
-| T04 / P1 | D8 | 查单词/短语；读取音标/词性/释义；存词汇笔记；空释义/无音频响应 | 只显示接口真实字段；不显示虚假发音；保存原词/页码/来源；失败可重试 | `test_request_review.py`、`request-preview-actions.test.mjs`；卡片与保存人工 |
-| T05 / P1 | D1/D4/D8 | 问有明确答案的问题；长文问答；截图问答；无答案/不支持视觉模型/截断 | 答案可对照证据页；部分页范围明示；截图和文字与预览一致；不足/错误不伪装成功 | `test_workflows.py`、`test_reader_details.py`、`test_request_review.py` 部分；真实模型事实/视觉质量另测 |
-| T06 / P1 | D7 | 自定义精读问题逐题填写回答与思考；归档、重开 | 问答对应且持久；模板标明自定义；无“原版固定十问”虚假表述；缺入口记 GAP | 待补；现有通用笔记持久化不能替代专门流程 |
-| T07 / P0 | D1/D5/D8 | 本机全文任务预览、开始、暂停/继续、重复点击继续、失败重试；关闭阅读器、重启服务、取消/删测试文献 | 每段保留来源；已完成无丢失/重复；暂停当前段结束后停；关阅读器不终止；重启暂停；无文本页不冒充 OCR；仅本机端点 | `test_translation_jobs.py`；后台 UI 进度、真实本机模型和重启实操人工 |
-| T08 / P1 | D7 | 长中文/长 token/公式逐页翻译后导出双栏 PDF；部分完成/旧无页码结果导出 | 左原页完整；右译文可续页并标来源；不裁尾；未完成明确；旧结果不伪配页码 | `test_reading_exports.py`；逐页渲染视觉人工 |
-
-## 文献库与数据（10 项）
-
-| ID / 优先级 | 数据 | 操作 | 通过标准 | 自动覆盖 / 人工缺口 |
-|---|---|---|---|---|
-| L01 / P0 | D1/D2/D6 | 多文件选择、拖放、文件夹导入；同内容改名重复；不同版本；混入无效/加密文件 | 每项有结果；内容去重；坏文件不拖垮整批；不同版本不覆盖原文件/标注；无文件夹入口记 GAP | `test_workflows.py`；批量/拖放/混合失败浏览器 |
-| L02 / P1 | D7 | 新建父子文件夹、改名/移动；移到自身/后代；文献拖入；刷新 | 分类保存；循环被拒绝且原层级不损坏 | `test_reader_details.py`、`test_workflows.py`；拖放和错误提示人工 |
-| L03 / P1 | D7 | 标签/星标/状态/备注/重要度；组合筛选；按标题/作者/年份/导入时间排序；搜索正文/笔记/备注 | 结果仅含正确记录；排序符合实际字段；刷新不丢；缺排序维度记录 GAP | `test_workflows.py`、`test_reader_details.py` 部分；筛选排序边界待补 |
-| L04 / P1 | D7 | 未选中文献；选择多篇移动/改状态/加标签/导出引用；取消选择 | 无选择不能提交；只改变所选文献；反馈数量准确；批量导出数量正确 | `test_reader_details.py` 部分；UI 选中状态和引用批量人工 |
-| L05 / P1 | D7 | 阅读中修改标题/作者/年份/期刊/DOI/标签/备注；非法年份/空标题；重开 | 元数据保存、阅读不中断、ID 不变；非法输入明确；手工分区/影响因子标年份而非实时声明 | `test_paper_routes.py`、`test_short_paper_ids.py` 部分；字段校验与 UI 待补 |
-| L06 / P0 | D7 | 两份不同 PDF 手动关联版本；各自留笔记和进度；切换、重开、备份恢复 | 明确版本关系；文件/标注/进度相互独立，不能套用旧坐标 | `test_reader_details.py`；切换与恢复全链人工 |
-| L07 / P1 | D7 | 添加/下载/删除附件；同名附件；含 HTML 的附件；备份恢复 | 名称/大小/内容一致；普通附件不在站内执行；备份带内容；删除只影响目标附件 | `test_reader_details.py` 部分；同名/下载处理与 UI 待补 |
-| L08 / P1 | D7 | 单篇/多篇 BibTeX、RIS、复制引用；中文/标点/缺 DOI/缺作者 | 数量与字段准确，格式可被目标工具读取；缺元数据不编造；不冒称完整 CSL | `test_workflows.py` 仅部分 BibTeX；RIS/特殊字符及第三方导入待补 |
-| L09 / P1 | D1 | 活跃阅读一段时间；页面隐藏；闲置；重新活跃；重开统计 | 只按真实活动累计；隐藏/长闲置停止；不虚增读完篇数 | `test_reader_details.py` 部分活动接口；浏览器计时人工 |
-| L10 / P0 | D7/D6 | 带 PDF/笔记/翻译/附件/版本/图表校正导出 ZIP；空测试库恢复；再恢复同包；旧格式/冲突包合并 | 全字段及文件哈希一致；密钥排除；重复跳过不覆盖；另一份同文献笔记不静默追加；兼容旧 PaperDesk 模式 | `test_workflows.py`、`test_reader_details.py`、`test_figure_catalog.py`、`test_translation_jobs.py`、`test_short_paper_ids.py`；完整 UI 闭环人工 |
-
-## 后续功能、异常与兼容（13 项）
-
-| ID / 优先级 | 数据 | 操作 | 通过标准 | 自动覆盖 / 人工缺口 |
-|---|---|---|---|---|
-| X01 / P0 | D7 | 短链打开/刷新/新标签/复制/前进后退；`?page=N`；旧 UUID 链接；无 PDF/不存在 ID | 六位 a–z 唯一稳定；旧链规范到同篇短链并保留页码；缺文献明确；API/资源缺失保持 404 | `paper-routes.test.mjs`、`test_paper_routes.py`、`test_short_paper_ids.py`；地址栏/剪贴板/历史人工 |
-| X02 / P0 | D6 | 旧测试库升级；制造短号冲突；删除后新建；备份冲突合并 | 原内部 ID/内容不变；冲突重试；删除短号不分配给别篇；导入重号不劫持本机链接 | `test_short_paper_ids.py`；升级后旧书签/标注浏览器 |
-| X03 / P1 | D4 | 图窗四边四角缩放、拖到边界、紧凑/收标题/最大化/还原；改视口；换图/重开；窗外滚正文；适应窗口 | 窗口保持可见、尺寸/位置记忆；图片复位不移动窗；正文不被遮罩拦截 | `figure-window-geometry.test.mjs`；真实指针/层叠/键盘人工 |
-| X04 / P0 | D7/D8 | 长选区自动翻译；A 慢响应后快速选 B；关闭自动；编辑译文保存；20,000 字符边界；尝试远程兼容 AI | 只发当前不可变选文，不附标题/历史/背景片段；旧结果不覆盖新；关闭即停止新自动动作；不自动建笔记；保存带来源；远程 AI 不走自动旁路 | `test_selection_actions.py`、`selection-actions.test.mjs`、`selection_translation.test.mjs`；取消/迟到结果有逻辑测试，实际组件与交互仍需浏览器 |
-| X05 / P1 | D8 | 短词查词一次点击；失败重试一次；换选区；切查词与翻译提供方；试图把查词 token 用于全文 | 一次点击一次查询；重试用新 token；结果不串选区；两个引擎独立；不能用 lookup 旁路扩大请求 | `test_request_review.py`、`test_selection_actions.py`、`request-preview-actions.test.mjs`；浏览器请求计数待模拟环境 |
-| X06 / P1 | D8 | 发现页搜标题/主题/DOI；空结果/网络失败；收藏元数据；再关联合法 PDF | 结果/来源明确；先收藏可无 PDF；关联保留原条目；无网不显示伪结果；不自动取得付费全文 | `test_workflows.py` 仅元数据关联；Crossref 搜索成功/失败模拟与浏览器待补 |
-| S01 / P0 | D8 | 普通远程预览取消；伪造/过期/已用 token；更改文本/端点；API 返回与备份查密钥 | 无未批准普通外发；改内容重新预览；无密钥泄漏/自动换外部服务 | `test_workflows.py`、`test_request_review.py`；过期 token 边界与浏览器网络记录需补 |
-| S02 / P1 | D8 | 模拟 401/429/超时/断网/空响应/服务异常/截断；重试 | 错误可读；不伪造成功/答案；成功段保留；重试无重复；不擅自回退另一提供方 | `test_workflows.py`、`test_translation_jobs.py` 部分；完整错误矩阵和 UI 待补 |
-| S03 / P0 | D6/D7 | 恶意 Host/Origin/跨站请求；笔记危险 HTML/链接；CSV 公式内容 | 跨站写入被拒；导出不执行注入内容；无敏感内容暴露 | `test_workflows.py`、`test_reading_exports.py`、`test_reference_catalog.py`、`test_figure_catalog.py`；真实浏览器导出人工 |
-| S04 / P0 | D6 | 损坏 ZIP/路径穿越/超容量备份；恢复失败后读库；删除测试文献再检查关联项 | 拒绝非法输入，不写目录外文件；失败不损坏已有库；级联清理只影响目标文献 | `test_workflows.py` 部分路径/损坏；容量边界/失败原子性专项待补 |
-| P01 / P1 | D1/D3/D5 | Chrome/Safari/Firefox 核心链；1280×720、窄/短窗；键盘 Tab/Esc、输入法；内核替换前后的旧坐标 | 导入/阅读/选区/保存/导出无阻断；控件可见可达；焦点不误触；旧标注位置相同 | 纯几何测试部分；真实浏览器/输入法/可访问性待人工 |
-| P02 / P1 | D9 | 冷/热打开 5 次；长文快速跳页/搜索/缩放；开关文献 20 次；大库筛选 | 记录中位/最慢耗时、资源峰值；无崩溃/持续资源增长；按计划候选门槛和基线判断 | `pdf-canvas-engine.test.mjs` 部分资源释放；真实性能基线待建立 |
-| P03 / P0 | D2 | 断网打开；阻断/缺失 worker、字体或 PDF 资源；重试；检查 Network/控制台 | 正常资源全本机；异常真实报错/可重试；不持续空白或静默伪回退；无新未处理异常 | `pdfjs-documents.test.mjs`、`pdf-canvas-engine.test.mjs` 部分；浏览器网络资源必测 |
-
-合计：43 个来源规格 + 13 个补充用例 = **56 项**。其中部分涵盖多条断言，不能把 56 项等同于自动测试函数数量。真实服务测试仅在获得对应内容授权后进行；模型质量、公开接口实时可用性与模拟适配分别记录。
+| 需求入口 | 优先级 | 操作主题 |
+|---|---|---|
+| [PD-GEN-001](../../docs/PRODUCT_PROMPT.md#pd-gen-001) | P0 | 本机启动与停止 |
+| [PD-GEN-002](../../docs/PRODUCT_PROMPT.md#pd-gen-002) | P1 | 界面语言与默认值 |
+| [PD-GEN-003](../../docs/PRODUCT_PROMPT.md#pd-gen-003) | P1 | 单击、双击与键盘的公共含义 |
+| [PD-GEN-004](../../docs/PRODUCT_PROMPT.md#pd-gen-004) | P0 | 保存反馈与未保存草稿 |
+| [PD-GEN-005](../../docs/PRODUCT_PROMPT.md#pd-gen-005) | P1 | 空、加载、失败与任务状态 |
+| [PD-GEN-006](../../docs/PRODUCT_PROMPT.md#pd-gen-006) | P1 | 输入、Esc 和模式的处理顺序 |
+| [PD-LIB-001](../../docs/PRODUCT_PROMPT.md#pd-lib-001) | P0 | 导入多个 PDF |
+| [PD-LIB-002](../../docs/PRODUCT_PROMPT.md#pd-lib-002) | P1 | 导入磁盘文件夹 |
+| [PD-LIB-003](../../docs/PRODUCT_PROMPT.md#pd-lib-003) | P1 | 自动题录与缺失字段 |
+| [PD-LIB-004](../../docs/PRODUCT_PROMPT.md#pd-lib-004) | P1 | 编辑资料与期刊指标 |
+| [PD-LIB-005](../../docs/PRODUCT_PROMPT.md#pd-lib-005) | P1 | 紧凑列表与卡片视图 |
+| [PD-LIB-006](../../docs/PRODUCT_PROMPT.md#pd-lib-006) | P1 | 表格列与窄窗口 |
+| [PD-LIB-007](../../docs/PRODUCT_PROMPT.md#pd-lib-007) | P1 | 排序与缺值 |
+| [PD-LIB-008](../../docs/PRODUCT_PROMPT.md#pd-lib-008) | P1 | 本地搜索与筛选 |
+| [PD-LIB-009](../../docs/PRODUCT_PROMPT.md#pd-lib-009) | P1 | 分页与数量 |
+| [PD-LIB-010](../../docs/PRODUCT_PROMPT.md#pd-lib-010) | P1 | 选择当前页与全部结果 |
+| [PD-LIB-011](../../docs/PRODUCT_PROMPT.md#pd-lib-011) | P1 | 星标、重要度与阅读状态 |
+| [PD-LIB-012](../../docs/PRODUCT_PROMPT.md#pd-lib-012) | P1 | 批量整理 |
+| [PD-LIB-013](../../docs/PRODUCT_PROMPT.md#pd-lib-013) | P0 | 删除论文的确认 |
+| [PD-LIB-014](../../docs/PRODUCT_PROMPT.md#pd-lib-014) | P0 | 按标题批量补全空缺元数据 |
+| [PD-LIB-015](../../docs/PRODUCT_PROMPT.md#pd-lib-015) | P2 | 一句话结论或阅读理由 |
+| [PD-FLD-001](../../docs/PRODUCT_PROMPT.md#pd-fld-001) | P1 | 展开、筛选与直接计数 |
+| [PD-FLD-002](../../docs/PRODUCT_PROMPT.md#pd-fld-002) | P1 | 未分类区与面包屑 |
+| [PD-FLD-003](../../docs/PRODUCT_PROMPT.md#pd-fld-003) | P1 | 创建、改名与换父级 |
+| [PD-FLD-004](../../docs/PRODUCT_PROMPT.md#pd-fld-004) | P1 | 删除文件夹 |
+| [PD-FLD-005](../../docs/PRODUCT_PROMPT.md#pd-fld-005) | P0 | 增减归属与移动的区别 |
+| [PD-FLD-006](../../docs/PRODUCT_PROMPT.md#pd-fld-006) | P2 | 侧栏宽度与独立滚动 |
+| [PD-RDR-001](../../docs/PRODUCT_PROMPT.md#pd-rdr-001) | P0 | 打开与稳定文献地址 |
+| [PD-RDR-002](../../docs/PRODUCT_PROMPT.md#pd-rdr-002) | P1 | 默认布局与独立侧栏 |
+| [PD-RDR-003](../../docs/PRODUCT_PROMPT.md#pd-rdr-003) | P1 | 三种布局快捷入口 |
+| [PD-RDR-004](../../docs/PRODUCT_PROMPT.md#pd-rdr-004) | P0 | 原 PDF 显示与加载 |
+| [PD-RDR-005](../../docs/PRODUCT_PROMPT.md#pd-rdr-005) | P0 | 连续滚动与当前页 |
+| [PD-RDR-006](../../docs/PRODUCT_PROMPT.md#pd-rdr-006) | P1 | 按钮、键盘与页码输入 |
+| [PD-RDR-007](../../docs/PRODUCT_PROMPT.md#pd-rdr-007) | P0 | 恢复阅读位置 |
+| [PD-RDR-008](../../docs/PRODUCT_PROMPT.md#pd-rdr-008) | P1 | 缩放百分比与适宽 |
+| [PD-RDR-009](../../docs/PRODUCT_PROMPT.md#pd-rdr-009) | P1 | 平移与手型 |
+| [PD-RDR-010](../../docs/PRODUCT_PROMPT.md#pd-rdr-010) | P0 | 清晰度、缩放竞态与资源上限 |
+| [PD-RDR-011](../../docs/PRODUCT_PROMPT.md#pd-rdr-011) | P1 | 目录、缩略图和文内搜索 |
+| [PD-RDR-012](../../docs/PRODUCT_PROMPT.md#pd-rdr-012) | P2 | 外观、工具栏与全屏 |
+| [PD-SEL-001](../../docs/PRODUCT_PROMPT.md#pd-sel-001) | P0 | 单击正文 |
+| [PD-SEL-002](../../docs/PRODUCT_PROMPT.md#pd-sel-002) | P0 | 双击选中完整词 |
+| [PD-SEL-003](../../docs/PRODUCT_PROMPT.md#pd-sel-003) | P0 | 按字符拖选与反向选择 |
+| [PD-SEL-004](../../docs/PRODUCT_PROMPT.md#pd-sel-004) | P1 | 多段与跨页追加 |
+| [PD-SEL-005](../../docs/PRODUCT_PROMPT.md#pd-sel-005) | P1 | 淡蓝色反馈与复制 |
+| [PD-SEL-006](../../docs/PRODUCT_PROMPT.md#pd-sel-006) | P1 | 浮条内容和禁用项 |
+| [PD-SEL-007](../../docs/PRODUCT_PROMPT.md#pd-sel-007) | P1 | 浮条位置与跟随 |
+| [PD-SEL-008](../../docs/PRODUCT_PROMPT.md#pd-sel-008) | P1 | 清理动作与功能区保留 |
+| [PD-STC-001](../../docs/PRODUCT_PROMPT.md#pd-stc-001) | P1 | 长短边界与默认打开 |
+| [PD-STC-002](../../docs/PRODUCT_PROMPT.md#pd-stc-002) | P1 | 查词的一次点击查询 |
+| [PD-STC-003](../../docs/PRODUCT_PROMPT.md#pd-stc-003) | P0 | 选区翻译任务与统一面板 |
+| [PD-STC-004](../../docs/PRODUCT_PROMPT.md#pd-stc-004) | P1 | 卡片位置、关闭与草稿 |
+| [PD-STC-005](../../docs/PRODUCT_PROMPT.md#pd-stc-005) | P0 | 任务与选区身份 |
+| [PD-STC-006](../../docs/PRODUCT_PROMPT.md#pd-stc-006) | P1 | 查词结果与译文编辑 |
+| [PD-STC-007](../../docs/PRODUCT_PROMPT.md#pd-stc-007) | P1 | 慢响应、部分失败与重试 |
+| [PD-STC-008](../../docs/PRODUCT_PROMPT.md#pd-stc-008) | P0 | 结果保存与防重复 |
+| [PD-NTE-001](../../docs/PRODUCT_PROMPT.md#pd-nte-001) | P0 | 即时高亮 |
+| [PD-NTE-002](../../docs/PRODUCT_PROMPT.md#pd-nte-002) | P0 | 摘录与来源分离 |
+| [PD-NTE-003](../../docs/PRODUCT_PROMPT.md#pd-nte-003) | P1 | 自由笔记与双击空白 |
+| [PD-NTE-004](../../docs/PRODUCT_PROMPT.md#pd-nte-004) | P1 | 分类、数量与全库笔记 |
+| [PD-NTE-005](../../docs/PRODUCT_PROMPT.md#pd-nte-005) | P1 | 笔记定位与编辑 |
+| [PD-NTE-006](../../docs/PRODUCT_PROMPT.md#pd-nte-006) | P1 | Markdown、公式、本地图片与标签 |
+| [PD-NTE-007](../../docs/PRODUCT_PROMPT.md#pd-nte-007) | P1 | 截图笔记 |
+| [PD-NTE-008](../../docs/PRODUCT_PROMPT.md#pd-nte-008) | P1 | 绘图和 PDF 自由文字 |
+| [PD-NTE-009](../../docs/PRODUCT_PROMPT.md#pd-nte-009) | P1 | 排序、删除与撤销重做 |
+| [PD-NTE-010](../../docs/PRODUCT_PROMPT.md#pd-nte-010) | P2 | 全库笔记按时间或标签整理 |
+| [PD-FIG-001](../../docs/PRODUCT_PROMPT.md#pd-fig-001) | P1 | 按真实图号组织图表 |
+| [PD-FIG-002](../../docs/PRODUCT_PROMPT.md#pd-fig-002) | P1 | 从正文与缩略图打开 |
+| [PD-FIG-003](../../docs/PRODUCT_PROMPT.md#pd-fig-003) | P1 | 浮窗默认尺寸与窗口移动 |
+| [PD-FIG-004](../../docs/PRODUCT_PROMPT.md#pd-fig-004) | P1 | 图片缩放与平移 |
+| [PD-FIG-005](../../docs/PRODUCT_PROMPT.md#pd-fig-005) | P1 | 图表切换、关闭与固定旁览 |
+| [PD-FIG-006](../../docs/PRODUCT_PROMPT.md#pd-fig-006) | P1 | 添加、重框与编辑图注 |
+| [PD-FIG-007](../../docs/PRODUCT_PROMPT.md#pd-fig-007) | P1 | 隐藏、恢复与手工项删除 |
+| [PD-FIG-008](../../docs/PRODUCT_PROMPT.md#pd-fig-008) | P1 | 表格单元格、复制与 CSV |
+| [PD-REF-001](../../docs/PRODUCT_PROMPT.md#pd-ref-001) | P1 | 正文引文卡片 |
+| [PD-REF-002](../../docs/PRODUCT_PROMPT.md#pd-ref-002) | P1 | 文章入口与本地匹配 |
+| [PD-REF-003](../../docs/PRODUCT_PROMPT.md#pd-ref-003) | P0 | 同论文不同 PDF 版本 |
+| [PD-REF-004](../../docs/PRODUCT_PROMPT.md#pd-ref-004) | P1 | 添加和下载附件 |
+| [PD-AI-001](../../docs/PRODUCT_PROMPT.md#pd-ai-001) | P1 | 选区提问与普通提问 |
+| [PD-AI-002](../../docs/PRODUCT_PROMPT.md#pd-ai-002) | P1 | 证据、页码与答案保存 |
+| [PD-AI-003](../../docs/PRODUCT_PROMPT.md#pd-ai-003) | P1 | 图表视觉问答 |
+| [PD-AI-004](../../docs/PRODUCT_PROMPT.md#pd-ai-004) | P1 | 当前页与远程全文翻译 |
+| [PD-AI-005](../../docs/PRODUCT_PROMPT.md#pd-ai-005) | P1 | 本机逐页任务的开始与暂停 |
+| [PD-AI-006](../../docs/PRODUCT_PROMPT.md#pd-ai-006) | P0 | 任务取消、重试与截断 |
+| [PD-AI-007](../../docs/PRODUCT_PROMPT.md#pd-ai-007) | P1 | 原译文对照与历史 |
+| [PD-AI-008](../../docs/PRODUCT_PROMPT.md#pd-ai-008) | P2 | 自定义精读问题 |
+| [PD-AI-009](../../docs/PRODUCT_PROMPT.md#pd-ai-009) | P1 | 翻译分段与完整性 |
+| [PD-AI-010](../../docs/PRODUCT_PROMPT.md#pd-ai-010) | P1 | 唯一翻译面板、范围和临时引擎 |
+| [PD-NET-001](../../docs/PRODUCT_PROMPT.md#pd-net-001) | P0 | 远程预览和确认的适用范围 |
+| [PD-NET-002](../../docs/PRODUCT_PROMPT.md#pd-net-002) | P0 | 凭据、地址与本机边界 |
+| [PD-NET-003](../../docs/PRODUCT_PROMPT.md#pd-net-003) | P1 | 查词、翻译与模型分别设置 |
+| [PD-NET-004](../../docs/PRODUCT_PROMPT.md#pd-net-004) | P1 | 状态检查与高级配置 |
+| [PD-NET-005](../../docs/PRODUCT_PROMPT.md#pd-net-005) | P1 | 发现与收藏元数据 |
+| [PD-EXP-001](../../docs/PRODUCT_PROMPT.md#pd-exp-001) | P0 | 原文件与带标注 PDF |
+| [PD-EXP-002](../../docs/PRODUCT_PROMPT.md#pd-exp-002) | P1 | Markdown 和离线 HTML 笔记 |
+| [PD-EXP-003](../../docs/PRODUCT_PROMPT.md#pd-exp-003) | P1 | BibTeX、RIS 与简式引用 |
+| [PD-EXP-004](../../docs/PRODUCT_PROMPT.md#pd-exp-004) | P1 | 对照 PDF |
+| [PD-DAT-001](../../docs/PRODUCT_PROMPT.md#pd-dat-001) | P0 | 数据位置与完整备份 |
+| [PD-DAT-002](../../docs/PRODUCT_PROMPT.md#pd-dat-002) | P0 | 恢复先检查再应用 |
+| [PD-DAT-003](../../docs/PRODUCT_PROMPT.md#pd-dat-003) | P0 | 论文身份和哈希去重 |
+| [PD-DAT-004](../../docs/PRODUCT_PROMPT.md#pd-dat-004) | P0 | 已有论文的新增笔记合并 |
+| [PD-DAT-005](../../docs/PRODUCT_PROMPT.md#pd-dat-005) | P0 | 其他内容的合并和冲突 |
+| [PD-DAT-006](../../docs/PRODUCT_PROMPT.md#pd-dat-006) | P0 | 应用失败与恢复报告 |
+| [PD-DAT-007](../../docs/PRODUCT_PROMPT.md#pd-dat-007) | P0 | ReadPaper 本地导出包导入 |
+| [PD-DAT-008](../../docs/PRODUCT_PROMPT.md#pd-dat-008) | P0 | 旧批注转换与待检查项 |
+| [PD-DAT-009](../../docs/PRODUCT_PROMPT.md#pd-dat-009) | P1 | 旧格式兼容与数据升级 |
+| [PD-DAT-010](../../docs/PRODUCT_PROMPT.md#pd-dat-010) | P0 | 迁入阅读状态、进度与时间 |
+| [PD-QLT-001](../../docs/PRODUCT_PROMPT.md#pd-qlt-001) | P1 | 大库与长文性能目标 |
+| [PD-QLT-002](../../docs/PRODUCT_PROMPT.md#pd-qlt-002) | P1 | 桌面、窄窗和无障碍 |
+| [PD-QLT-003](../../docs/PRODUCT_PROMPT.md#pd-qlt-003) | P2 | 阅读统计与隐私 |
+| [PD-QLT-004](../../docs/PRODUCT_PROMPT.md#pd-qlt-004) | P0 | 数据安全与内容边界 |
+| [PD-QLT-005](../../docs/PRODUCT_PROMPT.md#pd-qlt-005) | P0 | 需求、功能状态与验收证据分开 |
+| [PD-QLT-006](../../docs/PRODUCT_PROMPT.md#pd-qlt-006) | P2 | 本地工作概况和价值指标 |
