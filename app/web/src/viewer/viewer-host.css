@@ -1,0 +1,22 @@
+.paperdesk-viewer-host { position: relative; flex: 1; min-width: 0; min-height: 0; height: 100%; isolation: isolate; }
+.paperdesk-viewer-host > .paperdesk-viewer-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; outline: none; background: var(--reader-paper-bg, #e8ebf0); padding: 0; scroll-behavior: auto; overflow-anchor: none; }
+.paperdesk-viewer-scroll > .pdfViewer { padding: 24px 0 48px; min-width: 100%; }
+.paperdesk-viewer-scroll .pdfViewer .page { margin: 0 auto 20px; box-sizing: content-box; }
+.paperdesk-viewer-scroll .pdfViewer .textLayer { user-select: text; -webkit-user-select: text; }
+.paperdesk-viewer-status { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); padding: 10px 14px; background: #fff; border: 1px solid #d7dce4; border-radius: 10px; z-index: 20; max-width: 90%; box-shadow: 0 4px 16px #18202b18; }
+.paperdesk-viewer-status button { margin-left: 10px; }
+
+.paperdesk-viewer-scroll.selection-retained .textLayer :is(span,br)::selection { background: transparent; }
+.paperdesk-viewer-scroll.selecting-text .pending-selection { visibility: hidden; }
+.paperdesk-viewer-scroll.pdf-pan-mode { cursor: grab; user-select: none; }
+.paperdesk-viewer-scroll.pdf-pan-mode.is-panning { cursor: grabbing; }
+.paperdesk-viewer-scroll.pdf-pan-mode :is(.textLayer,.annotationLayer) { pointer-events: none; user-select: none; }
+.paperdesk-viewer-scroll.pdf-pan-mode .textLayer * { user-select: none !important; }
+.reader-dark .paperdesk-viewer-scroll .canvasWrapper { filter: brightness(.88); }
+.reader-tone-sepia .paperdesk-viewer-scroll canvas { mix-blend-mode: multiply; }
+/* Local metric-compatible faces only: never request a font over the network.
+   Each face is a separate family because PDF.js TextLayer sets font-family. */
+@font-face { font-family: PaperDeskRomanRegular; src: local("Times New Roman"), local("Times-Roman"), local("Liberation Serif"); }
+@font-face { font-family: PaperDeskRomanBold; src: local("Times New Roman Bold"), local("TimesNewRomanPS-BoldMT"), local("Times-Bold"), local("Liberation Serif Bold"); }
+@font-face { font-family: PaperDeskRomanItalic; src: local("Times New Roman Italic"), local("TimesNewRomanPS-ItalicMT"), local("Times-Italic"), local("Liberation Serif Italic"); }
+@font-face { font-family: PaperDeskRomanBoldItalic; src: local("Times New Roman Bold Italic"), local("TimesNewRomanPS-BoldItalicMT"), local("Times-BoldItalic"), local("Liberation Serif Bold Italic"); }

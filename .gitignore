@@ -1,0 +1,52 @@
+# Local archives, previous paths and temporary material (never source inputs).
+/archive/
+/outputs/
+/work
+
+# Runtime, private library, credentials and installed dependencies.
+**/data/
+**/.venv/
+**/node_modules/
+**/dist/
+**/web/public/pdfjs/
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+
+# QA evidence is local; keep test code and the small synthetic fixtures.
+/app/qa/runs
+/app/qa/viewer-browser
+/app/qa/viewer-sandbox
+*.pdf
+!/app/tests/fixtures/*.pdf
+/app/*_CHECK.json
+/app/*_RESULTS.json
+/app/*.jpg
+/app/*.png
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+
+# Reproducible caches and machine-specific files.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage*
+htmlcov/
+*.log
+*.pid
+.DS_Store
+.idea/
+.vscode/

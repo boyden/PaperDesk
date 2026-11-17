@@ -1,0 +1,211 @@
+"""Durability and privacy contracts for local translation, no network calls."""
+import json
+import threading
+from unittest.mock import patch
+
+import pytest
+from fastapi import HTTPException
+from test_workflows import client, connect
+from test_reader_details import paper, clean_added_records
+from backend import translation_jobs as jobs
+
+
+@pytest.fixture(autouse=True)
+def local_model():
+    settings = {'provider': 'ollama', 'base_url': 'http://localhost:11434/v1',
+                'model': 'local-test', 'context_chars': 4000, 'api_key': 'never-persist-me'}
+    with patch.dict(jobs.C, {'get_settings': lambda: settings}):
+        yield settings
+
+
+def preview(paper, **body):
+    result = client.post('/api/papers/' + paper['id'] + '/translation-jobs/preview', json=body)
+    assert result.status_code == 200, result.text
+    return result.json()
+
+
+def resume(jid):
+    with patch.object(jobs, 'launch') as launch:
+        result = client.post('/api/translation-jobs/' + jid + '/resume', json={})
+        assert result.status_code == 200, result.text
+        assert launch.call_count == 1
+    return result.json()
+
+
+def test_chunking_preserves_every_character_and_page(paper):
+    source = ('Long paragraph with words and numbers 123.\n\n' * 150) + '末尾不可丢失'
+    with connect() as c:
+        c.execute('UPDATE page_text SET text=? WHERE paper_id=? AND page=1', (source, paper['id']))
+        c.execute("UPDATE page_text SET text='' WHERE paper_id=? AND page=2", (paper['id'],))
+    job = preview(paper, scope='full')
+    assert job['status'] == 'ready' and job['completed'] == 0
+    assert len(job['source_pages']) == 3 and job['source_pages'][1]['has_text'] is False
+    assert job['endpoint'] == 'http://127.0.0.1:11434/v1/chat/completions'
+    with connect() as c:
+        pieces = c.execute('SELECT original,page FROM translation_job_units WHERE job_id=? ORDER BY seq', (job['id'],)).fetchall()
+        stored = dict(c.execute('SELECT * FROM translation_jobs WHERE id=?', (job['id'],)).fetchone())
+    assert ''.join(p['original'] for p in pieces if p['page'] == 1) == source
+    assert all(len(p['original']) <= 2200 for p in pieces)
+    assert not any(p['page'] == 2 for p in pieces)
+    assert 'never-persist-me' not in json.dumps(stored)
+
+
+def test_pause_commits_current_unit_and_resume_has_no_duplicates(paper):
+    job = preview(paper)
+    resume(job['id'])
+    seen = []
+    def translate(job, unit):
+        seen.append(unit['page'])
+        if len(seen) == 1:
+            assert client.post('/api/translation-jobs/' + job['id'] + '/pause', json={}).json()['status'] == 'pausing'
+        return '译文 page ' + str(unit['page'])
+    jobs.run_job(job['id'], translate)
+    current = jobs.get_job(job['id'])
+    assert current['status'] == 'paused' and current['completed'] == 1
+    resume(job['id'])
+    jobs.run_job(job['id'], translate)
+    assert jobs.get_job(job['id'])['status'] == 'completed'
+    assert seen == [1, 2, 3]
+    with connect() as c:
+        rows = c.execute('SELECT page FROM translations WHERE batch=? ORDER BY created', (job['id'],)).fetchall()
+    assert [r['page'] for r in rows] == [1, 2, 3]
+
+
+def test_failure_retry_keeps_completed_units(paper):
+    job = preview(paper)
+    resume(job['id'])
+    def failure(job, unit):
+        if unit['page'] == 2:
+            raise ValueError('local test failure')
+        return 'first page translation'
+    jobs.run_job(job['id'], failure)
+    value = jobs.get_job(job['id'])
+    assert value['status'] == 'error' and value['completed'] == 1
+    assert value['current_page'] == 2 and 'local test failure' in value['error']
+    resume(job['id'])
+    seen = []
+    jobs.run_job(job['id'], lambda j, u: seen.append(u['page']) or 'retry translation')
+    assert seen == [2, 3] and jobs.get_job(job['id'])['completed'] == 3
+
+
+def test_restart_pauses_pending_work_without_erasing_results(paper):
+    job = preview(paper)
+    resume(job['id'])
+    def first(job, unit):
+        client.post('/api/translation-jobs/' + job['id'] + '/pause', json={})
+        return 'persisted'
+    jobs.run_job(job['id'], first)
+    with connect() as c:
+        c.execute("UPDATE translation_jobs SET status='running' WHERE id=?", (job['id'],))
+        c.execute("UPDATE translation_job_units SET status='running' WHERE job_id=? AND seq=1", (job['id'],))
+        jobs.migrate(c)
+    current = jobs.get_job(job['id'])
+    assert current['status'] == 'paused' and current['completed'] == 1
+    assert current['units'][1]['status'] == 'pending'
+
+
+def test_backup_restore_retains_completed_units_and_pauses_snapshot(paper):
+    job = preview(paper)
+    resume(job['id'])
+    def first(job, unit):
+        client.post('/api/translation-jobs/' + job['id'] + '/pause', json={})
+        return 'backed up translation'
+    jobs.run_job(job['id'], first)
+    resume(job['id'])  # Snapshot during a running task; no worker was launched by this helper.
+    backup = client.get('/api/backup')
+    assert backup.status_code == 200
+    client.delete('/api/papers/' + paper['id'])
+    result = client.post('/api/restore', files={'file': ('jobs-backup.zip', backup.content)})
+    assert result.status_code == 200, result.text
+    current = jobs.get_job(job['id'])
+    assert current['status'] == 'paused' and current['completed'] == 1
+    resume(job['id'])
+    seen = []
+    jobs.run_job(job['id'], lambda j, u: seen.append(u['page']) or 'restored next translation')
+    assert seen == [2, 3]
+    with connect() as c:
+        rows = c.execute('SELECT translated FROM translations WHERE batch=? ORDER BY created', (job['id'],)).fetchall()
+    assert len(rows) == 3 and rows[0]['translated'] == 'backed up translation'
+
+
+def test_live_worker_duplicate_resume_pause_and_cancel_preserve_completed(paper):
+    job = preview(paper)
+    started, release = threading.Event(), threading.Event()
+    seen = []
+    def blocked(job, unit):
+        seen.append(unit['page'])
+        started.set()
+        assert release.wait(3)
+        return 'only one request'
+    with patch.object(jobs, 'translate_unit', blocked), patch.object(jobs, 'launch', wraps=jobs.launch) as launch:
+        first = client.post('/api/translation-jobs/' + job['id'] + '/resume', json={})
+        assert first.status_code == 200 and started.wait(2)
+        worker = jobs.THREADS[job['id']]
+        again = client.post('/api/translation-jobs/' + job['id'] + '/resume', json={})
+        assert again.status_code == 200 and launch.call_count == 1
+        assert client.post('/api/translation-jobs/' + job['id'] + '/pause', json={}).json()['status'] == 'pausing'
+        assert client.post('/api/translation-jobs/' + job['id'] + '/resume', json={}).status_code == 409
+        release.set()
+        worker.join(3)
+        assert not worker.is_alive()
+    assert seen == [1] and jobs.get_job(job['id'])['status'] == 'paused'
+    client.post('/api/translation-jobs/' + job['id'] + '/cancel', json={})
+    cancelled = jobs.get_job(job['id'])
+    assert cancelled['status'] == 'cancelled' and cancelled['completed'] == 1
+    with connect() as c:
+        assert c.execute('SELECT COUNT(*) FROM translations WHERE batch=?', (job['id'],)).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('url', ['https://example.com/v1', 'http://127.0.0.1.evil.test/v1',
+                              'http://user:password@localhost:11434/v1', 'http://localhost/v1?key=secret',
+                              'file:///tmp/model', 'http://localhost/v1#fragment'])
+def test_preview_rejects_nonlocal_or_credential_urls(paper, local_model, url):
+    local_model['base_url'] = url
+    result = client.post('/api/papers/' + paper['id'] + '/translation-jobs/preview', json={})
+    assert result.status_code == 400
+
+
+def test_restored_endpoint_is_revalidated_before_request(paper):
+    job = preview(paper)
+    with connect() as c:
+        c.execute("UPDATE translation_jobs SET endpoint='https://example.com/v1/chat/completions' WHERE id=?", (job['id'],))
+    with patch.object(jobs, 'translate_unit') as remote:
+        assert client.post('/api/translation-jobs/' + job['id'] + '/resume', json={}).status_code == 400
+        with connect() as c:
+            c.execute("UPDATE translation_jobs SET status='running' WHERE id=?", (job['id'],))
+        jobs.run_job(job['id'])
+        remote.assert_not_called()
+    assert jobs.get_job(job['id'])['status'] == 'error'
+
+
+def test_cancel_and_deleted_paper_during_request(paper):
+    job = preview(paper)
+    resume(job['id'])
+    def cancelled(job, unit):
+        client.post('/api/translation-jobs/' + job['id'] + '/cancel', json={})
+        return 'must not commit cancelled request'
+    jobs.run_job(job['id'], cancelled)
+    assert jobs.get_job(job['id'])['status'] == 'cancelled'
+    assert jobs.get_job(job['id'])['completed'] == 0
+    assert client.post('/api/translation-jobs/' + job['id'] + '/resume', json={}).status_code == 400
+    other = preview(paper)
+    resume(other['id'])
+    def deleted(job, unit):
+        client.delete('/api/papers/' + paper['id'])
+        return 'deleted paper'
+    jobs.run_job(other['id'], deleted)
+    assert client.get('/api/translation-jobs/' + other['id']).status_code == 404
+
+
+def test_model_call_has_no_credentials_redirects_or_proxy_and_rejects_truncation():
+    class Response:
+        def raise_for_status(self): pass
+        def json(self): return {'choices': [{'message': {'content': 'partial'}, 'finish_reason': 'length'}]}
+    with patch.object(jobs.httpx, 'Client') as client_mock:
+        session = client_mock.return_value.__enter__.return_value
+        session.post.return_value = Response()
+        with pytest.raises(ValueError, match='长度上限'):
+            jobs.translate_unit({'endpoint': 'http://127.0.0.1:11434/v1/chat/completions', 'model': 'test', 'target': '简体中文'}, {'original': 'Example'})
+        assert client_mock.call_args.kwargs['trust_env'] is False
+        assert client_mock.call_args.kwargs['follow_redirects'] is False
+        assert 'headers' not in session.post.call_args.kwargs

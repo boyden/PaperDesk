@@ -1,0 +1,20 @@
+.reader-ux .reader-header{height:56px;min-height:56px;padding-left:18px;padding-right:18px}
+.reader-ux .primary-reader-toolbar{min-height:42px;height:42px;padding:0 18px;background:#fff;border-bottom:1px solid #e2e8f0;gap:7px}
+.reader-ux .primary-reader-toolbar .tool-btn{font-size:11px;padding:7px 10px}
+.reader-ux .primary-reader-toolbar .toolbar-divider{height:17px}
+.reader-ux .reader-detail-tools{min-height:40px;padding:5px 18px;background:#f8fafc}
+.reader-ux .selection-count{font-size:10px;white-space:nowrap;padding:0 5px}
+.reader-ux .selection-toolbar button:disabled{opacity:.45;cursor:wait}
+.paper-identity{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:16px 0 22px;font-size:12px;color:#64748b}
+.paper-identity code{font-size:11px;color:#334155;overflow-wrap:anywhere;user-select:all}
+.paper-route-state{position:fixed;inset:0;z-index:40;overflow:auto;background:#f8fafc}
+.paper-route-state>header{padding:16px 24px;border-bottom:1px solid #e2e8f0;background:white}
+.paper-route-state>.empty{max-width:680px;margin:40px auto;padding:24px}
+.paper-route-state .paper-identity{align-items:center}
+@media(max-width:700px){
+ .reader-ux .reader-header{height:54px;min-height:54px;padding:0 10px}
+ .reader-ux .primary-reader-toolbar{padding:0 8px;gap:2px}
+ .reader-ux .primary-reader-toolbar .tool-btn{padding:7px}
+ .reader-ux .reader-side{top:96px}
+ .reader-ux.reader-annotation-open .reader-side{top:138px}
+}

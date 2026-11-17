@@ -1,0 +1,29 @@
+export function hasReadableReview(preview){
+  const sections=preview?.review?.sections;
+  return preview?.review?.complete===true&&Array.isArray(sections)&&sections.length>0&&sections.every(section=>typeof section.text==='string'&&(!section.images||(Array.isArray(section.images)&&section.images.every(image=>/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(image?.src||'')))))&&sections.some(section=>section.text.trim()||section.images?.length);
+}
+
+// The backend remains the authority for the immutable token and one-use Send
+// approval. This UI boundary also refuses to submit a missing/hidden review.
+export async function runReviewedRequest(preview,send,{approval='',signal}={}){
+  if(!preview?.token||!hasReadableReview(preview))throw new Error('请重新打开此操作，查看完整内容后再试。');
+  if(preview.remote&&!['Send','I approve submission'].includes(approval))throw new Error('请先查看要发送的内容，再点击 Send。');
+  return send(preview.engine==='translation'?'/translation/run':'/ai/run',{token:preview.token,approval:preview.remote?approval:''},signal);
+}
+
+// The selection toolbar's 查词 click is the lookup action. It is separate from
+// the confirmation flow for sending a full translation or AI request.
+export async function runDictionaryLookup(preview,send,{signal}={}){
+  const query=preview?.review?.query?.trim();
+  if(!preview?.token||preview.engine!=='translation'||preview.mode!=='dictionary'||preview.review?.kind!=='dictionary'||!hasReadableReview(preview)||!query||query.length>200||query.split(/\s+/).length>8){
+    throw new Error('请重新选择一个单词或短语。');
+  }
+  return send('/translation/run',{token:preview.token,action:'lookup'},signal);
+}
+
+export function dictionarySections(text=''){
+  const paragraphs=String(text).split(/\n\s*\n/).map(value=>value.trim()).filter(Boolean);
+  const phonetic=value=>/^(?:英|美|音标)\s*\/[^\n]+\/$/.test(value);
+  const form=value=>value.startsWith('词形变化：\n');
+  return {pronunciation:paragraphs.filter(phonetic),meanings:paragraphs.filter(value=>!phonetic(value)&&!form(value)),wordForms:paragraphs.filter(form).flatMap(value=>value.slice('词形变化：\n'.length).split('\n').filter(Boolean))};
+}

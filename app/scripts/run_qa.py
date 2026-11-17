@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Repeatable, isolated regression suites. No production data or server changes."""
+import argparse
+from datetime import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+SUITES = {
+    'smoke': (['test_workflows.py', 'test_paper_routes.py', 'test_pdf_delivery.py'],
+              ['paper-routes.test.mjs', 'selection-actions.test.mjs', 'selection_translation.test.mjs', 'request-preview-actions.test.mjs']),
+    'reader': (['test_pdf_delivery.py', 'test_pdf_rotation.py', 'test_pdf_resolution.py', 'test_paper_routes.py', 'test_short_paper_ids.py'],
+               ['pdf*.test.mjs', 'paper-routes.test.mjs', 'selection*.test.mjs']),
+    'notes': (['test_reader_details.py', 'test_reading_exports.py'],
+              ['selection*.test.mjs']),
+    'figures': (['test_figure_catalog.py', 'test_reference_catalog.py', 'test_pdf_rotation.py'],
+                ['figure-window-geometry.test.mjs', 'reference_links.test.mjs']),
+    'translation': (['test_workflows.py', 'test_request_review.py', 'test_translation_jobs.py', 'test_selection_actions.py', 'test_dictionary_details.py', 'test_reading_exports.py'],
+                    ['selection*.test.mjs', 'request-preview-actions.test.mjs']),
+    'library': (['test_workflows.py', 'test_reader_details.py', 'test_paper_routes.py', 'test_short_paper_ids.py'],
+                ['paper-routes.test.mjs']),
+    'full': (['test_*.py'], ['*.test.mjs']),
+}
+COPY_DIRS = ('backend', 'web', 'tests', 'scripts', 'licenses')
+COPY_FILES = ('package.json', 'package-lock.json', 'vite.config.js', 'requirements.txt')
+
+
+def source_hashes(root):
+    paths = [root / p for p in COPY_FILES if (root / p).is_file()]
+    for folder in COPY_DIRS:
+        paths.extend(p for p in (root / folder).rglob('*') if p.is_file()
+                     and not {'__pycache__', '.pytest_cache', 'node_modules'} & set(p.parts))
+    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
+
+
+def run_step(name, command, cwd, env, report, timeout):
+    started = time.monotonic()
+    log = report / (name + '.log')
+    print('Running ' + name + ' …', flush=True)
+    with log.open('w') as stream:
+        stream.write('$ ' + ' '.join(map(str, command)) + '\n')
+        stream.flush()
+        process = subprocess.Popen(list(map(str, command)), cwd=cwd, env=env,
+                                   stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            code = process.wait(timeout=timeout)
+            status = 'PASS' if code == 0 else 'FAIL'
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+            status = 'TIMEOUT' if isinstance(error, subprocess.TimeoutExpired) else 'INTERRUPTED'
+            code = process.returncode
+    result = dict(name=name, status=status, exit_code=code,
+                  seconds=round(time.monotonic() - started, 2), log=log.name,
+                  command=list(map(str, command)))
+    print(f"  {status} ({result['seconds']} s): {log}", flush=True)
+    return result
+
+
+def expand_tests(stage, patterns):
+    files = sorted({str(p.relative_to(stage)) for pattern in patterns for p in (stage / 'tests').glob(pattern)})
+    for pattern in patterns:
+        if not list((stage / 'tests').glob(pattern)):
+            raise RuntimeError('Suite references missing test: ' + pattern)
+    return files
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('suite', choices=SUITES, nargs='?', default='smoke')
+    parser.add_argument('--list', action='store_true', help='List suites without running')
+    parser.add_argument('--timeout', type=int, default=600, help='Maximum seconds per step')
+    args = parser.parse_args()
+    if args.list:
+        for name, (py, js) in SUITES.items():
+            print(name + '\n  Python: ' + ', '.join(py) + '\n  JS: ' + ', '.join(js))
+        return 0
+    if args.timeout < 1:
+        parser.error('--timeout must be positive')
+    python = ROOT / '.venv/bin/python'
+    node = shutil.which('node')
+    if not python.exists() or not node or not (ROOT / 'node_modules/vite/bin/vite.js').exists():
+        parser.error('Need project .venv, Node and installed npm dependencies; see ../docs/TEST_PLAN.md')
+    stamp = datetime.now(ZoneInfo('America/New_York')).strftime('%Y%m%d-%H%M%S-%f')
+    report = ROOT / 'qa/runs' / (stamp + '-' + args.suite)
+    report.mkdir(parents=True)
+    summary = dict(suite=args.suite, started_at=datetime.now(ZoneInfo('America/New_York')).isoformat(),
+                   platform=platform.platform(), python=str(python), node=node, steps=[],
+                   browser_status='NOT_RUN', release_status='NOT_ASSESSED',
+                   production_data_access=False, live_services_tested=False)
+    before = source_hashes(ROOT)
+    try:
+        with tempfile.TemporaryDirectory(prefix='paperdesk-qa-') as temp:
+            stage = Path(temp) / 'app'
+            stage.mkdir()
+            ignore = shutil.ignore_patterns('__pycache__', '.pytest_cache', 'node_modules', '*.pyc')
+            for folder in COPY_DIRS:
+                if (ROOT / folder).exists():
+                    shutil.copytree(ROOT / folder, stage / folder, ignore=ignore)
+            for file in COPY_FILES:
+                if (ROOT / file).exists():
+                    shutil.copy2(ROOT / file, stage / file)
+            (stage / 'node_modules').symlink_to(ROOT / 'node_modules', target_is_directory=True)
+            snapshot = source_hashes(stage)
+            (report / 'source-manifest.json').write_text(json.dumps(snapshot, indent=2) + '\n')
+            summary['snapshot_consistent'] = before == snapshot == source_hashes(ROOT)
+            summary['node_version'] = subprocess.check_output([node, '--version'], text=True).strip()
+            summary['python_version'] = subprocess.check_output([str(python), '--version'], text=True).strip()
+            env = dict(os.environ, PAPERDESK_DATA=str(Path(temp) / 'data'), PYTHONDONTWRITEBYTECODE='1',
+                       PYTEST_DISABLE_PLUGIN_AUTOLOAD='1', PAPERDESK_PDFJS_DOCUMENTS='[]',
+                       PYTHONPATH=str(stage), CI='1')
+            for key in ('PYTEST_ADDOPTS', 'PYTEST_PLUGINS', 'NODE_OPTIONS'):
+                env.pop(key, None)
+            py, js = SUITES[args.suite]
+            commands = [
+                ('assets', [node, 'scripts/copy-pdfjs-assets.mjs']),
+                ('build', [node, 'node_modules/vite/bin/vite.js', 'build']),
+                ('python', [python, '-m', 'pytest', '-q', '-p', 'scripts.qa_network_guard',
+                            '-o', 'cache_dir=' + str(Path(temp) / 'pytest-cache'),
+                            '--junitxml=' + str(report / 'python.xml'), *expand_tests(stage, py)]),
+                ('javascript', [node, '--test', *expand_tests(stage, js)]),
+            ]
+            for name, command in commands:
+                # API tests need the freshly built index. A build failure is a blocker.
+                if name == 'python' and any(s['status'] != 'PASS' for s in summary['steps'] if s['name'] in ('assets', 'build')):
+                    summary['steps'].append(dict(name=name, status='BLOCKED', reason='Fresh frontend build unavailable'))
+                    continue
+                step = run_step(name, command, stage, env, report, args.timeout)
+                summary['steps'].append(step)
+                if step['status'] == 'INTERRUPTED':
+                    break
+    except Exception as error:
+        summary['error'] = str(error)
+    summary['source_unchanged_during_run'] = before == source_hashes(ROOT)
+    passed = (len(summary['steps']) == 4 and all(s['status'] == 'PASS' for s in summary['steps'])
+              and not summary.get('error'))
+    summary['automatic_status'] = 'PASS' if passed else 'FAIL'
+    if not summary.get('snapshot_consistent') or not summary['source_unchanged_during_run']:
+        summary['automatic_status'] = 'STALE'
+    (report / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2) + '\n')
+    lines = [f"# QA {args.suite}: {summary['automatic_status']}", '',
+             f"运行时间：{summary['started_at']}", '',
+             '| 步骤 | 状态 | 秒 | 日志 |', '|---|---|---:|---|']
+    for step in summary['steps']:
+        lines.append(f"| {step['name']} | {step['status']} | {step.get('seconds', '—')} | {step.get('log', step.get('reason', ''))} |")
+    lines += ['', '浏览器、真实触控板、真实模型及外部服务：NOT_RUN。发布结论：NOT_ASSESSED。',
+              'PASS 只表示本次所选自动检查通过；STALE 表示执行期间源码变化，需要在稳定版本重跑。',
+              '源文件 SHA-256 见 source-manifest.json；Python 逐项结果见 python.xml。', '']
+    if summary.get('error'):
+        lines += ['错误：' + summary['error'], '']
+    (report / 'RESULT.md').write_text('\n'.join(lines))
+    shutil.copy2(ROOT / 'qa/RUN_TEMPLATE.md', report / 'MANUAL_CHECK.md')
+    print('\nResult: ' + summary['automatic_status'] + '\nReport: ' + str(report / 'RESULT.md'))
+    return 0 if summary['automatic_status'] == 'PASS' else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

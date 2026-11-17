@@ -1,0 +1,126 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {fileURLToPath} from 'node:url';
+
+// Bundle the actual controller while substituting only browser library imports.
+// The controller's async/lifecycle implementation is not copied into these tests.
+const built = await build({entryPoints:[fileURLToPath(new URL('../web/src/viewer/PdfViewerController.js', import.meta.url))], bundle:true, write:false, format:'esm', platform:'node', plugins:[{
+  name:'browser-library-boundary', setup(builder) {
+    builder.onResolve({filter:/^pdfjs-dist\//}, args => ({path:args.path, namespace:'pdf-test'}));
+    builder.onLoad({filter:/.*/, namespace:'pdf-test'}, () => ({contents:'export const AnnotationMode={ENABLE_FORMS:2},AnnotationEditorType={DISABLE:-1},LinkTarget={BLANK:2}; export class PDFViewer{}; export class EventBus{}; export class PDFLinkService{}; export class PDFFindController{}; export class DownloadManager{}; export const getDocument=()=>{};', loader:'js'}));
+  },
+}]});
+const {PdfViewerController} = await import('data:text/javascript;base64,' + Buffer.from(built.outputFiles[0].text).toString('base64'));
+const deferred = () => { let resolve,reject; const promise=new Promise((a,b)=>{resolve=a;reject=b;}); return {promise,resolve,reject}; };
+async function ticks(n=8){ for(let i=0;i<n;i++)await Promise.resolve(); }
+class Bus {
+  listeners=new Map();
+  on(name,fn,options={}) { if(options.signal?.aborted)return; const item={fn,once:options.once}; if(!this.listeners.has(name))this.listeners.set(name,new Set());this.listeners.get(name).add(item);options.signal?.addEventListener('abort',()=>this.off(name,fn),{once:true}); }
+  off(name,fn){for(const item of this.listeners.get(name)||[])if(item.fn===fn)this.listeners.get(name).delete(item);}
+  dispatch(name,event){for(const item of [...(this.listeners.get(name)||[])]){if(item.once)this.off(name,item.fn);item.fn(event);}}
+}
+function fixture() {
+  let nextFrame=1; const frames=new Map(), tasks=[], errors=[], ready=[], pages=[];
+  const old={raf:globalThis.requestAnimationFrame,caf:globalThis.cancelAnimationFrame,ro:globalThis.ResizeObserver};
+  globalThis.requestAnimationFrame=fn=>{const id=nextFrame++;frames.set(id,fn);return id;};
+  globalThis.cancelAnimationFrame=id=>frames.delete(id);
+  globalThis.ResizeObserver=class {constructor(fn){this.callback=fn;}observe(){}disconnect(){this.disconnected=true;}};
+  const container=Object.assign(new EventTarget(),{clientWidth:600,scrollTop:0,getBoundingClientRect:()=>({top:0,left:0,width:600,height:500}),focus(){},scrollBy(){}});
+  class Viewer {
+    constructor(options){Object.assign(this,options);this.documents=[];this.pagesCount=0;this.currentScale=1;this.currentPageNumber=1;this.renderingQueue={onIdle:()=>{}};this.l10n={destroy:async()=>{this.l10nDestroyed=true;}};}
+    setDocument(doc){this.documents.push(doc);this.pdfDocument=doc;this.pagesCount=doc?.numPages||0;this.views=Array.from({length:this.pagesCount},(_,index)=>({pdfPage:doc.pageLoaded?{}:null,setPdfPage(page){this.pdfPage=page;},div:{getBoundingClientRect:()=>({top:24+index*(800*this.currentScale+20)-container.scrollTop,height:800*this.currentScale,width:(doc.widths?.[index]||600)*this.currentScale}),querySelector:selector=>selector.includes('canvasWrapper')?{getBoundingClientRect:()=>({top:24+index*(800*this.currentScale+20)-container.scrollTop,height:800*this.currentScale,width:(doc.widths?.[index]||600)*this.currentScale})}:null}}));this.pagesPromise=doc?.pagesReady?.promise||Promise.resolve();if(doc&&!doc.noInit)queueMicrotask(()=>this.eventBus.dispatch('pagesinit',{}));}
+    set currentScaleValue(value){this.scaleValue=value;if(value==='page-width')this.currentScale=container.clientWidth/(this.pdfDocument?.widths?.[this.currentPageNumber-1]||600);}
+    getPageView(index){return this.views[index];}
+    scrollPageIntoView({pageNumber}){this.lastScrollPage=pageNumber;}
+    update(){}
+  }
+  class Links {setViewer(viewer){this.viewer=viewer;}setDocument(doc){this.document=doc;}}
+  class Find {setDocument(doc){this.document=doc;}}
+  const controller=new PdfViewerController({container,viewerElement:{},onReady:doc=>ready.push(doc),onError:e=>errors.push(e),onPage:n=>pages.push(n),dependencies:{PDFViewer:Viewer,EventBus:Bus,PDFLinkService:Links,PDFFindController:Find,DownloadManager:class {},getDocument(options){const d=deferred(),task={...d,options,destroys:0,destroy:async()=>{task.destroys++;}};tasks.push(task);return task;}}});
+  const frame=async()=>{const current=[...frames.values()];frames.clear();current.forEach(fn=>fn());await ticks();};
+  const doc=(extra={})=>({numPages:5,pageLoaded:true,getPage:async()=>({}),...extra});
+  const cleanup=async()=>{await controller.dispose();globalThis.requestAnimationFrame=old.raf;globalThis.cancelAnimationFrame=old.caf;globalThis.ResizeObserver=old.ro;};
+  return {controller,container,tasks,errors,ready,pages,frames,frame,doc,cleanup};
+}
+
+test('saved normalized offset cannot be observed until every page size and restoration frame settle',async()=>{
+  const f=fixture();try{
+    const sizes=deferred(),loading=f.controller.load('paper',{page:3,fraction:.37});
+    assert.equal(f.controller.position(),null);f.tasks[0].resolve(f.doc({pagesReady:sizes}));await ticks();
+    assert.equal(f.controller.position(),null);assert.deepEqual(f.pages,[]);
+    sizes.resolve();await ticks();assert.equal(f.controller.position(),null);
+    await f.frame();await loading;
+    const p=f.controller.position();assert.equal(p.page,3);assert.ok(Math.abs(p.fraction-.37)<1e-9);assert.equal(f.ready.length,1);
+  }finally{await f.cleanup();}
+});
+
+test('100% is fit width, repeated zoom keeps normalized page anchor and resize refits once',async()=>{
+  const f=fixture();try{
+    const loading=f.controller.load('paper',{page:4,fraction:.62});f.tasks[0].resolve(f.doc());await ticks();await f.frame();await loading;
+    for(const zoom of [150,400,75,100,125,100]){f.controller.setZoom(zoom);const p=f.controller.position();assert.equal(p.page,4);assert.ok(Math.abs(p.fraction-.62)<1e-9);assert.equal(f.controller.viewer.currentScale,zoom/100);}
+    f.container.clientWidth=900;f.controller.resizeObserver.callback();await f.frame();assert.equal(f.controller.viewer.currentScale,1.5);assert.equal(f.controller.position().page,4);
+  }finally{await f.cleanup();}
+});
+
+test('replacement cancels pending load and its late completion cannot install a stale document',async()=>{
+  const f=fixture();try{
+    const first=f.controller.load('first');const a=f.tasks[0];
+    const second=f.controller.load('second',{page:2,fraction:.25});await ticks();
+    assert.equal(a.destroys,1);const current=f.doc();f.tasks[1].resolve(current);await ticks();await f.frame();await second;await first;
+    a.resolve(f.doc());await ticks();assert.equal(a.destroys,1);assert.equal(f.controller.pdfDocument,current);assert.equal(f.ready.length,1);assert.equal(f.controller.position().page,2);
+  }finally{await f.cleanup();}
+});
+
+test('dispose before pagesinit settles load, releases worker once and prevents callbacks',async()=>{
+  const f=fixture();try{
+    const loading=f.controller.load('paper'),sizes=deferred();f.tasks[0].resolve(f.doc({noInit:true,pagesReady:sizes}));await ticks();
+    await f.controller.dispose();await loading;await f.controller.dispose();
+    assert.equal(f.tasks[0].destroys,1);assert.equal(f.controller.position(),null);assert.equal(f.ready.length,0);assert.equal(f.errors.length,0);assert.ok(f.controller.resizeObserver.disconnected);assert.equal(f.controller.viewer.renderingQueue.onIdle,null);assert.ok(f.controller.viewer.l10nDestroyed);
+  }finally{await f.cleanup();}
+});
+
+test('failed load releases its worker and later disposal is idempotent',async()=>{
+  const f=fixture();try{
+    const loading=f.controller.load('broken'),failure=new Error('invalid PDF');f.tasks[0].reject(failure);await loading;
+    assert.deepEqual(f.errors,[failure]);assert.equal(f.controller.loadingTask,null);assert.equal(f.controller.position(),null);assert.equal(f.tasks[0].destroys,1);
+    await f.controller.dispose();assert.equal(f.tasks[0].destroys,1);
+  }finally{await f.cleanup();}
+});
+
+test('navigation requested while loading replaces saved restore target without early progress',async()=>{
+  const f=fixture();try{
+    const loading=f.controller.load('paper',{page:4,fraction:.4});await f.controller.jumpTo(2,.71);assert.equal(f.controller.position(),null);
+    f.tasks[0].resolve(f.doc());await ticks();await f.frame();await loading;
+    assert.equal(f.controller.position().page,2);assert.ok(Math.abs(f.controller.position().fraction-.71)<1e-9);
+  }finally{await f.cleanup();}
+});
+
+test('search sends one official find command and snapshots the same match arrays',async()=>{
+  const f=fixture();try{
+    const events=[];f.controller.on('find',e=>events.push(e));f.controller.search('café');f.controller.findAgain(true);
+    assert.equal(events.length,2);assert.equal(events[0].query,'café');assert.equal(events[0].highlightAll,true);assert.equal(events[1].type,'again');assert.equal(events[1].findPrevious,true);
+    const matches=[[12],[3,8]],lengths=[[4],[4,4]];Object.assign(f.controller.findController,{pageMatches:matches,pageMatchesLength:lengths});
+    assert.equal(f.controller.searchSnapshot().pageMatches,matches);assert.equal(f.controller.searchSnapshot().pageMatchesLength,lengths);
+    assert.equal(f.controller.viewer.annotationEditorMode,-1);assert.equal(f.controller.viewer.annotationMode,2);
+  }finally{await f.cleanup();}
+});
+
+
+test('explicit navigation fits mixed page widths and toolbar zoom uses normalized anchor page',async()=>{
+  const f=fixture();try{
+    const loading=f.controller.load('mixed',{page:3,fraction:.37});
+    f.tasks[0].resolve(f.doc({widths:[600,600,900,600,600]}));await ticks();await f.frame();await loading;
+    assert.equal(f.controller.viewer.currentScale,2/3);
+    for(const [page,fraction,zoom,expected] of [[1,.2,100,1],[3,.37,100,2/3],[1,.11,150,1.5],[3,.4,150,1]]){
+      await f.controller.jumpTo(page,fraction);f.controller.setZoom(zoom);
+      assert.equal(f.controller.viewer.currentScale,expected);
+      assert.equal(f.controller.position().page,page);assert.ok(Math.abs(f.controller.position().fraction-fraction)<1e-9);
+    }
+    // The viewer may choose a more-visible neighbor while the persisted top
+    // anchor remains on this page. Zoom follows that normalized anchor.
+    f.controller.viewer.currentPageNumber=1;f.controller.setZoom(100);
+    assert.equal(f.controller.viewer.currentScale,2/3);assert.equal(f.controller.position().page,3);
+    assert.ok(Math.abs(f.controller.position().fraction-.4)<1e-9);
+  }finally{await f.cleanup();}
+});

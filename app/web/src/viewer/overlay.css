@@ -1,0 +1,19 @@
+/* Business layers share the page coordinate box; native PDF layers keep ownership. */
+.pdfViewer .page > .pd-overlay-mount,.pd-overlay-content{position:absolute;inset:0;pointer-events:none;overflow:visible}
+/* Business labels must never enter the native cross-page PDF selection/copy. */
+.pdfViewer .pd-overlay-mount,.pdfViewer .pd-overlay-mount *{-webkit-user-select:none;user-select:none}
+.pd-figure-layer,.pd-highlight-layer{position:absolute;inset:0;pointer-events:none;z-index:2}
+.pd-note-highlight{position:absolute;opacity:.32;mix-blend-mode:multiply}
+.pd-note-highlight.screenshot-outline{opacity:1;border:2px solid #4f7fd3}
+.pd-overlay-content .pdf-figure-hit{pointer-events:auto}
+.pd-overlay-content .annotation-hit{pointer-events:auto;z-index:6}
+.pd-drawing-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5;overflow:hidden}
+.pd-drawing-layer foreignObject{overflow:hidden}
+.pd-draw-surface{position:absolute;inset:0;z-index:7;pointer-events:auto;cursor:crosshair;touch-action:none;user-select:none}
+.pd-overlay-content .drag-rect{position:absolute;z-index:8;pointer-events:none;border:1px solid #2563eb;background:#3b82f629}
+.pd-overlay-editing .pdf-figure-hit,.pd-overlay-panning .pdf-figure-hit,.pd-overlay-panning .annotation-hit{pointer-events:none}
+/* Native text spans receive selection; gaps remain available to figure hotspots. */
+.pdfViewer .page > .textLayer{z-index:3;pointer-events:none}
+.pdfViewer .page > .textLayer span{pointer-events:auto}
+.pdfViewer .page > .annotationLayer{z-index:4}
+.pdfViewer .page:has(.pd-overlay-editing) > .textLayer,.pdfViewer .page:has(.pd-overlay-editing) > .textLayer span{pointer-events:none;user-select:none}

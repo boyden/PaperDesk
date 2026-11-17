@@ -1,0 +1,17 @@
+import React,{useEffect,useState} from 'react';
+import {ChevronUp,ChevronDown,Minus,Plus,ArrowLeft,ArrowRight,Hand,MousePointer2,Search,Maximize} from 'lucide-react';
+import './reader-navigation-controls.css';
+
+export function ReadingControls({page,pages,zoom,onPage,onZoom,onPan,onFit,onSearch,panMode,onPanMode,onActualSize,minZoom=40,maxZoom=400}){
+  const [pageText,setPageText]=useState(String(page)),[zoomText,setZoomText]=useState(String(zoom));
+  useEffect(()=>setPageText(String(page)),[page]);useEffect(()=>setZoomText(String(zoom)),[zoom]);
+  function commitPage(){const n=Number(pageText);if(pageText.trim()&&Number.isFinite(n)){const next=Math.max(1,Math.min(pages,Math.round(n)));setPageText(String(next));if(next!==page)onPage(next);}else setPageText(String(page));}
+  function commitZoom(){const n=Number(zoomText.replace('%',''));if(zoomText.trim()&&Number.isFinite(n)){const next=Math.max(minZoom,Math.min(maxZoom,Math.round(n)));setZoomText(String(next));if(next!==zoom)onZoom(next);}else setZoomText(String(zoom));}
+  return <div className="reading-controls" role="toolbar" aria-label="PDF 阅读控制">
+    <div className="reading-control-group reading-page-controls"><button aria-label="上一页" title="上一页 · Page Up" disabled={page<=1} onClick={()=>onPage(page-1)}><ChevronUp size={17}/></button><label><input aria-label="跳转 PDF 页码" inputMode="numeric" value={pageText} onChange={e=>setPageText(e.target.value)} onBlur={commitPage} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}if(e.key==='Escape'){e.preventDefault();setPageText(String(page));}}}/><span>/ {pages}</span></label><button aria-label="下一页" title="下一页 · Page Down" disabled={page>=pages} onClick={()=>onPage(page+1)}><ChevronDown size={17}/></button></div>
+    <span className="reading-control-divider"/>
+    <div className="reading-control-group"><button aria-label="缩小 PDF 页面" title="缩小页面" disabled={zoom<=minZoom} onClick={()=>onZoom(Math.max(minZoom,zoom-10))}><Minus size={17}/></button><label className="reading-zoom-value"><input aria-label="PDF 缩放百分比" inputMode="numeric" value={zoomText} onChange={e=>setZoomText(e.target.value)} onBlur={commitZoom} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}if(e.key==='Escape'){e.preventDefault();setZoomText(String(zoom));}}}/><span>%</span></label><button aria-label="放大 PDF 页面" title="放大页面" disabled={zoom>=maxZoom} onClick={()=>onZoom(Math.min(maxZoom,zoom+10))}><Plus size={17}/></button><button className="reading-fit-button" aria-label="PDF 适合宽度" title="适合宽度" onClick={onFit}><Maximize size={15}/><span>适宽</span></button>{onActualSize&&<button title="实际尺寸" aria-label="PDF 实际尺寸" onClick={onActualSize}>1:1</button>}</div>
+    <span className="reading-control-divider"/>
+    <div className="reading-control-group"><button aria-label="向左平移 PDF" title="向左平移" onClick={()=>onPan(-240)}><ArrowLeft size={17}/></button><button aria-label="向右平移 PDF" title="向右平移" onClick={()=>onPan(240)}><ArrowRight size={17}/></button><button className={panMode?'is-active':''} aria-label={panMode?'切换为文字选择':'切换为手型拖动'} aria-pressed={!!panMode} title={panMode?'手型拖动已开启，点击切换选文':'手型拖动页面'} onClick={()=>onPanMode(!panMode)}>{panMode?<Hand size={17}/>:<MousePointer2 size={17}/>}</button><button aria-label="搜索 PDF 正文" title="全文搜索" onClick={onSearch}><Search size={17}/></button></div>
+  </div>;
+}

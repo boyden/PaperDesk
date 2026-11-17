@@ -1,0 +1,1 @@
+app/停止PaperDesk.command
