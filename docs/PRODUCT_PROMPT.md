@@ -91,6 +91,6 @@
 
 基础阅读操作按用户要求参考 [Adobe Acrobat X Standard 官方历史手册](https://helpx.adobe.com/archive/acrobat/X/standard/acrobat_X_standard_help.pdf)。选择/复制、导航、缩放、查找和标注在设计前核对对应章节、工具模式及平台差异，记录采用内容与 PaperDesk 扩展；用户明确要求优先。不能仅凭引用旧手册宣称符合当前 Acrobat，适用边界见 `SELECTION_TRANSLATION_DESIGN.md` 第 10 节。
 
-划词、查词与选区翻译必须按 [SELECTION_TRANSLATION_DESIGN.md](SELECTION_TRANSLATION_DESIGN.md) 实现和验收。本文中的功能名不能替代该设计：双击选中完整单词，单击不自动选词或弹出浮层；默认微软接口和简体中文；短选区手动打开、长选区默认打开翻译卡片；远程内容在卡片内完整预览后 Send；查词和译文统一跟随、离屏隐藏、关闭与保存规则。该文档是目标设计，完成状态需查实现对照，不能以设计存在代替交付。
+划词、查词与选区翻译必须按 [SELECTION_TRANSLATION_DESIGN.md](SELECTION_TRANSLATION_DESIGN.md) 实现和验收。本文中的功能名不能替代该设计：双击选中完整单词，单击不自动选词或弹出浮层；默认微软接口和简体中文；短选区手动打开、长选区默认打开翻译卡片；点击查词直接查询，无第二次 Send；远程翻译内容在卡片内完整预览后 Send；查词和译文统一跟随、离屏隐藏、关闭与保存规则。该文档是目标设计，完成状态需查实现对照，不能以设计存在代替交付。
 
 继续开发前先读取同目录 `READPAPER_BEHAVIOR_SPEC.md` 与 `READPAPER_IMPLEMENTATION.md`。前者按官方文档把 36 项功能展开成动作、响应、保存和验收；后者记录真实完成范围及替代方式。不得把纯高亮混入整理笔记、丢弃跨页来源、用摘要代替全文译文，或把图表/引文启发式识别宣称为百分百准确。以本机网站为优先，桌面及原站云服务保留后续。
