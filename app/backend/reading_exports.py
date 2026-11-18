@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from fastapi.responses import Response
 from markdown_it import MarkdownIt
 from latex2mathml.converter import convert as mathml
+from backend import translation_history
 
 C = {}
 
@@ -88,14 +89,24 @@ a{color:#365d9b}math{max-width:100%;overflow:auto}.image-placeholder{color:#6874
 def bilingual_pdf(pid, batch):
     p = C['paper'](pid)
     with C['connect']() as c:
-        rows = [dict(r) for r in c.execute('SELECT * FROM translations WHERE paper_id=? AND batch=? ORDER BY created,id', (pid, batch))]
-        counts = {r['page']: dict(r) for r in c.execute("SELECT page,COUNT(*) total,SUM(status='completed') completed FROM translation_job_units WHERE job_id=? AND paper_id=? GROUP BY page", (batch,pid))}
-    if not rows:
-        raise HTTPException(400, '请先完成至少一段逐页翻译，再导出对照 PDF')
-    if any(r['page'] == 0 for r in rows):
-        raise HTTPException(400, '这批旧译文没有逐页关联，请使用本机逐页翻译后导出')
-    # Unit coverage can be incomplete: always label exports as saved content, never as a completed translation.
-    source_pages = sorted({r['page'] for r in rows})
+        rows, meta = translation_history.task(c, p['id'], batch, p['pages'])
+        units = [dict(r) for r in c.execute('SELECT page,status FROM translation_job_units WHERE job_id=? AND paper_id=?', (batch,p['id']))]
+    mode, source_pages = meta['mode'], meta['source_pages']
+    status = '部分结果' if meta['partial'] else '完整性未确认' if not meta['completeness_known'] else '任务已完成'
+    label = {'dictionary': '仅此词，非整页译文', 'translate_selection': '仅此选区，非整页译文',
+             'translate_page': '本页翻译', 'translate_full': '全文任务原始请求范围', 'unknown': '任务类型未确认，仅导出已保存内容'}[mode]
+    identity = '%s | %s | %s | %s | %s | %s' % (mode, batch, meta['provider_label'], meta['model'], meta['target'], status)
+    short = re.sub(r'[^A-Za-z0-9_-]', '', str(p.get('short_id') or p['id']))[:16]
+    batch_name = re.sub(r'[^A-Za-z0-9_-]', '', batch)[:12]
+    stem = 'paperdesk-%s-%s-%s%s' % (short, mode, batch_name, '-partial' if meta['partial'] else '')
+    if not source_pages:
+        content = '%s\n%s\n%s\n未关联页码\n\n' % (p['title'], identity, label)
+        content += '\n\n'.join('结果 %s\n原文\n%s\n\n结果\n%s' % (r['id'], r['original'], r['translated']) for r in rows)
+        return Response(content.encode('utf-8'), media_type='text/plain; charset=utf-8',
+                        headers={'Content-Disposition': 'attachment; filename="' + stem + '.txt"'})
+    snippets = mode in {'dictionary', 'translate_selection'}
+    # Selection and dictionary tasks never embed an entire source PDF page.
+    groups = [(None, rows)] if snippets else [(n, [r for r in rows if r['page'] == n]) for n in source_pages]
     width, height = 1190, 842
     box = fitz.Rect(0, 0, width, height)
     text_box = fitz.Rect(621, 66, 1158, 789)
@@ -103,37 +114,62 @@ def bilingual_pdf(pid, batch):
     output = fitz.open()
     toc = []
     with C['pdf'](pid) as original:
-        for number in range(1, len(original)+1):
-            matching = [r for r in rows if r['page'] == number]
+        for group_index, (number, matching) in enumerate(groups):
             translated = '\n\n'.join(r['translated'] for r in matching)
-            content = markdown_html(translated, for_pdf=True) if matching else '<p>本页尚无此批次译文。</p>'
-            progress = counts.get(number)
-            notice = ('本页已完成 %d / %d 段。' % (progress['completed'],progress['total'])) if progress else '已保存的译文；可能仅包含本页部分选区。'
-            content = '<body><p class="notice">' + notice + '请对照原文核查，公式保留 TeX 文本。</p>' + content + '</body>'
+            if snippets:
+                body = '\n\n'.join('**原文**\n\n%s\n\n**%s**\n\n%s' % (r['original'], '释义' if mode == 'dictionary' else '译文', r['translated']) for r in matching)
+                content = markdown_html(body, for_pdf=True)
+            elif matching:
+                content = markdown_html(translated, for_pdf=True)
+                page_units = [u for u in units if u['page'] == number]
+                if meta['partial'] and (not page_units or any(u['status'] != 'completed' for u in page_units)):
+                    content += '<p>本页可能仍有未完成片段；以上仅为已保存结果，缺失部分未标记为成功。</p>'
+            else:
+                aggregated = [r for r in rows if not r['page'] or r['page'] not in source_pages]
+                page_units = [u for u in units if u['page'] == number]
+                if aggregated:
+                    notice = '本批结果为跨页合并文本，逐页对应未确认。'
+                    content = '<p>' + notice + '</p>' + (markdown_html('\n\n'.join(r['translated'] for r in aggregated), for_pdf=True) if group_index == 0 else '<p>合并结果见本导出第一个来源页的译文栏。</p>')
+                elif number in meta['skipped_pages']:
+                    content = '<p>本页无可提取文字，未产生译文；未标记为翻译成功。</p>'
+                elif page_units and all(u['status'] == 'completed' for u in page_units):
+                    content = '<p>本页结果缺失，不能视为完整译文。</p>'
+                else:
+                    content = '<p>本页尚无此批次译文；待处理、失败或跳过，未标记为成功。</p>'
+            notice = '%s · %s · 来源页 %s。%s' % (label, status, ','.join(map(str, source_pages)), identity)
+            if number is not None:
+                page_units = [u for u in units if u['page'] == number]
+                if page_units:
+                    notice += ' 本页已完成 %d / %d 段。' % (sum(u['status'] == 'completed' for u in page_units), len(page_units))
+            content = '<body><p class="notice">' + html.escape(notice) + ' 请对照原文核查，公式保留 TeX 文本。</p>' + content + '</body>'
             css = 'body{font-family:serif;font-size:11pt;line-height:1.55;color:#263248}p{margin:0 0 12pt}h1,h2,h3{font-size:15pt}table{border-collapse:collapse;width:100%;font-size:9pt}td,th{border:0.5pt solid #aab4c3;padding:4pt}pre{white-space:pre-wrap;font-size:9pt}code{font-family:monospace;font-size:9pt}.notice{font-size:9pt;color:#68758b;margin-bottom:18pt}'
             story = fitz.Story(content, user_css=css)
+            target_box = fitz.Rect(48, 66, 1142, 789) if snippets else text_box
             def rectfn(n, filled):
                 if n > 300:
                     raise HTTPException(422, '译文版式过长或存在无法换行的内容，请拆分后导出')
-                return box, text_box, None
+                return box, target_box, None
             with story.write_with_links(rectfn) as laid_out:
-                toc.append([1, '原文第 %d 页' % number, len(output)+1])
+                toc.append([1, label if snippets else '原文第 %d 页' % number, len(output)+1])
                 for part in range(len(laid_out)):
                     output.insert_pdf(laid_out, from_page=part, to_page=part)
                     page = output[-1]
-                    page.show_pdf_page(source_box, original, number-1)
-                    page.draw_line((596, 58), (596, 797), color=(.82,.85,.9), width=.7)
+                    if not snippets:
+                        if original[number-1].get_contents():
+                            page.show_pdf_page(source_box, original, number-1)
+                        page.draw_line((596, 58), (596, 797), color=(.82,.85,.9), width=.7)
                     suffix = ' / 续页 %d' % (part+1) if part else ''
-                    page.insert_text((30, 37), '原文 · 第 %d 页%s' % (number, suffix), fontname='china-s', fontsize=13, color=(.2,.27,.38))
-                    page.insert_text((621, 37), '中文译文 · 自动续页排版', fontname='china-s', fontsize=13, color=(.2,.27,.38))
+                    page.insert_text((30, 37), (label + ' · ' + status if snippets else '原文 · 第 %d 页' % number) + suffix, fontname='china-s', fontsize=13, color=(.2,.27,.38))
+                    if not snippets:
+                        page.insert_text((621, 37), '已保存结果 · ' + status, fontname='china-s', fontsize=13, color=(.2,.27,.38))
                     footer_font = 'PaperDeskFooter' + str(len(output))
                     page.insert_font(fontname=footer_font, fontbuffer=fitz.Font('helv').buffer)
-                    page.insert_text((30, 819), 'PaperDesk | Saved translation | Source %d/%d | Output %d' % (number,len(original),len(output)), fontname=footer_font, fontsize=9, color=(.4,.45,.52))
+                    page.insert_text((30, 819), 'PaperDesk | %s | %s | Source %s | Output %d' % (mode,batch_name,','.join(map(str, source_pages)),len(output)), fontname=footer_font, fontsize=9, color=(.4,.45,.52))
         output.set_toc(toc)
-        output.set_metadata({'title':p['title']+' - 原文与已保存译文对照','author':'PaperDesk','subject':'原页 + 译文重排；公式保留 TeX；非完整性或翻译质量保证。已保存页：'+','.join(map(str,source_pages))})
+        output.set_metadata({'title':p['title']+' - '+label,'author':'PaperDesk','subject':identity+'; '+status+'; 来源页：'+','.join(map(str,source_pages))})
         raw = output.tobytes(garbage=4, deflate=True)
     output.close()
-    return Response(raw, media_type='application/pdf', headers={'Content-Disposition':'attachment; filename="paperdesk-bilingual.pdf"'})
+    return Response(raw, media_type='application/pdf', headers={'Content-Disposition':'attachment; filename="'+stem+'.pdf"'})
 
 
 def install(app, context):

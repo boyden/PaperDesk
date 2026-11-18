@@ -17,3 +17,5 @@ test('repeated selection notifications keep the same identity without dropping p
   assert.notEqual(mergeSelection(next,segments),next);
   assert.equal(mergeSelection(next,[]),null);
 });
+
+test('length threshold counts Unicode code points',()=>{assert.equal(isLongSelection('🧪'.repeat(200)),false);assert.equal(isLongSelection('🧪'.repeat(201)),true);});

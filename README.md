@@ -8,6 +8,7 @@
 - 命令行：`cd app` 后执行 `python3 run.py start`、`python3 run.py status` 或 `python3 run.py stop`。
 - 新环境安装：进入 `app/` 执行 `./setup.command`（需要 Python、Node.js 和 npm）；依赖与前端资源在本机生成。
 - 自动冒烟：在 `app/` 执行 `python3 scripts/run_qa.py smoke`。不会使用正式论文库或发送真实远程请求。
+- 文档关系图：双击 `查看文档网络.command`，或运行 `python3 tools/docgraph/server.py start --open`；在本机查看角色关联、孤立文档和实时新增。使用与停止方法见[文档协作网络](tools/docgraph/README.md)。
 
 ## 目录
 
@@ -25,17 +26,21 @@
 
 ## 文档入口
 
+- [角色通信入口](docs/COMMUNICATION.md)：产品、开发与测试的职责、交接队列、回执及验收闭环。
+
 - [功能状态总表](docs/FEATURE_STATUS.md)：唯一的功能完成状态与边界来源。
 - [产品需求](docs/PRODUCT_PROMPT.md)：目标和验收要求。
-- [使用说明](docs/USAGE.md)：当前操作路径。
+- [用户手册](docs/USAGE.md)：按功能分子页的操作说明；从第一次导入、阅读、翻译，到笔记、图表和备份。
+- [整体架构](docs/architecture/README.md)：系统运行图、模块职责、数据流与优化路线。
 - [测试计划](docs/TEST_PLAN.md)：测试执行；历史证据留在本地归档。
 - [产品经理工作档案](docs/product/README.md)：按PM工作编号、日期及PD需求编号查设计过程、交付、检查和待办。
+- [开发工程师工作档案](docs/engineering/README.md)：按 ENG 工作编号、日期和功能查本人实施、验证、备份与待办。
 
 现行操作设计直接查唯一产品需求正文，当前完成范围直接查功能状态总表；不保留失效专项跳转入口。整理前正文保存在本地 Git 提交 `0407923`；后续直接修改原 PD 条目，不追加互相覆盖的版本。`extensions/` 中的 ReadPaper 官方插件只供本机参考，未修改，不跟踪或分发。
 
 ## Git 使用
 
-仓库根目录就是本目录，初始分支 `main`；仅做本地版本管理，未设置远程。修改后在根目录执行 `git status`、`git diff`，检查后按功能提交。代码和文档一起更新，避免为每次修改另存源码副本或压缩包。
+仓库根目录就是本目录，初始分支 `main`；仅做本地版本管理，未设置远程。Git 日常集成由开发工程师主责，架构师负责协议和结构审查；产品与测试交付各自内容和证据，同一共享工作区的暂存/提交串行执行。规则见 [角色通信入口](docs/COMMUNICATION.md#git-maintenance)。修改后在根目录执行 `git status`、`git diff`，按明确文件或 hunk 核对后提交本次范围。代码和文档一起更新，避免为每次修改另存源码副本或压缩包。
 
 只跟踪可维护的源文件和必要测试样例；依赖、生成的 PDF.js 资源、原始论文、数据库、密钥、历史报告、截图、下载包和备份均不跟踪。不要使用 `git add -f` 强行加入这些内容。忽略规则集中在根目录 `.gitignore`。
 

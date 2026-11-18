@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>PaperDesk · 文档协作网络</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="header">
+    <a class="brand" href="/" aria-label="PaperDesk 文档网络首页"><span class="brand-mark">P<span>·</span></span><span>PaperDesk<small>文档协作网络</small></span></a>
+    <div class="header-caption">把文档放回它们的关系中</div>
+    <div class="header-actions"><span class="live-badge" id="live-label"><i></i>实时监测</span><button id="pause" class="quiet">暂停</button><button id="refresh" class="quiet">刷新</button><button id="export" class="primary">导出快照 <span>↗</span></button></div>
+  </header>
+  <section class="overview" aria-label="文档网络概况">
+    <div><span class="stat-label">当前文档</span><strong id="stat-documents">—</strong><small><span id="stat-untracked">—</span> 份未纳入 Git</small></div>
+    <div><span class="stat-label">直接跨角色引用</span><strong id="stat-cross">—</strong><small>架构 · 产品 · 开发 · 测试</small></div>
+    <button class="stat-action" data-view="isolated"><span class="stat-label">完全孤立</span><strong id="stat-isolated">—</strong><small>没有传入或传出的文档引用 <span>↗</span></small></button>
+    <button class="stat-action" data-view="new"><span class="stat-label">本次监测新增</span><strong id="stat-new">—</strong><small id="stat-created">等待首次扫描</small></button>
+  </section>
+  <main class="workspace">
+    <aside class="sidebar">
+      <div class="section-heading"><h2>文档范围</h2><button id="all-roles" class="text-button">全部</button></div>
+      <div id="role-filters" class="role-filters"></div>
+      <hr>
+      <label class="control-label" for="view">关注什么</label>
+      <select id="view"><option value="all">全部文档</option><option value="cross">直接跨角色关联</option><option value="isolated">完全孤立</option><option value="unreferenced">没有被其他文档引用</option><option value="indexOnly">仅被索引引用</option><option value="broken">含断开的本地引用</option><option value="new">本次监测新增</option></select>
+      <label class="check-label"><input id="mentions" type="checkbox"><span>也显示路径提及<small>虚线，仅统计明确的本地路径</small></span></label>
+      <hr>
+      <div class="search-box"><span>⌕</span><input id="search" type="search" placeholder="搜索名称、编号或路径" aria-label="搜索文档"></div>
+      <div class="section-heading list-heading"><h2>可见文档</h2><span id="list-count">0</span></div>
+      <div id="document-list" class="document-list" aria-label="文档列表"></div>
+      <div class="sidebar-footer"><span id="project-name">PaperDesk</span><span id="head">—</span></div>
+    </aside>
+    <section class="graph-section" aria-label="交互文档引用网络">
+      <div class="graph-top"><div><h1 id="graph-title">文档之间，如何协作</h1><p id="graph-summary">正在读取本地文档与引用…</p></div><button class="quiet" id="help">如何阅读</button></div>
+      <div class="graph-canvas-wrap" id="graph-wrap">
+        <canvas id="network" aria-label="按角色聚类的文档引用网络；可用左侧文档列表选择节点" role="img"></canvas>
+        <div class="graph-empty" id="graph-empty" hidden><strong>这个范围里没有文档</strong><p>试试其他角色、关系或搜索词。</p><button id="clear-filters" class="quiet">清除筛选</button></div>
+        <div class="graph-loading" id="graph-loading">正在扫描文档…</div>
+        <div class="graph-tools"><button id="zoom-in" aria-label="放大网络">＋</button><button id="zoom-out" aria-label="缩小网络">−</button><button id="reset" aria-label="重置视图">⌖</button></div>
+        <div class="graph-hint">拖动节点或画布 · 滚轮缩放 · 点击查看引用</div>
+        <div id="node-tooltip" class="node-tooltip" hidden></div>
+      </div>
+      <div class="graph-bottom"><div class="line-key"><span class="solid-line"></span>显式引用<span class="dashed-line"></span>路径提及<span class="outline-dot"></span>未纳入 Git</div><span id="scan-time">等待扫描</span></div>
+      <div id="error-banner" class="error-banner" hidden></div>
+    </section>
+    <aside class="inspector">
+      <div class="inspector-tabs" role="tablist" aria-label="右侧面板"><button role="tab" aria-selected="true" data-panel="detail" id="tab-detail">文档详情</button><button role="tab" aria-selected="false" data-panel="activity" id="tab-activity">增长记录 <span id="event-count">0</span></button></div>
+      <section id="detail-panel" role="tabpanel" aria-labelledby="tab-detail">
+        <div class="detail-placeholder" id="detail-placeholder"><span>◎</span><h2>选择一份文档</h2><p>查看它的角色、来源引用及跨角色关联。</p></div>
+        <div id="detail" hidden>
+          <div class="detail-role" id="detail-role"></div><h2 id="detail-title"></h2><code class="detail-path" id="detail-path"></code>
+          <div class="detail-badges" id="detail-badges"></div>
+          <div class="detail-stats"><div><strong id="detail-in">0</strong><span>被引用</span></div><div><strong id="detail-out">0</strong><span>引用其他文档</span></div><div><strong id="detail-cross">0</strong><span>关联其他角色</span></div></div>
+          <div class="detail-dates" id="detail-dates"></div>
+          <button id="read-document" class="read-document">阅读文档 <span>↗</span></button>
+          <div class="relation-section"><h3>谁引用了它 <span id="incoming-count">0</span></h3><div id="incoming-list"></div></div>
+          <div class="relation-section"><h3>它引用了谁 <span id="outgoing-count">0</span></h3><div id="outgoing-list"></div></div>
+          <div id="broken-section" class="relation-section" hidden><h3>需要检查的本地引用</h3><div id="broken-list"></div></div>
+        </div>
+      </section>
+      <section id="activity-panel" role="tabpanel" aria-labelledby="tab-activity" hidden>
+        <div class="activity-heading"><h2>文档仍在生长</h2><p>页面打开后，新增、修改和移除都会自动出现。</p></div>
+        <div class="growth-summary"><div><strong id="growth-new">0</strong><span>本次新增</span></div><div><strong id="growth-today">—</strong><span>今日创建¹</span></div></div>
+        <div class="role-growth" id="role-growth"></div>
+        <h3 class="activity-label">本次监测动态</h3><div id="activity-list"></div>
+        <p class="measurement-note">¹ 创建时间来自文件系统，复制或移动可能改变它。未纳入 Git 不等于刚生成；真实新增以本次监测为准。</p>
+      </section>
+    </aside>
+  </main>
+  <dialog id="help-dialog"><div class="dialog-heading"><h2>如何阅读这张网络</h2><button id="close-help" aria-label="关闭说明">×</button></div><dl><dt>节点与颜色</dt><dd>每个节点是一份当前维护的 Markdown 文档。角色按目录职责与文档明确声明的维护角色归类，不能证明实际作者身份。</dd><dt>线与方向</dt><dd>实线是文档中的显式本地链接，方向从引用者指向被引用者。勾选路径提及后增加虚线；它不等于已经完成角色间通信。</dd><dt>孤立、未被引用与仅被索引引用</dt><dd>完全孤立表示在全部当前文档中没有传入、传出引用。未被引用仍可能引用其他文档；仅被索引引用也不一定无用。筛选后隐藏的连线不会把文档误判成孤立。</dd><dt>持续新增</dt><dd>每 4 秒重新扫描，本次新增从服务开始监测后计数。Git 状态、文件创建时间和本次新增分开显示。暂停只暂停当前页面刷新。</dd><dt>扫描范围</dt><dd>根目录 Markdown、docs、应用说明/QA说明和本工具说明。排除归档、论文数据、依赖、构建、许可证及其他外部资料；没有读取论文库或上传文档。</dd></dl><button id="help-done" class="primary">明白了</button></dialog>
+  <dialog id="document-dialog"><div class="dialog-heading"><div><small id="document-dialog-path"></small><h2 id="document-dialog-title">文档内容</h2></div><button id="close-document" aria-label="关闭文档">×</button></div><pre id="document-content"></pre></dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

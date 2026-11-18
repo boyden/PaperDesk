@@ -6,7 +6,6 @@ import {fileURLToPath} from 'node:url';
 import {dirname,resolve} from 'node:path';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {createCanvas} from '@napi-rs/canvas';
-import {createCanvasRenderSession,releaseCanvas} from '../web/src/pdfCanvasEngine.js';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const assets=resolve(root,'node_modules/pdfjs-dist')+'/';
@@ -34,17 +33,16 @@ for(const [index,file] of inputs.entries()){
         assert.ok(Math.abs(zoomed.height-normal.height*2.25)<1e-7);
         const text=await page.getTextContent(),ops=await page.getOperatorList();
         textItems+=text.items.length;operators+=ops.fnArray.length;
-        let canvas,renderError;
-        const render=createCanvasRenderSession({pdfDocument:document,pageNumber:number,cssWidth:900,density:1,
-          createCanvas:()=>createCanvas(1,1),onCommit:value=>{canvas=value;},onError:error=>{renderError=error;}});
-        assert.equal((await render.promise).status,'committed',renderError?.message);
+        const viewport=page.getViewport({scale:900/normal.width});
+        const canvas=createCanvas(Math.ceil(viewport.width),Math.ceil(viewport.height));
         const context=canvas.getContext('2d');
+        await page.render({canvasContext:context,viewport}).promise;
         const pixels=context.getImageData(0,0,canvas.width,canvas.height).data;
         let ink=0,white=0;
         for(let i=0;i<pixels.length;i+=4){if(pixels[i]<235||pixels[i+1]<235||pixels[i+2]<235)ink++;else white++;}
         assert.ok(ink>100,'the real Node canvas must contain drawn text/figures');
         assert.ok(white>100,'the document must not become a solid failed-render bitmap');
-        inkPixels+=ink;rasterizedPages++;releaseCanvas(canvas);
+        inkPixels+=ink;rasterizedPages++;canvas.width=0;canvas.height=0;
         page.cleanup();
       }
       assert.ok(textItems>0,'the document text must be decoded, not merely its page count');

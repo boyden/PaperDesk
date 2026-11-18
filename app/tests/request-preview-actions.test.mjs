@@ -19,7 +19,7 @@ test('a remote translation cannot submit without a visible complete review and a
 });
 
 test('a local preview runs without the remote confirmation and forwards cancellation',async()=>{
-  const controller=new AbortController(),local=preview(false);local.engine='model';let actual;
+  const controller=new AbortController(),local=preview(false);local.engine='ai';let actual;
   await runReviewedRequest(local,async(...args)=>{actual=args;return {};},{signal:controller.signal});
   assert.equal(actual[0],'/ai/run');assert.equal(actual[1].approval,'');assert.equal(actual[2],controller.signal);
 });
@@ -58,4 +58,13 @@ test('dictionary action cannot be reused for translations, hidden content or lon
 
 test('dictionary retains generic IPA, every sense and separate word forms',()=>{
  assert.deepEqual(dictionarySections('音标 /test/\n\nn. 测试\n\nv. 检验\n\n词形变化：\n复数：tests\n过去式：tested'),{pronunciation:['音标 /test/'],meanings:['n. 测试','v. 检验'],wordForms:['复数：tests','过去式：tested']});
+});
+
+test('an absent or unknown preview engine cannot fall through to the model executor',async()=>{
+  let calls=0;
+  for(const engine of [undefined,'model','obsolete']){
+    const invalid={...preview(false),engine};
+    await assert.rejects(runReviewedRequest(invalid,async()=>{calls++;}),/完整内容/);
+  }
+  assert.equal(calls,0);
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {paperPath,readPaperRoute,resolvePaperRoute,canonicalPaperPath,isPlainLinkClick} from '../web/src/paperRoutes.js';
+import {paperPath,readPaperRoute,resolvePaperRoute,canonicalPaperPath} from '../web/src/paperRoutes.js';
 
 const first = '0123456789abcdef0123456789abcdef';
 const second = 'fedcba9876543210fedcba9876543210';
@@ -28,13 +28,6 @@ test('invalid IDs and unrelated paths cannot open another document',()=>{
   }
   assert.deepEqual(route('/papers/%2e%2e'),{kind:'library'}); // Browser URL normalization.
   for(const id of ['../settings','https://example.com','',first+'/pdf']) assert.throws(()=>paperPath(id));
-});
-
-test('normal links use app navigation; modifier and middle clicks keep native new-tab behavior',()=>{
-  const plain={button:0,defaultPrevented:false};
-  assert.equal(isPlainLinkClick(plain),true);
-  for(const key of ['metaKey','ctrlKey','shiftKey','altKey','defaultPrevented']) assert.equal(isPlainLinkClick({...plain,[key]:true}),false);
-  assert.equal(isPlainLinkClick({...plain,button:1}),false);
 });
 
 test('six lowercase letters are used for links and both old and short links resolve the same paper',()=>{

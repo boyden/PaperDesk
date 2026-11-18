@@ -131,7 +131,9 @@ export class SelectionAdapter {
     this.gesture = null;
     this.listen(this.container, 'pointerdown', event => this.start(event));
     this.listen(this.document, 'pointermove', event => {
-      if (this.gesture && Math.hypot(event.clientX-this.gesture.x, event.clientY-this.gesture.y) > 4) this.gesture.moved = true;
+      if (this.gesture && !this.gesture.moved && Math.hypot(event.clientX-this.gesture.x, event.clientY-this.gesture.y) > 4) {
+        this.gesture.moved = true; this.options.onSelectionStart?.();
+      }
     });
     this.listen(this.document, 'mouseup', event => this.finish(event));
     this.listen(this.document, 'pointerup', event => { if (event.pointerType !== 'mouse') this.finish(event); });
@@ -143,7 +145,10 @@ export class SelectionAdapter {
     });
     this.listen(this.container, 'dblclick', event => {
       if (this.options.disabled || event.target.closest('button,a,input,textarea,.annotationLayer,.paperdesk-overlay')) return;
-      if (!event.target.closest('.textLayer span')) {
+      if (event.target.closest('.textLayer span')) {
+        const layer = textLayerFor(event.target);
+        if (layer && this.selectWord(event, layer)) this.capture(event);
+      } else {
         const page = pageFor(event.target);
         if (page) this.options.onBlank?.({page:Number(page.dataset.pageNumber)});
       }
@@ -156,12 +161,7 @@ export class SelectionAdapter {
     if (event.button !== 0 || this.options.disabled) return;
     const layer = textLayerFor(event.target);
     if (event.target.closest('button,a,input,textarea,select,svg,.annotationLayer')) return;
-    if (!pageFor(event.target) || (layer && !this.container.contains(layer))) return;
-    // A click inside an existing browser range otherwise enters text-drag mode
-    // and collapses after mouseup, erasing the newly chosen word. Accumulated
-    // excerpts live in React state; only the old native range is reset here.
-    const selection = this.document.getSelection();
-    if (!event.shiftKey && selection?.rangeCount && this.container.contains(selection.anchorNode)) selection.removeAllRanges();
+    if (!this.container.contains(event.target) || (layer && !this.container.contains(layer))) return;
     this.gesture = {x:event.clientX, y:event.clientY, layer, moved:false};
     this.container.classList.add('selecting-text');
   }
@@ -175,23 +175,16 @@ export class SelectionAdapter {
     const gesture = this.gesture;
     this.cancel();
     if (!gesture || this.options.disabled || event.button !== 0) return;
-    if (!gesture.moved && !event.target.closest('.textLayer span')) {
-      if (!event.ctrlKey && !event.metaKey) {
-        this.document.getSelection()?.removeAllRanges();
-        this.options.onClearSelection?.();
-      }
-      return;
+    if (gesture.moved) { this.capture(event); return; }
+    // dblclick owns whole-word selection; its first click never selects a word.
+    if (event.detail > 1) return;
+    if (gesture.layer && textLayerFor(event.target) === gesture.layer) this.selectWord(event, gesture.layer, true);
+    if (!event.ctrlKey && !event.metaKey) {
+      this.document.getSelection()?.removeAllRanges();
+      this.options.onClearSelection?.();
     }
-    if (this.capture(event).length) return;
-    if (!gesture.layer) {
-      if (!gesture.moved && !event.ctrlKey && !event.metaKey) this.options.onClearSelection?.();
-      return;
-    }
-    if (gesture.moved || event.detail > 1 || textLayerFor(event.target) !== gesture.layer) return;
-    if (this.selectWord(event, gesture.layer)) this.capture(event);
-    else if (!event.ctrlKey && !event.metaKey) this.options.onClearSelection?.();
   }
-  selectWord(event, layer) {
+  selectWord(event, layer, linkOnly = false) {
     const doc = this.document;
     if (!event.target.closest('.textLayer span')) return false;
     const caret = doc.caretPositionFromPoint?.(event.clientX, event.clientY);
@@ -213,7 +206,8 @@ export class SelectionAdapter {
       }
     }
     const link = referenceLinkAtTextOffset(model.text, offset, this.options.references || []);
-    if (link) { this.options.onLink?.(link); return false; }
+    if (link) { this.options.onLink?.({...link, anchor: event.target.closest('.textLayer span')}); return false; }
+    if (linkOnly) return false;
     const word = wordBoundaryAt(model.text, offset);
     if (!word) return false;
     const start = domPoint(model, word[0]), end = domPoint(model, word[1], true);

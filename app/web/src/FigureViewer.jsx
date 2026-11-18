@@ -1,12 +1,14 @@
+import {tr,localizeLabels} from './i18n';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X, ZoomIn, ZoomOut, RotateCcw, Move, Pin, ArrowUpRight, LoaderCircle, Minus, Maximize2, Minimize2, PanelsTopLeft } from 'lucide-react';
 import {initialFigureFrame,clampFigureFrame,moveFigureFrame,resizeFigureFrame} from './figureWindowGeometry';
+import {figureLabel} from './figureEditing';
 import './figure-window.css';
 
 const clamp = value => Math.min(6,Math.max(.25,value));
 const viewportSize=()=>({width:window.innerWidth,height:window.innerHeight});
 const storageKey='paperdesk-figure-window';
-const edges={n:'上边缘',ne:'右上角',e:'右边缘',se:'右下角',s:'下边缘',sw:'左下角',w:'左边缘',nw:'左上角'};
+const edges=localizeLabels({n:'上边缘',ne:'右上角',e:'右边缘',se:'右下角',s:'下边缘',sw:'左下角',w:'左边缘',nw:'左上角'});
 function savedFrame(){
   try {const saved=JSON.parse(localStorage.getItem(storageKey));if(saved)return clampFigureFrame(saved,viewportSize());}catch{/* Storage can be unavailable. */}
   return initialFigureFrame(viewportSize());
@@ -91,34 +93,34 @@ export function FigureViewer({ figure, src, onClose, onPin, onLocate, index=-1, 
   }
 
   return <div className="figure-backdrop figure-floating-layer">
-    <section className={'figure-viewer figure-floating-window'+(collapsed?' is-collapsed':'')+(visibleFrame.width<620?' is-compact':'')} role="dialog" aria-modal="false" aria-label="图表查看器" ref={dialog} tabIndex={-1} onKeyDown={key} style={{left:visibleFrame.x,top:visibleFrame.y,width:visibleFrame.width,height:visibleFrame.height}}>
-      <header className="figure-viewer-header" tabIndex={0} aria-label="拖动图表窗口" title="拖动移动窗口；双击最大化或还原；方向键微调位置" onKeyDown={e=>{if(e.target===e.currentTarget)windowKey(e);}}
+    <section className={'figure-viewer figure-floating-window'+(collapsed?' is-collapsed':'')+(visibleFrame.width<620?' is-compact':'')} role="dialog" aria-modal="false" aria-label={tr("图表查看器")} ref={dialog} tabIndex={-1} onKeyDown={key} style={{left:visibleFrame.x,top:visibleFrame.y,width:visibleFrame.width,height:visibleFrame.height}}>
+      <header className="figure-viewer-header" tabIndex={0} aria-label={tr("拖动图表窗口")} title={tr("拖动移动窗口；双击最大化或还原；方向键微调位置")} onKeyDown={e=>{if(e.target===e.currentTarget)windowKey(e);}}
         onDoubleClick={e=>{if(!e.target.closest('button'))toggleMaximize();}} onPointerDown={e=>beginWindow(e)} onPointerMove={moveWindow} onPointerUp={endWindow} onPointerCancel={endWindow} onLostPointerCapture={endWindow}>
-        <div className="figure-window-title"><Move size={16}/><strong>图表 · 第 {figure.page} 页</strong><span>拖边缘调整大小</span></div>
+        <div className="figure-window-title"><Move size={16}/><strong>{figureLabel(figure)||tr("图表")} · {tr("第 ")}{figure.page}{tr(" 页")}</strong><span>{tr("拖边缘调整大小")}</span></div>
         <div className="figure-window-actions">
-          {!collapsed&&<button className="icon-btn" aria-label="紧凑图表窗口" title="紧凑窗口" onClick={compactWindow}><PanelsTopLeft size={16}/></button>}
-          <button className="icon-btn" aria-label={collapsed?'展开图表窗口':'收起图表窗口'} title={collapsed?'展开窗口':'收起为标题栏'} onClick={()=>{if(collapsed)expandWindow();else{setMaximized(false);setCollapsed(true);}}}>{collapsed?<PanelsTopLeft size={16}/>:<Minus size={17}/>}</button>
-          <button className="icon-btn" aria-label={maximized?'还原图表窗口':'最大化图表窗口'} title={maximized?'还原窗口':'最大化窗口'} onClick={toggleMaximize}>{maximized?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>
-          <button className="icon-btn" aria-label="关闭图表" title="关闭图表" onClick={onClose}><X size={19}/></button>
+          {!collapsed&&<button className="icon-btn" aria-label={tr("紧凑图表窗口")} title={tr("紧凑窗口")} onClick={compactWindow}><PanelsTopLeft size={16}/></button>}
+          <button className="icon-btn" aria-label={collapsed?tr("展开图表窗口"):tr("收起图表窗口")} title={collapsed?tr("展开窗口"):tr("收起为标题栏")} onClick={()=>{if(collapsed)expandWindow();else{setMaximized(false);setCollapsed(true);}}}>{collapsed?<PanelsTopLeft size={16}/>:<Minus size={17}/>}</button>
+          <button className="icon-btn" aria-label={maximized?tr("还原图表窗口"):tr("最大化图表窗口")} title={maximized?tr("还原窗口"):tr("最大化窗口")} onClick={toggleMaximize}>{maximized?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>
+          <button className="icon-btn" aria-label={tr("关闭图表")} title={tr("关闭图表")} onClick={onClose}><X size={19}/></button>
         </div>
       </header>
       <div className="figure-viewer-toolbar">
-        <div className="figure-zoom-controls"><button className="icon-btn" aria-label="缩小图表" title="缩小图片" onClick={()=>setView(v=>({...v,scale:clamp(v.scale/1.2)}))}><ZoomOut size={17}/></button>
-          <output aria-label="图表缩放比例">{Math.round(view.scale*100)}%</output><button className="icon-btn" aria-label="放大图表" title="放大图片" onClick={()=>setView(v=>({...v,scale:clamp(v.scale*1.2)}))}><ZoomIn size={17}/></button>
-          <button className="btn small" onClick={resetImage}><RotateCcw size={13}/>适应窗口</button></div>
-        <div className="figure-navigation-controls">{index>=0&&<><button className="btn small" disabled={index===0} onClick={()=>onNavigate(index-1)}>上一张</button><span>{index+1} / {total}</span><button className="btn small" disabled={index===total-1} onClick={()=>onNavigate(index+1)}>下一张</button></>}
-          <button className="btn small" aria-label="固定到侧栏" title="固定到侧栏" onClick={()=>{onPin(figure);onClose();}}><Pin size={13}/><span className="figure-action-label">固定到侧栏</span></button>
-          <button className="btn small" aria-label="定位原文" title="定位原文" onClick={()=>{onLocate(figure);onClose();}}><ArrowUpRight size={13}/><span className="figure-action-label">定位原文</span></button></div>
+        <div className="figure-zoom-controls"><button className="icon-btn" aria-label={tr("缩小图表")} title={tr("缩小图片")} onClick={()=>setView(v=>({...v,scale:clamp(v.scale/1.2)}))}><ZoomOut size={17}/></button>
+          <output aria-label={tr("图表缩放比例")}>{Math.round(view.scale*100)}%</output><button className="icon-btn" aria-label={tr("放大图表")} title={tr("放大图片")} onClick={()=>setView(v=>({...v,scale:clamp(v.scale*1.2)}))}><ZoomIn size={17}/></button>
+          <button className="btn small" onClick={resetImage}><RotateCcw size={13}/>{tr("适应窗口")}</button></div>
+        <div className="figure-navigation-controls">{index>=0&&<><button className="btn small" disabled={index===0} onClick={()=>onNavigate(index-1)}>{tr("上一张")}</button><span>{index+1} / {total}</span><button className="btn small" disabled={index===total-1} onClick={()=>onNavigate(index+1)}>{tr("下一张")}</button></>}
+          <button className="btn small" aria-label={tr("固定到侧栏")} title={tr("固定到侧栏")} onClick={()=>{onPin(figure);onClose();}}><Pin size={13}/><span className="figure-action-label">{tr("固定到侧栏")}</span></button>
+          <button className="btn small" aria-label={tr("定位原文")} title={tr("定位原文")} onClick={()=>{onLocate(figure);onClose();}}><ArrowUpRight size={13}/><span className="figure-action-label">{tr("定位原文")}</span></button></div>
       </div>
-      <div className={'figure-stage '+(dragging?'is-dragging':'')} ref={stage} aria-label="可拖动缩放的图表" onDoubleClick={()=>setView(v=>v.scale>1?{x:0,y:0,scale:1}:{...v,scale:2})}
+      <div className={'figure-stage '+(dragging?'is-dragging':'')} ref={stage} aria-label={tr("可拖动缩放的图表")} onDoubleClick={()=>setView(v=>v.scale>1?{x:0,y:0,scale:1}:{...v,scale:2})}
         onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();dialog.current.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});setDragging(true);beginGesture();}}
         onPointerMove={moveImage} onPointerUp={release} onPointerCancel={release}>
-        {!loaded&&!error&&<div className="figure-loading"><LoaderCircle className="spin" size={22}/>正在加载图表</div>}
-        {error&&<div className="figure-loading">图表加载失败，请关闭后重试</div>}
-        <img ref={image} src={src} alt={`第 ${figure.page} 页图表放大图`} draggable={false} onLoad={()=>{setLoaded(true);setError(false);}} onError={()=>{setError(true);setLoaded(false);}} style={{width:size.width,height:size.height,visibility:loaded?'visible':'hidden',transform:`translate(calc(-50% + ${view.x}px),calc(-50% + ${view.y}px)) scale(${view.scale})`}}/>
+        {!loaded&&!error&&<div className="figure-loading"><LoaderCircle className="spin" size={22}/>{tr("正在加载图表")}</div>}
+        {error&&<div className="figure-loading">{tr("图表加载失败，请关闭后重试")}</div>}
+        <img ref={image} src={src} alt={tr`第 ${figure.page} 页图表放大图`} draggable={false} onLoad={()=>{setLoaded(true);setError(false);}} onError={()=>{setError(true);setLoaded(false);}} style={{width:size.width,height:size.height,visibility:loaded?'visible':'hidden',transform:`translate(calc(-50% + ${view.x}px),calc(-50% + ${view.y}px)) scale(${view.scale})`}}/>
       </div>
-      <footer><span>拖标题移动 · 拖边缘缩放窗口 · 滚轮缩放图片</span>{figure.caption&&<p>{figure.caption}</p>}</footer>
-      {!collapsed&&!maximized&&Object.entries(edges).map(([edge,label])=><div key={edge} className={'figure-window-resize resize-'+edge} role="button" tabIndex={0} aria-label={'调整图表窗口大小：'+label} title={'拖动'+label+'调整窗口大小'} onKeyDown={e=>windowKey(e,edge)} onPointerDown={e=>beginWindow(e,edge)} onPointerMove={moveWindow} onPointerUp={endWindow} onPointerCancel={endWindow} onLostPointerCapture={endWindow}/>)}
+      <footer><span>{tr("拖标题移动 · 拖边缘缩放窗口 · 滚轮缩放图片")}</span>{figure.caption&&<p>{figure.caption}</p>}</footer>
+      {!collapsed&&!maximized&&Object.entries(edges).map(([edge,label])=><div key={edge} className={'figure-window-resize resize-'+edge} role="button" tabIndex={0} aria-label={tr("调整图表窗口大小：")+label} title={tr("拖动")+label+tr("调整窗口大小")} onKeyDown={e=>windowKey(e,edge)} onPointerDown={e=>beginWindow(e,edge)} onPointerMove={moveWindow} onPointerUp={endWindow} onPointerCancel={endWindow} onLostPointerCapture={endWindow}/>)}
     </section>
   </div>;
 }

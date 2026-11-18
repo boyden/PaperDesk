@@ -45,7 +45,7 @@ def create(p,**kw):
 def test_multi_page_selection_persists_and_exports_to_each_source_page(paper):
     pid=paper['id']
     pieces=[{'page':1,'quote':'first','rects':[[.1,.1,.2,.03]]},{'page':3,'quote':'last','rects':[[.2,.2,.3,.04]]}]
-    create(paper,segments=pieces,quote='first\nlast',color='blue',content='Evidence #methods')
+    create(paper,segments=pieces,quote='first\nlast',color='blue',content='Evidence #methods',tags=['methods'])
     saved=notes(pid)[0]
     assert saved['segments']==pieces and saved['tags']==['methods']
     assert '[第 3 页] last' in client.get(f'/api/papers/{pid}/export/md').text
@@ -111,7 +111,8 @@ def test_folder_cycles_bulk_changes_and_searchable_remarks(paper):
     a=client.post('/api/folders',json={'name':'Parent'}).json()['id'];b=client.post('/api/folders',json={'name':'Child','parent_id':a}).json()['id']
     assert client.patch('/api/folders/'+a,json={'parent_id':b}).status_code==400
     assert client.patch('/api/folders/'+b,json={'name':'Renamed','parent_id':None}).status_code==200
-    pid=paper['id'];client.patch('/api/papers/'+pid,json={'remarks':'unique-remark-research','importance':4,'read_offset':.62})
+    pid=paper['id'];client.patch('/api/papers/'+pid,json={'remarks':'unique-remark-research','importance':4})
+    client.post('/api/papers/'+pid+'/reading-position',json={'page':1,'read_offset':.62,'interaction':'scroll'})
     assert pid in client.get('/api/search',params={'q':'unique-remark-research'}).json()
     r=client.post('/api/papers/bulk-update',json={'ids':[pid],'values':{'folder_id':b,'status':'done','add_tags':['methods']}})
     assert r.status_code==200,r.text
@@ -124,14 +125,14 @@ def test_folder_cycles_bulk_changes_and_searchable_remarks(paper):
 def test_translation_chunks_keep_page_identity_and_require_approval(paper):
     pid=paper['id'];client.put('/api/settings',json={'translation_provider':'microsoft'})
     selected=[{'page':1,'quote':'one','rects':[]},{'page':3,'quote':'three','rects':[]}]
-    r=client.post('/api/translation/preview',json={'paper_id':pid,'selection':'one\nthree','segments':selected})
+    r=client.post('/api/translation/preview',json={'paper_id':pid,'mode':'translate_selection','selection':'one\nthree','segments':selected})
     assert r.status_code==200,r.text
     preview=r.json();assert preview['pages']==[1,3]
     assert client.post('/api/translation/run',json={'token':preview['token']}).status_code==403
     with patch('backend.app.httpx.AsyncClient') as mock:
         session=AsyncMock();session.request.side_effect=[httpx.Response(200,json=[{'translations':[{'text':text}]}],request=httpx.Request('POST','https://example.test')) for text in ('一','三')]
         mock.return_value.__aenter__.return_value=session
-        result=client.post('/api/translation/run',json={'token':preview['token'],'approval':'Send'})
+        result=client.post('/api/translation/run',json={'token':preview['token'],'action':'translate_selection'})
     assert result.status_code==200,result.text
     saved=client.get(f'/api/papers/{pid}/translations').json()
     assert [(r['page'],r['original'],r['translated']) for r in saved]==[(1,'one','一'),(3,'three','三')]
@@ -179,13 +180,15 @@ def test_versions_keep_separate_annotations_and_activity_is_real(paper):
     assert client.post(f"/api/papers/{first['id']}/activity",json={'seconds':3000}).status_code==400
     assert client.get('/api/statistics').json()['seconds']==before+20
 
-def test_local_model_preview_keeps_multi_page_evidence_labels(paper):
+def test_local_model_preview_keeps_page_provenance_without_adding_unselected_text(paper):
     client.put('/api/settings',json={'provider':'ollama','base_url':'http://127.0.0.1:11434/v1','model':'qwen3-vl:4b','translation_provider':'model'})
     r=client.post('/api/translation/preview',json={'paper_id':paper['id'],'mode':'translate_selection','question':'Translate','selection':'one three','segments':[{'page':1,'quote':'one','rects':[]},{'page':3,'quote':'three','rects':[]}]})
     assert r.status_code==200,r.text
     preview=r.json();assert not preview['remote'] and preview['pages']==[1,3]
     text=preview['payload']['messages'][-1]['content']
-    assert '[第 1 页选区]\none' in text and '[第 3 页选区]\nthree' in text
+    assert text == 'one three'
+    assert preview['review']['sections'][-1]['text'] == text
+    assert paper['title'] not in text
 
 def test_local_images_export_and_oversized_notes_are_not_silently_truncated(paper):
     image='data:image/png;base64,iVBORw0KGgo='

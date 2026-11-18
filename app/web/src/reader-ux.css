@@ -18,3 +18,5 @@
  .reader-ux .reader-side{top:96px}
  .reader-ux.reader-annotation-open .reader-side{top:138px}
 }
+
+@media(max-width:700px){.reader-ux .reader-body>.reader-side,.reader-ux.reader-annotation-open .reader-body>.reader-side{top:0}}

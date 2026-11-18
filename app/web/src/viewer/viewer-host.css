@@ -20,3 +20,9 @@
 @font-face { font-family: PaperDeskRomanBold; src: local("Times New Roman Bold"), local("TimesNewRomanPS-BoldMT"), local("Times-Bold"), local("Liberation Serif Bold"); }
 @font-face { font-family: PaperDeskRomanItalic; src: local("Times New Roman Italic"), local("TimesNewRomanPS-ItalicMT"), local("Times-Italic"), local("Liberation Serif Italic"); }
 @font-face { font-family: PaperDeskRomanBoldItalic; src: local("Times New Roman Bold Italic"), local("TimesNewRomanPS-BoldItalicMT"), local("Times-BoldItalic"), local("Liberation Serif Bold Italic"); }
+
+/* Only one pale-blue layer, including while a retained range is being dragged. */
+.paperdesk-viewer-scroll .textLayer :is(span,br)::selection,
+.paperdesk-viewer-scroll.selecting-text .textLayer :is(span,br)::selection { background:rgba(80,145,235,.25); }
+.paperdesk-viewer-scroll.selection-retained:not(.selecting-text) .textLayer :is(span,br)::selection { background:transparent; }
+.paperdesk-viewer-scroll .pending-selection { background:rgba(80,145,235,.25); }

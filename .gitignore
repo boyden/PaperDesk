@@ -50,3 +50,6 @@ htmlcov/
 .DS_Store
 .idea/
 .vscode/
+
+# Official ReadPaper extension: local reference only, never redistribute.
+/extensions/

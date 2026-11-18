@@ -6,7 +6,7 @@ export function hasReadableReview(preview){
 // The backend remains the authority for the immutable token and one-use Send
 // approval. This UI boundary also refuses to submit a missing/hidden review.
 export async function runReviewedRequest(preview,send,{approval='',signal}={}){
-  if(!preview?.token||!hasReadableReview(preview))throw new Error('请重新打开此操作，查看完整内容后再试。');
+  if(!preview?.token||!['ai','translation'].includes(preview.engine)||!hasReadableReview(preview))throw new Error('请重新打开此操作，查看完整内容后再试。');
   if(preview.remote&&!['Send','I approve submission'].includes(approval))throw new Error('请先查看要发送的内容，再点击 Send。');
   return send(preview.engine==='translation'?'/translation/run':'/ai/run',{token:preview.token,approval:preview.remote?approval:''},signal);
 }
@@ -19,6 +19,15 @@ export async function runDictionaryLookup(preview,send,{signal}={}){
     throw new Error('请重新选择一个单词或短语。');
   }
   return send('/translation/run',{token:preview.token,action:'lookup'},signal);
+}
+
+// This is the explicit selection-click action, bound to the locally prepared
+// immutable task. Full-page/document and AI chat still use reviewed Send.
+export async function runSelectionTranslation(preview,send,{signal}={}){
+  if(!preview?.token||!['ai','translation'].includes(preview.engine)||preview.mode!=='translate_selection'||!hasReadableReview(preview)||!preview.source?.quote?.trim()){
+    throw new Error('请重新选择要翻译的文字。');
+  }
+  return send(preview.engine==='translation'?'/translation/run':'/ai/run',{token:preview.token,action:'translate_selection'},signal);
 }
 
 export function dictionarySections(text=''){

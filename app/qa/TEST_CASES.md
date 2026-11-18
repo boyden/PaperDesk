@@ -12,6 +12,8 @@
 | [PD-GEN-004](../../docs/PRODUCT_PROMPT.md#pd-gen-004) | P0 | 保存反馈与未保存草稿 |
 | [PD-GEN-005](../../docs/PRODUCT_PROMPT.md#pd-gen-005) | P1 | 空、加载、失败与任务状态 |
 | [PD-GEN-006](../../docs/PRODUCT_PROMPT.md#pd-gen-006) | P1 | 输入、Esc 和模式的处理顺序 |
+| [PD-GEN-007](../../docs/PRODUCT_PROMPT.md#pd-gen-007) | P1 | 页面品牌标识与浏览器标签图标 |
+| [PD-GEN-008](../../docs/PRODUCT_PROMPT.md#pd-gen-008) | P1 | 品牌强调色与交互状态 |
 | [PD-LIB-001](../../docs/PRODUCT_PROMPT.md#pd-lib-001) | P0 | 导入多个 PDF |
 | [PD-LIB-002](../../docs/PRODUCT_PROMPT.md#pd-lib-002) | P1 | 导入磁盘文件夹 |
 | [PD-LIB-003](../../docs/PRODUCT_PROMPT.md#pd-lib-003) | P1 | 自动题录与缺失字段 |
@@ -51,12 +53,12 @@
 | [PD-SEL-003](../../docs/PRODUCT_PROMPT.md#pd-sel-003) | P0 | 按字符拖选与反向选择 |
 | [PD-SEL-004](../../docs/PRODUCT_PROMPT.md#pd-sel-004) | P1 | 多段与跨页追加 |
 | [PD-SEL-005](../../docs/PRODUCT_PROMPT.md#pd-sel-005) | P1 | 淡蓝色反馈与复制 |
-| [PD-SEL-006](../../docs/PRODUCT_PROMPT.md#pd-sel-006) | P1 | 浮条内容和禁用项 |
+| [PD-SEL-006](../../docs/PRODUCT_PROMPT.md#pd-sel-006) | P1 | 浮条内容、翻译设置和禁用项 |
 | [PD-SEL-007](../../docs/PRODUCT_PROMPT.md#pd-sel-007) | P1 | 浮条位置与跟随 |
 | [PD-SEL-008](../../docs/PRODUCT_PROMPT.md#pd-sel-008) | P1 | 清理动作与功能区保留 |
-| [PD-STC-001](../../docs/PRODUCT_PROMPT.md#pd-stc-001) | P1 | 长短边界与默认打开 |
+| [PD-STC-001](../../docs/PRODUCT_PROMPT.md#pd-stc-001) | P1 | 长短边界与自动开卡 |
 | [PD-STC-002](../../docs/PRODUCT_PROMPT.md#pd-stc-002) | P1 | 查词的一次点击查询 |
-| [PD-STC-003](../../docs/PRODUCT_PROMPT.md#pd-stc-003) | P0 | 选区翻译任务与统一面板 |
+| [PD-STC-003](../../docs/PRODUCT_PROMPT.md#pd-stc-003) | P0 | 选区翻译的一次点击与浮窗 |
 | [PD-STC-004](../../docs/PRODUCT_PROMPT.md#pd-stc-004) | P1 | 卡片移动、边框缩放、关闭与草稿 |
 | [PD-STC-005](../../docs/PRODUCT_PROMPT.md#pd-stc-005) | P0 | 任务与选区身份 |
 | [PD-STC-006](../../docs/PRODUCT_PROMPT.md#pd-stc-006) | P1 | 查词结果与译文编辑 |
@@ -65,7 +67,7 @@
 | [PD-NTE-001](../../docs/PRODUCT_PROMPT.md#pd-nte-001) | P0 | 即时高亮 |
 | [PD-NTE-002](../../docs/PRODUCT_PROMPT.md#pd-nte-002) | P0 | 摘录与来源分离 |
 | [PD-NTE-003](../../docs/PRODUCT_PROMPT.md#pd-nte-003) | P1 | 自由笔记与双击空白 |
-| [PD-NTE-004](../../docs/PRODUCT_PROMPT.md#pd-nte-004) | P1 | 分类、数量与全库笔记 |
+| [PD-NTE-004](../../docs/PRODUCT_PROMPT.md#pd-nte-004) | P1 | 笔记与标注分组、数量及全库入口 |
 | [PD-NTE-005](../../docs/PRODUCT_PROMPT.md#pd-nte-005) | P1 | 笔记定位与编辑 |
 | [PD-NTE-006](../../docs/PRODUCT_PROMPT.md#pd-nte-006) | P1 | Markdown、公式、本地图片与标签 |
 | [PD-NTE-007](../../docs/PRODUCT_PROMPT.md#pd-nte-007) | P1 | 截图笔记 |
@@ -94,11 +96,11 @@
 | [PD-AI-007](../../docs/PRODUCT_PROMPT.md#pd-ai-007) | P1 | 原译文对照与历史 |
 | [PD-AI-008](../../docs/PRODUCT_PROMPT.md#pd-ai-008) | P2 | 自定义精读问题 |
 | [PD-AI-009](../../docs/PRODUCT_PROMPT.md#pd-ai-009) | P1 | 翻译分段与完整性 |
-| [PD-AI-010](../../docs/PRODUCT_PROMPT.md#pd-ai-010) | P1 | 唯一翻译面板、范围和临时引擎 |
+| [PD-AI-010](../../docs/PRODUCT_PROMPT.md#pd-ai-010) | P1 | 统一翻译任务、选区浮窗与面板 |
 | [PD-AI-011](../../docs/PRODUCT_PROMPT.md#pd-ai-011) | P1 | 在线阅读时的原译文定位 |
-| [PD-NET-001](../../docs/PRODUCT_PROMPT.md#pd-net-001) | P0 | 远程预览和确认的适用范围 |
+| [PD-NET-001](../../docs/PRODUCT_PROMPT.md#pd-net-001) | P0 | 远程预览和一次点击动作的边界 |
 | [PD-NET-002](../../docs/PRODUCT_PROMPT.md#pd-net-002) | P0 | 凭据、地址与本机边界 |
-| [PD-NET-003](../../docs/PRODUCT_PROMPT.md#pd-net-003) | P1 | 查词、翻译与模型分别设置 |
+| [PD-NET-003](../../docs/PRODUCT_PROMPT.md#pd-net-003) | P1 | 查词、默认翻译来源与模型设置 |
 | [PD-NET-004](../../docs/PRODUCT_PROMPT.md#pd-net-004) | P1 | 状态检查与高级配置 |
 | [PD-NET-005](../../docs/PRODUCT_PROMPT.md#pd-net-005) | P1 | 发现与收藏元数据 |
 | [PD-EXP-001](../../docs/PRODUCT_PROMPT.md#pd-exp-001) | P0 | 原文件与带标注 PDF |
@@ -120,7 +122,7 @@
 | [PD-QLT-003](../../docs/PRODUCT_PROMPT.md#pd-qlt-003) | P2 | 阅读统计与隐私 |
 | [PD-QLT-004](../../docs/PRODUCT_PROMPT.md#pd-qlt-004) | P0 | 数据安全与内容边界 |
 | [PD-QLT-005](../../docs/PRODUCT_PROMPT.md#pd-qlt-005) | P0 | 需求、功能状态与验收证据分开 |
-| [PD-QLT-006](../../docs/PRODUCT_PROMPT.md#pd-qlt-006) | P2 | 本地工作概况和价值指标 |
+| [PD-QLT-006](../../docs/PRODUCT_PROMPT.md#pd-qlt-006) | P2 | 迁移核对与可选工作概况 |
 | [PD-CMP-001](../../docs/PRODUCT_PROMPT.md#pd-cmp-001) | P1 | 有来源的对标基线 |
 | [PD-CMP-002](../../docs/PRODUCT_PROMPT.md#pd-cmp-002) | P1 | 相同任务的操作和质量比较 |
 | [PD-CMP-003](../../docs/PRODUCT_PROMPT.md#pd-cmp-003) | P0 | 超过的判定与退步阻断 |

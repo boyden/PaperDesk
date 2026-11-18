@@ -1,7 +1,7 @@
 export function isLongSelection(text=''){
   const value=String(text).trim();
   if(!value)return false;
-  return value.split(/\s+/u).length>8||value.length>200||(value.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu)||[]).length>=24;
+  return value.split(/\s+/u).length>8||Array.from(value).length>200||(value.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu)||[]).length>=24;
 }
 
 export function mergeSelection(previous,segments,append=false){

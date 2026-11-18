@@ -25,10 +25,6 @@ export function canonicalPaperPath(paper, route, hash='') {
   return paperPath(paper, route.page) + hash;
 }
 
-export function isPlainLinkClick(event) {
-  return !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-}
-
 export async function copyPaperLink(id) {
   await navigator.clipboard.writeText(new URL(paperPath(id), window.location.origin).href);
 }

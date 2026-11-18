@@ -45,7 +45,8 @@ def test_complete_reading_and_backup_workflow():
     assert client.get('/api/search', params={'q': 'deliberate reading loop'}).json() == [pid]
     folder = client.post('/api/folders', json={'name': 'Test research'}).json()
     child = client.post('/api/folders', json={'name': 'Methods', 'parent_id': folder['id']}).json()
-    updated = client.patch(f'/api/papers/{pid}', json={'folder_id': child['id'], 'tags': ['方法'], 'starred': 1, 'page': 2, 'status': 'reading'})
+    client.patch(f'/api/papers/{pid}', json={'folder_id': child['id'], 'tags': ['方法'], 'starred': 1, 'status': 'reading'})
+    updated = client.post(f'/api/papers/{pid}/reading-position', json={'page':2,'read_offset':0,'interaction':'navigate'})
     assert updated.json()['page'] == 2
     w = info['words'][0]
     rect = [w['x'], w['y'], w['w'], w['h']]
@@ -197,10 +198,11 @@ def test_api_static_assets_and_csp():
 ])
 def test_translation_api_adapters_require_approval(provider, url, result):
     pid = next(p['id'] for p in client.get('/api/library').json()['papers'] if p['demo'])
-    saved = client.put('/api/settings', json={'translation_provider':provider, 'translation_url':url, 'translation_key':'secret-translation-key'})
+    settings_body={'translation_provider':provider, 'translation_url':url, 'translation_key':'secret-translation-key'} if provider!='youdao_dict' else {'translation_provider':'microsoft','dictionary_provider':'youdao_dict'}
+    saved = client.put('/api/settings', json=settings_body)
     assert saved.status_code == 200
     assert 'secret-translation-key' not in saved.text
-    preview = client.post('/api/translation/preview', json={'paper_id':pid,'page':1,'mode':'translate_selection','selection':'Read with context.'}).json()
+    preview = client.post('/api/translation/preview', json={'paper_id':pid,'page':1,'mode':'dictionary' if provider=='youdao_dict' else 'translate_selection','selection':'Read with context.'}).json()
     assert 'secret-translation-key' not in json.dumps(preview)
     assert preview['engine'] == 'translation'
     assert client.post('/api/translation/run',json={'token':preview['token']}).status_code == 403
@@ -209,7 +211,7 @@ def test_translation_api_adapters_require_approval(provider, url, result):
         session = AsyncMock()
         session.request.return_value = response
         mock.return_value.__aenter__.return_value = session
-        output = client.post('/api/translation/run',json={'token':preview['token'],'approval':'Send'})
+        output = client.post('/api/translation/run',json={'token':preview['token'],'action':'lookup' if provider=='youdao_dict' else 'translate_selection'})
         assert output.status_code == 200, output.text
         assert '中文示例' in output.json()['content']
         assert 'Read with context.' in output.json()['content']
@@ -261,7 +263,7 @@ def test_dictionary_shortcut_and_sentence_chunks():
     assert client.post('/api/translation/preview', json={'paper_id':pid, 'mode':'dictionary', 'selection':'long text ' * 100}).status_code == 400
     client.put('/api/settings', json={'translation_provider':'youdao'})
     original = ('Some text & symbols < > 中文.\n' * 80)
-    preview = client.post('/api/translation/preview', json={'paper_id':pid, 'selection':original}).json()
+    preview = client.post('/api/translation/preview', json={'paper_id':pid, 'mode':'translate_selection', 'selection':original}).json()
     segments = [r['params']['q'] for r in preview['payload']['requests']]
     assert ''.join(segments) == original.strip() and all(len(s) <= 500 for s in segments)
 
@@ -270,14 +272,22 @@ def test_translation_preview_snapshot_partial_failure_and_no_fallback():
     import httpx
     pid = next(p['id'] for p in client.get('/api/library').json()['papers'] if p['demo'])
     client.put('/api/settings', json={'translation_provider':'tencent', 'translation_key':'snapshot-secret'})
-    preview = client.post('/api/translation/preview', json={'paper_id':pid, 'selection':'abc ' * 1100}).json()
+    preview = client.post('/api/translation/preview', json={'paper_id':pid, 'mode':'translate_selection', 'selection':'abc ' * 1100}).json()
     client.put('/api/settings', json={'translation_provider':'microsoft'})
+    with patch('backend.app.httpx.AsyncClient') as mock:
+        revoked = client.post('/api/translation/run', json={'token':preview['token'], 'approval':'Send'})
+        assert revoked.status_code == 403
+        mock.assert_not_called()
+    # A settings change requires a fresh preview and approval. The renewed task
+    # still keeps its exact provider/chunks, with no fallback after a 429.
+    client.put('/api/settings', json={'translation_provider':'tencent'})
+    preview = client.post('/api/translation/preview', json={'paper_id':pid, 'mode':'translate_selection', 'selection':'abc ' * 1100}).json()
     with patch('backend.app.httpx.AsyncClient') as mock:
         session = AsyncMock()
         session.request.side_effect = [httpx.Response(200, json={'auto_translation':['第一段']}, request=httpx.Request('POST', 'https://transmart.qq.com/api/imt')),
                                        httpx.Response(429, request=httpx.Request('POST', 'https://transmart.qq.com/api/imt'))]
         mock.return_value.__aenter__.return_value = session
-        result = client.post('/api/translation/run', json={'token':preview['token'], 'approval':'Send'})
+        result = client.post('/api/translation/run', json={'token':preview['token'], 'action':'translate_selection'})
         assert result.status_code == 200 and result.json()['partial']
         assert result.json()['completed'] == 1 and result.json()['total'] == 2
         assert '429' in result.json()['content'] and session.request.call_count == 2

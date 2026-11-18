@@ -1,3 +1,4 @@
+import {tr} from './i18n';
 import React,{useLayoutEffect,useRef,useState} from 'react';
 import {pageContentBounds} from './viewer/CoordinateAdapter';
 import {placeSelectionToolbar} from './selectionToolbarGeometry';
@@ -41,5 +42,5 @@ export function SelectionToolbar({selection,containerRef,hidden=false,children})
     return()=>{active=false;cancelAnimationFrame(frame);observer.disconnect();scroller.removeEventListener('scroll',schedule);scroller.removeEventListener('pointerdown',schedule);window.removeEventListener('resize',schedule);window.removeEventListener('mouseup',schedule);window.visualViewport?.removeEventListener('resize',schedule);window.visualViewport?.removeEventListener('scroll',schedule);};
   },[selection,containerRef,hidden]);
   if(!selection)return null;
-  return <div ref={toolbar} role="toolbar" aria-label="选中文本操作" aria-hidden={!position||hidden} className="selection-toolbar selection-context-toolbar" data-placement={position?.placement} onMouseDown={e=>e.preventDefault()} style={{left:position?.x||0,top:position?.y||0,maxWidth:position?.maxWidth,visibility:position&&!hidden?'visible':'hidden',pointerEvents:position&&!hidden?'auto':'none'}}>{children}</div>;
+  return <div ref={toolbar} role="toolbar" aria-label={tr("选中文本操作")} aria-hidden={!position||hidden} className="selection-toolbar selection-context-toolbar" data-placement={position?.placement} onMouseDown={e=>e.preventDefault()} style={{left:position?.x||0,top:position?.y||0,maxWidth:position?.maxWidth,visibility:position&&!hidden?'visible':'hidden',pointerEvents:position&&!hidden?'auto':'none'}}>{children}</div>;
 }

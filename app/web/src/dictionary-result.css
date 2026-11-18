@@ -1,0 +1,7 @@
+.dictionary-pronunciations{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 10px}
+.dictionary-phonetic{display:inline-flex;align-items:center;flex-wrap:wrap;gap:7px;max-width:100%;padding:5px 8px;border-radius:6px;background:#f1f5f9;color:#334155;line-height:1.5}
+.dictionary-accent{font-size:12px;flex:none}.dictionary-ipa{font:16px/1.5 "Charis SIL","Doulos SIL","Segoe UI",Arial,sans-serif;overflow-wrap:anywhere;user-select:text;min-width:0}
+.dictionary-speak{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:4px;color:inherit;flex:none}.dictionary-speak:hover,.dictionary-speak[aria-pressed=true]{background:#dbeafe;color:#1d4ed8}.dictionary-speak:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.dictionary-speech-notice{font-size:11px;color:#64748b;margin:4px 0 8px}.dictionary-result>.markdown p:first-child{margin-top:0}
+.reader-dark .dictionary-phonetic{background:#263345;color:#e2e8f0}.reader-dark .dictionary-speech-notice{color:#cbd5e1}
+@media(forced-colors:active){.dictionary-phonetic{background:Canvas;color:CanvasText;border:1px solid CanvasText}.dictionary-speak:focus-visible{outline-color:Highlight}}

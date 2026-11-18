@@ -7,13 +7,16 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, Number(value) || 
 
 /** Owns one official PDF.js viewer. All business-facing page numbers are 1-based. */
 export class PdfViewerController {
-  constructor({container, viewerElement, zoom = 100, onPage, onReady, onError, dependencies = {}}) {
+  constructor({container, viewerElement, zoom = 100, onPage, onReady, onError, onProgress, onReadingActivity, loadTimeout = 60000, dependencies = {}}) {
     const api = {PDFViewer, EventBus, PDFLinkService, PDFFindController, DownloadManager, getDocument, ...dependencies};
     this.container = container;
     this.viewerElement = viewerElement;
     this.onPage = onPage;
     this.onReady = onReady;
     this.onError = onError;
+    this.onProgress = onProgress;
+    this.onReadingActivity = onReadingActivity;
+    this.loadTimeout = loadTimeout;
     this.zoom = clamp(zoom, 25, 400);
     this.ready = false;
     this.disposed = false;
@@ -74,33 +77,42 @@ export class PdfViewerController {
     this.pdfDocument = null;
     if (previous) await this.destroyTask(previous);
     if (this.disposed || generation !== this.generation) return;
-    let task;
+    let task, deadline;
+    const timeout = new Promise((_, reject) => { deadline = setTimeout(() => reject(new Error('PDF loading timed out. Please reopen it.')), this.loadTimeout); });
+    const wait = promise => Promise.race([promise, cancelled, timeout]);
+    const progress = value => { if (this.isCurrent(generation)) this.onProgress?.(value); };
     try {
+      progress({stage:'downloading'});
       task = this.loadingTask = this.getDocument({url: `/api/papers/${encodeURIComponent(pid)}/pdf`,
       cMapUrl: '/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/pdfjs/standard_fonts/',
       wasmUrl: '/pdfjs/wasm/', isEvalSupported: false, useWasm: false, disableWorkerRendering: true,
       fontExtraProperties: true});
-      const doc = await Promise.race([task.promise, cancelled]);
+      task.onProgress = ({loaded,total}) => progress({stage:'downloading',loaded,total});
+      task.onPassword = () => { if (this.isCurrent(generation)) this.onError?.(new Error('Unlock this PDF locally before importing it.')); loadAbort.abort(); };
+      const doc = await wait(task.promise);
       if (!doc || !this.isCurrent(generation)) { await this.destroyTask(task); return; }
+      progress({stage:'pages'});
       adaptDocumentTextLayers(doc);
       this.pdfDocument = doc;
       const initialized = new Promise(resolve => this.eventBus.on('pagesinit', resolve, {once: true, signal: loadAbort.signal}));
       this.linkService.setDocument(doc);
       this.viewer.setDocument(doc);
-      await Promise.race([initialized, this.viewer.pagesPromise, cancelled]);
+      await wait(Promise.race([initialized, this.viewer.pagesPromise]));
       if (!this.isCurrent(generation)) return;
       this.applyZoom();
       // All placeholder sizes must be resolved before restoring an offset. A
       // late change in an earlier page's height must not move the saved anchor.
-      await Promise.race([this.viewer.pagesPromise, cancelled]);
+      // First-page reading must not wait for every page in a long PDF. Saved
+      // offsets on later pages still wait for page sizes before restoration.
+      if (this.pendingPosition.page > 1) await wait(this.viewer.pagesPromise);
       if (!this.isCurrent(generation)) return;
       const target = this.pendingPosition;
-      await this.ensurePage(target.page);
+      await wait(this.ensurePage(target.page));
       if (!this.isCurrent(generation)) return;
       this.viewer.currentPageNumber = clamp(Math.round(target.page) || 1, 1, doc.numPages);
       this.applyZoom();
       this.scrollToPosition(target);
-      await Promise.race([new Promise(resolve => requestAnimationFrame(resolve)), cancelled]);
+      await wait(new Promise(resolve => requestAnimationFrame(resolve)));
       if (!this.isCurrent(generation)) return;
       this.scrollToPosition(target);
       this.ready = true;
@@ -117,7 +129,7 @@ export class PdfViewerController {
         if (this.loadingTask === task) this.loadingTask = null;
       }
       await this.destroyTask(task);
-    }
+    } finally { clearTimeout(deadline); loadAbort.abort(); }
   }
 
   destroyTask(task) {
@@ -197,6 +209,17 @@ export class PdfViewerController {
     }
     const bounds = pageContentBounds(this.viewer.getPageView(low).div);
     return {page: pageIndexToNumber(low), fraction: clamp((y - bounds.top) / Math.max(1, bounds.height), 0, .999)};
+  }
+
+  // This method is deliberately absent from scroll/render/zoom/restore paths.
+  // Native intent arrives before the default scroll; consumers sample position
+  // after it settles rather than persisting this pre-movement snapshot.
+  readingActivity(type) {
+    if (!['scroll', 'navigate', 'selection', 'annotation', 'resume'].includes(type)) return false;
+    const position = this.position();
+    if (!position) return false;
+    this.onReadingActivity?.({type, ...position});
+    return true;
   }
 
   schedulePosition() {

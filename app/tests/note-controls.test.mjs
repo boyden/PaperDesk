@@ -1,0 +1,156 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import {build} from 'esbuild';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {NOTE_CATEGORIES,noteCategory,noteCategoryValue,filterReviewNotes} from '../web/src/noteReviewModel.js';
+import {noteMenuIndex,notePopoverBounds,watchNotePopover,focusNotePopoverItem,watchNotePopoverViewport} from '../web/src/noteControlsModel.js';
+
+const require=createRequire(new URL('../package.json',import.meta.url));
+const storageDescriptor=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem(){return null;},setItem(){}}});
+test.after(()=>{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;});
+// DOMPurify requires a browser. These controlled synthetic note strings need
+// only the Markdown component boundary; sanitization is not under this test.
+const output=await build({stdin:{contents:"export {NoteControls,NoteCategoryMenu} from './NoteControls';export {NotesPanel} from './ReaderTools';export {setLanguage} from './i18n';",resolveDir:fileURLToPath(new URL('../web/src',import.meta.url)),loader:'jsx'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'dompurify-browser-boundary',setup(builder){builder.onResolve({filter:/^dompurify$/},()=>({path:'dompurify',namespace:'test-boundary'}));builder.onLoad({filter:/.*/,namespace:'test-boundary'},()=>({contents:'export default {sanitize: value=>value};',loader:'js'}));}}]});
+const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,module,module.exports);
+const {NoteControls,NoteCategoryMenu,NotesPanel,setLanguage}=module.exports;
+const render=(component,props)=>renderToStaticMarkup(React.createElement(component,props));
+const note=(id,kind,values={})=>({id,kind,paper_id:'paper',page:2,content:'Personal thought',quote:'Original',tags:[],rects:[],created:1,sort_order:0,...values});
+const records=[note('summary','summary'),note('excerpt','excerpt'),note('screenshot','screenshot'),note('vocabulary','vocabulary'),note('highlight','highlight',{content:''}),note('thought','highlight'),note('drawing','drawing'),note('text','text')];
+
+test('one flat grouped menu exposes all eight categories and each selection directly returns its native value',()=>{
+  assert.deepEqual(NOTE_CATEGORIES.map(item=>item.value),['all','summary','excerpt','vocabulary','marks','highlight','drawing','text']);
+  for(const category of NOTE_CATEGORIES){assert.equal(noteCategoryValue(category.section,category.kind),category.value);assert.equal(noteCategory(category.value),category);}
+  const selected=[],tree=NoteCategoryMenu({category:'drawing',onSelect:value=>selected.push(value)});
+  const visit=node=>{if(!node||typeof node!=='object')return;if(node.props?.role==='menuitemradio')node.props.onClick();for(const child of React.Children.toArray(node.props?.children))visit(child);};
+  visit(tree);assert.deepEqual(selected,NOTE_CATEGORIES.map(item=>item.value));
+  const html=render(NoteCategoryMenu,{category:'drawing',onSelect(){}});
+  assert.equal((html.match(/role="group"/g)||[]).length,2);
+  assert.equal((html.match(/role="menuitemradio"/g)||[]).length,8);
+  assert.equal((html.match(/aria-checked="true"/g)||[]).length,1);
+  assert.match(html,/aria-checked="true" data-category="drawing"/);
+});
+
+test('compact closed header has category count and two icon actions, no standing filters or duplicated headings in either language',()=>{
+  for(const language of ['zh','en']){
+    setLanguage(language);
+    const html=render(NoteControls,{category:'all',count:1,onCategory(){},onCreate(){},conditions:[]});
+    assert.equal((html.match(/<button /g)||[]).length,3);
+    assert.match(html,/<small aria-live="polite">1<\/small>/);
+    assert.doesNotMatch(html,/note-filter-badge|note-active-conditions|note-controls-popover|<h3|<summary|note-filters/);
+    assert.equal((html.match(/width="16" height="16"/g)||[]).length,3);
+  }
+  setLanguage('zh');
+});
+
+test('only active conditions produce a badge and readable hover/focus summary; category is excluded',()=>{
+  const html=render(NoteControls,{category:'excerpt',count:0,onCategory(){},conditions:[{key:'tag',label:'#method'},{key:'color',label:'蓝色'}]});
+  assert.match(html,/note-filter-badge">2<\/small>/);
+  assert.match(html,/aria-label="筛选 · #method · 蓝色"/);
+  assert.match(html,/role="tooltip"[^>]*>#method · 蓝色<\/span>/);
+  assert.doesNotMatch(html,/note-controls-popover|note-active-conditions/);
+});
+
+test('reader matches unique objects for every menu category and preserves original edit, source and reorder controls',()=>{
+  const expected={all:['summary','excerpt','screenshot','vocabulary','thought'],summary:['summary'],excerpt:['excerpt','screenshot','thought'],vocabulary:['vocabulary'],marks:['highlight','thought','drawing','text'],highlight:['highlight','thought'],drawing:['drawing'],text:['text']};
+  let actions=0;
+  for(const category of NOTE_CATEGORIES){
+    const html=render(NotesPanel,{pid:'paper',notes:[...records,records[0]],page:2,filter:category.value,setFilter(){actions++;},compose(){actions++;},onLocate(){actions++;},onFigure(){actions++;},notify(){},reload(){}});
+    const ids=[...html.matchAll(/data-note-id="([^"]+)"/g)].map(match=>match[1]);
+    assert.deepEqual(ids,expected[category.value]);
+    assert.match(html,new RegExp(`<small aria-live="polite">${ids.length}</small>`));
+    assert.doesNotMatch(html,/class="side-heading"|class="note-filters"|<details|side-description|显示 \d+ 条/);
+    assert.equal((html.match(/class="note-drag-handle"/g)||[]).length,ids.length);
+    assert.equal((html.match(/>编辑<\/button>/g)||[]).length,ids.length);
+    const shared=filterReviewNotes(records,{section:category.section,kind:category.kind}).map(n=>n.id).sort();
+    assert.deepEqual([...ids].sort(),shared);
+  }
+  assert.equal(actions,0);
+});
+
+test('Esc and outside click dismiss only presentation; inside controls and composition are untouched and cleanup removes listeners',()=>{
+  const listeners=new Map(),closed=[];
+  const document={addEventListener(name,fn){listeners.set(name,fn);},removeEventListener(name,fn){if(listeners.get(name)===fn)listeners.delete(name);}};
+  const stop=watchNotePopover(document,target=>target==='inside',restore=>closed.push(restore));
+  listeners.get('pointerdown')({target:'inside'});assert.deepEqual(closed,[]);
+  listeners.get('pointerdown')({target:'outside'});assert.deepEqual(closed,[false]);
+  let prevented=0,stopped=0;
+  const key={key:'Escape',preventDefault(){prevented++;},stopPropagation(){stopped++;}};
+  listeners.get('keydown')({...key,isComposing:true});assert.deepEqual(closed,[false]);
+  listeners.get('keydown')(key);assert.deepEqual(closed,[false,true]);assert.equal(prevented,1);assert.equal(stopped,1);
+  stop();assert.equal(listeners.size,0);
+});
+
+test('keyboard menu navigation and fixed overlay bounds remain reachable at narrow and zoomed viewport sizes',()=>{
+  assert.equal(noteMenuIndex('ArrowDown',7,8),0);assert.equal(noteMenuIndex('ArrowUp',0,8),7);
+  assert.equal(noteMenuIndex('ArrowDown',-1,8),0);assert.equal(noteMenuIndex('ArrowUp',-1,8),7);
+  assert.equal(noteMenuIndex('Home',4,8),0);assert.equal(noteMenuIndex('End',4,8),7);assert.equal(noteMenuIndex('Escape',4,8),null);
+  for(const viewport of [{width:280,height:420},{width:360,height:280},{width:180,height:220}]){
+    const anchor={left:viewport.width-260,bottom:80,width:260},box=notePopoverBounds(anchor,viewport,{width:320});
+    assert.ok(box.left>=8);assert.ok(box.left+box.width<=viewport.width-8);
+    assert.ok(box.top>=8);assert.ok(box.top+box.maxHeight<=viewport.height-8);
+  }
+});
+
+test('opening an offscreen current category and arrow navigation reveal items by scrolling only the popover',()=>{
+  const focusCalls=[],outer={scrollTop:380},pdf={scrollTop:820};
+  const popover={scrollTop:0,scrollHeight:356,clientHeight:100,clientTop:1,
+    contains:node=>items.includes(node),getBoundingClientRect:()=>({top:120,bottom:222}),
+    scrollIntoView(){assert.fail('outer scrolling must never be requested');}};
+  const items=Array.from({length:8},(_,index)=>({
+    focus(options){focusCalls.push({index,options});},
+    getBoundingClientRect(){const top=121+20+index*40-popover.scrollTop;return {top,bottom:top+28,height:28};},
+    scrollIntoView(){assert.fail('scrollIntoView may move PDF or outer containers');},
+  }));
+  const visible=index=>{const rect=items[index].getBoundingClientRect();assert.ok(rect.top>=121);assert.ok(rect.bottom<=221);};
+  // Same helper is called after initial positioning, so a current last category
+  // is revealed before its first key press even in a 100px-tall menu.
+  focusNotePopoverItem(popover,items[7]);visible(7);
+  assert.equal(popover.scrollTop,228);
+  focusNotePopoverItem(popover,items[noteMenuIndex('ArrowDown',7,8)]);visible(0);
+  for(let index=1;index<8;index++){focusNotePopoverItem(popover,items[index]);visible(index);}
+  assert.deepEqual(focusCalls.map(call=>call.index),[7,0,1,2,3,4,5,6,7]);
+  assert.ok(focusCalls.every(call=>call.options.preventScroll===true));
+  assert.deepEqual([outer.scrollTop,pdf.scrollTop],[380,820]);
+  const before=focusCalls.length;
+  popover.clientHeight=60;focusNotePopoverItem(popover,items[7],{focus:false});visible(7);
+  assert.equal(focusCalls.length,before);
+  focusNotePopoverItem(popover,{focus(){assert.fail('outside item must not receive focus');}});
+});
+
+test('visual viewport offsets and a shorter keyboard viewport constrain the popup and prefer available space above',()=>{
+  const viewport={offsetLeft:90,offsetTop:140,width:240,height:260};
+  const nearBottom={left:280,top:338,bottom:374,width:220};
+  const above=notePopoverBounds(nearBottom,viewport,{width:320,height:300});
+  assert.deepEqual(above,{left:98,top:148,width:224,maxHeight:190});
+  assert.ok(above.top+above.maxHeight<=nearBottom.top);
+  const nearTop={left:92,top:150,bottom:186,width:160};
+  const below=notePopoverBounds(nearTop,viewport,{width:160,height:120});
+  assert.deepEqual(below,{left:98,top:186,width:160,maxHeight:120});
+  const limited=notePopoverBounds(nearTop,viewport,{width:160,height:360,bottom:280});
+  assert.deepEqual(limited,{left:98,top:186,width:160,maxHeight:86});
+  // A shifted/zoomed viewport need not have its origin at layout (0,0).
+  for(const anchor of [nearTop,nearBottom,{left:-50,top:50,bottom:86,width:260}]){
+    const bounds=notePopoverBounds(anchor,viewport,{width:320,height:360});
+    assert.ok(bounds.left>=98);assert.ok(bounds.left+bounds.width<=322);
+    assert.ok(bounds.top>=148);assert.ok(bounds.top+bounds.maxHeight<=392);
+  }
+});
+
+test('viewport watchers react to visual pan/resize and release every installed listener',()=>{
+  const surface=()=>{const listeners=new Map();return {listeners,
+    addEventListener(name,callback,capture){listeners.set(name,{callback,capture});},
+    removeEventListener(name,callback,capture){const old=listeners.get(name);assert.equal(old.callback,callback);assert.equal(old.capture,capture);listeners.delete(name);}};};
+  const view=surface(),document=surface();view.visualViewport=surface();let changes=0;
+  const stop=watchNotePopoverViewport(view,document,()=>changes++);
+  view.listeners.get('resize').callback();document.listeners.get('scroll').callback();
+  view.visualViewport.listeners.get('resize').callback();view.visualViewport.listeners.get('scroll').callback();
+  assert.equal(changes,4);assert.equal(document.listeners.get('scroll').capture,true);
+  stop();assert.deepEqual([view.listeners.size,document.listeners.size,view.visualViewport.listeners.size],[0,0,0]);
+  const withoutVisual=surface(),otherDocument=surface();
+  watchNotePopoverViewport(withoutVisual,otherDocument,()=>{})();
+  assert.equal(withoutVisual.listeners.size,0);assert.equal(otherDocument.listeners.size,0);
+});

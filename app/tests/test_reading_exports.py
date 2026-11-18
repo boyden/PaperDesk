@@ -1,6 +1,7 @@
 """Export checks run against the isolated test library."""
 import time
 import uuid
+import json
 
 import pymupdf as fitz
 import pytest
@@ -48,6 +49,8 @@ def test_bilingual_pdf_reflows_long_chinese_and_keeps_source(paper):
     long = '\n\n'.join('中文研究结果第%d段：方法与数据应根据原文核查，不能将推测作为事实。' % i * 6 for i in range(30)) + '\n\n最后校验文本。'
     with connect() as c:
         c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)', (uuid.uuid4().hex,pid,1,'Original',long,'local-test',batch,time.time()))
+        c.execute('''INSERT INTO translation_batches(batch,paper_id,mode,source_pages,partial,completed,total,completeness_known,classification_basis)
+            VALUES(?,?,?,?,?,?,?,?,?)''', (batch,pid,'translate_full',json.dumps(list(range(1,paper['pages']+1))),1,1,paper['pages'],1,'task_snapshot'))
     r = client.get('/api/papers/'+pid+'/bilingual',params={'batch':batch})
     assert r.status_code == 200, r.text[:500]
     with fitz.open(stream=r.content,filetype='pdf') as doc:
@@ -60,14 +63,18 @@ def test_bilingual_pdf_reflows_long_chinese_and_keeps_source(paper):
         for page in doc:
             for block in page.get_text('blocks'):
                 assert block[1] >= 0 and block[3] <= page.rect.height + 1
-    assert client.get('/api/papers/'+pid+'/bilingual',params={'batch':'missing'}).status_code==400
+    assert client.get('/api/papers/'+pid+'/bilingual',params={'batch':'missing'}).status_code==404
 
 
 def test_legacy_translation_has_no_false_page_assignment(paper):
     pid = paper['id']; batch = uuid.uuid4().hex
     with connect() as c:
         c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)', (uuid.uuid4().hex,pid,0,'Several pages','旧多页译文','local-test',batch,time.time()))
-    assert client.get('/api/papers/'+pid+'/bilingual',params={'batch':batch}).status_code==400
+    response = client.get('/api/papers/'+pid+'/bilingual',params={'batch':batch})
+    assert response.status_code == 200
+    assert response.headers['content-type'].startswith('text/plain')
+    assert '未关联页码' in response.text and '旧多页译文' in response.text
+    assert response.headers['content-disposition'].endswith('.txt"')
 
 
 @pytest.mark.parametrize('kind', ['math', 'inline_code', 'fenced_code', 'text_url', 'link'])

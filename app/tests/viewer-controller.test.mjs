@@ -21,7 +21,7 @@ class Bus {
   dispatch(name,event){for(const item of [...(this.listeners.get(name)||[])]){if(item.once)this.off(name,item.fn);item.fn(event);}}
 }
 function fixture() {
-  let nextFrame=1; const frames=new Map(), tasks=[], errors=[], ready=[], pages=[];
+  let nextFrame=1; const frames=new Map(), tasks=[], errors=[], ready=[], pages=[], activities=[];
   const old={raf:globalThis.requestAnimationFrame,caf:globalThis.cancelAnimationFrame,ro:globalThis.ResizeObserver};
   globalThis.requestAnimationFrame=fn=>{const id=nextFrame++;frames.set(id,fn);return id;};
   globalThis.cancelAnimationFrame=id=>frames.delete(id);
@@ -37,11 +37,11 @@ function fixture() {
   }
   class Links {setViewer(viewer){this.viewer=viewer;}setDocument(doc){this.document=doc;}}
   class Find {setDocument(doc){this.document=doc;}}
-  const controller=new PdfViewerController({container,viewerElement:{},onReady:doc=>ready.push(doc),onError:e=>errors.push(e),onPage:n=>pages.push(n),dependencies:{PDFViewer:Viewer,EventBus:Bus,PDFLinkService:Links,PDFFindController:Find,DownloadManager:class {},getDocument(options){const d=deferred(),task={...d,options,destroys:0,destroy:async()=>{task.destroys++;}};tasks.push(task);return task;}}});
+  const controller=new PdfViewerController({container,viewerElement:{},onReady:doc=>ready.push(doc),onError:e=>errors.push(e),onPage:n=>pages.push(n),onReadingActivity:e=>activities.push(e),dependencies:{PDFViewer:Viewer,EventBus:Bus,PDFLinkService:Links,PDFFindController:Find,DownloadManager:class {},getDocument(options){const d=deferred(),task={...d,options,destroys:0,destroy:async()=>{task.destroys++;}};tasks.push(task);return task;}}});
   const frame=async()=>{const current=[...frames.values()];frames.clear();current.forEach(fn=>fn());await ticks();};
   const doc=(extra={})=>({numPages:5,pageLoaded:true,getPage:async()=>({}),...extra});
   const cleanup=async()=>{await controller.dispose();globalThis.requestAnimationFrame=old.raf;globalThis.cancelAnimationFrame=old.caf;globalThis.ResizeObserver=old.ro;};
-  return {controller,container,tasks,errors,ready,pages,frames,frame,doc,cleanup};
+  return {controller,container,tasks,errors,ready,pages,activities,frames,frame,doc,cleanup};
 }
 
 test('saved normalized offset cannot be observed until every page size and restoration frame settle',async()=>{
@@ -122,5 +122,51 @@ test('explicit navigation fits mixed page widths and toolbar zoom uses normalize
     f.controller.viewer.currentPageNumber=1;f.controller.setZoom(100);
     assert.equal(f.controller.viewer.currentScale,2/3);assert.equal(f.controller.position().page,3);
     assert.ok(Math.abs(f.controller.position().fraction-.4)<1e-9);
+  }finally{await f.cleanup();}
+});
+
+test('first page becomes ready without waiting for unrelated page dimensions',async()=>{
+ const f=fixture();try{const sizes=deferred(),loading=f.controller.load('paper');f.tasks[0].resolve(f.doc({pagesReady:sizes}));await ticks();await f.frame();await loading;assert.equal(f.ready.length,1);assert.equal(f.controller.position().page,1);}finally{await f.cleanup();}
+});
+test('stalled document fails with a timeout and releases the worker',async()=>{
+ const f=fixture();try{f.controller.loadTimeout=5;await f.controller.load('stalled');assert.equal(f.errors.length,1);assert.match(f.errors[0].message,/timed out/);assert.equal(f.tasks[0].destroys,1);assert.equal(f.controller.position(),null);}finally{await f.cleanup();}
+});
+
+test('restore, ordinary scroll, zoom, resize and programmatic navigation never announce reading',async()=>{
+  const f=fixture();try{
+    assert.equal(f.controller.readingActivity('scroll'),false);
+    const loading=f.controller.load('paper',{page:4,fraction:.4});
+    f.tasks[0].resolve(f.doc());await ticks();await f.frame();await loading;await f.frame();
+    assert.deepEqual(f.activities,[]);
+    f.container.dispatchEvent(new Event('scroll'));await f.frame();
+    f.controller.setZoom(150);await f.frame();
+    f.container.clientWidth=900;f.controller.resizeObserver.callback();await f.frame();await f.frame();
+    await f.controller.jumpTo(2,.25);await f.frame();
+    assert.deepEqual(f.activities,[]);assert.equal(f.controller.position().page,2);
+    assert.equal(f.controller.readingActivity('resize'),false);
+    assert.deepEqual(f.activities,[]);
+  }finally{await f.cleanup();}
+});
+
+test('explicit reading intent precedes the changed page observation and is silent after disposal',async()=>{
+  const f=fixture();try{
+    const loading=f.controller.load('paper',{page:1,fraction:.1});
+    f.tasks[0].resolve(f.doc());await ticks();await f.frame();await loading;await f.frame();
+    const events=[];
+    f.controller.onReadingActivity=e=>{f.activities.push(e);events.push('intent');};
+    f.controller.onPage=n=>events.push(`page-${n}`);
+    assert.equal(f.controller.readingActivity('scroll'),true);
+    assert.deepEqual(events,['intent']);assert.equal(f.activities[0].page,1);
+    // Default browser scroll happens after native intent. Delayed persistence
+    // must sample this new position, not the snapshot in the intent callback.
+    f.container.scrollTop=820+800*.6;
+    f.container.dispatchEvent(new Event('scroll'));await f.frame();
+    assert.deepEqual(events,['intent','page-2']);
+    assert.equal(f.controller.position().page,2);
+    assert.ok(Math.abs(f.controller.position().fraction-.6)<1e-9);
+    for(const type of ['navigate','selection','annotation','resume'])assert.equal(f.controller.readingActivity(type),true);
+    assert.deepEqual(f.activities.map(e=>e.type),['scroll','navigate','selection','annotation','resume']);
+    await f.controller.dispose();assert.equal(f.controller.readingActivity('scroll'),false);
+    assert.equal(f.activities.length,5);
   }finally{await f.cleanup();}
 });

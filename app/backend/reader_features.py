@@ -4,21 +4,32 @@ import math
 import re
 import time
 import uuid
+import unicodedata
 from urllib.parse import quote
 
 import pymupdf as fitz
 from fastapi import File, HTTPException, UploadFile
 from fastapi.responses import Response
 from backend.pdf_coordinates import display_matrix, extracted_rect
+from backend import translation_history
 
 C = {}
 COLORS = {'yellow': '#facc15', 'blue': '#60a5fa', 'pink': '#f472b6', 'purple': '#a78bfa', 'orange': '#fb923c'}
 KINDS = {'summary', 'excerpt', 'vocabulary', 'highlight', 'screenshot', 'drawing', 'text'}
 
 
+def organized_note(kind, content, quote):
+    if kind not in {'highlight', 'drawing', 'text'}:
+        return True
+    normalize = lambda value: ' '.join(unicodedata.normalize('NFKC', str(value or '')).split())
+    thought = normalize(content)
+    return kind == 'highlight' and bool(thought) and thought != normalize(quote)
+
+
 def migrate(c):
-    additions = {'papers': {'remarks': "TEXT DEFAULT ''", 'importance': 'INTEGER DEFAULT 0', 'impact_factor': "TEXT DEFAULT ''", 'quartile': "TEXT DEFAULT ''", 'metric_year': "TEXT DEFAULT ''", 'read_offset': 'REAL DEFAULT 0', 'version_group': "TEXT DEFAULT ''"},
+    additions = {'papers': {'takeaway': "TEXT DEFAULT ''", 'last_read_at': 'REAL DEFAULT 0', 'reading_progress': 'REAL DEFAULT 0', 'remarks': "TEXT DEFAULT ''", 'importance': 'INTEGER DEFAULT 0', 'impact_factor': "TEXT DEFAULT ''", 'quartile': "TEXT DEFAULT ''", 'metric_year': "TEXT DEFAULT ''", 'read_offset': 'REAL DEFAULT 0', 'version_group': "TEXT DEFAULT ''"},
                  'notes': {'segments': "TEXT DEFAULT '[]'", 'geometry': "TEXT DEFAULT '{}'", 'sort_order': 'REAL DEFAULT 0'}}
+    additions['papers'].update(read_position_known='INTEGER DEFAULT NULL',read_position_evidence="TEXT DEFAULT ''")
     for table, fields in additions.items():
         existing = {r[1] for r in c.execute('PRAGMA table_info(' + table + ')')}
         for field, sql in fields.items():
@@ -31,11 +42,109 @@ def migrate(c):
       CREATE TABLE IF NOT EXISTS translations(id TEXT PRIMARY KEY, paper_id TEXT NOT NULL, page INTEGER,
         original TEXT, translated TEXT, provider TEXT, batch TEXT, created REAL,
         FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS translation_batches(batch TEXT PRIMARY KEY, paper_id TEXT NOT NULL,
+        partial INTEGER DEFAULT 0, completed INTEGER DEFAULT 1, total INTEGER DEFAULT 1,
+        FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS translation_task_notes(task_token TEXT PRIMARY KEY, paper_id TEXT NOT NULL,
+        note_id TEXT NOT NULL UNIQUE, provider TEXT DEFAULT '', target TEXT DEFAULT '', model TEXT DEFAULT '', created REAL,
+        FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS translation_task_note_members(task_token TEXT PRIMARY KEY, paper_id TEXT NOT NULL,
+        note_id TEXT NOT NULL, FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS translation_history_upgrades(version TEXT PRIMARY KEY, report TEXT NOT NULL, created REAL);
       CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, paper_id TEXT NOT NULL, name TEXT, size INTEGER,
         content BLOB, created REAL, FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS reading_activity(paper_id TEXT, day TEXT, seconds REAL DEFAULT 0,
         PRIMARY KEY(paper_id,day), FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
     ''')
+    existing = {r[1] for r in c.execute('PRAGMA table_info(translation_batches)')}
+    for field, sql in {'provider': "TEXT DEFAULT ''", 'target': "TEXT DEFAULT ''", 'model': "TEXT DEFAULT ''",
+                       'source_quote': "TEXT DEFAULT ''", 'source_page': 'INTEGER DEFAULT 0', 'mode': "TEXT DEFAULT ''",
+                       'source_segments': "TEXT DEFAULT '[]'", 'source_pages': "TEXT DEFAULT '[]'",
+                       'skipped_pages': "TEXT DEFAULT '[]'",
+                       'completeness_known': 'INTEGER DEFAULT 0', 'classification_basis': "TEXT DEFAULT 'unconfirmed'"}.items():
+        if field not in existing:
+            c.execute('ALTER TABLE translation_batches ADD COLUMN ' + field + ' ' + sql)
+    # Preserve the existing selection-chain identity (result_id=''), while
+    # letting separate displayed rows in a page/full task save independently.
+    for table in ('translation_task_notes', 'translation_task_note_members'):
+        columns = {r[1] for r in c.execute('PRAGMA table_info(' + table + ')')}
+        if 'result_id' not in columns:
+            c.execute('ALTER TABLE ' + table + ' RENAME TO ' + table + '_previous')
+            if table == 'translation_task_notes':
+                c.execute('''CREATE TABLE translation_task_notes(task_token TEXT NOT NULL,paper_id TEXT NOT NULL,
+                    note_id TEXT NOT NULL UNIQUE,provider TEXT DEFAULT '',target TEXT DEFAULT '',model TEXT DEFAULT '',created REAL,
+                    result_id TEXT NOT NULL DEFAULT '',PRIMARY KEY(task_token,result_id),
+                    FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE)''')
+                c.execute('INSERT INTO translation_task_notes SELECT *,\'\' FROM translation_task_notes_previous')
+            else:
+                c.execute('''CREATE TABLE translation_task_note_members(task_token TEXT NOT NULL,paper_id TEXT NOT NULL,
+                    note_id TEXT NOT NULL,result_id TEXT NOT NULL DEFAULT '',PRIMARY KEY(task_token,result_id),
+                    FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE)''')
+                c.execute('INSERT INTO translation_task_note_members SELECT *,\'\' FROM translation_task_note_members_previous')
+            c.execute('DROP TABLE ' + table + '_previous')
+    c.execute('''INSERT OR IGNORE INTO translation_task_note_members(task_token,paper_id,note_id,result_id)
+        SELECT task_token,paper_id,note_id,result_id FROM translation_task_notes''')
+
+
+def completed_translation_chain(c, p, values, tokens):
+    batches, completed = [], []
+    for token in tokens:
+        batch = c.execute('SELECT * FROM translation_batches WHERE batch=? AND paper_id=?', (token, p['id'])).fetchone()
+        rows = c.execute('SELECT * FROM translations WHERE batch=? AND paper_id=? ORDER BY created,id', (token, p['id'])).fetchall()
+        if not batch or not rows:
+            raise HTTPException(400, '翻译任务尚未执行或不属于这篇论文')
+        if batch['mode'] not in {'translate_selection', 'dictionary'} or not batch['source_quote'] or batch['source_page'] < 1:
+            raise HTTPException(400, '这批译文没有可验证的选区来源，请重新准备选区翻译')
+        batches.append(batch)
+        # A truncated model row is incomplete. An API batch may contain fully
+        # returned chunks before a later chunk failed; those can be used on retry.
+        if batch['partial'] and batch['model']:
+            continue
+        if batch['total'] < 1 or batch['completed'] != len(rows) or len(rows) > batch['total']:
+            raise HTTPException(409, '翻译任务仍在处理中，请完成后再保存摘录')
+        completed.extend(rows)
+    first = batches[0]
+    if any((b['provider'], b['target'], b['model'], b['mode']) !=
+           (first['provider'], first['target'], first['model'], first['mode']) for b in batches):
+        raise HTTPException(400, '重试任务的服务、语言或类型不同，请分别保存')
+    if values['kind'] not in {'excerpt', 'vocabulary'} or values['quote'].strip() != first['source_quote'].strip() or values['page'] != first['source_page']:
+        raise HTTPException(400, '笔记来源与已完成的翻译任务不一致')
+    expected = json.loads(first['source_segments'])
+    supplied = json.loads(values['segments'])
+    if expected and '\n\n'.join(s['quote'] for s in expected).strip() != first['source_quote'].strip():
+        raise HTTPException(400, '翻译任务的选文与片段不一致，请重新选择')
+    if expected and (supplied != expected or json.loads(values['rects']) != expected[0]['rects']):
+        raise HTTPException(400, '笔记片段或坐标与翻译任务不一致')
+    if not expected:
+        expected = [{'page': first['source_page'], 'quote': first['source_quote']}]
+        if supplied and (len(supplied) != 1 or supplied[0]['page'] != first['source_page'] or supplied[0]['quote'].strip() != first['source_quote'].strip()):
+            raise HTTPException(400, '笔记片段与翻译任务不一致')
+    for batch in batches[1:]:
+        if batch['source_quote'] == first['source_quote'] and batch['source_page'] == first['source_page']:
+            continue
+        retry_parts = json.loads(batch['source_segments']) or [{'page': batch['source_page'], 'quote': batch['source_quote']}]
+        if any(not part['quote'] or not any(part['page'] == s['page'] and part['quote'] in s['quote'] for s in expected) for part in retry_parts):
+            raise HTTPException(400, '重试任务不属于原选区，不能合并保存')
+    # A complete model request can cover the full selection in one returned row,
+    # including a multi-page selection whose history is labelled page=0.
+    def whole_selection(row):
+        return row['original'] == first['source_quote'] and (
+            (len(expected) == 1 and row['page'] == first['source_page']) or (bool(first['model']) and row['page'] == 0))
+    if any(not whole_selection(row) and not any(row['page'] == s['page'] and row['original'] in s['quote'] for s in expected) for row in completed):
+        raise HTTPException(400, '重试结果包含其他来源，不能合并保存')
+    if any(whole_selection(r) for r in completed):
+        return first
+    unused = list(completed)
+    for segment in expected:
+        remaining = segment['quote']
+        while remaining:
+            candidates = [r for r in unused if r['page'] == segment['page'] and r['original'] and remaining.startswith(r['original'])]
+            if not candidates:
+                raise HTTPException(409, '译文尚未覆盖完整选区，请重试未完成部分后再保存')
+            row = max(candidates, key=lambda r: len(r['original']))
+            unused.remove(row)
+            remaining = remaining[len(row['original']):]
+    return first
 
 
 def rects(value):
@@ -94,10 +203,58 @@ def note_content(value):
     return value
 
 
+def history_note_source(c, p, body):
+    token, rid = body.get('task_token'), body.get('history_result_id')
+    if not isinstance(token, str) or not token or not isinstance(rid, str) or not rid:
+        raise HTTPException(400, '历史结果编号无效')
+    rows, meta = translation_history.task(c, p['id'], token, p['pages'])
+    row = next((r for r in rows if r['id'] == rid), None)
+    if not row:
+        raise HTTPException(400, '结果不属于这批翻译任务')
+    kind = body.get('kind')
+    if kind not in {'vocabulary', 'excerpt', 'summary'}:
+        raise HTTPException(400, '请选择单词、摘录或普通总结笔记')
+    if kind == 'excerpt' and (meta['partial'] or not meta['completeness_known']):
+        raise HTTPException(409, '部分结果或完整性未确认，请保存为明确标记的普通总结')
+    page = row['page'] if row['page'] in meta['source_pages'] else 0
+    parts = []
+    if meta['mode'] in {'dictionary', 'translate_selection'} and row['original'] == meta.get('source_quote'):
+        parts = meta['source_segments']
+        page = parts[0]['page'] if parts else meta.get('source_page', page)
+    elif row['page'] == 0 and meta['mode'] == 'translate_full' and meta.get('model'):
+        parts = meta['source_segments']
+        page = parts[0]['page'] if parts else 0
+    if not parts and page:
+        parts = [{'page': page, 'quote': row['original'], 'rects': []}]
+    if page not in meta['source_pages']:
+        page, parts = 0, []
+    if not page and kind != 'summary':
+        raise HTTPException(400, '未关联可靠页码的结果只能保存为无锚点普通总结')
+    if page and meta['mode'] == 'dictionary' and kind != 'vocabulary':
+        raise HTTPException(400, '查词结果请保存为生词笔记')
+    if page and meta['mode'] not in {'unknown', 'dictionary'} and kind == 'vocabulary':
+        raise HTTPException(400, '翻译结果请保存为摘录或普通总结')
+    source = {'page': page, 'quote': row['original'], 'rects': parts[0].get('rects', []) if parts else [], 'segments': parts}
+    for key, expected in source.items():
+        if key in body and body[key] != expected:
+            raise HTTPException(400, '历史笔记来源与服务端保存的结果不一致：' + key)
+    content = note_content(body.get('content', ''))
+    if kind == 'summary' and not page:
+        content = '> 人工总结；来源页码未知，未关联 PDF 原文位置。\n\n' + content
+    if kind == 'summary' and (meta['partial'] or not meta['completeness_known'] or meta['mode'] == 'unknown'):
+        content = '> 人工总结；来源任务类型或完整性未确认，不能视为完整译文。\n\n' + content
+    return {**body, **source, 'content': content}, meta
+
+
 def create_note(body):
     p = C['paper'](str(body.get('paper_id', '')))
+    historical = 'history_result_id' in body
+    provenance = None
+    if historical:
+        with C['connect']() as c:
+            body, provenance = history_note_source(c, p, body)
     page = body.get('page', 1)
-    if type(page) != int or not 1 <= page <= max(1, p['pages']):
+    if type(page) != int or not (1 <= page <= max(1, p['pages']) or historical and page == 0 and body['kind'] == 'summary'):
         raise HTTPException(400, '笔记页码无效')
     kind = body.get('kind', 'excerpt')
     if kind not in KINDS:
@@ -106,22 +263,70 @@ def create_note(body):
     if color not in COLORS:
         raise HTTPException(400, '标注颜色无效')
     values = {'id': uuid.uuid4().hex, 'paper_id': p['id'], 'page': page, 'kind': kind,
-              'content': note_content(body.get('content', '')), 'quote': str(body.get('quote', ''))[:40000],
+              'content': note_content(body.get('content', '')), 'quote': str(body.get('quote', '')) if historical else str(body.get('quote', ''))[:40000],
               'rects': json.dumps(rects(body.get('rects', []))), 'color': color,
               'segments': json.dumps(segments(body.get('segments', []), p)),
               'geometry': json.dumps(geometry(body.get('geometry', {}), kind)),
               'created': time.time(), 'updated': time.time(), 'sort_order': time.time()}
-    values['tags'] = json.dumps(tags(body.get('tags', []), values['content']), ensure_ascii=False)
+    values['tags'] = json.dumps(tags(body.get('tags', [])), ensure_ascii=False)
+    tokens = body.get('task_tokens')
+    if tokens is None and 'task_tokens' not in body:
+        tokens = [body['task_token']] if 'task_token' in body else []
+    if (not isinstance(tokens, list) or len(tokens) > 100 or
+            any(not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}' if historical else r'[A-Za-z0-9_-]{16,128}', token) for token in tokens) or
+            (('task_tokens' in body or 'task_token' in body) and not tokens)):
+        raise HTTPException(400, '翻译任务编号无效，请重新打开已完成的译文')
+    tokens = list(dict.fromkeys(tokens))
+    if 'task_token' in body and body['task_token'] not in tokens:
+        raise HTTPException(400, '翻译任务编号与重试任务列表不一致')
+    if historical and (len(tokens) != 1 or 'task_tokens' in body):
+        raise HTTPException(400, '历史笔记只能关联当前结果所属的一个批次')
+    result_id = body['history_result_id'] if historical else ''
     with C['LOCK'], C['connect']() as c:
+        if tokens:
+            # Keep identities independent of notes: deletion must not make a
+            # repeated or delayed save recreate this logical translation task.
+            c.execute('BEGIN IMMEDIATE')
+            placeholders = ','.join('?' for _ in tokens)
+            prior = c.execute('SELECT * FROM translation_task_note_members WHERE task_token IN (' + placeholders + ') AND result_id=?', tokens + [result_id]).fetchall()
+            if historical and not prior:
+                # The live selection card may already have saved this task as
+                # one note. History must reopen that identity, not duplicate it.
+                prior = c.execute("SELECT * FROM translation_task_note_members WHERE task_token=? AND result_id=''", (tokens[0],)).fetchall()
+            if prior:
+                if any(row['paper_id'] != p['id'] for row in prior):
+                    raise HTTPException(400, '翻译任务不属于这篇论文')
+                note_ids = {row['note_id'] for row in prior}
+                if len(note_ids) != 1:
+                    raise HTTPException(409, '这些翻译任务已经分别保存为笔记，不能重新合并')
+                note_id = next(iter(note_ids))
+                if not c.execute('SELECT 1 FROM notes WHERE id=? AND paper_id=?', (note_id, p['id'])).fetchone():
+                    raise HTTPException(409, '该任务保存的笔记已删除，不会重复创建；可重新翻译后保存')
+                bound = {row[0] for row in c.execute('SELECT task_token FROM translation_task_note_members WHERE note_id=?', (note_id,))}
+                if not set(tokens).issubset(bound):
+                    raise HTTPException(409, '该任务已保存，新增任务不能覆盖原笔记')
+                return {'id': note_id, 'reused': True}
+            if not historical:
+                provenance = completed_translation_chain(c, p, values, tokens)
         c.execute('INSERT INTO notes(' + ','.join(values) + ') VALUES(' + ','.join('?' for _ in values) + ')', list(values.values()))
+        if provenance:
+            c.execute('INSERT INTO translation_task_notes(task_token,paper_id,note_id,provider,target,model,created,result_id) VALUES(?,?,?,?,?,?,?,?)',
+                      (tokens[0], p['id'], values['id'], provenance.get('source_provider', provenance.get('provider', '')) if historical else provenance['provider'], provenance['target'], provenance['model'], time.time(), result_id))
+            c.executemany('INSERT INTO translation_task_note_members(task_token,paper_id,note_id,result_id) VALUES(?,?,?,?)', [(token, p['id'], values['id'], result_id) for token in tokens])
         record(c, p['id'], [], snapshot(c, [values['id']]))
     return {'id': values['id']}
 
 
-def tags(value, content=''):
+def tags(value):
     if not isinstance(value, list) or not all(isinstance(t, str) for t in value):
         raise HTTPException(400, '标签格式无效')
-    return list(dict.fromkeys([t.strip().lstrip('#')[:60] for t in value if t.strip()] + re.findall(r'(?:^|\s)#([^\s#.,，。:：;；!?！？/<>]{1,60})', content)))[:30]
+    result, seen = [], set()
+    for supplied in value:
+        tag = supplied.strip().lstrip('#').strip()[:60]
+        if tag and tag.casefold() not in seen:
+            result.append(tag)
+            seen.add(tag.casefold())
+    return result[:30]
 
 
 def update_note(nid, body):
@@ -133,19 +338,26 @@ def update_note(nid, body):
         values = {}
         if 'content' in body:
             values['content'] = note_content(body['content'])
-        if 'tags' in body or 'content' in body:
-            values['tags'] = json.dumps(tags(body.get('tags', json.loads(n['tags'])), values.get('content', n['content'])), ensure_ascii=False)
+        if 'tags' in body:
+            values['tags'] = json.dumps(tags(body['tags']), ensure_ascii=False)
         if 'color' in body:
             if body['color'] not in COLORS:
                 raise HTTPException(400, '标注颜色无效')
             values['color'] = body['color']
         if 'page' in body:
-            if n['quote'] or json.loads(n['rects']) or json.loads(n['segments']) or json.loads(n['geometry']):
-                raise HTTPException(400, '锚定原文的笔记不能移动到其他页')
             p = C['paper'](n['paper_id'])
-            if type(body['page']) != int or not 1 <= body['page'] <= max(1, p['pages']):
+            requested = body['page']
+            if type(requested) != int or not (1 <= requested <= max(1, p['pages']) or requested == 0 and n['page'] == 0):
                 raise HTTPException(400, '页码无效')
-            values['page'] = body['page']
+            # Editors may resend the current value while changing content.
+            # Only a different value is a move; preserving unknown (0) must
+            # never manufacture a PDF anchor, even when the original is empty.
+            if requested != n['page']:
+                if n['page'] == 0:
+                    raise HTTPException(400, '来源页码未知的笔记不能补配 PDF 页码')
+                if n['quote'] or json.loads(n['rects']) or json.loads(n['segments']) or json.loads(n['geometry']):
+                    raise HTTPException(400, '锚定原文的笔记不能移动到其他页')
+                values['page'] = requested
         values['updated'] = time.time()
         c.execute('UPDATE notes SET ' + ','.join(k + '=?' for k in values) + ' WHERE id=?', list(values.values()) + [nid])
         record(c, n['paper_id'], before, snapshot(c, [nid]))
@@ -163,6 +375,8 @@ def delete_note(nid):
 
 
 def annotate(doc, n):
+    if not 1 <= n['page'] <= len(doc):
+        return  # Explicitly unlocated history summaries have no PDF annotation.
     color = tuple(int(COLORS.get(n['color'], '#facc15')[i:i+2], 16)/255 for i in (1, 3, 5))
     g = n.get('geometry', {})
     if g:
@@ -206,9 +420,14 @@ def annotate(doc, n):
         annot.update()
 
 
-def save_translation(pid, page, original, translated, provider, batch):
+def save_translation(pid, page, original, translated, provider, batch, partial=False,
+                     target='', source_provider=None, model='', source_quote='', source_page=0, mode='', source_segments=None, source_pages=None, skipped_pages=None):
     with C['connect']() as c:
         c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)', (uuid.uuid4().hex, pid, page, original, translated, provider, batch, time.time()))
+        c.execute('''INSERT OR REPLACE INTO translation_batches(
+            batch,paper_id,partial,completed,total,provider,target,model,source_quote,source_page,mode,source_segments,source_pages,completeness_known,classification_basis,skipped_pages)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+            (batch, pid, int(partial), 0 if partial else 1, 1, source_provider or provider, target, model, source_quote, source_page, mode, json.dumps(source_segments or [], ensure_ascii=False), json.dumps(source_pages if source_pages is not None else list(dict.fromkeys(s['page'] for s in source_segments or [])) or [source_page or page]), 1, 'task_snapshot', json.dumps(skipped_pages or [])))
 
 
 def install(app, context):
@@ -252,9 +471,9 @@ def install(app, context):
 
     @app.get('/api/papers/{pid}/translations')
     def translations(pid: str):
-        C['paper'](pid)
+        p = C['paper'](pid)
         with C['connect']() as c:
-            return [dict(r) for r in c.execute('SELECT * FROM translations WHERE paper_id=? ORDER BY created', (pid,))]
+            return translation_history.history(c, p['id'], p['pages'])
 
     @app.get('/api/papers/{pid}/attachments')
     def attachments(pid: str):
@@ -312,14 +531,19 @@ def install(app, context):
     @app.post('/api/papers/bulk-update')
     def bulk(body: dict):
         ids = body.get('ids', [])
-        if not isinstance(ids, list) or len(ids) > 1000 or not ids or not all(isinstance(i, str) for i in ids):
+        if not isinstance(ids, list) or len(ids) > 10000 or not ids or not all(isinstance(i, str) for i in ids):
             raise HTTPException(400, '请选择文献')
         ids = list(dict.fromkeys(ids))
         values = body.get('values', {})
         if set(values) - {'status', 'folder_id', 'add_tags'}:
             raise HTTPException(400, '不支持此批量操作')
         with C['LOCK'], C['connect']() as c:
-            papers = [C['paper'](pid) for pid in ids]
+            papers = []
+            for pid in ids:
+                p = c.execute('SELECT id,tags,folder_id FROM papers WHERE id=?', (pid,)).fetchone()
+                if p is None:
+                    raise HTTPException(404, '文献不存在，批量操作未应用')
+                papers.append(dict(p))
             if 'status' in values and values['status'] not in {'unread', 'reading', 'done'}:
                 raise HTTPException(400, '阅读状态无效')
             if values.get('folder_id') and not c.execute('SELECT id FROM folders WHERE id=?', (values['folder_id'],)).fetchone():
@@ -330,6 +554,9 @@ def install(app, context):
                 if 'add_tags' in values:
                     fields['tags'] = json.dumps(tags(json.loads(p['tags']) + added), ensure_ascii=False)
                 fields['updated'] = time.time()
+                if 'folder_id' in fields:
+                    from backend.library_folders import replace
+                    replace(c, p['id'], [fields['folder_id']] if fields['folder_id'] else [])
                 c.execute('UPDATE papers SET ' + ','.join(k+'=?' for k in fields) + ' WHERE id=?', list(fields.values())+[p['id']])
         return {'updated': len(ids)}
 

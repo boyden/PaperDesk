@@ -39,11 +39,11 @@
 - **关联：** PD-STC-003/005、PD-AI-004/005/010、PD-NET-001/002。
 - **入口：** `app/backend/app.py` 中 `ai_preview/ai_run/translation_preview/translation_run`，`translation_jobs.py`，`translations.py`。
 - **动作：** 共享“不可变计划→审核→认领执行→持久结果”服务；普通引擎与模型只在请求构造、凭据注入、响应解析处有差异。后台复用同一计划和结果协议，保留本机逐段调度，不把所有执行塞进同一个全局队列。
-- **计划字段：** `operation_id、paper_id、pdf_identity、scope、source_snapshot_hash、ordered_unit_ids、engine、target、endpoint、settings_revision、expires`；原页码/坐标留本机，发送内容由服务端计划决定，不接受客户端临时扩大正文。
-- **审核细节：** 确认令牌绑定计划；设置/目的地/语言变化使未发送计划失效；原子认领一次，同令牌连点或重放只返回原任务状态，不新增服务调用。已发请求是否到达外部不明时不自动重试；同一次Send中也不暗重发某段。
+- **计划字段：** `operation_id、paper_id、pdf_identity、mode、source_snapshot_hash、ordered_unit_ids、engine、target、endpoint、settings_revision、expires`；翻译任务分类沿用当前mode，枚举与本轮历史交接见[PM-012/H1](2026-11-17-012-lookup-history-classification.md#hof-20261117-007-r2)，不再并列kind/scope表达同一分类。原页码/坐标留本机，发送内容由服务端计划决定，不接受客户端临时扩大正文。
+- **审核细节：** 确认令牌绑定计划；设置/目的地/语言变化使未发送计划失效；原子认领一次，同令牌连点或重放只返回原任务状态，不新增服务调用。显式选区翻译点击直接认领本次计划，UI不增加Send；页/全文等仍预览Send。未明确点击、自动开卡及改设置不执行。已发请求是否到达外部不明时不自动重试；同次点击/Send中不暗重发某段。
 - **语言细节：** 模型选区、普通翻译、后台任务都从目标语言快照生成提示与历史，不能后台固定中文而预览显示另一语言。
 - **兼容：** 前后端同一交付更新全部正式调用到唯一当前契约，删除失效调用、旧协议和别名；不同职责的URL可以保留，但不得靠薄适配层运行旧协议。预览令牌不进入备份；恢复任务仍暂停。
-- **验收：** 自动开卡/手动浮条/面板选区、本页、全文×普通/模型；未Send零模拟调用、重复Send无新增调用；伪造lookup不能绕过长段规则。查词保留PD-STC-002的一次显式点击例外。
+- **验收：** 自动开卡/设置修改零模拟调用；手动浮条/面板选区×普通/模型一次点击一次执行且无Send；本页/全文等仍未Send零调用；重复动作无新增执行，伪造lookup不能绕过长段规则。按PD-STC-002/003与PD-NET-001区分触发，不把所有远程请求套统一二次确认。
 
 ### T03 标准结果与按段重试 P0
 
@@ -53,7 +53,7 @@
 - **最小段结构：** `unit_id、seq、source_page/anchor、original/hash、status、attempt_id、translated、finish_reason、error`。不同位置的同文句子仍是两个unit，不能按文本去重。
 - **状态：** unit分pending/running/completed/truncated/failed/skipped/cancelled/unknown；总任务另有awaiting_confirmation、executing、paused、partial、complete、cancelled等，明确合法转换。暂停等待当前段；显式取消任务后，成功或异常的迟到回调都不能覆盖cancelled终态。关闭卡片/换选区只解绑当前UI，不等同于取消整个任务；等待确认时取消则零发送。
 - **发布：** 段结果与段状态同事务保存；总状态按全体unit推导，不能每保存一个段就先发布1/1完整。缺段、截断、未知完整性不能启用完整摘录保存。扫描/空白页单列skipped，处理结束与全文完整分开。
-- **重试：** 只选失败/截断等未完成unit，新attempt保留旧尝试记录；展示按原seq合并并替换该段，不追加半译+整译。远程重试只预览实际待发段，成功段不重发。
+- **重试：** 只选失败/截断等未完成unit，新attempt保留旧尝试记录；展示按原seq合并并替换该段，不追加半译+整译。选区重试由显式点击直接执行缺失段，不新增Send；页/全文等远程重试预览实际待发段并Send，成功段不重发。
 - **读失败：** 执行成功但本地结果GET失败先恢复读取；不因前端丢回包再调用外部服务。
 - **兼容：** 增量schema及字段，旧批次仅在可核实关系下映射，旧无页码保留未关联，完整性未知不补判完整；保留旧ID及可读原文。
 - **验收：** 三段中第二段截断/失败，重试后严格三段原序；历史/卡片/面板同步状态；后台取消后分别模拟成功/异常；相同文字不同页不漏段；升级旧历史及重启暂停均核对。

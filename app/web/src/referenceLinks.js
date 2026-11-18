@@ -32,3 +32,24 @@ export function referenceLinkForWord(words,index,references=[]){
   }
   return null;
 }
+// A PDF internal link points at (page, x, y) in normalized page coordinates.
+// Publishers usually aim the link a line or two above an entry's first line,
+// i.e. inside the previous entry, so pick the entry that *starts* at or just
+// below the target in the same column. Only if none starts nearby, accept an
+// entry that strictly contains the target. Otherwise return null: an unmatched
+// link keeps its normal jump instead of a guessed entry.
+export function referenceAtDestination(references,page,x,y,reach=0.03){
+  if(!Number.isFinite(page)||!Number.isFinite(y))return null;
+  const sameColumn=([rx,,rw])=>!Number.isFinite(x)||(x>=rx-0.06&&x<=rx+rw+0.02);
+  let best=null,bestGap=Infinity,inside=null;
+  for(const item of references||[]){
+    const positions=item.positions?.length?item.positions:item.rect?[{page:item.page,rect:item.rect}]:[];
+    const start=positions[0];
+    if(start?.page===page&&start.rect&&sameColumn(start.rect)){
+      const gap=start.rect[1]-y;
+      if(gap>=-0.006&&gap<=reach&&gap<bestGap){bestGap=gap;best=item;}
+    }
+    if(!inside)for(const {page:p,rect} of positions)if(p===page&&rect&&sameColumn(rect)&&y>=rect[1]&&y<=rect[1]+rect[3]){inside=item;break;}
+  }
+  return best||inside;
+}

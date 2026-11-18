@@ -83,6 +83,9 @@ def get_job(jid, c=None):
     result['completed'] = sum(u['status'] == 'completed' for u in units)
     result['characters'] = sum(u['characters'] for u in units)
     result['current_page'] = next((u['page'] for u in units if u['status'] in {'running', 'error', 'pending'}), None)
+    metadata = c.execute('SELECT * FROM translation_batches WHERE batch=? AND paper_id=?', (jid, result['paper_id'])).fetchone()
+    result['mode'] = metadata['mode'] if metadata and metadata['mode'] else 'unknown'
+    result['completeness_known'] = bool(metadata and metadata['completeness_known'])
     return result
 
 
@@ -160,6 +163,9 @@ def run_job(jid, translate=None):
                 c.execute('INSERT OR IGNORE INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)',
                           (unit['id'], job['paper_id'], unit['page'], unit['original'], translated, 'ollama:' + job['model'], jid, time.time()))
                 c.execute("UPDATE translation_job_units SET status='completed',error='' WHERE id=?", (unit['id'],))
+                coverage = c.execute("SELECT COUNT(*) total,SUM(status='completed') completed FROM translation_job_units WHERE job_id=?", (jid,)).fetchone()
+                c.execute('UPDATE translation_batches SET partial=?,completed=?,total=? WHERE batch=? AND paper_id=?',
+                          (int(coverage['completed'] < coverage['total']), coverage['completed'], coverage['total'], jid, job['paper_id']))
                 c.execute('UPDATE translation_jobs SET updated=? WHERE id=?', (time.time(), jid))
                 remaining = c.execute("SELECT 1 FROM translation_job_units WHERE job_id=? AND status!='completed' LIMIT 1", (jid,)).fetchone()
                 if not remaining:
@@ -199,15 +205,18 @@ def install(app, context):
         size = max(300, min(2200, int(settings.get('context_chars', 12000)) - 800))
         jid = uuid.uuid4().hex
         with C['LOCK'], C['connect']() as c:
-            pages = [dict(r) for r in c.execute('SELECT page,text FROM page_text WHERE paper_id=? ORDER BY page', (pid,)) if scope == 'full' or r['page'] == number]
+            extracted = {r['page']: r['text'] for r in c.execute('SELECT page,text FROM page_text WHERE paper_id=? ORDER BY page', (pid,))}
+            requested = range(1, p['pages'] + 1) if scope == 'full' else [number]
+            pages = [{'page': n, 'text': extracted.get(n, '')} for n in requested]
             if not any(r['text'].strip() for r in pages):
                 raise HTTPException(400, '所选页面没有可提取文字，请先使用 OCR；不会把空白页当作已翻译')
             if sum(len(r['text']) for r in pages) > 5000000:
                 raise HTTPException(400, '文本超过本地任务容量，请分篇或逐页处理')
             source_pages = [{'page': r['page'], 'characters': len(r['text']), 'has_text': bool(r['text'].strip())} for r in pages]
             now = time.time()
+            _, target_label = C['model_translation_target']({**settings, 'translation_target': settings.get('translation_target', 'zh')})
             c.execute('INSERT INTO translation_jobs VALUES(?,?,?,?,?,?,?,?,?,?)',
-                      (jid, pid, 'ready', settings['model'], endpoint, '简体中文', json.dumps(source_pages), now, now, ''))
+                      (jid, pid, 'ready', settings['model'], endpoint, target_label, json.dumps(source_pages), now, now, ''))
             seq = 0
             for row in pages:
                 if not row['text'].strip():
@@ -216,6 +225,10 @@ def install(app, context):
                     c.execute('INSERT INTO translation_job_units(id,job_id,paper_id,seq,page,original) VALUES(?,?,?,?,?,?)',
                               (uuid.uuid4().hex, jid, pid, seq, row['page'], original))
                     seq += 1
+            c.execute('''INSERT INTO translation_batches(batch,paper_id,partial,completed,total,provider,target,model,
+                mode,source_pages,completeness_known,classification_basis,skipped_pages) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                (jid, pid, 1, 0, seq, 'ollama', settings.get('translation_target', 'zh'), settings['model'],
+                 'translate_full' if scope == 'full' else 'translate_page', json.dumps([r['page'] for r in pages]), 1, 'task_snapshot', json.dumps([r['page'] for r in pages if not r['text'].strip()])))
         return get_job(jid)
 
     @app.get('/api/papers/{pid}/translation-jobs')

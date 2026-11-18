@@ -1,22 +1,24 @@
+import {tr} from './i18n';
 import React,{forwardRef,useCallback,useEffect,useImperativeHandle,useRef,useState} from 'react';
 import {PdfViewerHost} from './viewer/PdfViewerHost';
 import {OverlayManager} from './viewer/OverlayManager';
 import {SelectionAdapter} from './viewer/SelectionAdapter';
 import {ReaderBridge} from './viewer/ReaderBridge';
+import {installReferenceLinks} from './viewer/InternalLinks';
 export {Drawing,markColors} from './viewer/OverlayManager';
 
 /** Compatibility boundary: existing reader business props never enter PDF.js. */
 export const PdfDocument=forwardRef(function PdfDocument(props,ref){
   const {pid,initialPage,initialOffset=0,zoom,notes,figures,references=[],search='',onSearchResults,
     cropMode,drawTool,markColor,selection,panMode=false,onClearSelection,onPage,onLayout,onSelection,
-    onCrop,onFigure,onLink,onBlank,onDraw,onNote,flash}=props;
+    onCrop,onFigure,onLink,onBlank,onDraw,onNote,onReadingActivity,flash}=props;
   const [controller,setController]=useState(null),[ready,setReady]=useState(0);
   const bridge=useRef(null),adapter=useRef(null),latest=useRef(props);latest.current=props;
-  const onReady=useCallback(()=>setReady(n=>n+1),[]);
+  const onReady=useCallback(doc=>{setReady(n=>n+1);latest.current.onReady?.(doc);},[]);
   useEffect(()=>{
     const abort=new AbortController();
     fetch(`/api/papers/${encodeURIComponent(pid)}/pages`,{signal:abort.signal})
-      .then(async response=>{if(!response.ok)throw new Error('页面目录加载失败');return response.json();})
+      .then(async response=>{if(!response.ok)throw new Error(tr("页面目录加载失败"));return response.json();})
       .then(data=>{if(!abort.signal.aborted)latest.current.onLayout?.(data);})
       .catch(error=>{if(error.name!=='AbortError')latest.current.onLayout?.({pages:[],toc:[],error:error.message});});
     return()=>abort.abort();
@@ -26,11 +28,13 @@ export const PdfDocument=forwardRef(function PdfDocument(props,ref){
     const instance=new ReaderBridge({controller,onSearchResults:results=>latest.current.onSearchResults?.(results)});
     bridge.current=instance;
     const selectionAdapter=new SelectionAdapter({container:controller.container,
-      onSelection:(...args)=>latest.current.onSelection?.(...args),onClearSelection:()=>latest.current.onClearSelection?.(),
-      onLink:link=>latest.current.onLink?.(link),references:latest.current.references,
+      onSelection:(...args)=>{if(args[0]?.length)controller.readingActivity('selection');latest.current.onSelection?.(...args);},onSelectionStart:()=>latest.current.onSelectionStart?.(),onClearSelection:()=>latest.current.onClearSelection?.(),
+      onLink:link=>{controller.readingActivity('navigate');latest.current.onLink?.(link);},references:latest.current.references,
       disabled:Boolean(latest.current.cropMode||latest.current.drawTool||latest.current.panMode)});
     adapter.current=selectionAdapter;
-    return()=>{instance.destroy();selectionAdapter.destroy();if(bridge.current===instance)bridge.current=null;if(adapter.current===selectionAdapter)adapter.current=null;};
+    const removeReferenceLinks=installReferenceLinks(controller,{getReferences:()=>latest.current.references||[],
+      onReferences:(items,anchor)=>{controller.readingActivity('navigate');latest.current.onLink?.({type:'reference-items',items,anchor});}});
+    return()=>{removeReferenceLinks();instance.destroy();selectionAdapter.destroy();if(bridge.current===instance)bridge.current=null;if(adapter.current===selectionAdapter)adapter.current=null;};
   },[controller]);
   useEffect(()=>{adapter.current?.setOptions({references,disabled:Boolean(cropMode||drawTool||panMode)});},[controller,references,cropMode,drawTool,panMode]);
   useEffect(()=>{const timer=setTimeout(()=>bridge.current?.search(search),250);return()=>clearTimeout(timer);},[controller,ready,search]);
@@ -52,6 +56,11 @@ export const PdfDocument=forwardRef(function PdfDocument(props,ref){
     focus:()=>controller?.focus(),panBy:dx=>controller?.panBy(dx),search:query=>bridge.current?.search(query),
     goToSearchResult:page=>bridge.current?.goToSearchResult(page)}),[controller]);
   return <><PdfViewerHost pid={pid} initialPage={initialPage} initialOffset={initialOffset} zoom={zoom}
-    onController={setController} onReady={onReady} onPage={onPage}/>
-    <OverlayManager {...{controller,notes,figures,selection,flash,cropMode,drawTool,markColor,panMode,onCrop,onFigure,onBlank,onDraw,onNote}}/></>;
+    onController={setController} onReady={onReady} onPage={onPage} onReadingActivity={onReadingActivity}/>
+    <OverlayManager {...{controller,notes,figures,selection,flash,cropMode,drawTool,markColor,panMode}}
+      onCrop={value=>{controller?.readingActivity('annotation');onCrop?.(value);}}
+      onDraw={value=>{controller?.readingActivity('annotation');onDraw?.(value);}}
+      onFigure={value=>{controller?.readingActivity('navigate');onFigure?.(value);}}
+      onNote={value=>{controller?.readingActivity('annotation');onNote?.(value);}}
+      onBlank={value=>{controller?.readingActivity('annotation');onBlank?.(value);}}/></>;
 });
