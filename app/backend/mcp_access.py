@@ -14,7 +14,7 @@ import uuid
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
-TOOLS = ('get_status', 'list_papers', 'get_paper', 'list_notes', 'get_note')
+from backend.mcp_reads import READ_TOOLS as TOOLS
 
 
 class McpAccess:
@@ -105,7 +105,7 @@ class McpAccess:
     def _runtime(self, state):
         return {'installation_id': state['installation_id'], 'server_version': self.server_version,
                 'runtime_id': self.runtime_id, 'tools': list(TOOLS),
-                'limitations': ['Read-only preview: no reader control, writes, translation, export or resources.']}
+                'limitations': ['Read-only preview: page text, search and read resources only; no reader control, writes, translation or export.']}
 
     def admin_state(self, request):
         self._admin(request)
@@ -234,6 +234,16 @@ class McpAccess:
             self._save(state)
             return result
 
+    def resource(self, request, body):
+        self._strict(body, ['uri'], ['uri'])
+        with self.lock:
+            state, c = self.authenticate(request)
+            result = self.reads.read_resource(body['uri'], self._public(c), self._runtime(state))
+            c['last_call'] = time.time()
+            c['last_error'] = (result.get('error') or {}).get('code', '')
+            self._save(state)
+            return result
+
     def test(self, request, identifier, body):
         config = self.configuration(request, identifier, body)['configuration']
         probe = self.root / 'mcp/probe.mjs'
@@ -318,6 +328,10 @@ def install(app, ctx):
     @app.post('/api/mcp/session')
     def session(request: Request, body: dict):
         return access.session(request, body)
+
+    @app.post('/api/mcp/resources/read')
+    def resource(request: Request, body: dict):
+        return access.resource(request, body)
 
     @app.post('/api/mcp/tools/{name}')
     def tool(name: str, request: Request, body: dict):

@@ -43,7 +43,7 @@ test('initial SSR neither enables nor creates anything and exposes only the five
   const html=renderToStaticMarkup(React.createElement(McpSettings));
   assert.match(html,/首批仅读取文献与笔记；阅读器控制\/整理\/任务未交付。/);
   assert.match(html,/客户端可读取授权资料，其模型可能处理这些内容。/);
-  assert.equal(MCP_READ_TOOLS.length,5);for(const name of MCP_READ_TOOLS)assert.ok(html.includes(name));
+  assert.equal(MCP_READ_TOOLS.length,7);for(const name of MCP_READ_TOOLS)assert.ok(html.includes(name));
   assert.doesNotMatch(html,/<select|type="checkbox"|PAPERDESK_MCP_TOKEN|<textarea|永久在线状态/);
 });
 test('loaded UI labels a past protocol test honestly, disables revoked configuration and shows last tool call separately',()=>{

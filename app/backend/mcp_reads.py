@@ -3,9 +3,18 @@ import base64
 import hashlib
 import json
 import math
-from urllib.parse import quote
+import re
+from urllib.parse import quote, unquote
 
-READ_TOOLS = ('get_status', 'list_papers', 'get_paper', 'list_notes', 'get_note')
+READ_TOOLS = ('get_status', 'list_papers', 'get_paper', 'list_notes', 'get_note', 'read_pages', 'search_text')
+PAGE_TEXT_DEFAULT, PAGE_TEXT_MAXIMUM, PAGE_RANGE_MAXIMUM = 20000, 50000, 5
+SEARCH_QUERY_MAXIMUM, SEARCH_CONTEXT, SEARCH_MATCH_MAXIMUM = 200, 80, 5000
+RESOURCE_TEMPLATES = (
+    ('paperdesk://papers/{paper_id}/metadata', 'get_paper'),
+    ('paperdesk://papers/{paper_id}/pages/{page}', 'read_pages'),
+    ('paperdesk://papers/{paper_id}/notes/{note_id}', 'get_note'),
+)
+RESOURCE_URI = re.compile(r'paperdesk://papers/([^/?#]+)/(?:(metadata)|pages/([1-9][0-9]{0,5})|notes/([^/?#]+))(?:\?revision=([0-9a-f]{64}))?')
 PAPER_SORTS = ('updated_desc', 'title_asc', 'year_desc', 'last_read_desc')
 NOTE_KINDS = {'summary', 'excerpt', 'vocabulary', 'highlight', 'screenshot', 'drawing', 'text'}
 NOTE_COLORS = {'yellow', 'blue', 'pink', 'purple', 'orange'}
@@ -16,7 +25,10 @@ ARGUMENTS = {
     'get_status': set(), 'get_paper': {'paper_id'}, 'get_note': {'note_id'},
     'list_papers': {'query', 'folder_id', 'tags', 'starred', 'status', 'sort', 'cursor', 'limit'},
     'list_notes': {'paper_id', 'query', 'kinds', 'tags', 'color', 'cursor', 'limit'},
+    'read_pages': {'paper_id', 'start_page', 'end_page', 'max_chars', 'cursor'},
+    'search_text': {'paper_id', 'query', 'start_page', 'end_page', 'cursor', 'limit'},
 }
+REQUIRED = {'get_paper': ('paper_id',), 'get_note': ('note_id',), 'read_pages': ('paper_id', 'start_page'), 'search_text': ('paper_id', 'query')}
 
 
 class ReadError(Exception):
@@ -48,15 +60,32 @@ def _arguments(name, args):
     if not isinstance(name, str) or name not in ARGUMENTS or not isinstance(args, dict) or set(args) - ARGUMENTS[name]:
         raise ReadError('VALIDATION_ERROR', 'Unknown tool, argument, or non-object arguments.')
     result = dict(args)
-    required = {'get_paper': 'paper_id', 'get_note': 'note_id'}.get(name)
-    if required and required not in result:
-        raise ReadError('VALIDATION_ERROR', f'{required} is required.', details={'field': required})
+    for required in REQUIRED.get(name, ()):
+        if required not in result:
+            raise ReadError('VALIDATION_ERROR', f'{required} is required.', details={'field': required})
     for field in ('paper_id', 'note_id', 'folder_id', 'cursor'):
         if field in result:
             _string(result[field], field)
     if 'query' in result:
-        result['query'] = _string(result['query'], 'query', empty=True).strip()
-    if name.startswith('list_'):
+        result['query'] = _string(result['query'], 'query', empty=name != 'search_text').strip()
+        if name == 'search_text' and len(result['query']) > SEARCH_QUERY_MAXIMUM:
+            raise ReadError('LIMIT_EXCEEDED', f'query exceeds {SEARCH_QUERY_MAXIMUM} characters.', details={'field': 'query', 'maximum': SEARCH_QUERY_MAXIMUM})
+    for field in ('start_page', 'end_page'):
+        if field in result and (type(result[field]) is not int or result[field] < 1):
+            raise ReadError('VALIDATION_ERROR', f'{field} must be a page number starting at 1.', details={'field': field})
+    if 'end_page' in result and result['end_page'] < result.get('start_page', 1):
+        raise ReadError('VALIDATION_ERROR', 'end_page must not precede start_page.', details={'field': 'end_page'})
+    if name == 'read_pages':
+        result['end_page'] = result.get('end_page', result['start_page'])
+        if result['end_page'] - result['start_page'] + 1 > PAGE_RANGE_MAXIMUM:
+            raise ReadError('LIMIT_EXCEEDED', f'read_pages reads at most {PAGE_RANGE_MAXIMUM} pages per call.', details={'field': 'end_page', 'maximum_pages': PAGE_RANGE_MAXIMUM})
+        limit = result.get('max_chars', PAGE_TEXT_DEFAULT)
+        if type(limit) is not int or limit < 1:
+            raise ReadError('VALIDATION_ERROR', f'max_chars must be an integer from 1 to {PAGE_TEXT_MAXIMUM}.', details={'field': 'max_chars'})
+        if limit > PAGE_TEXT_MAXIMUM:
+            raise ReadError('LIMIT_EXCEEDED', f'max_chars exceeds {PAGE_TEXT_MAXIMUM}.', details={'field': 'max_chars', 'maximum': PAGE_TEXT_MAXIMUM})
+        result['max_chars'] = limit
+    if name.startswith('list_') or name == 'search_text':
         limit = result.get('limit', 20)
         if type(limit) is not int or limit < 1:
             raise ReadError('VALIDATION_ERROR', 'limit must be an integer from 1 to 100.', details={'field': 'limit'})
@@ -141,6 +170,11 @@ def note_source_refs(note, paper, note_revision):
     return result
 
 
+def page_ref(paper_id, page, text):
+    """Snapshot ref of one stored page text; offsets are Unicode code points into that exact text."""
+    return 'page-text:' + ':'.join((quote(paper_id, safe=''), str(page), revision({'paper_id': paper_id, 'page': page, 'text': text})))
+
+
 class ReadTools:
     def __init__(self, *, connect, library_rows, memberships, unpack):
         self.connect, self.library_rows, self.memberships, self.unpack = connect, library_rows, memberships, unpack
@@ -156,7 +190,7 @@ class ReadTools:
                 raise ReadError('PERMISSION_DENIED', 'This tool is not enabled for this connection.')
             if name == 'get_status':
                 public_tools = ['paperdesk_' + tool for tool in allowed]
-                data = dict(connection_id=connection.get('id'), scope_revision=connection.get('scope_revision'), tools=public_tools, installation_id=runtime_info.get('installation_id'), server_version=runtime_info.get('server_version'), limitations={'read_only': True, 'implemented_tools': public_tools, 'default_limit': 20, 'maximum_limit': 100, 'paper_sorts': list(PAPER_SORTS), 'note_sort': 'created_desc', 'source_refs': 'stored_note_provenance_only', 'unimplemented': ['page_text', 'writes', 'reader_control', 'translation_execution', 'exports']})
+                data = dict(connection_id=connection.get('id'), scope_revision=connection.get('scope_revision'), tools=public_tools, installation_id=runtime_info.get('installation_id'), server_version=runtime_info.get('server_version'), limitations={'read_only': True, 'implemented_tools': public_tools, 'default_limit': 20, 'maximum_limit': 100, 'paper_sorts': list(PAPER_SORTS), 'note_sort': 'created_desc', 'page_text': {'source': 'stored_extracted_text', 'maximum_pages': PAGE_RANGE_MAXIMUM, 'default_chars': PAGE_TEXT_DEFAULT, 'maximum_chars': PAGE_TEXT_MAXIMUM, 'offsets': 'unicode_code_points', 'geometry': 'not_returned', 'ocr': 'not_performed'}, 'resource_templates': [uri for uri, tool in RESOURCE_TEMPLATES if tool in allowed], 'source_refs': 'stored_note_provenance_and_page_text_snapshots', 'unimplemented': ['writes', 'reader_control', 'figures_references_attachments_translations', 'translation_execution', 'exports']})
             else:
                 with self.connect() as c:
                     if not c.in_transaction:
@@ -165,6 +199,14 @@ class ReadTools:
                         COALESCE(t.provider,'') source_provider,COALESCE(t.target,'') translation_target,
                         COALESCE(t.model,'') translation_model FROM notes n JOIN papers p ON p.id=n.paper_id
                         LEFT JOIN translation_task_notes t ON t.note_id=n.id AND t.paper_id=n.paper_id'''
+                    if name in ('read_pages', 'search_text'):
+                        papers = self.memberships(c, self.library_rows(c, args['paper_id']))
+                        paper = next((row for row in papers if args['paper_id'] in (row['id'], row.get('short_id'))), None)
+                        if paper is None:
+                            raise ReadError('NOT_FOUND', 'Paper not found.', details={'object': 'paper'})
+                        texts = {row['page']: row['text'] or '' for row in c.execute('SELECT page,text FROM page_text WHERE paper_id=? ORDER BY page', (paper['id'],))}
+                        data = self._page_text(name, args, connection, runtime_info, paper, texts)
+                        return {'ok': True, 'status': 'succeeded', 'data': data, 'error': None}
                     if name == 'get_paper':
                         papers = self.memberships(c, self.library_rows(c, args['paper_id']))
                         notes = []
@@ -259,6 +301,94 @@ class ReadTools:
         end = min(offset + args['limit'], len(items))
         cursor = self._encode_cursor({'offset': end, 'binding': binding, 'snapshot': snapshot}) if end < len(items) else None
         return dict(items=items[offset:end], next_cursor=cursor, total=len(items), filters=filters, sort=sort, snapshot_revision=snapshot)
+
+    def _page_text(self, name, args, connection, runtime, row, texts):
+        paper = _paper(row)
+        pid = paper['paper_id']
+        page_count = int(_number(row.get('pages'))) or (max(texts) if texts else 0)
+        if not paper['has_pdf'] or not texts:
+            raise ReadError('NOT_FOUND', 'This paper has no extracted PDF page text.', details={'object': 'page_text', 'has_pdf': paper['has_pdf'], 'reason': 'no_pdf' if not paper['has_pdf'] else 'not_extracted'})
+        start = args.get('start_page', 1)
+        end = args.get('end_page', page_count)
+        for field, value in (('start_page', start), ('end_page', end)):
+            if value > page_count:
+                raise ReadError('VALIDATION_ERROR', f'{field} is beyond the last page.', details={'field': field, 'maximum': page_count})
+        numbers = range(start, end + 1)
+        snapshot = revision({'paper_id': pid, 'pages': [[number, page_ref(pid, number, texts.get(number, ''))] for number in numbers], 'installation_id': runtime.get('installation_id')})
+        identity = dict(paper_id=pid, short_id=paper['short_id'], title=paper.get('title', ''), reader_url=paper['reader_url'], page_count=page_count)
+        if name == 'read_pages':
+            binding = revision({'tool': name, 'paper_id': pid, 'start_page': start, 'end_page': end, 'max_chars': args['max_chars'], 'connection_id': connection.get('id'), 'scope_revision': connection.get('scope_revision')})
+            position = self._cursor(args.get('cursor'), binding, snapshot)
+            total = sum(len(texts.get(number, '')) for number in numbers)
+            if position > total:
+                raise ReadError('CURSOR_EXPIRED', 'The page text snapshot is no longer valid. Read the pages again.', retryable=True, details={'reason': 'CURSOR_EXPIRED', 'action': 'restart_read'})
+            budget, base, pages = args['max_chars'], 0, []
+            for number in numbers:
+                text = texts.get(number, '')
+                length = len(text)
+                if budget == 0 or base + length < position or (length and base + length == position):
+                    base += length
+                    if budget == 0:
+                        break
+                    continue
+                local = position - base
+                take = min(length - local, budget)
+                entry = dict(page=number, text=text[local:local + take], start=local, end=local + take, page_length=length, complete=local == 0 and take == length, has_text=bool(text.strip()), ref=page_ref(pid, number, text), precision='text_offset')
+                if not entry['has_text']:
+                    entry.update(notice='NO_EXTRACTABLE_TEXT', page_image_available=True)
+                pages.append(entry)
+                position, budget, base = position + take, budget - take, base + length
+                if local + take < length:
+                    break
+            remaining = position < total or any(number > pages[-1]['page'] for number in numbers) if pages else position < total
+            cursor = self._encode_cursor({'offset': position, 'binding': binding, 'snapshot': snapshot}) if remaining else None
+            return identity | dict(start_page=start, end_page=end, pages=pages, returned_chars=args['max_chars'] - budget, total_chars=total, truncated=cursor is not None, next_cursor=cursor, snapshot_revision=snapshot)
+        matches = []
+        pattern = re.compile(re.escape(args['query']), re.IGNORECASE)
+        for number in numbers:
+            text = texts.get(number, '')
+            ref = page_ref(pid, number, text)
+            for match in pattern.finditer(text):
+                if len(matches) >= SEARCH_MATCH_MAXIMUM:
+                    raise ReadError('LIMIT_EXCEEDED', f'More than {SEARCH_MATCH_MAXIMUM} matches. Use a more specific query or page range.', details={'field': 'query', 'maximum_matches': SEARCH_MATCH_MAXIMUM})
+                a, b = match.span()
+                matches.append(dict(match_id=revision({'ref': ref, 'start': a, 'end': b})[:32], page=number, text=match.group(), start=a, end=b, before=text[max(0, a - SEARCH_CONTEXT):a], after=text[b:b + SEARCH_CONTEXT], source_ref={'ref': ref, 'start': a, 'end': b}, precision='text_offset'))
+        filters = {'paper_id': pid, 'query': args['query'], 'start_page': start, 'end_page': end}
+        binding = revision({'tool': name, 'filters': filters, 'connection_id': connection.get('id'), 'scope_revision': connection.get('scope_revision')})
+        offset = self._cursor(args.get('cursor'), binding, snapshot)
+        if offset > len(matches):
+            raise ReadError('CURSOR_EXPIRED', 'The page text snapshot is no longer valid. Search again.', retryable=True, details={'reason': 'CURSOR_EXPIRED', 'action': 'restart_listing'})
+        stop = min(offset + args['limit'], len(matches))
+        cursor = self._encode_cursor({'offset': stop, 'binding': binding, 'snapshot': snapshot}) if stop < len(matches) else None
+        return identity | dict(items=matches[offset:stop], next_cursor=cursor, total=len(matches), filters=filters, sort='page_offset_asc', snapshot_revision=snapshot)
+
+    def read_resource(self, uri, connection, runtime_info):
+        """Resources reuse the same tools, permissions and size limits; nested objects must belong to the paper."""
+        def failed(code, message, details=None):
+            error = {'code': code, 'message': message, 'retryable': False} | ({'details': details} if details else {})
+            return {'ok': False, 'status': 'failed', 'data': None, 'error': error}
+
+        match = RESOURCE_URI.fullmatch(uri) if isinstance(uri, str) and len(uri) <= 1024 else None
+        if not match:
+            return failed('VALIDATION_ERROR', 'Unsupported PaperDesk resource URI.', {'field': 'uri'})
+        paper_id, metadata, page, note_id, wanted = unquote(match[1]), match[2], match[3], match[4] and unquote(match[4]), match[5]
+        if wanted and not metadata:
+            return failed('VALIDATION_ERROR', 'Only metadata resources accept a revision.', {'field': 'uri'})
+        if metadata:
+            result = self.call_read_tool('get_paper', {'paper_id': paper_id}, connection, runtime_info)
+            if result['ok'] and wanted and result['data']['revision'] != wanted:
+                return failed('CONFLICT', 'The paper changed since this resource reference was issued.', {'latest_revision': result['data']['revision']})
+        elif page:
+            result = self.call_read_tool('read_pages', {'paper_id': paper_id, 'start_page': int(page), 'max_chars': PAGE_TEXT_MAXIMUM}, connection, runtime_info)
+        else:
+            result = self.call_read_tool('get_note', {'note_id': note_id}, connection, runtime_info)
+            if result['ok']:
+                owner = self.call_read_tool('get_paper', {'paper_id': paper_id}, connection, runtime_info)
+                if not owner['ok'] or owner['data']['paper']['paper_id'] != result['data']['note']['paper_id']:
+                    return failed('NOT_FOUND', 'Note not found in this paper.', {'object': 'note'})
+        if not result['ok']:
+            return result
+        return {'ok': True, 'status': 'succeeded', 'data': {'uri': uri, 'mime_type': 'application/json', 'content': result['data']}, 'error': None}
 
     @staticmethod
     def _encode_cursor(value):

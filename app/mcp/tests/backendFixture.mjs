@@ -1,6 +1,8 @@
 import http from 'node:http';
 
 export const TOKEN = 'synthetic-pairing-token-never-log';
+export const PAGE_TEXT = '研究😀Alpha 方法';
+export const PAGE_TOOLS = ['read_pages', 'search_text'].map(name => 'paperdesk_' + name);
 export const INITIAL_TOOLS = ['get_status', 'list_papers', 'get_paper', 'list_notes', 'get_note'].map(name => 'paperdesk_' + name);
 export async function backendFixture() {
   const state = {tools: [...INITIAL_TOOLS], revoked: false, calls: [], stale: false, badResult: false, hang: false};
@@ -17,6 +19,11 @@ export async function backendFixture() {
     const args = JSON.parse(text || '{}');
     state.calls.push({path: request.url, args});
     if (request.url === '/api/mcp/session') { response.end(JSON.stringify(session())); return; }
+    if (request.url === '/api/mcp/resources/read') {
+      const page = /^paperdesk:\/\/papers\/paper-a\/pages\/(\d+)$/.exec(args.uri);
+      if (!page) { response.end(JSON.stringify({ok: false, status: 'failed', data: null, error: {code: 'NOT_FOUND', message: 'Resource not found.'}})); return; }
+      response.end(JSON.stringify(envelope({uri: args.uri, mime_type: 'application/json', content: {paper_id: 'paper-a', pages: [{page: Number(page[1]), text: PAGE_TEXT}]}}))); return;
+    }
     const name = request.url.slice('/api/mcp/tools/'.length);
     if (state.badResult) { response.end(JSON.stringify(envelope({unrelated: true}))); return; }
     if (name === 'get_status') { response.end(JSON.stringify(envelope({...session(), limitations: {read_only: true, unimplemented: ['writes', 'reader_control']}}))); return; }
@@ -33,6 +40,16 @@ export async function backendFixture() {
     if (name === 'get_paper') {
       response.end(JSON.stringify(envelope({paper: {paper_id: args.paper_id, title: '研究😀', short_id: 'abcdef'}, revision: 'paper-1', history_revision: 'history-1',
         ref: 'paperdesk://papers/paper-a/metadata?revision=paper-1', reader_url: '/papers/abcdef'}))); return;
+    }
+    if (name === 'read_pages' || name === 'search_text') {
+      const identity = {paper_id: 'paper-a', short_id: 'abcdef', title: '研究😀', reader_url: '/papers/abcdef', page_count: 2};
+      const ref = 'page-text:paper-a:' + (args.start_page ?? 1) + ':synthetic';
+      const data = name === 'read_pages'
+        ? {...identity, start_page: args.start_page, end_page: args.end_page ?? args.start_page, returned_chars: [...PAGE_TEXT].length, total_chars: [...PAGE_TEXT].length, truncated: false, next_cursor: null, snapshot_revision: 'pages-1',
+          pages: [{page: args.start_page, text: PAGE_TEXT, start: 0, end: [...PAGE_TEXT].length, page_length: [...PAGE_TEXT].length, complete: true, has_text: true, ref, precision: 'text_offset'}]}
+        : {...identity, items: [{match_id: 'm1', page: 1, text: 'Alpha', start: 3, end: 8, before: '研究😀', after: ' 方法', source_ref: {ref, start: 3, end: 8}, precision: 'text_offset'}],
+          next_cursor: null, total: 1, filters: args, sort: 'page_offset_asc', snapshot_revision: 'pages-1'};
+      response.end(JSON.stringify(envelope(data))); return;
     }
     if (name === 'get_note') {
       response.end(JSON.stringify(envelope({note: {note_id: args.note_id, paper_id: 'paper-a', content: 'Personal explanation😀', page: 0, kind: 'summary'},

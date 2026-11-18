@@ -1531,7 +1531,7 @@
   "通用 stdio 提供 command、args、env；请按客户端要求配置，不保证所有客户端可直接粘贴。": "Generic stdio provides command, args and env. Follow your client’s format; direct pasting is not guaranteed in every client.",
   "重新载入": "Reload",
   "隐藏配置": "Hide configuration",
-  "首批5个只读工具": "First release: 5 read-only tools",
+  "已交付的只读工具": "Delivered read-only tools",
   "首批仅读取文献与笔记；阅读器控制/整理/任务未交付。": "The first release only reads papers and notes. Reader controls, organization and tasks are not delivered.",
   "请在PaperDesk设置中管理MCP连接": "Manage MCP connections in PaperDesk settings.",
   "MCP参数不正确": "Invalid MCP parameters.",

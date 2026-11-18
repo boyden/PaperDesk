@@ -7,6 +7,14 @@ const object = z.record(z.string(), z.unknown());
 const paper = z.object({paper_id: id, title: z.string()}).passthrough();
 const noteSummary = z.object({note_id: id, paper_id: id, kind: z.string()}).passthrough();
 const note = noteSummary.extend({content: z.string()});
+const pageNumber = z.number().int().min(1);
+const paperIdentity = {paper_id: id, short_id: z.string().nullable(), title: z.string(), reader_url: z.string(), page_count: z.number().int().nonnegative()};
+const pageSlice = z.object({page: pageNumber, text: z.string(), start: z.number().int().nonnegative(), end: z.number().int().nonnegative(),
+  page_length: z.number().int().nonnegative(), complete: z.boolean(), has_text: z.boolean(), ref: z.string(), precision: z.literal('text_offset'),
+  notice: z.literal('NO_EXTRACTABLE_TEXT').optional(), page_image_available: z.boolean().optional()}).strict();
+const match = z.object({match_id: z.string(), page: pageNumber, text: z.string(), start: z.number().int().nonnegative(), end: z.number().int().nonnegative(),
+  before: z.string(), after: z.string(), source_ref: z.object({ref: z.string(), start: z.number().int().nonnegative(), end: z.number().int().nonnegative()}).strict(),
+  precision: z.literal('text_offset')}).strict();
 const list = item => z.object({
   items: z.array(item), next_cursor: z.string().nullable(), total: z.number().int().nonnegative(),
   filters: object, sort: z.string(), snapshot_revision: z.string(),
@@ -39,7 +47,26 @@ const definitions = [
       tags: strings.optional(), color: z.enum(['yellow', 'blue', 'pink', 'purple', 'orange']).optional(), ...page}).strict(), list(noteSummary)],
   ['get_note', 'Read the original note ID, complete personal content, immutable source metadata and revisions. Unknown source pages are not replaced with the current reader page.',
     z.object({note_id: id}).strict(), z.object({note, revision: z.string(), history_revision: z.string(), refs: z.array(object)}).strict()],
+  ['read_pages', 'Read stored extracted text of 1 to 5 pages (1-based). Default 20000, maximum 50000 Unicode code points per call; if truncated, call again with next_cursor and the same arguments. Each page has a snapshot ref; start/end are code point offsets into it. No OCR, translation or reading-position change.',
+    z.object({paper_id: id, start_page: pageNumber, end_page: pageNumber.optional(), max_chars: z.number().int().min(1).max(50000).optional(), cursor: z.string().min(1).optional()}).strict(),
+    z.object({...paperIdentity, start_page: pageNumber, end_page: pageNumber, pages: z.array(pageSlice), returned_chars: z.number().int().nonnegative(),
+      total_chars: z.number().int().nonnegative(), truncated: z.boolean(), next_cursor: z.string().nullable(), snapshot_revision: z.string()}).strict()],
+  ['search_text', 'Find every case-insensitive literal occurrence of query in one paper\'s stored page text, in page and offset order. Each match has its page, context and a source_ref {ref,start,end} into the page text snapshot; no coordinates are returned.',
+    z.object({paper_id: id, query: z.string().min(1).max(200), start_page: pageNumber.optional(), end_page: pageNumber.optional(), ...page}).strict(),
+    z.object({...paperIdentity, items: z.array(match), next_cursor: z.string().nullable(), total: z.number().int().nonnegative(),
+      filters: object, sort: z.literal('page_offset_asc'), snapshot_revision: z.string()}).strict()],
 ];
+
+export const RESOURCE_TEMPLATES = [
+  ['paperdesk://papers/{paper_id}/metadata', 'paper_metadata', 'Paper metadata, revision and reader URL (same as paperdesk_get_paper).', 'paperdesk_get_paper'],
+  ['paperdesk://papers/{paper_id}/pages/{page}', 'paper_page_text', 'Stored extracted text of one 1-based page, up to 50000 code points, with its snapshot ref.', 'paperdesk_read_pages'],
+  ['paperdesk://papers/{paper_id}/notes/{note_id}', 'paper_note', 'One note of this paper with complete content and source refs (same as paperdesk_get_note).', 'paperdesk_get_note'],
+].map(([uriTemplate, name, description, tool]) => ({uriTemplate, name, description, mimeType: 'application/json', tool}));
+
+export function availableResourceTemplates(session) {
+  const permitted = new Set(session.tools);
+  return RESOURCE_TEMPLATES.filter(entry => permitted.has(entry.tool)).map(({tool: _tool, ...template}) => template);
+}
 
 export const CATALOG = new Map(definitions.map(([name, description, input, data]) => {
   const output = result(data);

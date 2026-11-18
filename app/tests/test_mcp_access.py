@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-from backend.mcp_access import McpAccess
+from backend.mcp_access import McpAccess, TOOLS
 
 
 class Reads:
@@ -104,7 +104,7 @@ def test_token_cannot_manage_and_revocation_immediate(client):
     assert client.get('/api/mcp/admin', headers=headers).status_code == 403
     session = {'client': {'name': 'Fixture SDK', 'version': '1'}}
     r = client.post('/api/mcp/session', headers=headers, json=session)
-    assert r.status_code == 200 and len(r.json()['tools']) == 5
+    assert r.status_code == 200 and len(r.json()['tools']) == len(TOOLS)
     assert 'secret' not in json.dumps(r.json())
     assert client.post('/api/mcp/tools/get_status', headers=headers, json={}).json()['ok']
     assert client.post('/api/mcp/tools/create_note', headers=headers, json={}).json()['error']['code'] == 'PERMISSION_DENIED'

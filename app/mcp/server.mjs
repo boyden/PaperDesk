@@ -2,11 +2,29 @@ import {Server} from '@modelcontextprotocol/server';
 import {serveStdio} from '@modelcontextprotocol/server/stdio';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
-import {CATALOG, availableTools} from './catalog.mjs';
+import {CATALOG, availableResourceTemplates, availableTools} from './catalog.mjs';
 import {BridgeError, createBridge, failure} from './paperdeskClient.mjs';
 
 export function createPaperDeskServer(bridge) {
-  const server = new Server({name: 'PaperDesk', version: '0.1.0'}, {capabilities: {tools: {listChanged: false}}});
+  const server = new Server({name: 'PaperDesk', version: '0.1.0'}, {capabilities: {tools: {listChanged: false}, resources: {listChanged: false, subscribe: false}}});
+  const protocolError = error => new Error(`${failure(error).error.code}: ${failure(error).error.message}`);
+  // Concrete resources are discovered through tools; only templates are listed.
+  server.setRequestHandler('resources/list', async (_request, context) => {
+    try { await bridge.session(context.mcpReq.signal); return {resources: []}; }
+    catch (error) { throw protocolError(error); }
+  });
+  server.setRequestHandler('resources/templates/list', async (_request, context) => {
+    try { return {resourceTemplates: availableResourceTemplates(await bridge.session(context.mcpReq.signal))}; }
+    catch (error) { throw protocolError(error); }
+  });
+  server.setRequestHandler('resources/read', async (request, context) => {
+    let response;
+    try { response = await bridge.readResource(request.params.uri, context.mcpReq.signal); }
+    catch (error) { throw protocolError(error); }
+    if (!response?.ok) throw new Error(`${response?.error?.code || 'INTERNAL_ERROR'}: ${response?.error?.message || 'PaperDesk could not read this resource.'}`);
+    if (response.data?.uri !== request.params.uri) throw protocolError(new BridgeError('INVALID_BACKEND_RESPONSE', 'PaperDesk returned a different resource.'));
+    return {contents: [{uri: response.data.uri, mimeType: 'application/json', text: JSON.stringify(response.data.content)}]};
+  });
   server.setRequestHandler('tools/list', async (_request, context) => {
     try { return {tools: availableTools(await bridge.session(context.mcpReq.signal))}; }
     catch (error) { throw new Error(`${failure(error).error.code}: ${failure(error).error.message}`); }

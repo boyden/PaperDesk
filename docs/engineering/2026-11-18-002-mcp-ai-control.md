@@ -48,3 +48,21 @@
 ## 数据与恢复
 
 本批所有连接/失败写入仅在合成库；正式MCP默认关闭且没有自动创建配对文件。普通资料备份不含mcp-connections.json，换安装须重配。源码按本地Git/固定source.zip恢复，依赖按mcp/package-lock.json重装；撤销不删用户论文笔记。正式更新与个人数据保全统一见ENG-20261118-001末尾。未外发、未自动修改真实客户端。
+
+## 2026-11-18 第二批：页文字、搜索与只读资源（Claude 聊天兼任开发）
+
+接续人：用户在另一聊天（Claude）指定其承担开发工程师；Codex 首批停止后接手同一 HOF-20261118-002，沿本编号追加，不另建记录。本批只读，开始基线 `e9c4540`；同工作区架构/PM 未提交文档不属本批。
+
+- **实现（PD-MCP-003 读取组的一部分）**：`mcp_reads.py` 新增 `read_pages`（1–5 页、默认 20,000／上限 50,000 码点、跨页 cursor 续读、每页快照 ref `page-text:{paper}:{page}:{sha}`、start/end 为该页原文码点区间、空页标 NO_EXTRACTABLE_TEXT 不做 OCR）与 `search_text`（字面量不区分大小写、同页多处分别返回 match_id／前后各 80 码点／`source_ref{ref,start,end}`，分页同列表规则，超过 5000 处 LIMIT_EXCEEDED）。数据只读 `page_text` 表，精度声明为 `text_offset`，不返回坐标。
+- **资源**：`paperdesk://papers/{paper_id}/metadata|pages/{page}|notes/{note_id}` 三个模板，后端 `/api/mcp/resources/read` 复用同一工具读取、权限和大小限制；note 须属 URI 中的 paper，metadata 可带 `?revision=` 不符时 CONFLICT。侧车声明 resources 能力，`resources/templates/list` 按已授权工具过滤，`resources/list` 为空（具体 URI 由工具返回）。译文资源未做。
+- **单一来源**：`mcp_access.TOOLS` 改为直接引用 `mcp_reads.READ_TOOLS`，去掉重复名单；设置页工具列表与文案改为“已交付的只读工具”。
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| 新增后端用例 `test_mcp_page_text.py` | 26 PASS：码点续读覆盖完整且不重复、emoji/非ASCII偏移、空页、无PDF、范围/上限、同页5处命中、游标在文字改变后过期、资源归属/revision冲突、权限、零写入 | 随共同回归 |
+| 新增侧车用例 `pageText.test.mjs` | 4 PASS：官方 SDK stdio 发现与调用、超限输入不到达后端、资源模板随授权过滤、resources/read 内容与错误 | 随共同回归 |
+| 共同回归 `20261118-175757-811675-full` | assets/build PASS；652 Python／420 JS／21 MCP 全部 PASS | `archive/qa/runs/20261118-175757-811675-full/`，副本及源码哈希见 `archive/engineering/ENG-20261118-002/batch2-claude/` |
+
+调整的既有断言：`test_mcp_access` 会话工具数改为 `len(TOOLS)`；`bridge.test` 由“恰好5个”改为精确列出 7 个已交付工具且均为只读；`mcp-settings.test` 改为 7。均因契约扩展，不放宽校验。
+
+**未做／限制**：未更新正式 8421（后端需重启才生效，本批未执行）；未做真实浏览器、真实 AI 宿主或独立 QA；页内坐标、图表/引文/附件/译文读取、写入与操作台账、reader 控制、任务和批准仍未交付。正式资料未读写，未外发。恢复：回退本批提交即可，无数据迁移。

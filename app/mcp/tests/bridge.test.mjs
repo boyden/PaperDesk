@@ -61,10 +61,11 @@ test('invalid backend data, oversized results, truncated UTF8 and cancellation a
   await assert.rejects(factory(async () => { throw Error(); }).session(abort.signal), {code: 'CANCELLED'});
 });
 
-test('catalog only has five read tools and actual authorized intersection, never future names', () => {
+test('catalog only has the delivered read tools and actual authorized intersection, never future names', () => {
   const tools = availableTools({...session, tools: ['paperdesk_get_paper', 'paperdesk_get_status', 'paperdesk_execute_translation', 'shell']});
   assert.deepEqual(tools.map(tool => tool.name), ['paperdesk_get_paper', 'paperdesk_get_status']);
-  assert.equal(CATALOG.size, 5);
+  assert.deepEqual([...CATALOG.keys()].sort(), ['get_note', 'get_paper', 'get_status', 'list_notes', 'list_papers', 'read_pages', 'search_text']);
+  for (const entry of CATALOG.values()) assert.equal(entry.tool.annotations.readOnlyHint, true);
   for (const tool of tools) {
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.equal(tool.annotations.openWorldHint, false);

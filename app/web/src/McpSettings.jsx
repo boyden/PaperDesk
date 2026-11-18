@@ -3,7 +3,7 @@ import {Plug,Copy,LoaderCircle,Check,Pencil,ShieldOff} from 'lucide-react';
 import {tr} from './i18n';
 import './mcp-settings.css';
 
-export const MCP_READ_TOOLS=['paperdesk_get_status','paperdesk_list_papers','paperdesk_get_paper','paperdesk_list_notes','paperdesk_get_note'];
+export const MCP_READ_TOOLS=['paperdesk_get_status','paperdesk_list_papers','paperdesk_get_paper','paperdesk_list_notes','paperdesk_get_note','paperdesk_read_pages','paperdesk_search_text'];
 const publicErrorCodes=new Set(['PROTOCOL_TEST_FAILED','CURSOR_EXPIRED','LIMIT_EXCEEDED','NOT_FOUND','PERMISSION_DENIED','VALIDATION_ERROR']);
 const safeErrors=new Set(['客户端名称需为1至80个可读字符','客户端名称已存在','MCP连接已在其他入口修改，请重新载入','此MCP连接已撤销，请新建连接','MCP运行依赖尚未安装','MCP协议测试工具尚未安装','MCP协议连接测试失败，请检查依赖和服务','测试期间MCP连接已撤销或关闭','MCP连接配置损坏，请保留文件并检查','MCP连接未启用或已撤销','请先启用MCP连接','MCP管理会话已失效，请重新打开设置']);
 
@@ -56,7 +56,7 @@ export default function McpSettings(){
     <div className="section-heading"><Plug size={20}/><div><h3>{tr('AI连接（MCP）')}</h3><p>{tr('首批仅读取文献与笔记；阅读器控制/整理/任务未交付。')}</p></div></div>
     <p className="info-box">{tr('客户端可读取授权资料，其模型可能处理这些内容。')}</p>
     <p className="fineprint">{tr('通用 stdio 提供 command、args、env；请按客户端要求配置，不保证所有客户端可直接粘贴。')}</p>
-    <details className="mcp-tool-list"><summary>{tr('首批5个只读工具')}</summary><ul>{MCP_READ_TOOLS.map(tool=><li key={tool}><code>{tool}</code></li>)}</ul></details>
+    <details className="mcp-tool-list"><summary>{tr('已交付的只读工具')}</summary><ul>{MCP_READ_TOOLS.map(tool=><li key={tool}><code>{tool}</code></li>)}</ul></details>
     {loading&&<p role="status"><LoaderCircle className="spin" size={14}/>{tr('正在读取MCP设置…')}</p>}
     {error&&<p role="alert" className="mcp-error">{error}</p>}{message&&<p role="status">{message}</p>}
     {state&&<>
