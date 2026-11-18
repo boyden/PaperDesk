@@ -43,6 +43,10 @@ def source_hashes(root):
     return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
 
 
+def report_directory(app_root, stamp, suite):
+    return Path(app_root).resolve().parent / 'archive' / 'qa' / 'runs' / (stamp + '-' + suite)
+
+
 def run_step(name, command, cwd, env, report, timeout):
     started = time.monotonic()
     log = report / (name + '.log')
@@ -96,7 +100,7 @@ def main():
     if not python.exists() or not node or not (ROOT / 'node_modules/vite/bin/vite.js').exists():
         parser.error('Need project .venv, Node and installed npm dependencies; see ../docs/TEST_PLAN.md')
     stamp = datetime.now(ZoneInfo('America/New_York')).strftime('%Y%m%d-%H%M%S-%f')
-    report = ROOT / 'qa/runs' / (stamp + '-' + args.suite)
+    report = report_directory(ROOT, stamp, args.suite)
     report.mkdir(parents=True)
     summary = dict(suite=args.suite, started_at=datetime.now(ZoneInfo('America/New_York')).isoformat(),
                    platform=platform.platform(), python=str(python), node=node, steps=[],

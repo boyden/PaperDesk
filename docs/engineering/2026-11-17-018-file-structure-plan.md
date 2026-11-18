@@ -57,3 +57,13 @@
 S0纳入范围拟为已通过r7固定候选的app源码/测试/必需资源，以及已读维护规范、当前角色档案、README和tools；Git暂存区开始为空，当前main/4592aa6不代表最新工作区。排除archive/outputs/work/正式data/凭据/依赖/dist/官方extensions等，现有同名源/归档链接先核实真实目标。其他角色贡献按原归属集成，不当本人成果；不使用reset/clean/stash覆盖共享工作。
 
 恢复安排：先保存当前Git状态、差异和源码依赖ZIP，再按明确allowlist建codex分支及本地候选提交；各阶段按本地提交和归档路径清单恢复代码或归档位置，正式数据无修改可回退。发现未知归属先保存并排除，不为clean删除文件；后续阶段还未实施。
+
+### S0结果
+
+已在codex/paperdesk-layout-structure本地分支保存候选c382500；纳入已核对的app源码/必需资源/测试及维护规范、角色档案、tools，其他角色作者归属不改。原暂存区为空；实际源文件快照、tracked二进制差异和原Git bundle在archive/engineering/ENG-20261117-018/S0/。未纳入个人数据/凭据/依赖/dist/官方插件/原始证据；没有reset/clean/stash覆盖共享区。后续PM-018文档在此基线之后到达，保留其未暂存改动，在产品阶段另行接收，不顺带纳入S1提交。
+
+### S1结果
+
+run_qa.py通过report_directory直接解析仓库archive/qa/runs，自动创建，不依赖app/qa/runs。两个路径回归通过（全新检出及从符号链接调用）。app/qa/direct-reading-before/source.tar.gz已保全到archive/qa/direct-reading-before/source.tar.gz，前后SHA256一致；source.tar.gz不属于Git源码。
+
+真实本机smoke20261117-215712-560314通过；另从c382500实际git archive独立检出并覆盖本阶段两文件，不带旧QA链接和archive，仅使用本机依赖缓存，完整assets/build/Python/JS冒烟通过，自动报告直接在独立检出archive下生成。证据S1/fresh-checkout-verification.json及fresh-report/；不是用一个纯路径断言代替实际运行。S2及后续源码搬迁尚未执行。
