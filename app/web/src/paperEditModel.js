@@ -33,9 +33,40 @@ export function paperEditPatch(baseline,draft){
   return patch;
 }
 
+// Bare DOI, doi: prefix and doi.org links are stored as the bare lower-case-prefix DOI (PD-LIB-004).
+export function normalizeDoi(value){
+  const text=String(value??'').trim();
+  if(!text)return '';
+  return text.replace(/^(?:https?:\/\/)?(?:dx\.)?doi\.org\//i,'').replace(/^doi:\s*/i,'').trim();
+}
+
+const YEAR=/^\d{4}$/;
+const validYear=value=>value===''||YEAR.test(value)&&Number(value)>=1000&&Number(value)<=9999;
+const METRIC_FIELDS=['impact_factor','quartile','metric_year'];
+
+// The single validation used by the full form and every in-place cell editor.
+// Only submitted fields are checked, so an old unrelated value never blocks another edit.
+export function paperEditErrors(patch,next){
+  const errors={};
+  if('title' in patch&&!String(patch.title).trim())errors.title='标题不能为空';
+  if('year' in patch&&!validYear(String(patch.year).trim()))errors.year='年份须为空或 1000–9999 的整数';
+  if('metric_year' in patch&&!validYear(String(patch.metric_year).trim()))errors.metric_year='指标年份须为空或 1000–9999 的整数';
+  if('impact_factor' in patch&&String(patch.impact_factor).trim()&&!Number.isFinite(Number(String(patch.impact_factor).trim())))errors.impact_factor='影响因子须为数字';
+  if(METRIC_FIELDS.some(field=>field in patch)&&(String(next.impact_factor).trim()||String(next.quartile).trim())&&!String(next.metric_year).trim())errors.metric_year=errors.metric_year||'填写影响因子或分区时须同时填写指标年份';
+  return errors;
+}
+
+export class PaperEditValidationError extends Error{
+  constructor(errors){super(Object.values(errors)[0]);this.name='PaperEditValidationError';this.errors=errors;}
+}
+
 export function planPaperEdit(baseline,draft,latest){
   if(setValues(draft.tags).length>30)throw new Error('文献标签最多 30 个，请减少后再保存');
+  // Normalize only what the user changed, so saving another field never rewrites an old stored DOI.
+  if('doi' in draft&&String(draft.doi??'')!==String(baseline.doi??''))draft={...draft,doi:normalizeDoi(draft.doi)};
   const base=paperEditSnapshot(baseline),current=paperEditSnapshot(latest),patch=paperEditPatch(base,draft),conflicts=[];
+  const errors=paperEditErrors(patch,{...current,...paperEditSnapshot(draft)});
+  if(Object.keys(errors).length)throw new PaperEditValidationError(errors);
   for(const field of Object.keys(patch)){
     if(samePaperEditValue(field,current[field],patch[field]))delete patch[field];
     else if(!samePaperEditValue(field,current[field],base[field]))conflicts.push({field,base:copy(base[field]),latest:copy(current[field]),draft:copy(patch[field])});

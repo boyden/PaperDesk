@@ -363,6 +363,27 @@ def update_paper_transaction(c, pid, body):
     values = {k: v for k, v in body.items() if k in allowed}
     if 'title' in values and not str(values['title']).strip():
         raise HTTPException(400, '标题不能为空')
+    # Same field rules as the web form and in-place editors (PD-LIB-004); only submitted fields are checked.
+    for field, label in (('year', '年份'), ('metric_year', '指标年份')):
+        if field in values:
+            text = '' if values[field] is None else str(values[field]).strip()
+            if text and not (re.fullmatch(r'\d{4}', text) and 1000 <= int(text) <= 9999):
+                raise HTTPException(400, label + '须为空或 1000–9999 的整数；原资料未修改')
+            values[field] = text
+    if 'impact_factor' in values:
+        text = '' if values['impact_factor'] is None else str(values['impact_factor']).strip()
+        try:
+            if text and not math.isfinite(float(text)):
+                raise ValueError()
+        except ValueError:
+            raise HTTPException(400, '影响因子须为数字；原资料未修改')
+        values['impact_factor'] = text
+    if 'doi' in values and str(values['doi'] or '') != str(p.get('doi') or ''):
+        values['doi'] = re.sub(r'^doi:\s*', '', re.sub(r'^(?:https?://)?(?:dx\.)?doi\.org/', '', str(values['doi'] or '').strip(), flags=re.I), flags=re.I).strip()
+    if {'impact_factor', 'quartile', 'metric_year'} & values.keys():
+        merged = {field: str(values.get(field, p.get(field)) or '').strip() for field in ('impact_factor', 'quartile', 'metric_year')}
+        if (merged['impact_factor'] or merged['quartile']) and not merged['metric_year']:
+            raise HTTPException(400, '填写影响因子或分区时须同时填写指标年份；原资料未修改')
     if 'status' in values and values['status'] not in {'unread', 'reading', 'done'}:
         raise HTTPException(400, '阅读状态无效')
     if 'tags' in values:

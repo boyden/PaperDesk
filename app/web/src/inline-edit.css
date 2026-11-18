@@ -1,0 +1,45 @@
+.inline-edit{position:relative;display:inline-flex;align-items:flex-start;gap:4px;min-width:0;max-width:100%}
+.inline-edit-pencil,.inline-edit-add{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:2px;min-width:28px;min-height:28px;padding:0 4px;border-radius:6px;color:#64748b;background:none;border:0;cursor:pointer}
+.inline-edit-pencil:hover,.inline-edit-add:hover{background:#eef2ff;color:#2563eb}
+.inline-edit-pencil:focus-visible,.inline-edit-add:focus-visible{outline:2px solid #2563eb;outline-offset:1px}
+.inline-edit-add{font-size:12px;color:#94a3b8}
+/* Non-title cells show the pencil on hover or keyboard focus; the title pencil is always visible. */
+.paper-table td .inline-edit:not(.always) .inline-edit-pencil{opacity:0}
+.paper-table tr:hover td .inline-edit .inline-edit-pencil,.paper-table td .inline-edit:focus-within .inline-edit-pencil,.paper-table td .inline-edit .inline-edit-pencil:focus-visible{opacity:1}
+.inline-edit.editing{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%}
+.inline-edit-input{width:100%;min-width:120px;box-sizing:border-box;border:1px solid #93c5fd;border-radius:6px;padding:4px 6px;font-size:13px;line-height:1.4;resize:vertical;background:#fff;color:#1f2937}
+.inline-edit-input[aria-invalid="true"]{border-color:#dc2626}
+.inline-edit-buttons,.inline-edit-actions{display:flex;gap:6px;justify-content:flex-end}
+.inline-edit-buttons .btn,.inline-edit-actions .btn{min-height:28px;padding:2px 10px;font-size:12px}
+.inline-edit-error{color:#b91c1c;font-size:12px;line-height:1.4}
+.inline-edit-conflict{border:1px solid #fcd34d;background:#fffbeb;border-radius:8px;padding:8px;font-size:12px;display:flex;flex-direction:column;gap:6px}
+.inline-edit-conflict dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 8px}
+.inline-edit-conflict dt{grid-column:1/-1;font-weight:600}
+.inline-edit-conflict dd{margin:0;display:contents}
+.inline-edit-conflict dd span{color:#92400e}
+.inline-edit-popover{position:fixed;z-index:1450;width:280px;max-width:calc(100vw - 16px);overflow:auto;box-sizing:border-box;background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.14);padding:10px;display:flex;flex-direction:column;gap:8px;text-align:left}
+.inline-edit-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.inline-edit-grid label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:#64748b}
+.inline-edit-grid input{min-width:0;border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;font-size:13px}
+.tag-manager{display:flex;flex-direction:column;gap:8px}
+.tag-manager-list{display:flex;flex-wrap:wrap;gap:4px}
+.tag.removable{display:inline-flex;align-items:center;gap:2px;padding-right:2px}
+.tag.removable button{display:inline-flex;align-items:center;justify-content:center;min-width:20px;min-height:20px;border-radius:4px;color:#64748b}
+.tag.removable button:hover{background:#fee2e2;color:#b91c1c}
+.tag-manager-input{border:1px solid #cbd5e1;border-radius:6px;padding:5px 8px;font-size:13px}
+.column-menu{position:relative;display:inline-flex}
+.column-menu-list{position:fixed;z-index:1450;width:180px;overflow:auto;box-sizing:border-box;background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.14);padding:6px;display:flex;flex-direction:column;text-align:left;font-weight:400}
+.column-menu-list label{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;font-size:13px;color:#334155;cursor:pointer}
+.column-menu-list label:hover{background:#f1f5f9}
+.paper-table.hide-tags .pt-tags,.paper-table.hide-tags col.c-tags,.paper-table.hide-authors .pt-authors,.paper-table.hide-authors col.c-authors,.paper-table.hide-year .pt-year,.paper-table.hide-year col.c-year,.paper-table.hide-journal .pt-journal,.paper-table.hide-journal col.c-journal,.paper-table.hide-quartile .pt-quartile,.paper-table.hide-quartile col.c-quartile,.paper-table.hide-impact .pt-if,.paper-table.hide-impact col.c-if,.paper-table.hide-importance .pt-importance,.paper-table.hide-importance col.c-importance,.paper-table.hide-date .pt-date,.paper-table.hide-date col.c-date{display:none}
+.pt-title-cell .inline-edit{flex:1;align-items:flex-start}
+.pt-title-cell .inline-edit>a{flex:1;min-width:0}
+.pt-title-cell .inline-edit.editing{flex:1}
+/* Reader top bar: title and its pencil are one group centred between the side actions (PD-RDR-002). */
+.reader-header .reader-heading.reader-title-center{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center}
+.reader-title-center .inline-edit{align-items:center;max-width:100%}
+.reader-title-center .inline-edit>strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:text;cursor:text}
+.reader-title-center .inline-edit.editing{flex-direction:row;align-items:center;width:min(720px,100%)}
+.reader-title-center .inline-edit-input{flex:1;min-width:0;white-space:nowrap}
+.reader-title-center .inline-edit-error,.reader-title-center .inline-edit-conflict{position:absolute;top:100%;left:0;right:0;margin-top:4px;z-index:50;background:#fff}
+.reader-title-center .inline-edit-error{border:1px solid #fecaca;border-radius:6px;padding:4px 8px}

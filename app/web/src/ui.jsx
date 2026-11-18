@@ -9,7 +9,7 @@ export const statusNames = localizeLabels({ unread: '未读', reading: '阅读�
 export const kindNames = localizeLabels({ summary: '总结', excerpt: '摘录', vocabulary: '单词 / 短语', highlight: '高亮', screenshot: '截图', drawing: '绘图', text: '文字标注' });
 export async function api(path, options = {}) {
   const r = await fetch('/api' + path, { ...options, headers: options.body instanceof FormData ? {} : { 'Content-Type': 'application/json', ...options.headers } });
-  if (!r.ok) { let e; try { e = await r.json(); } catch { e = {}; } throw new Error(typeof e.detail === 'string' ? apiErrorMessage(e.detail) : tr`请求失败 (${r.status})`); }
+  if (!r.ok) { let e; try { e = await r.json(); } catch { e = {}; } const error = new Error(typeof e.detail === 'string' ? apiErrorMessage(e.detail) : tr`请求失败 (${r.status})`); error.status = r.status; throw error; }
   return r.json();
 }
 export const json = (body, method = 'POST') => ({ method, body: JSON.stringify(body) });
