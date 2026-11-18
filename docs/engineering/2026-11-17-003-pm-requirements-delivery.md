@@ -28,7 +28,7 @@
 
 完整隔离运行：在根目录执行 `app/.venv/bin/python app/scripts/run_qa.py full`。该脚本使用源码副本、临时库并启用禁止真实 TCP 的测试守卫。
 
-- [本次 RESULT.md](../../app/qa/runs/20261117-160847-647592-full/RESULT.md)：资源准备、构建、Python、JavaScript 四阶段 PASS。
+- [本次 RESULT.md](../../archive/qa/runs/20261117-160847-647592-full/RESULT.md)：资源准备、构建、Python、JavaScript 四阶段 PASS。
 - 同目录 `python.log`／`python.xml`：**212 项 Python 通过**；`javascript.log`：**141 项 JS 通过**。
 - 同目录 `summary.json`：快照一致，运行期间源码未变化；这些测试数只证明该次所选自动检查，不代表全部 118 条验收通过。
 - [源快照及清单](../../archive/engineering/ENG-20261117-003/)：`before/` 与 `after/` 保存本次代码前后实物，`before-manifest.json`／`after-manifest.json` 保存校验身份。本轮代码仍在混合工作区，未把整个差异作为一个本人提交。

@@ -67,3 +67,11 @@ S0纳入范围拟为已通过r7固定候选的app源码/测试/必需资源，�
 run_qa.py通过report_directory直接解析仓库archive/qa/runs，自动创建，不依赖app/qa/runs。两个路径回归通过（全新检出及从符号链接调用）。app/qa/direct-reading-before/source.tar.gz已保全到archive/qa/direct-reading-before/source.tar.gz，前后SHA256一致；source.tar.gz不属于Git源码。
 
 真实本机smoke20261117-215712-560314通过；另从c382500实际git archive独立检出并覆盖本阶段两文件，不带旧QA链接和archive，仅使用本机依赖缓存，完整assets/build/Python/JS冒烟通过，自动报告直接在独立检出archive下生成。证据S1/fresh-checkout-verification.json及fresh-report/；不是用一个纯路径断言代替实际运行。S2及后续源码搬迁尚未执行。
+
+### S2结果
+
+已检查旧别名的实际目标和活动Python/Node调用（无命中）；保全outputs中真实.DS_Store到archive/legacy-outputs，再仅unlink旧源码/包/参考资料/回退目录/QA/work链接，移除空outputs目录。所有真实目标保留，文件目标哈希、链接目标文本哈希及目录inode/元数据前后核对在S2/removed-aliases.json。目录内容未重新哈希，不把元数据检查称为全目录内容验证。首次检查因沙箱拒绝ps而停，改用本机授权读取进程；另发现.DS_Store后先保全，没有递归删除资料。
+
+README/app README、忽略项和当前报告链接已更新为直接archive路径；工程历史中的旧命令字符串保留当时事实。正式根目录启动/停止/测试/文档网络入口继续保留。移除链接后smoke20261117-215932-836172通过（33 Python/37 JS及构建），docgraph10测试与JS语法通过。根命令语法及目标核对通过，另在独立临时库/系统分配空闲端口实际启动→状态→HTTP首页→停止通过，正式8421仍运行。最初固定8428端口检查退出但未保留完整子进程错误，不能据此判根因；动态空闲端口验证通过。
+
+S2证据在archive/engineering/ENG-20261117-018/S2/，包含归档映射和独立入口检查脚本/日志；正式数据、API/schema与前端行为未变。S0/S1本地提交分别c382500/c8b248b，后续布局按ENG-019独立候选执行；S3/S4尚未开始。

@@ -1,7 +1,5 @@
 # Local archives, previous paths and temporary material (never source inputs).
 /archive/
-/outputs/
-/work
 
 # Runtime, private library, credentials and installed dependencies.
 **/data/
@@ -23,9 +21,6 @@
 *.db-*
 
 # QA evidence is local; keep test code and the small synthetic fixtures.
-/app/qa/runs
-/app/qa/viewer-browser
-/app/qa/viewer-sandbox
 *.pdf
 !/app/tests/fixtures/*.pdf
 /app/*_CHECK.json

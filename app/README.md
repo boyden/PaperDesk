@@ -14,7 +14,7 @@ python3 scripts/run_qa.py smoke
 Maintained product and interaction documents are in [../docs/](../docs/).
 Personal data remains in `data/` and is excluded from Git. Dependencies,
 `dist/`, and `web/public/pdfjs/` are generated locally. Historical QA output
-is reached through the ignored `qa/runs/` link into `../archive/qa/runs/`.
+is written directly to repository `archive/qa/runs/`, created when needed.
 
 Do not store credentials, private papers, screenshots or run reports in source
 folders. Add a small synthetic test fixture only when it is needed by a test.
