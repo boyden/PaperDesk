@@ -1,9 +1,12 @@
+import {noteEditSubmission} from './noteEditSubmission';
 import {paperPath} from './paperRoutes';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ArrowUpRight,FileText,NotebookPen,Pencil,Search} from 'lucide-react';
 import {api,json,Markdown,Empty,kindNames,cropURL} from './ui';
 import {NoteControls} from './NoteControls';
 import {NoteEditor} from './NoteEditor';
+import {NoteCardMenu} from './NoteCardMenu';
+import {createNoteDeleteRunner,deletionReceipt,removeDeletedNote,restoreDeletedNote,undoNoteDeletion} from './noteDeletion';
 import {tr,getLanguage} from './i18n';
 import {loadReviewPreferences,saveReviewPreferences,noteTags,hasPersonalThought,hasNoteSource,noteCategory,noteCategoryValue,
   filterReviewNotes,reviewPage,groupReviewNotes,createVocabularyReview,vocabularyReviewAction,
@@ -40,6 +43,8 @@ export function NotesReview({lib,onNotesChanged,onRegisterLeaveGuard}){
   const [error,setError]=useState(''),[loading,setLoading]=useState(true),[page,setPage]=useState(1),[practice,setPractice]=useState(null);
   const [preferencesSaved,setPreferencesSaved]=useState(true),[editing,setEditing]=useState(null),[hint,setHint]=useState('');
   const [metricsOpen,setMetricsOpen]=useState(false),[metrics,setMetrics]=useState(null),[metricsError,setMetricsError]=useState(''),[metricsBusy,setMetricsBusy]=useState(false);
+  const [deletion,setDeletion]=useState(null),[deleteBusy,setDeleteBusy]=useState(false),[deleteError,setDeleteError]=useState('');
+  const deleteRunner=useRef(createNoteDeleteRunner()),mutationPosition=useRef(null);
   const editorGuard=useRef(null),editorPosition=useRef(null),notesRef=useRef(notes),notesRevision=useRef(0),metricsLoading=useRef(false);notesRef.current=notes;
   const root=useRef(null),practiceCard=useRef(null),practiceButton=useRef(null),listPosition=useRef(null),restorePosition=useRef(false);
   const {section,kind,tag,paper,color,source,order,group,size}=preferences;
@@ -48,9 +53,31 @@ export function NotesReview({lib,onNotesChanged,onRegisterLeaveGuard}){
   const change=(key,value)=>guardContext(()=>setPreferences(p=>({...p,[key]:value})));
   function editNote(note,event){const trigger=event?.currentTarget;const start=()=>{const node=scrollContainer(root.current);editorPosition.current={node,top:node?.scrollTop||0,trigger};setHint('');setEditing(note);};if(editing&&editorGuard.current)editorGuard.current(start);else start();}
   function closeEditor(){setEditing(null);const saved=editorPosition.current;requestAnimationFrame(()=>{if(saved?.node)saved.node.scrollTop=saved.top;if(saved?.trigger?.isConnected)saved.trigger.focus({preventScroll:true});});}
+  function rememberListPosition(){const node=scrollContainer(root.current);mutationPosition.current={node,top:node?.scrollTop||0};}
+  useLayoutEffect(()=>{const saved=mutationPosition.current;if(saved){mutationPosition.current=null;if(saved.node)saved.node.scrollTop=saved.top;}},[notes]);
+  function notifyNotesChanged(note){try{if(onNotesChanged)Promise.resolve(onNotesChanged(note)).catch(()=>{});}catch{}}
+  function deleteNote(note){guardContext(()=>deleteRunner.current.run(async()=>{
+    setDeleteBusy(true);setDeleteError('');rememberListPosition();
+    try{
+      const result=await api('/notes/'+encodeURIComponent(note.id),{method:'DELETE'});
+      notesRevision.current++;notesRef.current=removeDeletedNote(notesRef.current,note.id);setNotes(notesRef.current);
+      setDeletion(deletionReceipt(note,result));notifyNotesChanged(note);
+    }catch(reason){mutationPosition.current=null;setDeleteError(reason.message||tr('删除失败，笔记仍保留。'));}
+    finally{setDeleteBusy(false);}
+  }));}
+  function undoDeletion(){deleteRunner.current.run(async()=>{
+    if(!deletion)return;
+    setDeleteBusy(true);setDeleteError('');rememberListPosition();
+    try{
+      await undoNoteDeletion(deletion,api);
+      notesRevision.current++;notesRef.current=restoreDeletedNote(notesRef.current,deletion.note);setNotes(notesRef.current);
+      setHint(tr('已撤销此次删除'));notifyNotesChanged(deletion.note);setDeletion(null);
+    }catch(reason){mutationPosition.current=null;setDeleteError(reason.message||tr('撤销失败，未修改其他操作。'));}
+    finally{setDeleteBusy(false);}
+  });}
   async function saveExisting(values,record){
     if(!record.id)throw new Error(tr('这条笔记尚未保存。'));
-    await api('/notes/'+encodeURIComponent(record.id),json(values,'PATCH'));
+    await api('/notes/'+encodeURIComponent(record.id),json(noteEditSubmission(record,values),'PATCH'));
     notesRevision.current++;let updated={...record,...values,updated:Date.now()/1000},refreshed=true;
     try{const rows=await api('/notes?paper_id='+encodeURIComponent(record.paper_id));updated=rows.find(n=>n.id===record.id)||updated;}catch{refreshed=false;}
     notesRef.current=notesRef.current.map(n=>n.id===record.id?updated:n);setNotes(notesRef.current);
@@ -107,9 +134,10 @@ export function NotesReview({lib,onNotesChanged,onRegisterLeaveGuard}){
     {metricsOpen&&<section className="settings-card" aria-label={tr('最近7天概况')}>{metricsBusy?<p role="status">{tr('正在读取概况…')}</p>:metricsError?<><p role="alert">{metricsError}</p><button className="btn small" onClick={loadMetrics}>{tr('重试')}</button></>:metrics&&<><h3>{tr('最近7天新增人工笔记')} · {metrics.new_notes_7d}</h3><p className="fineprint">{tr('按本机日历日统计；不包含迁入旧笔记和纯标注。')}</p></>}</section>}
     {!preferencesSaved&&<p className="fineprint" role="status">{tr('本次筛选可用，浏览器未允许保存偏好。')}</p>}
     {hint&&<p className="info-box" role="status">{hint}</p>}
+    {(deletion||deleteError)&&<div className="note-delete-notice" role="status">{deletion&&<><span>{tr('已删除所选笔记')}</span><button type="button" className="btn small" disabled={deleteBusy||!deletion.seq} onClick={undoDeletion}>{tr('撤销此次删除')}</button>{!deletion.seq&&<span>{tr('无法核对此次删除，未提供撤销。')}</span>}</>}{deleteError&&<span role="alert" className="note-delete-error">{deleteError}</span>}</div>}
     {loading&&<p role="status">{tr('正在加载笔记…')}</p>}{error&&<p role="alert">{error}</p>}
     {groups.map(({key,value,rows,date})=><section key={key} className="notes-review-group"><h3>{value===null?tr(group==='tags'?'无标签':'时间未知'):date?date.toLocaleDateString(locale):value} <small>{tr`本页 ${rows.length} 条`}</small></h3><div className="notes-grid">{rows.map(n=><article className="note-card" key={n.id}>
-      <div className="note-heading"><span>{kindNames[section==='notes'&&n.kind==='highlight'&&hasPersonalThought(n)?'excerpt':n.kind]}</span><SourceButton note={n} paperHref={paperHref}/><button className="btn small" aria-label={tr`编辑笔记 ${n.content?.slice(0,24)||n.quote?.slice(0,24)||n.id}`} onClick={event=>editNote(n,event)}><Pencil size={13}/>{tr('编辑')}</button></div>
+      <div className="note-heading"><span>{kindNames[section==='notes'&&n.kind==='highlight'&&hasPersonalThought(n)?'excerpt':n.kind]}</span><SourceButton note={n} paperHref={paperHref}/><button className="btn small" aria-label={tr`编辑笔记 ${n.content?.slice(0,24)||n.quote?.slice(0,24)||n.id}`} onClick={event=>editNote(n,event)}><Pencil size={13}/>{tr('编辑')}</button><NoteCardMenu note={n} disabled={deleteBusy} onDelete={deleteNote}/></div>
       {n.quote&&<blockquote>{n.quote}</blockquote>}{n.kind==='screenshot'&&n.rects?.[0]&&<img className="note-crop" src={cropURL(n.paper_id,n.page,n.rects[0])} alt={tr('截图笔记')}/>}<Markdown text={n.content}/>
       <div className="tag-list">{noteTags(n).map(t=><button className="tag" key={t} onClick={()=>change('tag',t)}>{t}</button>)}</div>
       {!hasNoteSource(n)&&<p className="fineprint">{tr('无可定位来源片段')}</p>}

@@ -25,7 +25,7 @@ export const PdfDocument=forwardRef(function PdfDocument(props,ref){
   },[pid]);
   useEffect(()=>{
     if(!controller)return;
-    const instance=new ReaderBridge({controller,onSearchResults:results=>latest.current.onSearchResults?.(results)});
+    const instance=new ReaderBridge({controller,onSearchResults:results=>latest.current.onSearchResults?.(results),onSearchState:state=>latest.current.onSearchState?.(state)});
     bridge.current=instance;
     const selectionAdapter=new SelectionAdapter({container:controller.container,
       onSelection:(...args)=>{if(args[0]?.length)controller.readingActivity('selection');latest.current.onSelection?.(...args);},onSelectionStart:()=>latest.current.onSelectionStart?.(),onClearSelection:()=>latest.current.onClearSelection?.(),
@@ -54,7 +54,7 @@ export const PdfDocument=forwardRef(function PdfDocument(props,ref){
   },[controller,panMode,cropMode,drawTool]);
   useImperativeHandle(ref,()=>({jumpTo:(...args)=>controller?.jumpTo(...args),position:()=>controller?.position()||null,
     focus:()=>controller?.focus(),panBy:dx=>controller?.panBy(dx),search:query=>bridge.current?.search(query),
-    goToSearchResult:page=>bridge.current?.goToSearchResult(page)}),[controller]);
+    goToSearchResult:result=>bridge.current?.goToSearchResult(result),findAgain:previous=>bridge.current?.findAgain(previous)}),[controller]);
   return <><PdfViewerHost pid={pid} initialPage={initialPage} initialOffset={initialOffset} zoom={zoom}
     onController={setController} onReady={onReady} onPage={onPage} onReadingActivity={onReadingActivity}/>
     <OverlayManager {...{controller,notes,figures,selection,flash,cropMode,drawTool,markColor,panMode}}

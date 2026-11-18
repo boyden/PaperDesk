@@ -3,10 +3,13 @@ import {Folder,FileText,ChevronRight,ChevronDown,MoreHorizontal} from 'lucide-re
 import {tr} from './i18n';
 import {api,json} from './ui';
 import {paperPath} from './paperRoutes';
-export const folderIds=paper=>paper.folder_ids??(paper.folder_id?[paper.folder_id]:[]);
+import {folderIds,draggedPaperIds} from './libraryFolderActions';
+import {useFolderMove} from './FolderMoveConfirm';
+export {folderIds} from './libraryFolderActions';
 
 export function FolderTree({folders,papers,view,selected,onNavigate,onPaperOpen,onEdit,reload,notify,emptyAction}){
   const [expanded,setExpanded]=useState(new Set());
+  const moving=useFolderMove({folders,papers,reload,notify});
   const byFolder=new Map(),unfiled=[];
   for(const paper of papers){
     const ids=folderIds(paper);
@@ -19,7 +22,8 @@ export function FolderTree({folders,papers,view,selected,onNavigate,onPaperOpen,
   async function drop(event,target){
     const fid=event.dataTransfer.getData('application/paperdesk-folder'),pid=event.dataTransfer.getData('application/paperdesk-paper');
     if(!fid&&!pid)return;event.preventDefault();event.stopPropagation();
-    try{if(fid)await api('/folders/'+fid,json({parent_id:target.id},'PATCH'));else await api('/papers/bulk-update',json({ids:selected.includes(pid)?selected:[pid],values:{folder_id:target.id}}));await reload();notify(tr('已移动到 ')+target.name);}catch(error){notify(error.message);}
+    if(pid&&!fid){moving.requestMove(draggedPaperIds(pid,selected),target.id);return;}
+    try{await api('/folders/'+fid,json({parent_id:target.id},'PATCH'));await reload();notify(tr('已移动到 ')+target.name);}catch(error){notify(error.message);}
   }
   function children(parent=null,ancestors=[]){
     return folders.filter(f=>(f.parent_id||null)===parent&&!ancestors.includes(f.id)).map(folder=>{
@@ -32,7 +36,7 @@ export function FolderTree({folders,papers,view,selected,onNavigate,onPaperOpen,
       </div>{open&&<>{children(folder.id,[...ancestors,folder.id])}{paperRows(members,ancestors.length+1)}</>}</React.Fragment>;
     });
   }
-  return <nav className="folder-tree" aria-label={tr('文献文件夹')}>{children()}{emptyAction}{unfiled.length>0&&<><div className="unfiled-caption">{tr('未分类文献')}<small>{unfiled.length}</small></div>{paperRows(unfiled,0)}</>}</nav>;
+  return <><nav className="folder-tree" aria-label={tr('文献文件夹')}>{children()}{emptyAction}{unfiled.length>0&&<><div className="unfiled-caption">{tr('未分类文献')}<small>{unfiled.length}</small></div>{paperRows(unfiled,0)}</>}</nav>{moving.dialog}</>;
 }
 export function FolderMemberships({folders,value,onChange}){
   const ids=folderIds(value);

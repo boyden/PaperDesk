@@ -1,0 +1,324 @@
+"""Local, explicitly paired MCP access. Secrets never enter library backups."""
+import hmac
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+
+from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
+
+TOOLS = ('get_status', 'list_papers', 'get_paper', 'list_notes', 'get_note')
+
+
+class McpAccess:
+    def __init__(self, data, root, reads):
+        self.path = Path(data) / 'mcp-connections.json'
+        self.root, self.reads = Path(root), reads
+        self.lock = threading.RLock()
+        self.browser_sessions = {}
+        self.runtime_id = uuid.uuid4().hex
+        source = hashlib.sha256()
+        for file in sorted((self.root / 'backend').glob('*.py')):
+            source.update(file.name.encode())
+            source.update(file.read_bytes())
+        self.server_version = 'local-' + source.hexdigest()[:16]
+
+    def _load(self):
+        if not self.path.exists():
+            return {'enabled': False, 'installation_id': uuid.uuid4().hex, 'connections': []}
+        try:
+            state = json.loads(self.path.read_text())
+        except (ValueError, OSError):
+            raise HTTPException(503, 'MCP连接配置损坏，请保留文件并检查')
+        required = {'id', 'name', 'revoked', 'scope_revision', 'scopes', 'secret', 'last_call', 'last_error', 'connected'}
+        valid = (isinstance(state, dict) and type(state.get('enabled')) is bool
+                 and isinstance(state.get('installation_id'), str) and bool(state['installation_id'])
+                 and isinstance(state.get('connections'), list))
+        if valid:
+            valid = all(isinstance(c, dict) and not (required - set(c))
+                        and all(isinstance(c[k], str) for k in ('id', 'name', 'scope_revision', 'secret', 'last_error'))
+                        and type(c['revoked']) is bool and type(c['connected']) is bool
+                        and c['scopes'] == ['read'] for c in state['connections'])
+        if not valid:
+            raise HTTPException(503, 'MCP连接配置损坏，请保留文件并检查')
+        return state
+
+    def _save(self, state):
+        temporary = self.path.with_suffix('.tmp')
+        fd = os.open(temporary, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
+        try:
+            with os.fdopen(fd, 'w') as output:
+                json.dump(state, output, ensure_ascii=False)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, self.path)
+            os.chmod(self.path, 0o600)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    @staticmethod
+    def _browser_request(request):
+        if (request.headers.get('sec-fetch-site') != 'same-origin'
+                or request.headers.get('sec-fetch-mode') not in ('cors', 'same-origin')
+                or request.headers.get('origin') != str(request.base_url).rstrip('/')
+                or request.headers.get('authorization')):
+            raise HTTPException(403, '请在PaperDesk设置中管理MCP连接')
+
+    def browser_session(self, request):
+        self._browser_request(request)
+        now = time.time()
+        self.browser_sessions = {key: value for key, value in self.browser_sessions.items() if value[1] > now}
+        cookie, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        self.browser_sessions[cookie] = (csrf, now + 3600)
+        response = JSONResponse({'csrf': csrf})
+        response.set_cookie('paperdesk_mcp_admin', cookie, httponly=True, samesite='strict', path='/api/mcp', max_age=3600)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    def _admin(self, request):
+        # Fetch GET omits Origin in some browsers. CSRF token + Fetch Metadata
+        # and the HttpOnly browser principal remain mandatory on every request.
+        if (request.headers.get('sec-fetch-site') != 'same-origin'
+                or request.headers.get('sec-fetch-mode') not in ('cors', 'same-origin')
+                or request.headers.get('authorization')):
+            raise HTTPException(403, '请在PaperDesk设置中管理MCP连接')
+        if request.headers.get('origin') and request.headers['origin'] != str(request.base_url).rstrip('/'):
+            raise HTTPException(403, '请在PaperDesk设置中管理MCP连接')
+        if request.method != 'GET':
+            self._browser_request(request)
+        session = self.browser_sessions.get(request.cookies.get('paperdesk_mcp_admin', ''))
+        supplied = request.headers.get('x-paperdesk-csrf', '')
+        if not session or session[1] < time.time() or not hmac.compare_digest(session[0].encode(), supplied.encode()):
+            raise HTTPException(403, 'MCP管理会话已失效，请重新打开设置')
+
+    @staticmethod
+    def _public(connection):
+        return {key: connection.get(key) for key in ('id', 'name', 'revoked', 'scope_revision', 'last_call', 'last_error', 'connected', 'scopes')}
+
+    def _runtime(self, state):
+        return {'installation_id': state['installation_id'], 'server_version': self.server_version,
+                'runtime_id': self.runtime_id, 'tools': list(TOOLS),
+                'limitations': ['Read-only preview: no reader control, writes, translation, export or resources.']}
+
+    def admin_state(self, request):
+        self._admin(request)
+        with self.lock:
+            state = self._load()
+            return {'enabled': state['enabled'], 'connections': [self._public(c) for c in state['connections']],
+                    'available': (self.root / 'mcp/server.mjs').is_file(), 'node_available': bool(shutil.which('node')),
+                    'server_path': str(self.root / 'mcp/server.mjs')}
+
+    @staticmethod
+    def _strict(body, keys, required=()):
+        if not isinstance(body, dict) or set(body) - set(keys) or set(required) - set(body):
+            raise HTTPException(400, 'MCP参数不正确')
+
+    @staticmethod
+    def _find(state, identifier):
+        result = next((c for c in state['connections'] if c['id'] == identifier), None)
+        if not result:
+            raise HTTPException(404, 'MCP连接不存在')
+        return result
+
+    @staticmethod
+    def _name(state, body, identifier=None):
+        value = body.get('name')
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > 80 or any(ord(c) < 32 for c in value):
+            raise HTTPException(400, '客户端名称需为1至80个可读字符')
+        name = value.strip()
+        if any(c['id'] != identifier and not c['revoked'] and c['name'].casefold() == name.casefold() for c in state['connections']):
+            raise HTTPException(409, '客户端名称已存在')
+        return name
+
+    def enabled(self, request, body):
+        self._admin(request)
+        self._strict(body, ['enabled'], ['enabled'])
+        if type(body['enabled']) is not bool:
+            raise HTTPException(400, 'MCP启用状态不正确')
+        with self.lock:
+            state = self._load()
+            state['enabled'] = body['enabled']
+            if not body['enabled']:
+                for c in state['connections']:
+                    c['connected'] = False
+            self._save(state)
+        return {'enabled': state['enabled']}
+
+    def create(self, request, body):
+        self._admin(request)
+        self._strict(body, ['name'], ['name'])
+        with self.lock:
+            state = self._load()
+            if not state['enabled']:
+                raise HTTPException(409, '请先启用MCP连接')
+            connection = {'id': uuid.uuid4().hex, 'name': self._name(state, body), 'revoked': False,
+                          'scope_revision': uuid.uuid4().hex, 'scopes': ['read'], 'secret': secrets.token_urlsafe(40),
+                          'last_call': None, 'last_error': '', 'connected': False}
+            state['connections'].append(connection)
+            self._save(state)
+            return self._public(connection)
+
+    def modify(self, request, identifier, body, revoke=False):
+        self._admin(request)
+        self._strict(body, ['expected_revision'] if revoke else ['expected_revision', 'name'],
+                     ['expected_revision'] if revoke else ['expected_revision', 'name'])
+        with self.lock:
+            state = self._load()
+            c = self._find(state, identifier)
+            if c['scope_revision'] != body['expected_revision']:
+                raise HTTPException(409, 'MCP连接已在其他入口修改，请重新载入')
+            if c['revoked']:
+                raise HTTPException(409, '此MCP连接已撤销，请新建连接')
+            if revoke:
+                c.update(revoked=True, connected=False, secret='')
+            else:
+                c['name'] = self._name(state, body, identifier)
+            c['scope_revision'] = uuid.uuid4().hex
+            self._save(state)
+            return self._public(c)
+
+    def configuration(self, request, identifier, body):
+        self._admin(request)
+        self._strict(body, [])
+        with self.lock:
+            state = self._load()
+            c = self._find(state, identifier)
+            if c['revoked'] or not state['enabled']:
+                raise HTTPException(409, 'MCP连接未启用或已撤销')
+            node = shutil.which('node')
+            server = self.root / 'mcp/server.mjs'
+            if not node or not server.is_file():
+                raise HTTPException(503, 'MCP运行依赖尚未安装')
+            return {'client_type': 'generic_stdio', 'configuration': {'command': str(Path(node).resolve()),
+                    'args': [str(server.resolve())], 'env': {'PAPERDESK_ORIGIN': 'http://127.0.0.1:' + str(request.url.port or 80),
+                    'PAPERDESK_MCP_TOKEN': c['secret']}}}
+
+    def authenticate(self, request):
+        token = request.headers.get('authorization', '')
+        if not token.startswith('Bearer ') or not 20 <= len(token[7:]) <= 160:
+            raise HTTPException(401, 'MCP连接未授权')
+        state = self._load()
+        c = next((c for c in state['connections'] if c.get('secret') and hmac.compare_digest(c['secret'].encode(), token[7:].encode())), None)
+        if not state['enabled'] or not c or c['revoked']:
+            raise HTTPException(403, 'MCP连接未启用或已撤销')
+        return state, c
+
+    def session(self, request, body):
+        self._strict(body, ['client'], ['client'])
+        self._strict(body['client'], ['name', 'version'], ['name', 'version'])
+        if any(not isinstance(v, str) or len(v) > 120 for v in body['client'].values()):
+            raise HTTPException(400, 'MCP客户端身份不正确')
+        with self.lock:
+            state, c = self.authenticate(request)
+            runtime = self._runtime(state)
+            return {key: runtime[key] for key in ('installation_id', 'server_version')} | {
+                'tools': ['paperdesk_' + name for name in runtime['tools']],
+                'connection_id': c['id'], 'scope_revision': c['scope_revision']}
+
+    def tool(self, request, name, body):
+        with self.lock:
+            state, c = self.authenticate(request)
+            if name not in TOOLS:
+                return {'ok': False, 'status': 'failed', 'data': None,
+                        'error': {'code': 'PERMISSION_DENIED', 'message': '此工具未交付或未获授权'}}
+            result = self.reads.call_read_tool(name, body, self._public(c), self._runtime(state))
+            c['last_call'] = time.time()
+            c['last_error'] = (result.get('error') or {}).get('code', '')
+            self._save(state)
+            return result
+
+    def test(self, request, identifier, body):
+        config = self.configuration(request, identifier, body)['configuration']
+        probe = self.root / 'mcp/probe.mjs'
+        if not probe.is_file():
+            raise HTTPException(503, 'MCP协议测试工具尚未安装')
+        env = {key: os.environ[key] for key in ('PATH', 'SystemRoot', 'TMPDIR') if key in os.environ}
+        env.update(config['env'])
+        try:
+            result = subprocess.run([config['command'], str(probe)], env=env, cwd=str(self.root / 'mcp'),
+                                    capture_output=True, text=True, timeout=15)
+            payload = json.loads(result.stdout)
+            if (result.returncode or not isinstance(payload, dict) or payload.get('ok') is not True
+                    or not isinstance(payload.get('protocol_version'), str) or not payload['protocol_version']
+                    or not isinstance(payload.get('tools'), list) or 'paperdesk_get_status' not in payload['tools']
+                    or any(not isinstance(name, str) or name not in ['paperdesk_' + tool for tool in TOOLS] for name in payload['tools'])
+                    or len(set(payload['tools'])) != len(payload['tools'])
+                    or not isinstance(payload.get('server_version'), str) or not payload['server_version']):
+                raise ValueError()
+        except (subprocess.TimeoutExpired, OSError, ValueError):
+            with self.lock:
+                state = self._load()
+                c = self._find(state, identifier)
+                c.update(connected=False, last_error='PROTOCOL_TEST_FAILED')
+                self._save(state)
+            raise HTTPException(503, 'MCP协议连接测试失败，请检查依赖和服务')
+        with self.lock:
+            state = self._load()
+            c = self._find(state, identifier)
+            if not state['enabled'] or c['revoked']:
+                raise HTTPException(409, '测试期间MCP连接已撤销或关闭')
+            c.update(connected=True, last_error='')
+            self._save(state)
+        return {key: payload[key] for key in ('ok', 'protocol_version', 'tools', 'server_version')}
+
+
+def install(app, ctx):
+    from backend.mcp_reads import ReadTools
+    reads = ReadTools(connect=ctx['connect'], library_rows=ctx['library_rows'],
+                      memberships=ctx['library_folders'].memberships, unpack=ctx['unpack'])
+    access = McpAccess(ctx['DATA'], ctx['ROOT'], reads)
+    app.state.mcp_access = access
+
+    @app.middleware('http')
+    async def mcp_no_cache(request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith('/api/mcp/'):
+            response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    @app.post('/api/mcp/browser-session')
+    def browser_session(request: Request):
+        return access.browser_session(request)
+
+    @app.get('/api/mcp/admin')
+    def admin(request: Request):
+        return access.admin_state(request)
+
+    @app.put('/api/mcp/admin')
+    def enabled(request: Request, body: dict):
+        return access.enabled(request, body)
+
+    @app.post('/api/mcp/connections')
+    def create(request: Request, body: dict):
+        return access.create(request, body)
+
+    @app.patch('/api/mcp/connections/{identifier}')
+    def modify(identifier: str, request: Request, body: dict):
+        return access.modify(request, identifier, body)
+
+    @app.post('/api/mcp/connections/{identifier}/revoke')
+    def revoke(identifier: str, request: Request, body: dict):
+        return access.modify(request, identifier, body, True)
+
+    @app.post('/api/mcp/connections/{identifier}/configuration')
+    def configuration(identifier: str, request: Request, body: dict):
+        return access.configuration(request, identifier, body)
+
+    @app.post('/api/mcp/connections/{identifier}/test')
+    def test(identifier: str, request: Request, body: dict):
+        return access.test(request, identifier, body)
+
+    @app.post('/api/mcp/session')
+    def session(request: Request, body: dict):
+        return access.session(request, body)
+
+    @app.post('/api/mcp/tools/{name}')
+    def tool(name: str, request: Request, body: dict):
+        return access.tool(request, name, body)

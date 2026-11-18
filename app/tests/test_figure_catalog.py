@@ -96,9 +96,26 @@ def test_correct_hidden_restore_keeps_manual_boundary_and_caption(figure_paper):
     client.delete(f"/api/papers/{pid}/figures/{image['id']}")
     assert image['id'] not in [f['id'] for f in figures(figure_paper)]
     assert client.get(f'/api/papers/{pid}/figures/hidden').json()['count']==1
-    client.post(f'/api/papers/{pid}/figures/restore',json={})
+    client.post(f'/api/papers/{pid}/figures/restore',json={'ids':[image['id']]})
     recovered=next(f for f in figures(figure_paper) if f['id']==image['id'])
     assert recovered['rect']==rect and recovered['caption']=='Corrected figure'
+
+
+def test_hidden_figures_can_be_restored_individually_without_unhiding_others(figure_paper):
+    pid = figure_paper['id']
+    automatic = [item for item in figures(figure_paper) if not item['manual']][:2]
+    assert len(automatic) == 2
+    for item in automatic:
+        assert client.delete(f"/api/papers/{pid}/figures/{item['id']}").status_code == 200
+    hidden = client.get(f'/api/papers/{pid}/figures/hidden').json()
+    assert {item['id'] for item in automatic} <= {item['id'] for item in hidden['items']}
+    response = client.post(f'/api/papers/{pid}/figures/restore', json={'ids': [automatic[0]['id']]})
+    assert response.status_code == 200, response.text
+    remaining = client.get(f'/api/papers/{pid}/figures/hidden').json()['items']
+    assert automatic[1]['id'] in {item['id'] for item in remaining}
+    assert automatic[0]['id'] not in {item['id'] for item in remaining}
+    assert client.post(f'/api/papers/{pid}/figures/restore', json={}).status_code == 400
+    assert client.post(f'/api/papers/{pid}/figures/restore', json={'ids': [automatic[0]['id']]}).status_code == 409
 
 
 @pytest.mark.parametrize('changes',[{'page':0},{'page':3},{'page':True},{'rect':[0,0,-.1,.4]}, {'rect':[.8,0,.4,.4]}, {'rect':['x',0,.2,.2]}, {'rect':[0,0,.2]}, {'kind':'script'}])

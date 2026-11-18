@@ -1,0 +1,56 @@
+"""Explicit current-contract requests for ordinary test setup and workflows.
+
+Protocol rejection, stale-baseline and task-note identity tests should call the
+client directly. These helpers never intercept requests from another test.
+"""
+import uuid
+
+
+SETTINGS_FIELDS = frozenset({
+    'provider', 'base_url', 'model', 'context_chars', 'translation_provider',
+    'translation_url', 'translation_target', 'dictionary_provider', 'selection_action',
+})
+CREDENTIAL_FIELDS = ('api_key', 'translation_key', 'clear_key', 'clear_translation_key')
+NOTE_EDIT_FIELDS = frozenset({'content', 'tags', 'color', 'page'})
+
+
+def create_note(client, body, *, token=None):
+    """Create one ordinary draft; pass its original token explicitly on retry."""
+    assert not {'task_token', 'task_tokens', 'creation_token'} & body.keys(), (
+        'Use raw requests for task-note or creation-token contract tests'
+    )
+    return client.post('/api/notes', json={
+        **body, 'creation_token': token if token is not None else uuid.uuid4().hex,
+    })
+
+
+def update_settings(client, changes):
+    """Save an ordinary settings edit against the current public GET baseline."""
+    assert not {'expected_fields', 'expected_revision'} & changes.keys(), (
+        'Use raw requests when testing an explicit or stale settings baseline'
+    )
+    response = client.get('/api/settings')
+    assert response.status_code == 200, response.text
+    baseline = response.json()
+    body = {**changes, 'expected_fields': {
+        field: baseline[field] for field in changes if field in SETTINGS_FIELDS
+    }}
+    if any(changes.get(field) for field in CREDENTIAL_FIELDS):
+        body['expected_revision'] = baseline['settings_revision']
+    return client.put('/api/settings', json=body)
+
+
+def update_note(client, nid, changes, baseline=None):
+    """Edit explicit fields against a supplied snapshot or a fresh public read.
+
+    Source-immutability and malformed-CAS tests must use raw requests so their
+    exact envelope remains visible to the test reviewer.
+    """
+    assert set(changes) <= NOTE_EDIT_FIELDS, 'Use raw requests for immutable or comparison-field tests'
+    if baseline is None:
+        response = client.get('/api/notes')
+        assert response.status_code == 200, response.text
+        baseline = next(note for note in response.json() if note['id'] == nid)
+    return client.patch('/api/notes/' + nid, json={
+        **changes, 'expected_fields': {field: baseline[field] for field in changes},
+    })

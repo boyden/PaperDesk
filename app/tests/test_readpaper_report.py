@@ -4,6 +4,7 @@ import sqlite3
 import uuid
 from unittest.mock import patch
 
+from api_contract_helpers import update_note
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
@@ -68,7 +69,7 @@ def test_report_counts_native_id_and_geometry_not_editable_tags_and_preserves_ra
     absent=next(n for n in full['nativeNotes'] if n['source_item_id']==keys['gone'])
     assert absent['native_state']=='not_present' and not absent['native_exists']
     assert absent['native_note_id']==stable('native-mark',keys['gone'])
-    assert client.patch('/api/notes/'+good,json={'tags':['user-renamed']}).status_code==200
+    assert update_note(client, good, {'tags':['user-renamed']}).status_code==200
     again=next(s for s in client.get('/api/readpaper-migration-report').json()['sources'] if s['source_id']==sid)
     assert again==source
     assert client.delete('/api/notes/'+good).status_code==200

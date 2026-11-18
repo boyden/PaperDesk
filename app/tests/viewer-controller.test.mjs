@@ -170,3 +170,73 @@ test('explicit reading intent precedes the changed page observation and is silen
     assert.equal(f.activities.length,5);
   }finally{await f.cleanup();}
 });
+
+function nativeFindCursor(f,{defer=false}={}){
+  const selected={pageIdx:0,matchIdx:0},matches=[[0,40,80],[20],[30]],lengths=[[4,4,4],[4],[4]],ordered=[[0,0],[0,1],[0,2],[1,0],[2,0]],commands=[];
+  Object.assign(f.controller.findController,{pageMatches:matches,pageMatchesLength:lengths,selected});
+  f.controller.viewer.views=Array.from({length:5},()=>({div:{querySelector:()=>null,querySelectorAll:()=>[]}}));
+  f.controller.pdfDocument={numPages:3};
+  f.controller.ready=true;f.controller.search('term');
+  const pending=[];
+  f.controller.on('find',event=>{
+    if(event.type!=='again')return;commands.push(event);
+    const advance=()=>{const from=ordered.findIndex(([p,m])=>p===selected.pageIdx&&m===selected.matchIdx),next=(from+(event.findPrevious?-1:1)+5)%5;[selected.pageIdx,selected.matchIdx]=ordered[next];f.controller.eventBus.dispatch('updatefindcontrolstate',{state:next===0||next===4?2:0,rawQuery:event.query,previous:event.findPrevious});};
+    f.controller.eventBus.dispatch('updatefindcontrolstate',{state:3,rawQuery:event.query});
+    if(defer)pending.push(advance);else queueMicrotask(advance);
+  });
+  return {selected,matches,lengths,commands,pending};
+}
+test('clicking the third same-page occurrence moves the official cursor exactly there using public find commands',async()=>{
+  const f=fixture();try{
+    const native=nativeFindCursor(f);
+    assert.equal(await f.controller.goToSearchResult({page:1,matchIndex:2}),true);
+    assert.deepEqual(native.selected,{pageIdx:0,matchIdx:2});assert.equal(native.commands.length,2);
+    assert.ok(native.commands.every(event=>event.type==='again'&&event.highlightAll===true&&event.query==='term'));
+    assert.equal(f.controller.findController.pageMatches,native.matches);assert.equal(f.controller.findController.pageMatchesLength,native.lengths);
+    assert.equal(f.controller.viewer.lastScrollPage,undefined); // No page-top substitute for a hit.
+    assert.equal(await f.controller.goToSearchResult({page:3,matchIndex:0}),true);
+    assert.deepEqual(native.selected,{pageIdx:2,matchIdx:0});
+    assert.equal(native.commands.at(-1).findPrevious,false);
+    await f.controller.goToSearchResult({page:1,matchIndex:0});
+    await f.controller.goToSearchResult({page:3,matchIndex:0});
+    assert.equal(native.commands.at(-1).findPrevious,true); // Last from first uses the nearest official cyclic route.
+  }finally{await f.cleanup();}
+});
+test('old page-only and nonexistent hit targets are rejected without moving the cursor',async()=>{
+  const f=fixture();try{
+    const native=nativeFindCursor(f);
+    for(const target of [1,{page:1,matchIndex:3},{page:0,matchIndex:0},{page:1,matchIndex:-1},{page:1,matchIndex:.5}])assert.equal(await f.controller.goToSearchResult(target),false);
+    assert.equal(native.commands.length,0);assert.deepEqual(native.selected,{pageIdx:0,matchIdx:0});
+  }finally{await f.cleanup();}
+});
+test('a changed query or explicit next command cancels a pending row selection rather than continuing its old chain',async()=>{
+  const f=fixture();try{
+    const native=nativeFindCursor(f,{defer:true});
+    const selecting=f.controller.goToSearchResult({page:1,matchIndex:2});assert.equal(native.commands.length,1);
+    f.controller.search('replacement');assert.equal(await selecting,false);
+    native.pending.shift()();await ticks();assert.equal(native.commands.length,1);
+    f.controller.search('term');const again=f.controller.goToSearchResult({page:2,matchIndex:0});
+    f.controller.findAgain(true);assert.equal(await again,false);
+    const count=native.commands.length;for(const advance of native.pending.splice(0))advance();await ticks();assert.equal(native.commands.length,count);
+  }finally{await f.cleanup();}
+});
+test('temporary search outline expires after two seconds and clearing search does not mutate permanent highlights',async()=>{
+  const f=fixture(),realTimeout=globalThis.setTimeout,realClear=globalThis.clearTimeout;
+  try{
+    const native=nativeFindCursor(f),classes=new Set(['highlight','selected']),permanent=new Set(['permanent-highlight']);let expire,delay;
+    const element={classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)}};
+    f.controller.viewer.views=[{div:{querySelectorAll:()=>[element]}}];
+    globalThis.setTimeout=(callback,ms)=>{expire=callback;delay=ms;return 42;};globalThis.clearTimeout=()=>{};
+    f.controller.flashSearchResult();assert.equal(delay,2000);assert.ok(classes.has('paperdesk-search-flash'));expire();assert.ok(!classes.has('paperdesk-search-flash'));
+    f.controller.flashSearchResult();f.controller.search('');assert.deepEqual([...classes],['highlight','selected']);assert.deepEqual([...permanent],['permanent-highlight']);
+    assert.equal(f.controller.findController.pageMatches,native.matches);
+  }finally{globalThis.setTimeout=realTimeout;globalThis.clearTimeout=realClear;await f.cleanup();}
+});
+
+test('disposing a viewer cancels an in-flight exact-hit selection and its late native event cannot continue',async()=>{
+  const f=fixture();try{
+    const native=nativeFindCursor(f,{defer:true}),selecting=f.controller.goToSearchResult({page:1,matchIndex:2});
+    await f.controller.dispose();assert.equal(await selecting,false);
+    native.pending.shift()();await ticks();assert.equal(native.commands.length,1);
+  }finally{await f.cleanup();}
+});

@@ -79,7 +79,12 @@ test('each workspace gets its matching accessible current state, including folde
 // Exercise retained tree state and native anchor handlers with synthetic data.
 // This is a component callback check, not a browser layout/drag-drop acceptance.
 let expanded=new Set();
-const {FolderTree}=await component('FolderTree.jsx',{...React,useState:()=>[expanded,change=>{expanded=typeof change==='function'?change(expanded):change;}]});
+const {FolderTree}=await component('FolderTree.jsx',{...React,
+  // The retained expansion set is this test's state. The separate move-dialog
+  // hook starts closed; its confirmation behavior has its own handler tests.
+  useState:initial=>initial instanceof Set?[expanded,change=>{expanded=typeof change==='function'?change(expanded):change;}]:[typeof initial==='function'?initial():initial,()=>{}],
+  useRef:initial=>({current:initial}),
+});
 const walk=node=>!node||typeof node!=='object'?[]:[node,...React.Children.toArray(node.props?.children).flatMap(walk)];
 test('switching workspace props preserves expanded nodes and direct multi-membership counts',()=>{
   expanded=new Set();const folders=[{id:'f1',name:'One'},{id:'f2',name:'Two'}],papers=[{id:'abcdef',title:'Shared',folder_ids:['f1','f2']}],props={folders,papers,selected:[],onNavigate(){},onEdit(){},reload(){},notify(){}};

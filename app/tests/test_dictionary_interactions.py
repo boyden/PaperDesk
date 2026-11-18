@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
+from api_contract_helpers import update_settings
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from test_pm_delivery import services
@@ -325,7 +326,7 @@ def test_persistent_default_save_is_local_revokes_pending_and_preserves_old_resu
         history=client.get(f"/api/papers/{paper['id']}/translations").json()
         pending=prepare(paper,mode='translate_selection').json()
         with patch.object(backend.httpx,'AsyncClient') as remote,patch.object(backend.httpx,'Client') as local:
-            changed=client.put('/api/settings',json={'translation_provider':'model'})
+            changed=update_settings(client, {'translation_provider':'model'})
             assert changed.status_code==200,changed.text
             assert changed.json()['translation_provider']=='model'
             assert client.get('/api/settings').json()['translation_provider']=='model'
@@ -341,7 +342,7 @@ def test_persistent_default_save_is_local_revokes_pending_and_preserves_old_resu
         revoked,session=execute(pending,'microsoft',action='translate_selection')
         assert revoked.status_code==403 and session.request.call_count==0
         with patch.object(backend.httpx,'AsyncClient') as transport:
-            denied=client.put('/api/settings',json={'translation_provider':'deepl'})
+            denied=update_settings(client, {'translation_provider':'deepl'})
             assert denied.status_code==400 and '密钥' in denied.json()['detail']
             assert REAL_GET_SETTINGS()['translation_provider']=='model'
             transport.assert_not_called()

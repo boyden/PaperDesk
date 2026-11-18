@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+from api_contract_helpers import update_settings
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
@@ -36,12 +37,12 @@ def test_new_settings_defaults_validation_and_persistence_use_only_a_temporary_f
     with patch.object(backend, 'SETTINGS', tmp_path / 'settings.json'), patch.object(backend, 'get_settings', REAL_GET_SETTINGS):
         current = client.get('/api/settings').json()
         assert current['dictionary_provider'] == 'microsoft' and current['selection_action'] == 'translate'
-        changed = client.put('/api/settings', json={'dictionary_provider': 'youdao_dict', 'selection_action': 'toolbar'})
+        changed = update_settings(client, {'dictionary_provider': 'youdao_dict', 'selection_action': 'toolbar'})
         assert changed.status_code == 200
         assert client.get('/api/settings').json()['dictionary_provider'] == 'youdao_dict'
         assert client.get('/api/settings').json()['selection_action'] == 'toolbar'
-        assert client.put('/api/settings', json={'dictionary_provider': 'arbitrary'}).status_code == 400
-        assert client.put('/api/settings', json={'selection_action': 'everything'}).status_code == 400
+        assert update_settings(client, {'dictionary_provider': 'arbitrary'}).status_code == 400
+        assert update_settings(client, {'selection_action': 'everything'}).status_code == 400
 
 
 @pytest.mark.parametrize('provider', ['microsoft', 'youdao_dict'])

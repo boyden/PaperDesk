@@ -5,6 +5,7 @@ import json
 
 import pymupdf as fitz
 import pytest
+from api_contract_helpers import create_note
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend.reading_exports import markdown_html
@@ -32,7 +33,7 @@ print("$literal$")
 
 [danger](javascript:alert(1))
 '''
-    client.post('/api/notes', json={'paper_id':paper['id'], 'kind':'summary', 'content':content})
+    create_note(client, {'paper_id':paper['id'], 'kind':'summary', 'content':content})
     r = client.get('/api/papers/'+paper['id']+'/export/html')
     assert r.status_code == 200
     for tag in ['<h2>Research notes', '<strong>Bold</strong>', '<ul>', '<table>', '<math', '<pre><code']:

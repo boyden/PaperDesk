@@ -7,8 +7,8 @@ const frame=Object.freeze({x:200,y:150,width:600,height:450});
 const sides=f=>({left:f.x,top:f.y,right:f.x+f.width,bottom:f.y+f.height});
 
 test('initial window uses the requested proportions, caps and centered position',()=>{
-  assert.deepEqual(initialFigureFrame(viewport),{x:260,y:200,width:680,height:500});
-  assert.deepEqual(initialFigureFrame({width:1000,height:600}),{x:200,y:84,width:600,height:432});
+  assert.deepEqual(initialFigureFrame(viewport),{x:240,y:150,width:720,height:600});
+  assert.deepEqual(initialFigureFrame({width:1000,height:600}),{x:140,y:16,width:720,height:568});
 });
 
 test('movement clamps the whole window at every boundary without changing its dimensions',()=>{
@@ -29,8 +29,8 @@ for(const edge of ['n','ne','e','se','s','sw','w','nw']){
 }
 
 test('corner shrinking reaches the minimum while keeping the opposite corner fixed',()=>{
-  assert.deepEqual(resizeFigureFrame(frame,'nw',10000,10000,viewport),{x:440,y:300,width:360,height:300});
-  assert.deepEqual(resizeFigureFrame(frame,'se',-10000,-10000,viewport),{x:200,y:150,width:360,height:300});
+  assert.deepEqual(resizeFigureFrame(frame,'nw',10000,10000,viewport),{x:480,y:360,width:320,height:240});
+  assert.deepEqual(resizeFigureFrame(frame,'se',-10000,-10000,viewport),{x:200,y:150,width:320,height:240});
 });
 
 test('corner growth stops at the margins and keeps the opposite corner fixed',()=>{

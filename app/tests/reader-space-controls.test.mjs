@@ -16,15 +16,15 @@ const output=await build({stdin:{contents:"export {ReaderNavigation} from './Rea
 const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,module,module.exports);
 const {ReaderNavigation,DeepReading,setLanguage}=module.exports;
 const render=(component,props)=>renderToStaticMarkup(React.createElement(component,props));
-const navigation={pid:'synthetic-paper',info:{toc:[[1,'Introduction',1],[1,'Unknown destination',0],[1,'Results',3]]},page:3,pages:4,search:'intensity',results:[{page:3,snippet:'Measured intensity'}],onMode(){assert.fail('render changed mode');},onSearch(){assert.fail('render searched');},onSearchResult(){assert.fail('render navigated');},onPage(){assert.fail('render turned page');},onClose(){assert.fail('render closed navigation');}};
+const navigation={pid:'synthetic-paper',info:{toc:[[1,'Introduction',1],[1,'Unknown destination',0],[1,'Results',3]]},page:3,pages:4,search:'intensity',results:[{id:'3:0',page:3,matchIndex:0,ordinal:1,selected:true,snippet:'Measured intensity'}],searchState:{query:'intensity',current:1,total:1,pending:false,wrapped:false},onMode(){assert.fail('render changed mode');},onSearch(){assert.fail('render searched');},onSearchResult(){assert.fail('render navigated');},onPage(){assert.fail('render turned page');}};
 
-test('navigation exposes three named icon tabs and a close action, with one keyboard tab stop and matching active panel',()=>{
+test('docked navigation exposes only three named icon tabs, one tab stop and matching active panel',()=>{
   for(const language of ['zh','en']){
     setLanguage(language);
     for(const mode of ['outline','pages','search']){
       const html=render(ReaderNavigation,{...navigation,mode});
       const header=html.match(/<header class="reader-navigation-header">([\s\S]*?)<\/header>/)?.[1];
-      assert.ok(header);assert.equal((header.match(/<button /g)||[]).length,4);
+      assert.ok(header);assert.equal((header.match(/<button /g)||[]).length,3);
       const tabs=[...header.matchAll(/<button\b[^>]*role="tab"[^>]*>/g)].map(match=>match[0]);
       assert.equal(tabs.length,3);
       assert.equal(tabs.filter(tab=>tab.includes('tabindex="0"')).length,1);
@@ -34,10 +34,19 @@ test('navigation exposes three named icon tabs and a close action, with one keyb
       assert.match(html,new RegExp(`role="tabpanel" id="navigation-${mode}" aria-labelledby="navigation-tab-${mode}"`));
       // Every header control has a visible icon and an accessible name; the
       // browser geometry check separately verifies the 32px CSS row height.
-      assert.equal((header.match(/<svg /g)||[]).length,4);
+      assert.equal((header.match(/<svg /g)||[]).length,3);
     }
   }
   setLanguage('zh');
+});
+
+test('only the drawer consumes the provided unique toggle node, with no independent close or dock slot',()=>{
+  const toggle=React.createElement('button',{'data-unique-toggle':'yes','aria-label':'Synthetic unique navigation toggle'});
+  for(const layout of ['docked','closed','hidden'])assert.doesNotMatch(render(ReaderNavigation,{...navigation,mode:'outline',layout,toggle}),/data-unique-toggle|PanelLeftClose|收起左侧导航/);
+  const drawer=render(ReaderNavigation,{...navigation,mode:'outline',layout:'drawer',toggle});
+  const header=drawer.match(/<header class="reader-navigation-header">([\s\S]*?)<\/header>/)?.[1];
+  assert.equal((header.match(/data-unique-toggle/g)||[]).length,1);assert.equal((header.match(/<button /g)||[]).length,4);
+  assert.match(header,/^<button data-unique-toggle/);
 });
 
 test('a hidden drawer remains mounted but is hidden and inert, while a visible dock has neither restriction',()=>{
@@ -57,7 +66,7 @@ test('navigation still renders lazy page thumbnails and actual search results wi
   for(let page=1;page<=4;page++)assert.ok(pages.includes(`/api/papers/synthetic-paper/page/${page}/image?scale=.35`));
   assert.equal((pages.match(/aria-current="page"/g)||[]).length,1);
   const search=render(ReaderNavigation,{...navigation,mode:'search'});
-  assert.match(search,/Measured intensity/);assert.equal((search.match(/class="search-result"/g)||[]).length,1);
+  assert.match(search,/Measured intensity/);assert.equal((search.match(/class="search-result(?: active)?"/g)||[]).length,1);
 });
 
 test('deep reading keeps all ten questions and existing tag recognition while removing daily provenance disclaimers',()=>{

@@ -68,6 +68,7 @@ export function SelectionTranslation({paperId,paperTitle,selection,mode='transla
   const source=useMemo(()=>selectionSourceSnapshot(paperTitle,selection),[selection.key]);
   const [state,setState]=useState(()=>({status:startImmediately?'waiting':'idle'})),[attempt,setAttempt]=useState({count:0,selection:null,previous:null}),[editing,setEditing]=useState(false),[draft,setDraft]=useState(''),[saveState,setSaveState]=useState(''),[message,setMessage]=useState(''),[position,setPosition]=useState(null);
   const [started,setStarted]=useState(startImmediately),[sourceOpen,setSourceOpen]=useState(false);
+  useLayoutEffect(()=>setSourceOpen(false),[paperId,selection.key,mode]);
   const savedTokens=useRef(new Map());
   const node=useRef(null),request=useRef(null),callbacks=useRef({onClose,onSave,onComplete}),saver=useRef(createSelectionNoteSaver()),saving=useRef(false),alive=useRef(true);
   const [windowModel,setWindowModel]=useState(()=>({manual:null,size:readSelectionWindowSize(),maximized:false})),[leavePending,setLeavePending]=useState(false);
@@ -167,12 +168,10 @@ export function SelectionTranslation({paperId,paperTitle,selection,mode='transla
   const preview=state.preview,failure=state.switchError||(state.status==='error'?state:null);
   const sourceEngine=state.lookupEngine||engine;
   const resultEngine=state.content&&state.resultEngine?state.resultEngine:sourceEngine;
-  const sourcePages=[...new Set(source.segments.map(segment=>segment.page).filter(page=>Number.isInteger(page)&&page>0))],unknownSourcePage=source.segments.some(segment=>!Number.isInteger(segment.page)||segment.page<=0);
   const concealed=hidden||(presentation==='panel'&&!panelTarget);
   return createPortal(<section ref={node} className={'selection-translation-card'+(presentation==='panel'?' selection-translation-panel':'')} role="dialog" aria-label={dictionary?tr('查词'):tr('选区译文')} aria-hidden={concealed||!position} style={{...position,display:concealed?'none':undefined,visibility:position?'visible':'hidden'}}>
     <header tabIndex={presentation==='card'?0:undefined} aria-label={tr('移动译文窗口')} onPointerDown={beginGesture} {...windowEvents} onKeyDown={windowKey} onDoubleClick={event=>{if(presentation==='card'&&!event.target.closest('button,summary,.action-hint-anchor,.dictionary-menu'))toggleMaximize();}}><SelectionCardHeader dictionary={dictionary} sourceEngine={resultEngine} dictionaryEngines={dictionaryEngines} service={tr(preview?.review?.service||state.provider||defaultServiceLabel||'')} presentation={presentation} maximized={windowModel.maximized} hidden={concealed} text={text} working={working} partial={state.partial} saveState={saveState} saved={saved} onSelect={selectDictionary} onCopy={()=>navigator.clipboard.writeText(text).then(()=>setMessage('已复制')).catch(()=>setMessage('复制失败，请手动复制。'))} onSave={()=>saved?onEditNote?.(savedTokens.current.get(state.token)):save()} onClose={()=>guard.current(onClose)} onMaximize={toggleMaximize} onReset={resetWindow} onPanel={!dictionary?onPanel:undefined} sourceOpen={sourceOpen} onSource={()=>setSourceOpen(value=>!value)}/></header>
     <div className="selection-translation-content">{dictionary&&<p className="dictionary-query"><strong>{snapshot.quote}</strong></p>}
-      {!dictionary&&<details className="selection-translation-original"><summary>{tr('原文')} · {Array.from(snapshot.quote).length} · {sourcePages.length?<>{tr('第 ')}{sourcePages.join('、')}{tr(' 页')}{unknownSourcePage&&' · '+tr('页码未知')}</>:tr('页码未知')}</summary><p>{snapshot.quote}</p></details>}
       {sourceOpen&&<SelectionSourceDetails source={source} onLocate={onLocate} onClose={()=>setSourceOpen(false)}/>}
       {state.status==='idle'&&<button className="btn small primary selection-idle-action" onClick={()=>setStarted(true)}><Languages size={13}/>{tr('翻译')}</button>}
       {working&&<div className="selection-translation-working" role="status"><LoaderCircle size={17} className="spin"/>{state.status==='loading'?tr('正在查询…'):tr('正在准备…')}{dictionary&&' · '+tr(dictionaryEngines[sourceEngine]?.name||sourceEngine||'')}{state.slow&&<span>{tr('服务响应较慢，可关闭卡片取消。')}</span>}</div>}

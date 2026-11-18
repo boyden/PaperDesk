@@ -5,6 +5,7 @@ import zipfile
 
 import pymupdf
 import pytest
+from api_contract_helpers import create_note
 from test_workflows import client, connect
 from backend import app as module
 from backend.readpaper_import import merge_export, stable
@@ -24,7 +25,7 @@ def export_fixture(path, broken=False):
 def test_restore_multifolder_dedup_idempotence_and_preserve_existing(tmp_path):
     archive=tmp_path/'source.zip';raw=export_fixture(archive)
     p=client.post('/api/import',files={'file':('existing.pdf',raw,'application/pdf')}).json()['paper']
-    pid=p['id'];note=client.post('/api/notes',json={'paper_id':pid,'page':1,'kind':'excerpt','content':'Keep my note','quote':'original'}).json()
+    pid=p['id'];note=create_note(client, {'paper_id':pid,'page':1,'kind':'excerpt','content':'Keep my note','quote':'original'}).json()
     before_notes=client.get('/api/notes',params={'paper_id':pid}).json()
     try:
         with connect() as c:

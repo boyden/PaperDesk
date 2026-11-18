@@ -31,7 +31,7 @@ SUITES = {
                 ['paper-routes.test.mjs', 'library-list.test.mjs', 'route-metadata.test.mjs', 'takeaway.test.mjs']),
     'full': (['test_*.py'], ['*.test.mjs']),
 }
-COPY_DIRS = ('backend', 'web', 'tests', 'scripts', 'licenses')
+COPY_DIRS = ('backend', 'web', 'tests', 'scripts', 'licenses', 'mcp')
 COPY_FILES = ('package.json', 'package-lock.json', 'vite.config.js', 'requirements.txt')
 
 
@@ -119,6 +119,8 @@ def main():
                 if (ROOT / file).exists():
                     shutil.copy2(ROOT / file, stage / file)
             (stage / 'node_modules').symlink_to(ROOT / 'node_modules', target_is_directory=True)
+            if (ROOT / 'mcp/node_modules').is_dir():
+                (stage / 'mcp/node_modules').symlink_to(ROOT / 'mcp/node_modules', target_is_directory=True)
             snapshot = source_hashes(stage)
             (report / 'source-manifest.json').write_text(json.dumps(snapshot, indent=2) + '\n')
             summary['snapshot_consistent'] = before == snapshot == source_hashes(ROOT)
@@ -138,6 +140,11 @@ def main():
                             '--junitxml=' + str(report / 'python.xml'), *expand_tests(stage, py)]),
                 ('javascript', [node, '--test', *expand_tests(stage, js)]),
             ]
+            if args.suite == 'full':
+                mcp_tests = sorted(str(p.relative_to(stage)) for p in (stage / 'mcp/tests').glob('*.test.mjs'))
+                if not mcp_tests:
+                    raise RuntimeError('Missing MCP protocol tests')
+                commands.append(('mcp', [node, '--test', *mcp_tests]))
             for name, command in commands:
                 # API tests need the freshly built index. A build failure is a blocker.
                 if name == 'python' and any(s['status'] != 'PASS' for s in summary['steps'] if s['name'] in ('assets', 'build')):
@@ -150,7 +157,7 @@ def main():
     except Exception as error:
         summary['error'] = str(error)
     summary['source_unchanged_during_run'] = before == source_hashes(ROOT)
-    passed = (len(summary['steps']) == 4 and all(s['status'] == 'PASS' for s in summary['steps'])
+    passed = (len(summary['steps']) == (5 if args.suite == 'full' else 4) and all(s['status'] == 'PASS' for s in summary['steps'])
               and not summary.get('error'))
     summary['automatic_status'] = 'PASS' if passed else 'FAIL'
     if not summary.get('snapshot_consistent') or not summary['source_unchanged_during_run']:

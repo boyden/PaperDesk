@@ -12,6 +12,8 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
+from api_contract_helpers import create_note, update_settings, update_note
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 TEMP = tempfile.TemporaryDirectory()
 os.environ['PAPERDESK_DATA'] = TEMP.name
@@ -50,7 +52,7 @@ def test_complete_reading_and_backup_workflow():
     assert updated.json()['page'] == 2
     w = info['words'][0]
     rect = [w['x'], w['y'], w['w'], w['h']]
-    note = client.post('/api/notes', json={'paper_id': pid, 'page': 1, 'quote': w['text'], 'content': '**Verified** note $x^2$', 'kind': 'excerpt', 'rects': [rect]})
+    note = create_note(client, {'paper_id': pid, 'page': 1, 'quote': w['text'], 'content': '**Verified** note $x^2$', 'kind': 'excerpt', 'rects': [rect]})
     assert note.status_code == 200, note.text
     nid = note.json()['id']
     assert client.get('/api/notes', params={'paper_id': pid}).json()[0]['content'].startswith('**Verified**')
@@ -102,7 +104,7 @@ def test_request_origin_guards():
 
 def test_remote_ai_requires_review_and_key_is_never_returned():
     pid = client.get('/api/library').json()['papers'][0]['id']
-    s = client.put('/api/settings', json={'provider': 'compatible', 'base_url': 'https://example.com/v1', 'model': 'test-model', 'api_key': 'test-private-secret'})
+    s = update_settings(client, {'provider': 'compatible', 'base_url': 'https://example.com/v1', 'model': 'test-model', 'api_key': 'test-private-secret'})
     assert s.status_code == 200
     assert 'test-private-secret' not in s.text
     preview = client.post('/api/ai/preview', json={'paper_id': pid, 'question': 'Summarize the reading guide'}).json()
@@ -121,7 +123,7 @@ def test_remote_ai_requires_review_and_key_is_never_returned():
         assert session.post.call_args.kwargs['json'] == preview['payload']
     assert client.post('/api/ai/run', json={'token': preview['token'], 'approval': 'Send'}).status_code == 400
     assert len(client.get(f'/api/papers/{pid}/chats').json()) == 2
-    client.put('/api/settings', json={'provider': 'ollama', 'base_url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3:8b', 'clear_key': True})
+    update_settings(client, {'provider': 'ollama', 'base_url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3:8b', 'clear_key': True})
     assert not client.get('/api/settings').json()['has_key']
 
 
@@ -168,12 +170,12 @@ def test_figure_request_and_screenshot_exports():
     data = preview.json()
     assert data['has_image'] and data['pages'] == [2]
     assert data['payload']['messages'][-1]['content'][1]['image_url']['url'].startswith('data:image/png;base64,')
-    response = client.post('/api/notes', json={'paper_id': pid, 'page': 2, 'kind': 'screenshot', 'rects': [figure['rect']], 'content': 'Image note', 'tags': ['figure']})
+    response = create_note(client, {'paper_id': pid, 'page': 2, 'kind': 'screenshot', 'rects': [figure['rect']], 'content': 'Image note', 'tags': ['figure']})
     assert response.status_code == 200
     assert 'data:image/png;base64,' in client.get(f'/api/papers/{pid}/export/html').text
     assert 'data:image/png;base64,' in client.get(f'/api/papers/{pid}/export/md').text
     note_id = response.json()['id']
-    client.patch('/api/notes/' + note_id, json={'content': 'Updated', 'tags': ['new-tag']})
+    update_note(client, note_id, {'content': 'Updated', 'tags': ['new-tag']})
     assert next(n for n in client.get('/api/notes').json() if n['id'] == note_id)['tags'] == ['new-tag']
 
 
@@ -199,7 +201,7 @@ def test_api_static_assets_and_csp():
 def test_translation_api_adapters_require_approval(provider, url, result):
     pid = next(p['id'] for p in client.get('/api/library').json()['papers'] if p['demo'])
     settings_body={'translation_provider':provider, 'translation_url':url, 'translation_key':'secret-translation-key'} if provider!='youdao_dict' else {'translation_provider':'microsoft','dictionary_provider':'youdao_dict'}
-    saved = client.put('/api/settings', json=settings_body)
+    saved = update_settings(client, settings_body)
     assert saved.status_code == 200
     assert 'secret-translation-key' not in saved.text
     preview = client.post('/api/translation/preview', json={'paper_id':pid,'page':1,'mode':'dictionary' if provider=='youdao_dict' else 'translate_selection','selection':'Read with context.'}).json()
@@ -233,35 +235,35 @@ def test_translation_api_adapters_require_approval(provider, url, result):
             assert sent['headers']['x-authorization'] == 'token secret-translation-key'
             assert sent['json']['trans_type'] == 'auto2zh' and sent['json']['detect']
     assert client.post('/api/translation/run',json={'token':preview['token'],'approval':'Send'}).status_code == 400
-    client.put('/api/settings',json={'translation_provider':'model','clear_translation_key':True})
+    update_settings(client, {'translation_provider':'model','clear_translation_key':True})
 
 
 def test_translation_keys_are_isolated_and_not_moved_to_new_endpoints():
     for provider in ('tencent', 'google_web', 'caiyun'):
-        assert client.put('/api/settings', json={'translation_provider':provider, 'translation_key':'private-' + provider}).status_code == 200
-    result = client.put('/api/settings', json={'translation_provider':'tencent'}).json()
+        assert update_settings(client, {'translation_provider':provider, 'translation_key':'private-' + provider}).status_code == 200
+    result = update_settings(client, {'translation_provider':'tencent'}).json()
     assert result['has_translation_key']
     assert all(result['translation_profiles'][p]['has_key'] for p in ('tencent', 'google_web', 'caiyun'))
     assert 'private-' not in json.dumps(result)
-    assert client.put('/api/settings', json={'translation_url':'https://elsewhere.example/steal'}).status_code == 400
-    client.put('/api/settings', json={'translation_provider':'deepl', 'translation_key':'private-deepl'})
-    result = client.put('/api/settings', json={'translation_url':'https://api.deepl.com/v2/translate'}).json()
+    assert update_settings(client, {'translation_url':'https://elsewhere.example/steal'}).status_code == 400
+    update_settings(client, {'translation_provider':'deepl', 'translation_key':'private-deepl'})
+    result = update_settings(client, {'translation_url':'https://api.deepl.com/v2/translate'}).json()
     assert not result['has_translation_key']
     # Ordinary model-settings saves do not clear other engines' credentials.
-    client.put('/api/settings', json={'model':'qwen3-vl:4b'})
+    update_settings(client, {'model':'qwen3-vl:4b'})
     assert client.get('/api/settings').json()['translation_profiles']['caiyun']['has_key']
 
 
 def test_dictionary_shortcut_and_sentence_chunks():
     pid = next(p['id'] for p in client.get('/api/library').json()['papers'] if p['demo'])
-    client.put('/api/settings', json={'translation_provider':'microsoft', 'dictionary_provider':'youdao_dict'})
+    update_settings(client, {'translation_provider':'microsoft', 'dictionary_provider':'youdao_dict'})
     preview = client.post('/api/translation/preview', json={'paper_id':pid, 'mode':'dictionary', 'selection':'context'}).json()
     assert preview['endpoint'] == 'https://dict.youdao.com/jsonapi'
     assert preview['payload']['requests'][0]['params']['q'] == 'context'
     assert client.get('/api/settings').json()['translation_provider'] == 'microsoft'
     assert client.post('/api/translation/preview', json={'paper_id':pid, 'mode':'dictionary'}).status_code == 400
     assert client.post('/api/translation/preview', json={'paper_id':pid, 'mode':'dictionary', 'selection':'long text ' * 100}).status_code == 400
-    client.put('/api/settings', json={'translation_provider':'youdao'})
+    update_settings(client, {'translation_provider':'youdao'})
     original = ('Some text & symbols < > 中文.\n' * 80)
     preview = client.post('/api/translation/preview', json={'paper_id':pid, 'mode':'translate_selection', 'selection':original}).json()
     segments = [r['params']['q'] for r in preview['payload']['requests']]
@@ -271,16 +273,16 @@ def test_dictionary_shortcut_and_sentence_chunks():
 def test_translation_preview_snapshot_partial_failure_and_no_fallback():
     import httpx
     pid = next(p['id'] for p in client.get('/api/library').json()['papers'] if p['demo'])
-    client.put('/api/settings', json={'translation_provider':'tencent', 'translation_key':'snapshot-secret'})
+    update_settings(client, {'translation_provider':'tencent', 'translation_key':'snapshot-secret'})
     preview = client.post('/api/translation/preview', json={'paper_id':pid, 'mode':'translate_selection', 'selection':'abc ' * 1100}).json()
-    client.put('/api/settings', json={'translation_provider':'microsoft'})
+    update_settings(client, {'translation_provider':'microsoft'})
     with patch('backend.app.httpx.AsyncClient') as mock:
         revoked = client.post('/api/translation/run', json={'token':preview['token'], 'approval':'Send'})
         assert revoked.status_code == 403
         mock.assert_not_called()
     # A settings change requires a fresh preview and approval. The renewed task
     # still keeps its exact provider/chunks, with no fallback after a 429.
-    client.put('/api/settings', json={'translation_provider':'tencent'})
+    update_settings(client, {'translation_provider':'tencent'})
     preview = client.post('/api/translation/preview', json={'paper_id':pid, 'mode':'translate_selection', 'selection':'abc ' * 1100}).json()
     with patch('backend.app.httpx.AsyncClient') as mock:
         session = AsyncMock()

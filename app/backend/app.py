@@ -8,6 +8,7 @@ import math
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import tempfile
 import threading
@@ -37,6 +38,7 @@ from backend.opening_position import opening_position
 from backend.pdf_coordinates import normalized_rect
 from backend import reading_exports
 from backend import translation_jobs
+from backend import mcp_access
 from backend import figure_catalog
 from backend.translations import ENGINES, build_request, with_credentials, parse_response
 
@@ -359,7 +361,10 @@ def update_paper_transaction(c, pid, body):
     if 'tags' in values:
         if not isinstance(values['tags'], list) or not all(isinstance(t, str) for t in values['tags']):
             raise HTTPException(400, '标签格式无效')
-        values['tags'] = json.dumps(values['tags'][:30], ensure_ascii=False)
+        cleaned_tags = list(dict.fromkeys(t.strip() for t in values['tags'] if t.strip()))
+        if len(cleaned_tags) > 30:
+            raise HTTPException(400, '文献标签最多30个，请减少后保存；原资料未修改')
+        values['tags'] = json.dumps(cleaned_tags, ensure_ascii=False)
     if 'importance' in values:
         try:
             values['importance'] = max(0, min(5, int(values['importance'])))
@@ -606,6 +611,7 @@ def export_paper(pid: str, kind: str):
 @app.get('/api/settings')
 def settings_read():
     s = get_settings()
+    s.setdefault('settings_revision', '')
     s['translation_engines'] = {provider: {**engine, **service_availability(s, provider)} for provider, engine in ENGINES.items()}
     s['dictionary_engines'] = dictionary_engines(s)
     s['has_key'] = bool(s.pop('api_key', ''))
@@ -617,11 +623,53 @@ def settings_read():
 
 @app.put('/api/settings')
 def settings_save(body: dict):
+    with LOCK:
+        return settings_save_transaction(body)
+
+
+SETTINGS_EDIT_FIELDS = {'provider', 'base_url', 'model', 'context_chars', 'translation_provider',
+                        'translation_url', 'translation_target', 'dictionary_provider', 'selection_action'}
+SETTINGS_CREDENTIAL_FIELDS = {'api_key', 'clear_key', 'translation_key', 'clear_translation_key'}
+
+
+def settings_save_transaction(body):
     s = get_settings()
+    if set(body) - (SETTINGS_EDIT_FIELDS | SETTINGS_CREDENTIAL_FIELDS | {'expected_fields', 'expected_revision'}):
+        raise HTTPException(400, '设置字段无效，请重新读取设置后保存')
+    fields = set(body) & SETTINGS_EDIT_FIELDS
+    for flag in ('clear_key', 'clear_translation_key'):
+        if flag in body and type(body[flag]) is not bool:
+            raise HTTPException(400, '清除凭据标志无效')
+    for field in ('api_key', 'translation_key'):
+        if field in body and not isinstance(body[field], str):
+            raise HTTPException(400, '凭据格式无效')
+    credentials = any(body.get(field) for field in SETTINGS_CREDENTIAL_FIELDS)
+    if not fields and not credentials:
+        return settings_read()
+    expected = body.get('expected_fields')
+    if not isinstance(expected, dict) or set(expected) != fields:
+        raise HTTPException(400, 'expected_fields 必须与本次修改的设置字段完全对应')
+    def normalized(field, value):
+        if field == 'context_chars':
+            try:
+                if isinstance(value, bool) or not math.isfinite(float(value)):
+                    raise ValueError()
+                return int(value)
+            except (ValueError, TypeError, OverflowError):
+                raise HTTPException(400, '上下文长度必须是有效整数')
+        if not isinstance(value, str):
+            raise HTTPException(400, '设置值格式无效')
+        return value
+    conflicts = [field for field in fields if normalized(field, expected[field]) != normalized(field, s.get(field))]
+    if conflicts:
+        raise HTTPException(409, '设置已被其他入口修改，请保留草稿并重新核对：' + '、'.join(sorted(conflicts)))
+    if credentials and 'expected_revision' not in body:
+        raise HTTPException(400, '修改凭据前请重新读取设置版本')
+    if 'expected_revision' in body and (not isinstance(body['expected_revision'], str) or body['expected_revision'] != s.get('settings_revision', '')):
+        raise HTTPException(409, '设置版本已变化，请保留凭据草稿并重新核对')
     previous_provider = s['translation_provider']
-    for k in ('provider', 'base_url', 'model', 'context_chars', 'translation_provider', 'translation_url', 'translation_target', 'dictionary_provider', 'selection_action'):
-        if k in body:
-            s[k] = body[k]
+    for k in fields:
+        s[k] = normalized(k, body[k])
     if s['dictionary_provider'] not in DICTIONARY_PROVIDERS:
         raise HTTPException(400, '查词服务类型无效')
     if s['selection_action'] not in {'translate', 'toolbar'}:
@@ -667,11 +715,15 @@ def settings_save(body: dict):
             raise HTTPException(400, availability['disabled_reason'])
     s['context_chars'] = max(4000, min(200000, int(s['context_chars'])))
     s['settings_revision'] = uuid.uuid4().hex
-    with LOCK:
-        temp = SETTINGS.with_suffix('.tmp')
+    temp = SETTINGS.with_suffix('.tmp')
+    try:
         temp.write_text(json.dumps(s, ensure_ascii=False))
         temp.chmod(0o600)
         temp.replace(SETTINGS)
+    except OSError:
+        raise HTTPException(500, '设置保存失败，原设置未修改；请保留草稿后重试')
+    finally:
+        temp.unlink(missing_ok=True)
     return settings_read()
 
 
@@ -1202,14 +1254,21 @@ async def restore(file: UploadFile = File(...)):
         # fileno() publicly rolls a SpooledTemporaryFile onto disk. A duplicate
         # descriptor supplies seekable() on Python 3.9 without closing the upload.
         with os.fdopen(os.dup(file.file.fileno()), 'rb') as uploaded, zipfile.ZipFile(uploaded) as z:
-            if len(z.infolist()) > 50000 or sum(i.file_size for i in z.infolist()) > 20 * 1024 ** 3 or any(i.file_size > 512 * 1024 ** 2 for i in z.infolist()):
+            entries = z.infolist()
+            # SQLite contains all legal attachment bytes and can itself exceed
+            # 512 MiB. Keep the archive/expanded/entry-count budgets, exempting
+            # only the one required database member from the per-resource cap.
+            if (len(entries) > 50000 or len({i.filename for i in entries}) != len(entries)
+                    or sum(i.file_size for i in entries) > 20 * 1024 ** 3
+                    or any(i.file_size > 512 * 1024 ** 2 and i.filename != 'library.sqlite3' for i in entries)):
                 raise ValueError('backup too large')
             manifest = json.loads(z.read('manifest.json'))
             if manifest.get('app') != 'PaperDesk' or manifest.get('version') != 1:
                 raise ValueError('unsupported backup')
             with tempfile.TemporaryDirectory() as temp:
                 source = Path(temp) / 'library.sqlite3'
-                source.write_bytes(z.read('library.sqlite3'))
+                with z.open('library.sqlite3') as incoming, source.open('wb') as target:
+                    shutil.copyfileobj(incoming, target, length=1024 * 1024)
                 old = sqlite3.connect('file:' + str(source) + '?mode=ro', uri=True)
                 old.row_factory = sqlite3.Row
                 old.execute('PRAGMA trusted_schema=OFF')
@@ -1242,7 +1301,7 @@ async def restore(file: UploadFile = File(...)):
                             (FILES / p['filename']).write_bytes(z.read('pdfs/' + p['filename']))
                         accepted.add(p['id'])
                         imported += 1
-                    for table in ('folders', 'folder_order', 'paper_folders', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'notes', 'translation_task_notes', 'translation_task_note_members', 'chats', 'translations', 'translation_batches', 'attachments', 'reading_activity', 'translation_jobs', 'translation_job_units', 'figure_regions'):
+                    for table in ('folders', 'folder_order', 'paper_folders', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'chats', 'translations', 'translation_batches', 'attachments', 'reading_activity', 'translation_jobs', 'translation_job_units', 'figure_regions'):
                         if table not in tables:
                             continue
                         old_cols = {r[1] for r in old.execute('PRAGMA table_info(' + table + ')')}
@@ -1323,6 +1382,7 @@ metadata_repair.install(app, globals())
 reading_exports.install(app, globals())
 translation_jobs.install(app, globals())
 figure_catalog.install(app, globals())
+mcp_access.install(app, globals())
 
 if (ROOT / 'dist').exists():
     @app.api_route('/papers/{pid}/', methods=['GET', 'HEAD'], include_in_schema=False)

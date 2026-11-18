@@ -1,6 +1,7 @@
 """PDF.js receives the unchanged local source PDF with HTTP byte-range support."""
 import hashlib
 
+from api_contract_helpers import create_note
 from test_workflows import client
 from test_reader_details import paper, clean_added_records
 from backend.app import FILES
@@ -50,7 +51,7 @@ def test_invalid_or_stale_range_does_not_return_corrupt_partial_pdf(paper):
 def test_annotations_and_export_do_not_rewrite_pdfjs_source(paper):
     endpoint = '/api/papers/' + paper['id'] + '/pdf'
     before = client.get(endpoint)
-    added = client.post('/api/notes', json={'paper_id': paper['id'], 'page': 1, 'kind': 'highlight',
+    added = create_note(client, {'paper_id': paper['id'], 'page': 1, 'kind': 'highlight',
                                           'quote': 'Reader details', 'rects': [[.08, .07, .3, .03]]})
     assert added.status_code == 200
     annotated = client.get('/api/papers/' + paper['id'] + '/export/pdf')

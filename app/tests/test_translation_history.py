@@ -10,6 +10,7 @@ import httpx
 import pymupdf as fitz
 import pytest
 
+from api_contract_helpers import update_note
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from test_pm_delivery import services
@@ -109,7 +110,7 @@ def test_history_save_is_per_result_atomic_editable_and_tombstoned(paper):
     assert {r.json()['id'] for r in responses} == {nid}
     second = client.post('/api/notes',json=body(second_id))
     assert second.status_code == 200 and second.json()['id'] != nid
-    assert client.patch('/api/notes/'+nid,json={'content':'edited original note'}).status_code == 200
+    assert update_note(client, nid, {'content':'edited original note'}).status_code == 200
     assert client.post('/api/notes',json=body(first['id'])).json() == {'id':nid,'reused':True}
     assert next(r for r in rows(paper) if r['id'] == first['id'])['note_id'] == nid
     assert client.post('/api/notes',json={**body(first['id']),'quote':'tampered'}).status_code == 400

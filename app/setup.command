@@ -7,4 +7,5 @@ if [[ ! -f dist/index.html ]]; then
   npm ci
   npm run build
 fi
+npm ci --prefix mcp
 print 'PaperDesk 已安装。双击 启动PaperDesk.command 开始使用。'

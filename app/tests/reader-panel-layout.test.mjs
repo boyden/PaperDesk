@@ -1,36 +1,105 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readerPanelLayout,readReaderLayout,actionableResume} from '../web/src/readerPanelLayout.js';
+import {readerPanelLayout,readerPanelResizeBounds,readerPanelDefaultWidth,readReaderLayout,actionableResume} from '../web/src/readerPanelLayout.js';
 
 test('first opening is focused and paper preference is scoped and validated',()=>{
   assert.equal(readReaderLayout({getItem:()=>null},'a').leftOpen,false);
-  let key;const saved=readReaderLayout({getItem:k=>{key=k;return JSON.stringify({leftOpen:true,rightOpen:true,rightWidth:900,leftTab:'bad',rightTab:'ai'});}},'paper-a');
-  assert.equal(key,'paperdesk.reader.layout.paper-a');assert.equal(saved.rightWidth,480);assert.equal(saved.leftTab,'outline');assert.equal(saved.rightTab,'ai');
+  assert.equal(readReaderLayout({getItem:()=>null},'a').leftWidth,null);
+  let key;const saved=readReaderLayout({getItem:k=>{key=k;return JSON.stringify({leftOpen:true,rightOpen:true,leftWidth:1,rightWidth:900,leftTab:'bad',rightTab:'ai'});}},'paper-a');
+  assert.equal(key,'paperdesk.reader.layout.paper-a');assert.equal(saved.leftWidth,180);assert.equal(saved.rightWidth,480);assert.equal(saved.leftTab,'outline');assert.equal(saved.rightTab,'ai');
 });
 test('malformed or unavailable preference storage keeps safe focused defaults',()=>{
   assert.equal(readReaderLayout({getItem:()=>'{bad'},'a').rightOpen,false);
   assert.equal(readReaderLayout({getItem:()=>{throw Error('denied');}},'a').rightWidth,360);
 });
-test('two panels dock at exactly 600px body and the new right panel overlays below it',()=>{
-  assert.deepEqual(readerPanelLayout({width:1188,leftOpen:true,rightOpen:true}),{left:'docked',right:'docked',main:600});
-  assert.deepEqual(readerPanelLayout({width:1187,leftOpen:true,rightOpen:true}),{left:'docked',right:'drawer',main:959});
+test('two panels include both 8px gutters at the exact 600px dock boundary',()=>{
+  assert.deepEqual(readerPanelLayout({width:1204,leftOpen:true,rightOpen:true}),{left:'docked',right:'docked',main:600,leftWidth:228,rightWidth:360});
+  assert.deepEqual(readerPanelLayout({width:1203,leftOpen:true,rightOpen:true}),{left:'docked',right:'drawer',main:967,leftWidth:228,rightWidth:360});
 });
 test('a new left panel preserves the existing right dock when both cannot fit',()=>{
-  assert.deepEqual(readerPanelLayout({width:1100,leftOpen:true,rightOpen:true,lastOpened:'left'}),{left:'drawer',right:'docked',main:740});
+  assert.deepEqual(readerPanelLayout({width:1100,leftOpen:true,rightOpen:true,lastOpened:'left'}),{left:'drawer',right:'docked',main:732,leftWidth:204,rightWidth:360});
 });
 test('1023 uses only the latest drawer while 1024 permits a fitting dock',()=>{
-  assert.deepEqual(readerPanelLayout({width:1023,leftOpen:true,rightOpen:true,lastOpened:'right'}),{left:'hidden',right:'drawer',main:1023});
-  assert.deepEqual(readerPanelLayout({width:1024,leftOpen:true,rightOpen:false}),{left:'docked',right:'closed',main:796});
+  assert.deepEqual(readerPanelLayout({width:1023,leftOpen:true,rightOpen:true,lastOpened:'right'}),{left:'hidden',right:'drawer',main:1023,leftWidth:204,rightWidth:360});
+  assert.deepEqual(readerPanelLayout({width:1024,leftOpen:true,rightOpen:false}),{left:'docked',right:'closed',main:812,leftWidth:204,rightWidth:360});
 });
 test('single side has exact 600/599 dock boundary for its requested width',()=>{
-  assert.equal(readerPanelLayout({width:1080,rightOpen:true,rightWidth:480}).right,'docked');
-  assert.equal(readerPanelLayout({width:1079,rightOpen:true,rightWidth:480}).right,'drawer');
+  assert.equal(readerPanelLayout({width:1088,rightOpen:true,rightWidth:480}).right,'docked');
+  assert.equal(readerPanelLayout({width:1087,rightOpen:true,rightWidth:480}).right,'drawer');
 });
 test('narrowing and widening derives geometry without mutating the paper preference',()=>{
   const preference=Object.freeze({leftOpen:true,rightOpen:true,lastOpened:'left'});
   assert.equal(readerPanelLayout({...preference,width:320}).right,'hidden');
   assert.equal(readerPanelLayout({...preference,width:1440}).right,'docked');
   assert.equal(preference.rightOpen,true);
+});
+test('1280 default width and each drag limit leave 600px including both gutters',()=>{
+  const input={width:1280,leftOpen:true,rightOpen:true},layout=readerPanelLayout(input);
+  assert.equal(layout.main,676);
+  const left=readerPanelResizeBounds({...layout,width:1280,side:'left',layout:layout.left}),right=readerPanelResizeBounds({...layout,width:1280,side:'right',layout:layout.right});
+  assert.deepEqual(left,{min:180,max:304});assert.deepEqual(right,{min:280,max:436});
+  for(const [side,bounds] of [['left',left],['right',right]]){
+    const preview=readerPanelLayout({...input,[side+'Width']:bounds.max});
+    assert.equal(preview.left,'docked');assert.equal(preview.right,'docked');assert.equal(preview.main,600);
+    assert.equal(preview[(side==='left'?'right':'left')+'Width'],side==='left'?360:228);
+  }
+});
+test('responsive left defaults apply only when the same paper has no left preference',()=>{
+  assert.equal(readerPanelDefaultWidth('left',1150),204);assert.equal(readerPanelDefaultWidth('left',1151),228);
+  const saved=Object.freeze({leftWidth:300,rightWidth:400,leftOpen:true,rightOpen:true});
+  const narrow=readerPanelLayout({...saved,width:320}),wide=readerPanelLayout({...saved,width:1440});
+  assert.equal(narrow.rightWidth,304);assert.equal(narrow.main,320);assert.equal(wide.leftWidth,300);assert.equal(wide.rightWidth,400);assert.equal(saved.rightWidth,400);
+});
+test('closed and hidden panels consume neither width nor a gutter',()=>{
+  assert.equal(readerPanelLayout({width:1280}).main,1280);
+  assert.equal(readerPanelLayout({width:1280,leftOpen:true}).main,1044);
+  const drawer=readerPanelLayout({width:800,leftOpen:true,rightOpen:true,lastOpened:'left'});
+  assert.equal(drawer.right,'hidden');assert.equal(drawer.left,'drawer');assert.equal(drawer.main,800);
+});
+test('drawer limits use its own range and viewport minus 16 without reducing PDF width',()=>{
+  assert.deepEqual(readerPanelResizeBounds({width:320,side:'right',layout:'drawer'}),{min:280,max:304});
+  assert.deepEqual(readerPanelResizeBounds({width:200,side:'left',layout:'drawer'}),{min:180,max:184});
+  assert.deepEqual(readerPanelResizeBounds({width:120,side:'right',layout:'drawer'}),{min:104,max:104});
+  for(const rightWidth of [280,304,480])assert.equal(readerPanelLayout({width:320,rightOpen:true,rightWidth}).main,320);
+});
+test('only docked neighbors reduce a handle limit; one visible gutter is counted',()=>{
+  assert.deepEqual(readerPanelResizeBounds({width:1024,side:'right',layout:'docked',left:'closed',right:'docked',leftWidth:360,rightWidth:360}),{min:280,max:416});
+  assert.deepEqual(readerPanelResizeBounds({width:1280,side:'left',layout:'docked',left:'docked',right:'drawer',rightWidth:480}),{min:180,max:360});
+});
+test('narrowing either drawer preserves its overlay and the other dock through preview and commit',()=>{
+  for(const input of [
+    {width:1280,leftOpen:true,rightOpen:true,leftWidth:228,rightWidth:480,lastOpened:'right',side:'right',target:280},
+    {width:1200,leftOpen:true,rightOpen:true,leftWidth:360,rightWidth:360,lastOpened:'left',side:'left',target:180}
+  ]){
+    const before=readerPanelLayout(input),resizeLayout=Object.freeze({left:before.left,right:before.right});
+    assert.equal(before[input.side],'drawer');
+    const changed={...input,[input.side+'Width']:input.target};assert.equal(readerPanelLayout(changed)[input.side],'docked');
+    for(const stage of ['preview','commit']){
+      const actual=readerPanelLayout({...changed,resizeLayout});assert.equal(actual[input.side],'drawer',stage);assert.equal(actual.main,before.main,stage);
+      assert.equal(actual[input.side==='left'?'rightWidth':'leftWidth'],before[input.side==='left'?'rightWidth':'leftWidth']);
+    }
+    const cancelled=readerPanelLayout({...input,resizeLayout});assert.equal(cancelled[input.side+'Width'],before[input.side+'Width']);assert.equal(cancelled.main,before.main);
+  }
+});
+test('resize snapshots are validated, never stored, and stale dock geometry cannot break the PDF minimum',()=>{
+  const input={width:1280,leftOpen:true,rightOpen:true,leftWidth:228,rightWidth:360},natural=readerPanelLayout(input);
+  for(const resizeLayout of [{left:'docked'},{left:'docked',right:'drawer',extra:true},{left:'bad',right:'drawer'},{left:'drawer',right:'drawer'},{left:'closed',right:'docked'},{left:'hidden',right:'docked'},['docked','drawer']])assert.deepEqual(readerPanelLayout({...input,resizeLayout}),natural);
+  assert.equal(readerPanelLayout({...input,width:1023,resizeLayout:{left:'docked',right:'docked'}}).main,1023);
+  assert.equal(readerPanelLayout({...input,width:1203,resizeLayout:{left:'docked',right:'docked'}}).right,'drawer');
+  const saved=readReaderLayout({getItem:()=>JSON.stringify({...input,resizeLayout:{left:'drawer',right:'docked'}})},'one');assert.equal(Object.hasOwn(saved,'resizeLayout'),false);
+});
+test('both widths round trip in the existing per-paper preference and defaults reset independently',()=>{
+  const preference={leftOpen:true,rightOpen:true,leftWidth:304,rightWidth:436,leftTab:'search',rightTab:'translation',lastOpened:'left',pinnedFigureId:'synthetic-figure-id'};
+  assert.deepEqual(readReaderLayout({getItem:()=>JSON.stringify(preference)},'one'),preference);
+  const resetLeft=readReaderLayout({getItem:()=>JSON.stringify({...preference,leftWidth:null})},'one');
+  assert.equal(resetLeft.leftWidth,null);assert.equal(resetLeft.rightWidth,436);assert.equal(resetLeft.leftTab,'search');assert.equal(resetLeft.pinnedFigureId,'synthetic-figure-id');
+  const resetRight=readReaderLayout({getItem:()=>JSON.stringify({...preference,rightWidth:null})},'one');
+  assert.equal(resetRight.leftWidth,304);assert.equal(resetRight.rightWidth,360);
+});
+test('a pinned figure uses the same paper preference and rejects non-string or empty identities',()=>{
+  assert.equal(readReaderLayout({getItem:()=>null},'one').pinnedFigureId,null);
+  for(const pinnedFigureId of [null,undefined,1,false,{},[], '','  '])assert.equal(readReaderLayout({getItem:()=>JSON.stringify({pinnedFigureId})},'one').pinnedFigureId,null);
+  assert.equal(readReaderLayout({getItem:()=>JSON.stringify({pinnedFigureId:'figure-42'})},'one').pinnedFigureId,'figure-42');
 });
 test('diagnostics alone never create an actionable resume banner',()=>{
   assert.equal(actionableResume({reason:'unknown_position',warnings:['source_conflict']},8),null);
@@ -39,6 +108,26 @@ test('diagnostics alone never create an actionable resume banner',()=>{
 test('only stale or uncertain times with a valid fixed target offer resume',()=>{
   for(const reason of ['stale','unknown_time','future_time']){
     const target={page:8,offset:.4};assert.equal(actionableResume({reason,resume:target},8),target);
+  }
+});
+test('a saved first-page top never offers an ineffective resume after an age or time fallback',()=>{
+  for(const reason of ['stale','unknown_time','future_time']){
+    const target=Object.freeze({page:1,offset:0});
+    const opening=Object.freeze({initial_page:1,initial_offset:0,resume:target,reason,position_known:true,server_now:1800000000,warnings:Object.freeze([])});
+    assert.equal(actionableResume(opening,10),null);
+    assert.equal(opening.resume,target);assert.deepEqual(target,{page:1,offset:0});
+  }
+});
+test('the first page still offers resume for any saved nonzero offset, retaining the exact fixed snapshot',()=>{
+  for(const reason of ['stale','unknown_time','future_time'])for(const offset of [Number.EPSILON,.4,.999]){
+    const target=Object.freeze({page:1,offset}),opening=Object.freeze({initial_page:1,initial_offset:0,resume:target,reason});
+    assert.equal(actionableResume(opening,10),target);
+  }
+});
+test('recent restoration and explicit page or source opening never acquire a resume prompt',()=>{
+  for(const reason of ['recent','explicit_page','source']){
+    const target=Object.freeze({page:8,offset:.4});
+    assert.equal(actionableResume({initial_page:8,initial_offset:.4,resume:target,reason},10),null);
   }
 });
 test('malformed saved targets are not clamped into invented resume actions',()=>{

@@ -9,14 +9,18 @@ export function progressPatch(position) {
 // These offsets are the original text-item offsets exported by PDF.js's public
 // find getters, not a second matcher. EOL markers aren't part of these offsets.
 export function searchResultsFromFind(findController, pageTexts = new Map()) {
+  let ordinal = 0;
   return (findController?.pageMatches || []).flatMap((matches, pageIndex) => {
     if (!matches?.length) return [];
     const text = pageTexts.get(pageIndex + 1) || '';
-    const start = matches[0], length = findController.pageMatchesLength?.[pageIndex]?.[0] || 0;
-    const left = Math.max(0, start - 55), right = Math.min(text.length, start + length + 100);
-    return [{page:pageIndex + 1, matchIndex:0, matchCount:matches.length,
-      snippet:text ? `${left ? '…' : ''}${text.slice(left, right).replace(/\s+/g, ' ')}${right < text.length ? '…' : ''}` : `${matches.length} 处匹配`,
-      rects:[]}];
+    return matches.map((start,matchIndex) => {
+      const length = findController.pageMatchesLength?.[pageIndex]?.[matchIndex] || 0;
+      const left = Math.max(0, start - 55), right = Math.min(text.length, start + length + 100);
+      return {id:`${pageIndex + 1}:${matchIndex}`,page:pageIndex + 1,matchIndex,matchCount:matches.length,ordinal:++ordinal,
+        selected:findController.selected?.pageIdx===pageIndex&&findController.selected?.matchIdx===matchIndex,
+        snippet:text ? `${left ? '…' : ''}${text.slice(left, right).replace(/\s+/g, ' ')}${right < text.length ? '…' : ''}` : `${matchIndex + 1} / ${matches.length}`,
+        rects:[]};
+    });
   });
 }
 
@@ -37,21 +41,29 @@ export function referenceLinkAtTextOffset(text, offset, references = []) {
 }
 
 export class ReaderBridge {
-  constructor({controller, onSearchResults = () => {}}) {
+  constructor({controller, onSearchResults = () => {},onSearchState = () => {}}) {
     this.controller = controller;
     this.onSearchResults = onSearchResults;
+    this.onSearchState = onSearchState;
+    this.state = {query:'',current:0,total:0,pending:false,wrapped:false,previous:false};
     this.pageTexts = new Map();
     this.loading = new Set();
     this.query = '';
     this.destroyed = false;
     this.unsubscribers = [
       controller.on('updatefindmatchescount', () => this.refresh()),
-      controller.on('updatefindcontrolstate', event => { if (event.state !== 3) this.refresh(); }),
+      controller.on('updatefindcontrolstate', event => {
+        if(this.destroyed||event.rawQuery!==this.query)return;
+        this.state={...this.state,pending:event.state===3,wrapped:event.state===2,previous:event.previous===true};
+        if(event.state!==3)this.refresh();else this.onSearchState(this.state);
+      }),
     ];
   }
   search(query) {
     this.query = String(query || '').trim();
+    this.state={query:this.query,current:0,total:0,pending:!!this.query,wrapped:false,previous:false};
     this.onSearchResults([]);
+    this.onSearchState(this.state);
     this.controller.search(this.query);
   }
   refresh() {
@@ -60,6 +72,8 @@ export class ReaderBridge {
     if (stateQuery !== this.query) return;
     const results = searchResultsFromFind(this.controller.findController, this.pageTexts);
     this.onSearchResults(results);
+    this.state={...this.state,query:this.query,current:results.find(result=>result.selected)?.ordinal||0,total:results.length};
+    this.onSearchState(this.state);
     const pdf = this.controller.pdfDocument;
     if (!pdf) return;
     for (const result of results) {
@@ -74,7 +88,8 @@ export class ReaderBridge {
         .finally(() => this.loading.delete(result.page));
     }
   }
-  goToSearchResult(page) { this.controller.goToSearchResult(page); }
+  goToSearchResult(result) { return this.controller.goToSearchResult(result); }
+  findAgain(previous=false) { this.controller.findAgain(previous); }
   destroy() {
     this.destroyed = true;
     this.unsubscribers.forEach(unsubscribe => unsubscribe());

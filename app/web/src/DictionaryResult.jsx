@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Volume2,Square} from 'lucide-react';
 import {tr} from './i18n';
 import {Markdown} from './ui';
@@ -19,8 +19,9 @@ export function DictionaryResult({text='',word='',active=true}){
     synthesis.addEventListener('voiceschanged',refresh);
     return()=>synthesis.removeEventListener('voiceschanged',refresh);
   },[]);
-  useEffect(()=>{setError('');return()=>playback.current?.stop();},[word,text,active]);
+  useLayoutEffect(()=>{setError('');return()=>{playback.current?.stop();playback.current=null;};},[word,text,active]);
   function play(accent){
+    if(!active)return;
     if(playing===accent){playback.current?.stop();return;}
     setError('');
     try{playback.current=player.play(word,accent,status=>{setPlaying(status==='playing'?accent:'');if(status==='error')setError('本机朗读失败，请重试');});}

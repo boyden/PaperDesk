@@ -1,13 +1,14 @@
 import React,{useRef,useState} from 'react';
 import {tr} from './i18n';
 import {api,json} from './ui';
+import {settingsEditSubmission} from './settingsEditModel';
 
 export function SelectionSettingsMenu({settings,onSettings,onClose,loadError,onReload,loading}){
   const [saving,setSaving]=useState(false),[error,setError]=useState(''),[advanced,setAdvanced]=useState(false),[message,setMessage]=useState('');
   const pending=useRef(false);
   async function save(patch){
     if(pending.current)return;pending.current=true;setSaving(true);setError('');setMessage('');
-    try{const actual=await api('/settings',json(patch,'PUT'));onSettings(actual);setMessage(patch.translation_provider?tr('默认翻译来源已保存')+' · '+tr(actual.translation_engines?.[actual.translation_provider]?.name||actual.translation_provider):tr('已保存'));}
+    try{const actual=await api('/settings',json(settingsEditSubmission(settings,{...settings,...patch},Object.keys(patch)),'PUT'));onSettings(actual);setMessage(patch.translation_provider?tr('默认翻译来源已保存')+' · '+tr(actual.translation_engines?.[actual.translation_provider]?.name||actual.translation_provider):tr('已保存'));}
     catch(e){setError(e.message);}finally{pending.current=false;setSaving(false);}
   }
   function keys(e){

@@ -5,6 +5,7 @@ import pytest
 from unittest.mock import AsyncMock, patch
 
 import httpx
+from api_contract_helpers import create_note
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
@@ -52,7 +53,7 @@ def test_dictionary_lookup_is_single_use_and_retains_real_pronunciation_and_mean
     assert saved['original'] == 'evidence'
     assert '英 /ˈevɪdəns/' in saved['translated'] and 'n. 证据；依据' in saved['translated']
     rects = [[.1, .1, .2, .03]]
-    note = client.post('/api/notes', json={'paper_id': paper['id'], 'page': 1, 'kind': 'vocabulary',
+    note = create_note(client, {'paper_id': paper['id'], 'page': 1, 'kind': 'vocabulary',
                                          'quote': saved['original'], 'content': saved['translated'], 'rects': rects,
                                          'segments': [{'page': 1, 'quote': 'evidence', 'rects': rects}]})
     assert note.status_code == 200, note.text

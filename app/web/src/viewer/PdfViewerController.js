@@ -52,6 +52,11 @@ export class PdfViewerController {
       this.resizeFrame = requestAnimationFrame(() => { if (this.ready) this.setZoom(this.zoom); });
     });
     this.resizeObserver.observe(container);
+    this.on('updatefindcontrolstate',event=>{
+      if(event.state===3)this.clearSearchFlash?.();
+      else if(event.state===0||event.state===2)queueMicrotask(()=>this.flashSearchResult());
+    });
+    this.on('textlayerrendered',event=>{if(event.pageNumber===this.findController.selected?.pageIdx+1)queueMicrotask(()=>this.flashSearchResult());});
   }
 
   on(event, callback) {
@@ -64,6 +69,8 @@ export class PdfViewerController {
 
   async load(pid, {page = 1, fraction = 0} = {}) {
     if (this.disposed) return;
+    this.clearSearchNavigation?.();
+    this.clearSearchFlash?.();
     const generation = ++this.generation;
     this.loadAbort?.abort();
     const loadAbort = this.loadAbort = new AbortController();
@@ -233,12 +240,15 @@ export class PdfViewerController {
   }
 
   search(query, options = {}) {
+    this.clearSearchNavigation?.();
+    this.clearSearchFlash?.();
     this.searchState = {query: String(query || ''), caseSensitive: false, entireWord: false,
       highlightAll: true, findPrevious: false, matchDiacritics: false, ...options};
     this.eventBus.dispatch('find', {source: this, type: '', ...this.searchState});
   }
 
   findAgain(previous = false) {
+    this.clearSearchNavigation?.();
     if (!this.searchState?.query) return;
     this.eventBus.dispatch('find', {source: this, ...this.searchState, type: 'again', findPrevious: previous});
   }
@@ -248,20 +258,51 @@ export class PdfViewerController {
       selected: this.findController.selected, query: this.searchState?.query || ''};
   }
 
-  async goToSearchResult(page) {
-    const generation = this.generation;
+  flashSearchResult(){
+    this.clearSearchFlash?.();
+    if(this.disposed||!this.searchState?.query)return;
+    const page=this.findController.selected?.pageIdx+1;
+    if(!Number.isSafeInteger(page)||page<1)return;
+    const elements=[...(this.getPageView(page)?.div.querySelectorAll?.('.textLayer .highlight.selected')||[])];
+    if(!elements.length)return;
+    for(const element of elements)element.classList.add('paperdesk-search-flash');
+    const clear=()=>{clearTimeout(timer);for(const element of elements)element.classList.remove('paperdesk-search-flash');if(this.clearSearchFlash===clear)this.clearSearchFlash=null;};
+    const timer=setTimeout(clear,2000);this.clearSearchFlash=clear;
+  }
+
+  goToSearchResult(result) {
     this.clearSearchNavigation?.();
-    await this.jumpTo(page, 0);
-    if (!this.isCurrent(generation) || !this.ready) return;
-    // The result list groups matches by page. Native highlights remain owned by
-    // PDFFindController; selecting a row must not invent another match source.
-    const view = this.getPageView(page);
-    const scroll = () => view?.div.querySelector('.textLayer .highlight')?.scrollIntoView({block: 'center'});
-    if (view?.div.querySelector('.textLayer .highlight')) scroll();
-    else {
-      const off = this.on('textlayerrendered', event => { if (event.pageNumber === page) { off(); scroll(); } });
-      this.clearSearchNavigation = off;
-    }
+    const page=result?.page,matchIndex=result?.matchIndex,generation=this.generation,query=this.searchState?.query;
+    if(!this.ready||!query||!Number.isSafeInteger(page)||!Number.isSafeInteger(matchIndex)||matchIndex<0||
+      !this.findController.pageMatches?.[page-1]?.some((_,index)=>index===matchIndex))return Promise.resolve(false);
+    // PDF.js exposes match arrays and selected through public getters, but no
+    // arbitrary select method. Advance its own find cursor; never edit private
+    // offsets or manufacture another selected/highlight layer.
+    return new Promise(resolve=>{
+      let finished=false,steps=0;
+      const finish=value=>{if(finished)return;finished=true;clearTimeout(timeout);off();if(this.clearSearchNavigation===cancel)this.clearSearchNavigation=null;resolve(value);};
+      const cancel=()=>finish(false);
+      const step=()=>{
+        if(finished)return;
+        if(!this.isCurrent(generation)||!this.ready||this.searchState?.query!==query){finish(false);return;}
+        const pageMatches=this.findController.pageMatches||[];
+        const matches=pageMatches.flatMap((items,pageIdx)=>(items||[]).map((_,matchIdx)=>({pageIdx,matchIdx})));
+        const target=matches.findIndex(item=>item.pageIdx===page-1&&item.matchIdx===matchIndex);
+        const selected=this.findController.selected,current=matches.findIndex(item=>item.pageIdx===selected?.pageIdx&&item.matchIdx===selected?.matchIdx);
+        if(target<0||steps>matches.length+1){finish(false);return;}
+        if(current===target){this.getPageView(page)?.div.querySelector('.textLayer .highlight.selected')?.scrollIntoView({block:'center'});this.flashSearchResult();finish(true);return;}
+        // Until every page has official results, a cyclic shortcut could enter
+        // not-yet-indexed pages. Stay in document order during that interval.
+        const complete=!!this.pdfDocument?.numPages&&Array.from({length:this.pdfDocument.numPages},(_,index)=>Array.isArray(pageMatches[index])).every(Boolean);
+        const previous=current>=0&&(complete?(current-target+matches.length)%matches.length<(target-current+matches.length)%matches.length:target<current);
+        steps++;
+        this.eventBus.dispatch('find',{source:this,...this.searchState,type:'again',findPrevious:previous});
+      };
+      const off=this.on('updatefindcontrolstate',event=>{if(event.state!==3&&event.rawQuery===query)queueMicrotask(step);});
+      const timeout=setTimeout(cancel,5000);
+      this.clearSearchNavigation=cancel;
+      step();
+    });
   }
 
   focus() { this.container.focus({preventScroll: true}); }
@@ -274,6 +315,7 @@ export class PdfViewerController {
     ++this.generation;
     this.loadAbort?.abort();
     this.clearSearchNavigation?.();
+    this.clearSearchFlash?.();
     cancelAnimationFrame(this.scrollFrame);
     cancelAnimationFrame(this.resizeFrame);
     this.resizeObserver.disconnect();

@@ -4,6 +4,7 @@ import uuid
 
 import pytest
 
+from api_contract_helpers import create_note, update_note
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import reader_features as features
@@ -32,7 +33,7 @@ def test_unlocated_history_note_edits_with_or_without_current_page(paper, origin
     body = {'content':'updated thought #evidence', 'color':'blue', 'tags':['review']}
     if include_page:
         body['page']=0  # Exact editor payload when no source quote exists.
-    result = client.patch('/api/notes/'+nid, json=body)
+    result = update_note(client, nid, body)
     assert result.status_code == 200, result.text
     actual = note(paper, nid)
     assert actual['content']=='updated thought #evidence' and actual['color']=='blue'
@@ -57,7 +58,7 @@ def test_unlocated_source_cannot_be_assigned_or_retyped_as_a_page(paper, origina
     nid, _, _ = unlocated(paper,original)
     before=note(paper,nid)
     undo=client.get(f"/api/papers/{paper['id']}/history").json()['undo']
-    result=client.patch('/api/notes/'+nid,json={'page':requested,'content':'must not persist','tags':['must-not-persist']})
+    result=update_note(client, nid, {'page':requested,'content':'must not persist','tags':['must-not-persist']})
     assert result.status_code==400, result.text
     assert note(paper,nid)==before
     assert client.get(f"/api/papers/{paper['id']}/history").json()['undo']==undo
@@ -68,16 +69,16 @@ def test_existing_page_echo_is_edit_not_move_and_real_move_rules_remain(paper,an
     body={'paper_id':paper['id'],'kind':'summary','page':1,'content':'before'}
     if anchored:
         body.update(quote='Anchored source',rects=[[.1,.1,.2,.03]],segments=[{'page':1,'quote':'Anchored source','rects':[[.1,.1,.2,.03]]}])
-    created=client.post('/api/notes',json=body)
+    created=create_note(client, body)
     assert created.status_code==200
     nid=created.json()['id']
-    assert client.patch('/api/notes/'+nid,json={'page':1,'content':'same page edit'}).status_code==200
+    assert update_note(client, nid, {'page':1,'content':'same page edit'}).status_code==200
     assert note(paper,nid)['content']=='same page edit'
-    moved=client.patch('/api/notes/'+nid,json={'page':2,'content':'moved thought'})
+    moved=update_note(client, nid, {'page':2,'content':'moved thought'})
     assert moved.status_code==(400 if anchored else 200)
     assert note(paper,nid)['page']==(1 if anchored else 2)
     before=note(paper,nid)
-    assert client.patch('/api/notes/'+nid,json={'page':0,'content':'must not erase source'}).status_code==400
+    assert update_note(client, nid, {'page':0,'content':'must not erase source'}).status_code==400
     assert note(paper,nid)==before
 
 
@@ -108,7 +109,7 @@ def test_known_dictionary_without_reliable_page_can_save_marked_summary(paper,ra
     exported=client.get(f"/api/papers/{paper['id']}/bilingual",params={'batch':batch})
     assert exported.status_code==200 and exported.headers['content-type'].startswith('text/plain')
     assert 'intensity' in exported.text and '强度' in exported.text and '未关联页码' in exported.text
-    assert client.patch('/api/notes/'+actual['id'],json={'content':'edited','page':0}).status_code==200
+    assert update_note(client, actual['id'], {'content':'edited','page':0}).status_code==200
 
 
 @pytest.mark.parametrize('result_page', [0,2])

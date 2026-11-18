@@ -5,6 +5,7 @@ import {ReadingStatusMenu} from './ReadingStatusMenu.jsx';
 import {paperPath} from './paperRoutes';
 import {pageNumbers,folderChain,PAGE_SIZES,pageSelection,togglePageSelection} from './libraryList';
 import {TakeawayPreview} from './TakeawayField';
+import {PaperTags} from './PaperTags';
 import './paper-table.css';
 
 export {sortPapers,pageSlice,defaultDirection,PAGE_SIZES} from './libraryList';
@@ -48,7 +49,7 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
     <tbody>{rows.map(p=>{const checked=selected.includes(p.id);return <tr key={p.id} className={checked?'selected':''} draggable onDragStart={e=>e.dataTransfer.setData('application/paperdesk-paper',p.id)}>
       <td className="pt-check"><input type="checkbox" aria-label={tr("选择文献：")+p.title} checked={checked} onChange={e=>toggle(p,e.target.checked)}/></td>
       <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell"><ReadingStatusMenu compact paper={p} onChange={onStatus?status=>onStatus(p,status):undefined} notify={notify}/><a href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={p.title}>{p.title}</a></div><TakeawayPreview value={p.takeaway} compact/>{p.last_read_at>0&&<div className="pt-meta">{Math.round(p.reading_progress||0)}% · {tr('第 ')}{p.page}/{p.pages}{tr(' 页')}</div>}{(!p.filename||p.note_count>0)&&<div className="pt-meta">{!p.filename&&<span><FileText size={11}/>{tr('仅元数据')}</span>}{p.note_count>0&&<span><NotebookPen size={11}/>{p.note_count}</span>}</div>}</td>
-      <td className="pt-tags">{p.tags.slice(0,2).map(t=><button key={t} type="button" className="tag" title={tr('按此标签筛选')} onClick={()=>onTag(t)}>{t}</button>)}{p.tags.length>2&&<small title={p.tags.slice(2).join(', ')}>+{p.tags.length-2}</small>}</td>
+      <td className="pt-tags"><PaperTags tags={p.tags} onTag={onTag}/></td>
       <td className="pt-authors" title={p.authors||''}>{p.authors||<span className="pt-empty">{tr('作者待补充')}</span>}</td>
       <td className="pt-year">{p.year||''}</td>
       <td className="pt-journal" title={p.journal||''}>{p.demo?tr('示例文献'):p.journal||''}</td>

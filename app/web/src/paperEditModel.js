@@ -34,6 +34,7 @@ export function paperEditPatch(baseline,draft){
 }
 
 export function planPaperEdit(baseline,draft,latest){
+  if(setValues(draft.tags).length>30)throw new Error('文献标签最多 30 个，请减少后再保存');
   const base=paperEditSnapshot(baseline),current=paperEditSnapshot(latest),patch=paperEditPatch(base,draft),conflicts=[];
   for(const field of Object.keys(patch)){
     if(samePaperEditValue(field,current[field],patch[field]))delete patch[field];
@@ -44,6 +45,7 @@ export function planPaperEdit(baseline,draft,latest){
 
 export function paperEditSubmission(patch,latest){
   if(Object.keys(patch).some(field=>!PAPER_EDIT_FIELDS.includes(field)))throw new Error('只能提交可编辑的资料字段');
+  if('tags' in patch&&setValues(patch.tags).length>30)throw new Error('文献标签最多 30 个，请减少后再保存');
   const current=paperEditSnapshot(latest);
   return {...patch,expected_fields:Object.fromEntries(Object.keys(patch).map(field=>[field,copy(current[field])]))};
 }

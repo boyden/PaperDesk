@@ -22,7 +22,6 @@
 .pt-status.reading{background:#e5a50a}.pt-status.done{background:#30a46c}
 .pt-meta{display:flex;gap:10px;margin:2px 0 0 15px;font-size:10px;color:#94a3b8}.pt-meta span{display:inline-flex;align-items:center;gap:3px}
 .paper-table .pt-tags .tag{font-size:10px;margin-right:4px;max-width:100%;vertical-align:middle}
-.paper-table .pt-tags small{font-size:10px;color:#94a3b8}
 .pt-empty{color:#b0b7c1}
 .paper-table .pt-year,.paper-table .pt-quartile,.paper-table .pt-if,.paper-table .pt-date{font-variant-numeric:tabular-nums}
 .paper-table .pt-actions{text-align:right;padding-right:10px}

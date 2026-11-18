@@ -1,26 +1,60 @@
 export const READER_MAIN_MIN=600;
 export const READER_DOCK_MIN=1024;
+export const READER_PANEL_GUTTER=8;
 export const READER_SIDE_DEFAULT=360;
-export function readerPanelLayout({width,leftOpen=false,rightOpen=false,leftWidth=228,rightWidth=READER_SIDE_DEFAULT,lastOpened='right'}){
-  const available=Math.max(0,Number(width)||0),result={left:'closed',right:'closed',main:available};
+const limits={left:{min:180,max:360},right:{min:280,max:480}};
+const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+export function readerPanelDefaultWidth(side,width){return side==='left'?(width>1150?228:204):READER_SIDE_DEFAULT;}
+function panelWidth(side,value,width){const range=limits[side];return clamp(Number.isFinite(value)?value:readerPanelDefaultWidth(side,width),range.min,range.max);}
+function usableResizeLayout(value,open,width,sizes){
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==2||!Object.hasOwn(value,'left')||!Object.hasOwn(value,'right'))return false;
+  const names=['left','right'],modes=['docked','drawer','closed','hidden'];
+  if(names.some(name=>!modes.includes(value[name])||(open[name]?value[name]==='closed':value[name]!=='closed')))return false;
+  if(names.filter(name=>value[name]==='drawer').length>1||names.some(name=>value[name]==='hidden'&&value[name==='left'?'right':'left']!=='drawer'))return false;
+  const docked=names.filter(name=>value[name]==='docked'),used=docked.reduce((total,name)=>total+sizes[name]+READER_PANEL_GUTTER,0);
+  return !docked.length||width>=READER_DOCK_MIN&&width-used>=READER_MAIN_MIN;
+}
+export function readerPanelLayout({width,leftOpen=false,rightOpen=false,leftWidth=null,rightWidth=READER_SIDE_DEFAULT,lastOpened='right',resizeLayout=null}){
+  const available=Math.max(0,Number(width)||0),sizes={left:panelWidth('left',leftWidth,available),right:panelWidth('right',rightWidth,available)};
+  const result={left:'closed',right:'closed',main:available,leftWidth:sizes.left,rightWidth:sizes.right};
   const order=lastOpened==='left'?['right','left']:['left','right'];
-  const open={left:leftOpen,right:rightOpen},sizes={left:leftWidth,right:rightWidth};
+  const open={left:leftOpen,right:rightOpen};
   for(const name of order){
     if(!open[name])continue;
-    if(available>=READER_DOCK_MIN&&result.main-sizes[name]>=READER_MAIN_MIN){result[name]='docked';result.main-=sizes[name];}
+    if(available>=READER_DOCK_MIN&&result.main-sizes[name]-READER_PANEL_GUTTER>=READER_MAIN_MIN){result[name]='docked';result.main-=sizes[name]+READER_PANEL_GUTTER;}
     else result[name]='drawer';
   }
   if(result.left==='drawer'&&result.right==='drawer')result[lastOpened==='left'?'right':'left']='hidden';
+  // A resize snapshot is session geometry only; it never enters the paper preference.
+  // In particular, narrowing an overlay must not suddenly compress the PDF.
+  if(usableResizeLayout(resizeLayout,open,available,sizes)){
+    result.left=resizeLayout.left;result.right=resizeLayout.right;
+    result.main=available-['left','right'].reduce((total,name)=>total+(result[name]==='docked'?sizes[name]+READER_PANEL_GUTTER:0),0);
+  }
+  for(const name of ['left','right'])if(result[name]==='drawer')result[name+'Width']=Math.min(sizes[name],Math.max(0,available-16));
   return result;
 }
+/** Bounds for one existing boundary. A drag never changes the other panel's mode. */
+export function readerPanelResizeBounds({width,side,layout,left,right,leftWidth,rightWidth}){
+  const available=Math.max(0,Number(width)||0),range=limits[side];
+  if(!range)throw new Error('Unknown reader panel');
+  let maximum=range.max;
+  if(layout==='drawer')maximum=Math.min(maximum,Math.max(0,available-16));
+  else if(layout==='docked'){
+    const other=side==='left'?'right':'left',modes={left,right},sizes={left:leftWidth,right:rightWidth};
+    const gutters=READER_PANEL_GUTTER*((left==='docked'?1:0)+(right==='docked'?1:0));
+    maximum=Math.min(maximum,Math.max(0,available-READER_MAIN_MIN-gutters-(modes[other]==='docked'?panelWidth(other,sizes[other],available):0)));
+  }
+  return {min:Math.min(range.min,maximum),max:maximum};
+}
 export function readReaderLayout(storage,paperId){
-  const fallback={leftOpen:false,rightOpen:false,leftTab:'outline',rightTab:'notes',lastOpened:'right',rightWidth:READER_SIDE_DEFAULT};
+  const fallback={leftOpen:false,rightOpen:false,leftTab:'outline',rightTab:'notes',lastOpened:'right',leftWidth:null,rightWidth:READER_SIDE_DEFAULT,pinnedFigureId:null};
   try{
     const value=JSON.parse(storage.getItem('paperdesk.reader.layout.'+paperId)||'null');if(!value||typeof value!=='object')return fallback;
-    return {...fallback,leftOpen:value.leftOpen===true,rightOpen:value.rightOpen===true,leftTab:['outline','pages','search'].includes(value.leftTab)?value.leftTab:'outline',rightTab:['notes','figures','references','ai','translation','info'].includes(value.rightTab)?value.rightTab:'notes',lastOpened:value.lastOpened==='left'?'left':'right',rightWidth:Number.isFinite(value.rightWidth)?Math.max(280,Math.min(480,value.rightWidth)):READER_SIDE_DEFAULT};
+    return {...fallback,leftOpen:value.leftOpen===true,rightOpen:value.rightOpen===true,leftTab:['outline','pages','search'].includes(value.leftTab)?value.leftTab:'outline',rightTab:['notes','figures','references','ai','translation','info'].includes(value.rightTab)?value.rightTab:'notes',lastOpened:value.lastOpened==='left'?'left':'right',leftWidth:Number.isFinite(value.leftWidth)?panelWidth('left',value.leftWidth):null,rightWidth:panelWidth('right',value.rightWidth),pinnedFigureId:typeof value.pinnedFigureId==='string'&&value.pinnedFigureId.trim()?value.pinnedFigureId:null};
   }catch{return fallback;}
 }
 export function actionableResume(opening,pages){
   const resume=opening?.resume;
-  return ['stale','unknown_time','future_time'].includes(opening?.reason)&&Number.isInteger(resume?.page)&&resume.page>=1&&resume.page<=pages&&Number.isFinite(resume.offset)&&resume.offset>=0&&resume.offset<1?resume:null;
+  return ['stale','unknown_time','future_time'].includes(opening?.reason)&&Number.isInteger(resume?.page)&&resume.page>=1&&resume.page<=pages&&Number.isFinite(resume.offset)&&resume.offset>=0&&resume.offset<1&&!(resume.page===1&&resume.offset===0)?resume:null;
 }

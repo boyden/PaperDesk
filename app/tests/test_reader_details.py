@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pymupdf
 import pytest
+from api_contract_helpers import create_note, update_settings, update_note
 from test_workflows import client, connect
 
 @pytest.fixture(autouse=True)
@@ -38,7 +39,7 @@ def paper():
 
 def notes(pid):return client.get('/api/notes',params={'paper_id':pid}).json()
 def create(p,**kw):
-    r=client.post('/api/notes',json={'paper_id':p['id'],'page':1,'kind':'excerpt',**kw})
+    r=create_note(client, {'paper_id':p['id'],'page':1,'kind':'excerpt',**kw})
     assert r.status_code==200,r.text
     return r.json()['id']
 
@@ -54,14 +55,14 @@ def test_multi_page_selection_persists_and_exports_to_each_source_page(paper):
         assert not list(doc[1].annots())
         assert len(list(doc[2].annots()))==1
         assert abs(list(doc[0].annots())[0].colors['stroke'][2]-250/255)<.01
-    assert client.patch('/api/notes/'+saved['id'],json={'page':2}).status_code==400
-    assert client.post('/api/notes',json={'paper_id':pid,'segments':[{'page':9,'rects':[]}]}).status_code==400
+    assert update_note(client, saved['id'], {'page':2}).status_code==400
+    assert create_note(client, {'paper_id':pid,'segments':[{'page':9,'rects':[]}]}).status_code==400
 
 def test_undo_redo_preserves_edits_colors_and_deletes_after_reopen(paper):
     pid=paper['id'];nid=create(paper,content='original')
-    assert client.patch('/api/notes/'+nid,json={'color':'pink'}).status_code==200
+    assert update_note(client, nid, {'color':'pink'}).status_code==200
     assert notes(pid)[0]['content']=='original'
-    client.patch('/api/notes/'+nid,json={'content':'edited'})
+    update_note(client, nid, {'content':'edited'})
     client.delete('/api/notes/'+nid)
     assert notes(pid)==[]
     client.post(f'/api/papers/{pid}/history/undo',json={})
@@ -72,7 +73,7 @@ def test_undo_redo_preserves_edits_colors_and_deletes_after_reopen(paper):
     assert client.get(f'/api/papers/{pid}/history').json()=={'undo':2,'redo':2}
     client.post(f'/api/papers/{pid}/history/redo',json={})
     assert notes(pid)[0]['content']=='edited'
-    client.patch('/api/notes/'+nid,json={'content':'new branch'})
+    update_note(client, nid, {'content':'new branch'})
     assert client.get(f'/api/papers/{pid}/history').json()['redo']==0
     assert client.post(f'/api/papers/{pid}/history/redo',json={}).status_code==409
 
@@ -88,15 +89,15 @@ def test_all_drawing_types_export_and_original_pdf_is_untouched(paper):
         assert {a.type[1] for a in annotations}=={'Square','Circle','Line','Ink','FreeText'}
     assert client.get(f'/api/papers/{pid}/export/original').content==original
     assert client.get(f'/api/papers/{pid}/pdf').content==original
-    assert client.post('/api/notes',json={'paper_id':pid,'kind':'drawing','geometry':{'type':'pen','points':[[-1,0],[1,1]]}}).status_code==400
+    assert create_note(client, {'paper_id':pid,'kind':'drawing','geometry':{'type':'pen','points':[[-1,0],[1,1]]}}).status_code==400
 
 def test_free_note_moves_but_anchored_note_cannot_and_reorder_is_atomic(paper):
     pid=paper['id'];a=create(paper,content='a');b=create(paper,content='b');c=create(paper,page=2,quote='anchored',rects=[[.1,.1,.2,.1]])
     r=client.post(f'/api/papers/{pid}/reorder',json={'ids':[b,a]});assert r.status_code==200
     assert [n['id'] for n in sorted(notes(pid),key=lambda n:n['sort_order'])][:2]==[b,a]
     assert client.post(f'/api/papers/{pid}/reorder',json={'ids':[c,a]}).status_code==400
-    assert client.patch('/api/notes/'+c,json={'page':3}).status_code==400
-    assert client.patch('/api/notes/'+a,json={'page':3}).status_code==200
+    assert update_note(client, c, {'page':3}).status_code==400
+    assert update_note(client, a, {'page':3}).status_code==200
     client.post(f'/api/papers/{pid}/history/undo',json={})
     assert next(n for n in notes(pid) if n['id']==a)['page']==1
 
@@ -123,7 +124,7 @@ def test_folder_cycles_bulk_changes_and_searchable_remarks(paper):
     assert next(p for p in client.get('/api/library').json()['papers'] if p['id']==pid)['status']=='done'
 
 def test_translation_chunks_keep_page_identity_and_require_approval(paper):
-    pid=paper['id'];client.put('/api/settings',json={'translation_provider':'microsoft'})
+    pid=paper['id'];update_settings(client, {'translation_provider':'microsoft'})
     selected=[{'page':1,'quote':'one','rects':[]},{'page':3,'quote':'three','rects':[]}]
     r=client.post('/api/translation/preview',json={'paper_id':pid,'mode':'translate_selection','selection':'one\nthree','segments':selected})
     assert r.status_code==200,r.text
@@ -181,7 +182,7 @@ def test_versions_keep_separate_annotations_and_activity_is_real(paper):
     assert client.get('/api/statistics').json()['seconds']==before+20
 
 def test_local_model_preview_keeps_page_provenance_without_adding_unselected_text(paper):
-    client.put('/api/settings',json={'provider':'ollama','base_url':'http://127.0.0.1:11434/v1','model':'qwen3-vl:4b','translation_provider':'model'})
+    update_settings(client, {'provider':'ollama','base_url':'http://127.0.0.1:11434/v1','model':'qwen3-vl:4b','translation_provider':'model'})
     r=client.post('/api/translation/preview',json={'paper_id':paper['id'],'mode':'translate_selection','question':'Translate','selection':'one three','segments':[{'page':1,'quote':'one','rects':[]},{'page':3,'quote':'three','rects':[]}]})
     assert r.status_code==200,r.text
     preview=r.json();assert not preview['remote'] and preview['pages']==[1,3]
@@ -195,6 +196,6 @@ def test_local_images_export_and_oversized_notes_are_not_silently_truncated(pape
     create(paper,content='Local image\n\n![example]('+image+')')
     export=client.get(f"/api/papers/{paper['id']}/export/html").text
     assert '<img alt="example" src="'+image+'">' in export
-    rejected=client.post('/api/notes',json={'paper_id':paper['id'],'content':'x'*2200001})
+    rejected=create_note(client, {'paper_id':paper['id'],'content':'x'*2200001})
     assert rejected.status_code==413
     assert len(notes(paper['id']))==1

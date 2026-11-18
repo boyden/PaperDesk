@@ -4,6 +4,7 @@ import uuid
 
 import pymupdf as fitz
 import pytest
+from api_contract_helpers import create_note
 from test_workflows import client
 from backend.pdf_coordinates import display_matrix
 
@@ -114,7 +115,7 @@ def test_annotation_export_preserves_displayed_regions_and_text_direction(rotate
     p=rotated_paper;pid=p['id']
     highlight=[.12,.15,.22,.04];screenshot=[.52,.2,.2,.14]
     def add(kind,content,**fields):
-        response=client.post('/api/notes',json={'paper_id':pid,'page':1,'kind':kind,'content':content,'color':'blue',**fields})
+        response=create_note(client, {'paper_id':pid,'page':1,'kind':kind,'content':content,'color':'blue',**fields})
         assert response.status_code==200,response.text
     add('excerpt','highlight',segments=[{'page':1,'quote':'selected','rects':[highlight]}])
     add('screenshot','screenshot',rects=[screenshot])
@@ -166,7 +167,7 @@ def test_multi_page_excerpt_exports_on_each_rotated_source_page():
     pid=response.json()['paper']['id']
     rects=[[.1,.2,.25,.04],[.5,.7,.3,.05]]
     try:
-        response=client.post('/api/notes',json={'paper_id':pid,'page':1,'kind':'excerpt','content':'Multi-page',
+        response=create_note(client, {'paper_id':pid,'page':1,'kind':'excerpt','content':'Multi-page',
            'segments':[{'page':i+1,'quote':f'Evidence {i+1}','rects':[r]} for i,r in enumerate(rects)]})
         assert response.status_code==200,response.text
         response=client.get(f'/api/papers/{pid}/export/pdf');assert response.status_code==200,response.text

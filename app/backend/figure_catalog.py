@@ -201,7 +201,7 @@ def automatic_figures(pid):
         return result
 
 
-def get_figures(pid):
+def get_figures(pid, include_hidden=False):
     result = automatic_figures(pid)
     with C['connect']() as c:
         stored = {r['id']: dict(r) for r in c.execute('SELECT * FROM figure_regions WHERE paper_id=?', (pid,))}
@@ -217,7 +217,7 @@ def get_figures(pid):
                            'caption': row['caption'], 'kind': row['kind'], 'source': row['source'],
                            'cells': json.loads(row['cells']), 'hidden': row['hidden'], 'manual': True,
                            'corrected': False})
-    return sorted((v for v in result if not v.get('hidden')), key=lambda v: (v['page'], v['rect'][1], v['rect'][0]))
+    return sorted((v for v in result if include_hidden or not v.get('hidden')), key=lambda v: (v['page'], v['rect'][1], v['rect'][0]))
 
 
 def _region(body, paper):
@@ -281,14 +281,20 @@ def install(app, context):
     @app.get('/api/papers/{pid}/figures/hidden')
     def hidden_figures(pid: str):
         C['paper'](pid)
-        with C['connect']() as c:
-            return {'count': c.execute('SELECT count(*) FROM figure_regions WHERE paper_id=? AND hidden=1', (pid,)).fetchone()[0]}
+        items = [item for item in get_figures(pid, include_hidden=True) if item.get('hidden')]
+        return {'count': len(items), 'items': items}
 
     @app.post('/api/papers/{pid}/figures/restore')
-    def restore_figures(pid: str):
+    def restore_figures(pid: str, body: dict):
         C['paper'](pid)
+        ids = body.get('ids')
+        if not isinstance(ids, list) or not ids or any(not isinstance(fid, str) for fid in ids) or len(set(ids)) != len(ids):
+            raise HTTPException(400, '请选择要恢复的图表')
         with C['LOCK'], C['connect']() as c:
-            c.execute('UPDATE figure_regions SET hidden=0 WHERE paper_id=?', (pid,))
+            hidden = {row['id'] for row in c.execute('SELECT id FROM figure_regions WHERE paper_id=? AND hidden=1', (pid,))}
+            if any(fid not in hidden for fid in ids):
+                raise HTTPException(409, '隐藏图表已变化，请刷新列表后重试')
+            c.executemany('UPDATE figure_regions SET hidden=0 WHERE paper_id=? AND id=?', [(pid, fid) for fid in ids])
         return {'ok': True}
 
     @app.delete('/api/papers/{pid}/figures/{fid}')

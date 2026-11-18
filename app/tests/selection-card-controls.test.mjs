@@ -7,6 +7,9 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {selectionSourceSnapshot,selectionSaveReason} from '../web/src/selectionCardModel.js';
 const require=createRequire(new URL('../package.json',import.meta.url));
+const storageDescriptor=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem(){return null;},setItem(){}}});
+test.after(()=>{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;});
 const output=await build({stdin:{contents:"export {SelectionTranslation,SelectionCardHeader,SelectionSourceDetails,canHandleSelectionEscape} from './SelectionTranslation.jsx';export {setLanguage} from './i18n.js';",resolveDir:fileURLToPath(new URL('../web/src/',import.meta.url))},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'ssr-portal-surface',setup(build){build.onResolve({filter:/^react-dom$/},()=>({path:'portal',namespace:'synthetic-surface'}));build.onLoad({filter:/.*/,namespace:'synthetic-surface'},()=>({contents:'export const createPortal = children => children;'}));}}]});
 const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,module,module.exports);
 const {SelectionTranslation,SelectionCardHeader,SelectionSourceDetails,canHandleSelectionEscape,setLanguage}=module.exports;
@@ -58,12 +61,14 @@ test('expanded source presents paper and each original fragment; only unknown-pa
   assert.equal(locations.length,3);assert.doesNotMatch(locations[0],/disabled/);assert.match(locations[1],/disabled/);assert.doesNotMatch(locations[2],/disabled/);
   assert.match(html,/无可靠坐标，仅定位到来源页/);assert.match(html,/来源页码未知，无法定位/);
 });
-test('the default dictionary body removes original/metadata/footer while translation retains original comparison and idle action',()=>{
+// PM014/r8 replaces r6's always-present translation Original summary. Both
+// kinds now share the existing optional source details, without removing idle.
+test('r8 default dictionary and translation bodies omit original/metadata rows while retaining the idle action',()=>{
   const props={paperId:'synthetic',paperTitle:'Synthetic paper',selection:{key:'one',quote:'word',page:null,segments:[{page:null,quote:'word',rects:[]}]},engine:'youdao',containerRef:{current:{}},onClose:never,onSave:never,dictionaryEngines:engines};
   const dictionary=render(SelectionTranslation,{...props,mode:'dictionary'});
   assert.match(dictionary,/dictionary-query/);assert.doesNotMatch(dictionary,/selection-translation-original|selection-translation-meta|selection-source-details|<footer/);
   const translation=render(SelectionTranslation,{...props,mode:'translate_selection',startImmediately:false});
-  assert.match(translation,/selection-translation-original/);assert.match(translation,/页码未知/);assert.match(translation,/selection-idle-action/);assert.doesNotMatch(translation,/第 null 页|第 0 页|<footer/);
+  assert.match(translation,/selection-idle-action/);assert.doesNotMatch(translation,/selection-translation-original|selection-source-details|页码未知|第 null 页|第 0 页|<footer/);
 });
 
 

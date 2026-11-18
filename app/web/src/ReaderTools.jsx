@@ -1,47 +1,56 @@
+import {apiErrorMessage} from './apiErrorMessage';
+import {noteEditSubmission} from './noteEditSubmission';
 import {TranslationHistory} from './TranslationHistory';
 import {paperPath} from './paperRoutes';
 import {noteBelongsToSection,noteMatchesKind,hasNoteSource,noteColor,noteTags,uniqueNotes,noteCategory} from './noteReviewModel';
 import {paperEditSnapshot,paperEditForm,paperEditPatch,planPaperEdit,resolvePaperEdit,paperEditSubmission,PAPER_EDIT_LABELS} from './paperEditModel';
 import {PaperConflictChoices} from './PaperConflictChoices';
 import {TakeawayField} from './TakeawayField';
+import {AttachmentManager} from './AttachmentManager';
 import {NoteControls} from './NoteControls';
+import {NoteCardMenu} from './NoteCardMenu';
+import {canMoveNotePage} from './noteEditorModel';
 import {FolderMemberships} from './FolderTree';
 import {tr} from './i18n';
 import React,{useEffect,useRef,useState} from 'react';
 import {Plus,Pencil,Trash2,ArrowUpRight,Maximize2,NotebookPen,Move,Download,Upload,Copy} from 'lucide-react';
-import {api,json,Markdown,Empty,kindNames,statusNames,cropURL} from './ui';
+import {api,json,Markdown,Empty,Modal,kindNames,statusNames,cropURL} from './ui';
 import {copyPaperLink} from './paperRoutes';
 import {markColors} from './viewer/OverlayManager';
 import './translation-jobs.css';
 export function ColorChoices({value,onChange}){return <div className="mark-colors" role="group" aria-label={tr("标注颜色")}>{Object.entries(markColors).map(([key,color])=><button key={key} type="button" className={value===key?'active':''} style={{background:color}} aria-label={{yellow:tr("黄色"),blue:tr("蓝色"),pink:tr("粉色"),purple:tr("紫色"),orange:tr("橙色")}[key]} aria-pressed={value===key} onClick={()=>onChange(key)}/>)}</div>;}
-export function NotesPanel({pid,notes,page,compose,onLocate,onFigure,notify,reload,activeId,filter,setFilter}){
-  const [tag,setTag]=useState(''),[color,setColor]=useState('any'),[source,setSource]=useState('any'),[dropTarget,setDropTarget]=useState(null),drag=useRef(null),nodes=useRef(new Map());
+export function NotesPanel({pid,notes,page,pages=1,compose,onLocate,onFigure,notify,reload,activeId,filter,setFilter}){
+  const [tag,setTag]=useState(''),[color,setColor]=useState('any'),[source,setSource]=useState('any'),[dropTarget,setDropTarget]=useState(null),[draggingNote,setDraggingNote]=useState(null),drag=useRef(null),nodes=useRef(new Map());
   const {section:group,kind}=noteCategory(filter);
   const colorNames={yellow:'黄色',blue:'蓝色',pink:'粉色',purple:'紫色',orange:'橙色',none:'无颜色'};
   const conditions=[tag&&{key:'tag',label:'#'+tag,onRemove:()=>setTag('')},color!=='any'&&{key:'color',label:tr(colorNames[color]),onRemove:()=>setColor('any')},source!=='any'&&{key:'source',label:tr(source==='with'?'有来源':'无来源'),onRemove:()=>setSource('any')}].filter(Boolean);
   const shown=uniqueNotes(notes).filter(n=>noteBelongsToSection(n,group)&&noteMatchesKind(n,kind)&&(!tag||noteTags(n).includes(tag))&&(color==='any'||noteColor(n)===color)&&(source==='any'||hasNoteSource(n)===(source==='with'))).sort((a,b)=>a.page-b.page||a.sort_order-b.sort_order||a.created-b.created);
   function clearFilters(){setTag('');setColor('any');setSource('any');}
   useEffect(()=>{if(activeId)nodes.current.get(activeId)?.scrollIntoView({block:'nearest',behavior:'smooth'});},[activeId,filter]);
-  async function patch(n,values){try{await api('/notes/'+n.id,json(values,'PATCH'));await reload();}catch(e){notify(e.message);}}
-  async function drop(e,target){e.preventDefault();const id=drag.current;drag.current=null;if(!id||!target||id===target.id)return;const moving=notes.find(n=>n.id===id);if(moving.page!==target.page){notify(tr("锚定笔记只允许同页排序；自由笔记可先修改页码"));return;}const ids=notes.filter(n=>n.page===target.page).sort((a,b)=>a.sort_order-b.sort_order||a.created-b.created).map(n=>n.id).filter(n=>n!==id);ids.splice(ids.indexOf(target.id),0,id);try{await api(`/papers/${pid}/reorder`,json({ids}));await reload();}catch(e){notify(e.message);}}
+  async function patch(n,values){try{await api('/notes/'+n.id,json(noteEditSubmission(n,values),'PATCH'));await reload();}catch(e){notify(e.message);}}
+  function cancelDrag(){drag.current=null;setDraggingNote(null);setDropTarget(null);}
+  useEffect(()=>{if(!draggingNote)return;const key=e=>{if(e.key==='Escape'&&!e.isComposing){e.preventDefault();e.stopImmediatePropagation();cancelDrag();}};window.addEventListener('keydown',key,true);window.addEventListener('blur',cancelDrag);return()=>{window.removeEventListener('keydown',key,true);window.removeEventListener('blur',cancelDrag);};},[draggingNote]);
+  async function drop(e,target){e.preventDefault();const id=drag.current;cancelDrag();if(!id||!target||id===target.id)return;const moving=notes.find(n=>n.id===id);if(!moving)return;if(moving.page!==target.page&&!canMoveNotePage(moving)){notify(tr("锚定笔记不能跨页移动，请保留原文来源"));return;}const ids=notes.filter(n=>n.page===target.page).sort((a,b)=>a.sort_order-b.sort_order||a.created-b.created).map(n=>n.id).filter(n=>n!==id);const index=target.id?ids.indexOf(target.id):ids.length;ids.splice(index<0?ids.length:index,0,id);try{await api(`/papers/${pid}/reorder`,json({ids,target_page:target.page,moving_id:id}));await reload();}catch(e){notify(e.message);}}
+  function pointerTarget(e){const node=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-note-id],[data-note-drop-page]');return node?.dataset.noteId?notes.find(n=>n.id===node.dataset.noteId):node?.dataset.noteDropPage?{page:Number(node.dataset.noteDropPage)}:null;}
   return <div className="notes-panel" onDoubleClick={e=>{if(e.target===e.currentTarget)compose({page},'summary');}}>
     <NoteControls category={filter} count={shown.length} onCategory={setFilter} conditions={conditions} onClear={clearFilters} onCreate={()=>compose({page},'summary')}>
       <label>{tr('笔记标签')}<select aria-label={tr('笔记标签筛选')} value={tag} onChange={e=>setTag(e.target.value)}><option value="">{tr('全部标签')}</option>{[...new Set([...notes.flatMap(noteTags),...(tag?[tag]:[])])].sort().map(t=><option key={t}>{t}</option>)}</select></label>
       <label>{tr('颜色')}<select aria-label={tr('本篇笔记颜色')} value={color} onChange={e=>setColor(e.target.value)}><option value="any">{tr('任意颜色')}</option><option value="none">{tr('无颜色')}</option>{Object.keys(markColors).map(key=><option key={key} value={key}>{tr(colorNames[key])}</option>)}</select></label>
       <label>{tr('来源')}<select aria-label={tr('本篇笔记来源')} value={source} onChange={e=>setSource(e.target.value)}><option value="any">{tr('任意来源')}</option><option value="with">{tr('有来源')}</option><option value="without">{tr('无来源')}</option></select></label>
     </NoteControls>
-    {shown.map((n,i)=><React.Fragment key={n.id}>{(i===0||n.page!==shown[i-1].page)&&<h4 className="note-page-label">{n.page>0?<>{tr("第 ")}{n.page}{tr(" 页")}</>:tr("来源页码未知")}</h4>}<article data-note-id={n.id} ref={el=>{if(el)nodes.current.set(n.id,el);else nodes.current.delete(n.id);}} draggable onDragStart={e=>{if(e.target.closest('button,select,input'))return e.preventDefault();drag.current=n.id;e.dataTransfer.setData('text/plain',n.id);}} onDragEnd={()=>drag.current=null} onDragOver={e=>{if(drag.current)e.preventDefault();}} onDrop={e=>drop(e,n)} className={'reader-note '+(activeId===n.id?'note-focused':'')+(dropTarget===n.id?' note-drop-target':'')}>
-      <div className="note-heading"><span><button className="note-drag-handle" title={tr("拖动排序")} aria-label={tr`拖动笔记 ${n.content.slice(0,24)||kindNames[n.kind]}`} onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();drag.current=n.id;e.currentTarget.setPointerCapture(e.pointerId);}} onPointerMove={e=>{if(!drag.current)return;const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-note-id]');setDropTarget(target?.dataset.noteId||null);}} onPointerUp={e=>{if(!drag.current)return;const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-note-id]');setDropTarget(null);drop(e,notes.find(n=>n.id===target?.dataset.noteId));}} onPointerCancel={()=>{drag.current=null;setDropTarget(null);}}><Move size={12}/></button>{kindNames[n.kind]}</span><button disabled={!n.page||n.page<1} onClick={()=>onLocate(n)}>{n.page>0?<>{tr("第 ")}{n.page}{tr(" 页 ")}<ArrowUpRight size={12}/></>:tr("来源页码未知")}</button></div>
+    {draggingNote&&canMoveNotePage(notes.find(n=>n.id===draggingNote))&&<div className="note-page-drop-targets" role="group" aria-label={tr("选择笔记移动页")}><p>{tr("拖到目标页末尾，或卡片上方插入")}</p>{Array.from({length:pages},(_,i)=><div key={i} data-note-drop-page={i+1} className={dropTarget==='page:'+(i+1)?'active':''}>{tr("第 ")}{i+1}{tr(" 页末尾")}</div>)}</div>}
+    {shown.map((n,i)=><React.Fragment key={n.id}>{(i===0||n.page!==shown[i-1].page)&&<h4 className="note-page-label">{n.page>0?<>{tr("第 ")}{n.page}{tr(" 页")}</>:tr("来源页码未知")}</h4>}<article data-note-id={n.id} ref={el=>{if(el)nodes.current.set(n.id,el);else nodes.current.delete(n.id);}} onDragEnd={cancelDrag} onDragOver={e=>{if(drag.current)e.preventDefault();}} onDrop={e=>drop(e,n)} className={'reader-note '+(activeId===n.id?'note-focused':'')+(dropTarget===n.id?' note-drop-target':'')}>
+      <div className="note-heading"><span><button className="note-drag-handle" title={tr("拖动排序")} aria-label={tr`拖动笔记 ${n.content.slice(0,24)||kindNames[n.kind]}`} onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();drag.current=n.id;setDraggingNote(n.id);e.currentTarget.setPointerCapture(e.pointerId);}} onPointerMove={e=>{if(!drag.current)return;const target=pointerTarget(e);setDropTarget(target?.id||(target?'page:'+target.page:null));}} onPointerUp={e=>{if(!drag.current)return;drop(e,pointerTarget(e));}} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}><Move size={12}/></button>{kindNames[n.kind]}</span><button disabled={!n.page||n.page<1} onClick={()=>onLocate(n)}>{n.page>0?<>{tr("第 ")}{n.page}{tr(" 页 ")}<ArrowUpRight size={12}/></>:tr("来源页码未知")}</button></div>
       {(n.segments?.length?n.segments:[{page:n.page,quote:n.quote,rects:n.rects}]).filter(s=>s.quote).map((s,j)=><blockquote key={j} onClick={()=>{if(s.page>0)onLocate({...n,page:s.page,rects:s.rects});}}>{n.segments?.length>1&&<small>{tr("第 ")}{s.page}{tr(" 页 · ")}</small>}{s.quote}</blockquote>)}
       {n.kind==='screenshot'&&n.rects[0]&&<button className="figure-preview-button" aria-label={tr`放大第 ${n.page} 页截图笔记`} onClick={()=>onFigure({page:n.page,rect:n.rects[0]})}><img className="note-crop" src={cropURL(pid,n.page,n.rects[0])} alt={tr("截图笔记")}/><span><Maximize2 size={14}/>{tr("点击放大")}</span></button>}
       <Markdown text={n.content}/><div className="tag-list">{noteTags(n).map(t=><button className="tag" key={t} onClick={()=>setTag(t)}>#{t}</button>)}</div>
       {group==='marks'&&<ColorChoices value={n.color} onChange={color=>patch(n,{color})}/>}
-      <div className="note-actions"><button onClick={()=>compose(n)}><Pencil size={12}/>{tr("编辑")}</button><button onClick={async()=>{try{await api('/notes/'+n.id,{method:'DELETE'});await reload();notify(tr("已删除，可撤销恢复"));}catch(e){notify(e.message);}}}><Trash2 size={12}/>{tr("删除")}</button></div>
+      <div className="note-actions"><button onClick={()=>compose(n)}><Pencil size={12}/>{tr("编辑")}</button><NoteCardMenu note={n} onDelete={async()=>{try{await api('/notes/'+n.id,{method:'DELETE'});await reload();notify(tr("已删除，可撤销恢复"));}catch(e){notify(e.message);}}}/></div>
     </article></React.Fragment>)}
     {!shown.length&&<Empty icon={NotebookPen} title={group==='marks'?tr("暂无标注"):tr("暂无此类笔记")} text={conditions.length?tr('可清除筛选查看本篇完整范围。'):tr("选中原文保存摘录，或双击空白处记录自己的想法。")}><button className="btn small" onClick={clearFilters}>{tr('清除筛选')}</button></Empty>}<div className="note-blank" title={tr('双击此处新建笔记')} onDoubleClick={()=>compose({page},'summary')}>{!shown.length&&tr('双击此处新建笔记')}</div>
   </div>;
 }
-export function TranslationPanel({pid,rows,page,onPage,compose,ask,busy,notify,reload,selection,slotRef,onTaskChange,onEditNote,historyError,onHistoryOverlay,onHistoryLocate,settingsOverride}){
+export function TranslationPanel({pid,rows,page,onPage,compose,ask,busy,notify,reload,selection,slotRef,onTaskChange,onEditNote,historyError,onHistoryOverlay,onHistoryLocate,settingsOverride,active=true}){
   const [scope,setScope]=useState(selection?.quote?'selection':'page'),[settings,setSettings]=useState(null),[engine,setEngine]=useState(''),[advanced,setAdvanced]=useState(false);
   useEffect(()=>{api('/settings').then(setSettings).catch(e=>notify(e.message));},[]);
   useEffect(()=>{if(selection?.quote)setScope('selection');else setScope(v=>v==='selection'?'page':v);},[selection?.key]);
@@ -75,23 +84,23 @@ export function TranslationPanel({pid,rows,page,onPage,compose,ask,busy,notify,r
       </div>}
     </section>}
     {cancelRequested&&<div role="alertdialog" aria-label={tr("取消翻译任务")}><p>{tr("取消会停止后续段落，保留已完成译文；当前已发送段落可能继续执行。")}</p><button className="btn small danger" disabled={jobBusy} onClick={async()=>{await control('cancel');setCancelRequested(false);}}>{tr("确认取消")}</button><button className="btn small" onClick={()=>setCancelRequested(false)}>{tr("继续任务")}</button></div>}
-    <TranslationHistory pid={pid} rows={rows} onLocate={onHistoryLocate||onPage} notify={notify} reload={reload} error={historyError} onOverlayChange={onHistoryOverlay} preferredBatch={selectedBatch} onEditNote={onEditNote}/>
+    <TranslationHistory active={active} pid={pid} rows={rows} onLocate={onHistoryLocate||onPage} notify={notify} reload={reload} error={historyError} onOverlayChange={onHistoryOverlay} preferredBatch={selectedBatch} onEditNote={onEditNote}/>
   </>;
 }
 export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard}){
   const [viewPaper,setViewPaper]=useState(p),[form,setForm]=useState(()=>paperEditForm(p)),[editing,setEditing]=useState(false),[error,setError]=useState(''),[leaving,setLeaving]=useState(false),[conflictState,setConflictState]=useState(null),[choices,setChoices]=useState({});
-  const [attachments,setAttachments]=useState([]),[versions,setVersions]=useState([]),[library,setLibrary]=useState([]),[other,setOther]=useState(''),[citation,setCitation]=useState(''),[busy,setBusy]=useState(false),[deleting,setDeleting]=useState(null);
-  const baseline=useRef(paperEditSnapshot(p)),formRef=useRef(form),editingRef=useRef(editing),saving=useRef(false),pendingLeave=useRef(null),formElement=useRef(null),guard=useRef(null);
+  const [versions,setVersions]=useState([]),[library,setLibrary]=useState([]),[other,setOther]=useState(''),[citation,setCitation]=useState(''),[busy,setBusy]=useState(false),[unlink,setUnlink]=useState(null);
+  const attachmentGuard=useRef(null),baseline=useRef(paperEditSnapshot(p)),formRef=useRef(form),editingRef=useRef(editing),saving=useRef(false),pendingLeave=useRef(null),formElement=useRef(null),guard=useRef(null);
   formRef.current=form;editingRef.current=editing;
   const dirty=editing&&Object.keys(paperEditPatch(baseline.current,form)).length>0;
-  const loadAttachments=()=>api(`/papers/${p.id}/attachments`).then(setAttachments);
-  useEffect(()=>{loadAttachments().catch(e=>notify(e.message));api(`/papers/${p.id}/versions`).then(setVersions).catch(e=>notify(e.message));api('/library').then(r=>setLibrary(r.papers)).catch(e=>notify(e.message));},[p.id]);
+  useEffect(()=>{api(`/papers/${p.id}/versions`).then(setVersions).catch(e=>notify(e.message));api('/library').then(r=>setLibrary(r.papers)).catch(e=>notify(e.message));},[p.id]);
   useEffect(()=>{setViewPaper(p);if(!editingRef.current){baseline.current=paperEditSnapshot(p);const next=paperEditForm(p);formRef.current=next;setForm(next);}},[p]);
   useEffect(()=>{if(!dirty)return;const beforeUnload=e=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',beforeUnload);return()=>window.removeEventListener('beforeunload',beforeUnload);},[dirty]);
   function updateForm(next){formRef.current=next;setForm(next);setError('');}
   function beginEdit(){baseline.current=paperEditSnapshot(viewPaper);updateForm(paperEditForm(viewPaper));setConflictState(null);setChoices({});setLeaving(false);pendingLeave.current=null;setEditing(true);}
   function finishEdit(saved){baseline.current=paperEditSnapshot(saved);updateForm(paperEditForm(saved));setViewPaper(saved);setConflictState(null);setChoices({});setEditing(false);setLeaving(false);}
-  function requestLeave(action){
+  function requestLeave(action){return attachmentGuard.current?attachmentGuard.current.requestLeave(()=>requestMetadataLeave(action)):requestMetadataLeave(action);}
+  function requestMetadataLeave(action){
     if(saving.current||busy)return false;
     if(!dirty){action?.();return true;}
     pendingLeave.current=action||(()=>setEditing(false));setLeaving(true);return false;
@@ -108,7 +117,7 @@ export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard
       const saved=Object.keys(plan.patch).length?await onUpdate(paperEditSubmission(plan.patch,latest)):latest;
       if(!saved?.id)throw new Error(tr('保存结果暂未确认，请保留草稿后重试。'));
       pendingLeave.current=null;finishEdit(saved);notify(tr('文献资料已保存'));afterSave?.();return true;
-    }catch(e){setError(e.message||tr('保存失败，请重试'));return false;}
+    }catch(e){setError(apiErrorMessage(e.message)||tr('保存失败，请重试'));return false;}
     finally{saving.current=false;setBusy(false);}
   }
   async function resolveConflicts(){
@@ -117,7 +126,7 @@ export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard
       const next=resolvePaperEdit(conflictState.base,conflictState.draft,conflictState.latest,choices);
       baseline.current=next.baseline;updateForm(next.form);setConflictState(null);setChoices({});
       await save({base:next.baseline,draft:next.form});
-    }catch(e){setError(e.message);}
+    }catch(e){setError(apiErrorMessage(e.message));}
   }
   function discard(){const action=pendingLeave.current;pendingLeave.current=null;finishEdit(viewPaper);action?.();}
   const field=(key,label,props={})=><label className="field">{label}<input value={form[key]??''} onChange={e=>updateForm({...form,[key]:e.target.value})} {...props}/></label>;
@@ -136,8 +145,10 @@ export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard
       {leaving&&<section role="alertdialog" aria-label={tr('资料有未保存的修改')}><p>{tr('有未保存的修改，离开前如何处理？')}</p><div className="translation-actions"><button className="btn primary" disabled={busy||!!conflictState} onClick={()=>save()}>{tr(busy?'保存中…':'保存并离开')}</button><button className="btn" disabled={busy} onClick={discard}>{tr('放弃修改')}</button><button className="btn" disabled={busy} onClick={()=>{pendingLeave.current=null;setLeaving(false);}}>{tr('继续编辑')}</button></div></section>}
     </>}
 <section><h3>{tr("引用")}</h3><div className="translation-actions"><button className="btn small" onClick={async()=>{try{const r=await api(`/papers/${p.id}/citation`);setCitation(r.text);}catch(e){notify(e.message);}}}>{tr("生成简式引用")}</button><a className="btn small" href={`/api/papers/${p.id}/export/bib`}>BibTeX</a><a className="btn small" href={`/api/papers/${p.id}/citation?style=ris`}>RIS</a></div>{citation&&<><p className="citation-text">{citation}</p><button className="btn small" onClick={()=>navigator.clipboard.writeText(citation).then(()=>notify(tr("引用已复制"))).catch(()=>notify(tr("复制失败，可手动选中引用")))}><Copy size={13}/>{tr("复制")}</button></>}</section>
-  <section><h3>{tr("补充材料 ")}<small>{attachments.length}</small></h3><label className="btn small"><Upload size={13}/>{tr("添加附件")}<input type="file" className="hidden" disabled={busy} onChange={async e=>{const f=e.target.files[0];if(!f)return;setBusy(true);try{const data=new FormData();data.append('file',f);await api(`/papers/${p.id}/attachments`,{method:'POST',body:data});await loadAttachments();}catch(e){notify(e.message);}finally{setBusy(false);e.target.value='';}}}/></label><p className="fineprint">{tr("每份最多 30 MB，仅存本机并进入备份。")}</p>{attachments.map(a=><div className="attachment-row" key={a.id}><a href={'/api/attachments/'+a.id}><Download size={13}/>{a.name}<small>{(a.size/1024).toFixed(1)} KB</small></a><button className="icon-btn" title={tr("删除附件")} onClick={()=>setDeleting(a)}><Trash2 size={14}/></button></div>)}{deleting&&<div className="inline-confirm">{tr("删除“")}{deleting.name}”？<button onClick={async()=>{try{await api('/attachments/'+deleting.id,{method:'DELETE'});await loadAttachments();setDeleting(null);}catch(e){notify(e.message);}}}>{tr("确认删除")}</button><button onClick={()=>setDeleting(null)}>{tr("取消")}</button></div>}</section>
-  <section><h3>{tr("PDF 版本")}</h3><p className="fineprint">{tr("先把另一版本导入文献库，再关联。每个 PDF 的标注与进度独立保留。")}</p>{versions.map(v=>v.id===p.id?<span className="version-row" key={v.id}>{v.title}<small>{v.pages}{tr(" 页 · 当前版本")}</small></span>:<a className="version-row" key={v.id} href={paperPath(v)} target="_blank" rel="noopener noreferrer">{v.title}<small>{v.pages}{tr(" 页 · 打开")}</small></a>)}<select aria-label={tr("关联已有 PDF 版本")} value={other} onChange={e=>setOther(e.target.value)}><option value="">{tr("选择另一个 PDF…")}</option>{library.filter(v=>v.filename&&!versions.some(x=>x.id===v.id)).map(v=><option key={v.id} value={v.id}>{v.title}（{v.pages}{tr(" 页）")}</option>)}</select><button className="btn small" disabled={!other} onClick={async()=>{try{setVersions(await api(`/papers/${p.id}/versions`,json({other_id:other})));setOther('');notify(tr("已关联版本，原文件和标注均已保留"));}catch(e){notify(e.message);}}}>{tr("关联为同一论文的版本")}</button></section>
+  <AttachmentManager paperId={p.id} notify={notify} leaveGuardRef={attachmentGuard}/>
+  <section><h3>{tr("PDF 版本")}</h3><p className="fineprint">{tr("先把另一版本导入文献库，再关联。每个 PDF 的标注与进度独立保留。")}</p>{versions.map(v=>v.id===p.id?<span className="version-row" key={v.id}>{v.title}<small>{v.pages}{tr(" 页 · 当前版本")}</small></span>:<div className="version-row" key={v.id}><a href={paperPath(v)} target="_blank" rel="noopener noreferrer">{v.title}<small>{v.pages}{tr(" 页 · 打开")}</small></a><button className="btn small" disabled={busy} aria-label={tr("解除版本关联")+' '+v.title} onClick={()=>setUnlink(v)}>{tr("解除关联")}</button></div>)}<select aria-label={tr("关联已有 PDF 版本")} value={other} onChange={e=>setOther(e.target.value)}><option value="">{tr("选择另一个 PDF…")}</option>{library.filter(v=>v.filename&&!versions.some(x=>x.id===v.id)).map(v=><option key={v.id} value={v.id}>{v.title}（{v.pages}{tr(" 页）")}</option>)}</select><button className="btn small" disabled={!other} onClick={async()=>{try{setVersions(await api(`/papers/${p.id}/versions`,json({other_id:other})));setOther('');notify(tr("已关联版本，原文件和标注均已保留"));}catch(e){notify(e.message);}}}>{tr("关联为同一论文的版本")}</button></section>
+  {unlink&&<Modal title={tr("解除版本关联")} onClose={()=>{if(!busy)setUnlink(null);}}><p>{unlink.title}</p><p>{tr("只解除版本关系，两篇论文及其笔记、原文件都会保留。")}</p><footer><button className="btn" disabled={busy} onClick={()=>setUnlink(null)}>{tr("取消")}</button><button className="btn primary" disabled={busy} onClick={async()=>{setBusy(true);try{setVersions(await api(`/papers/${p.id}/versions/${unlink.id}`,json({expected_group:unlink.version_group},'DELETE')));setUnlink(null);notify(tr("已解除版本关联"));}catch(e){notify(e.message);}finally{setBusy(false);}}}>{tr("确认解除")}</button></footer></Modal>}
+
   </div>;
 }
 export function ReadingStats(){const [stats,setStats]=useState(null);useEffect(()=>{api('/statistics').then(setStats).catch(()=>{});},[]);return stats?<div className="reading-stats"><strong>{Math.floor(stats.seconds/60)}{tr(" 分钟")}</strong><span>{tr("本机累计活跃阅读 · 最近 30 天 ")}{stats.days.length}{tr(" 天有记录")}</span></div>:null;}

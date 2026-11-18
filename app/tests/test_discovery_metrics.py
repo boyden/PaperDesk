@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+from api_contract_helpers import create_note, update_note
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
@@ -71,9 +72,9 @@ def test_imported_identity_exclusion_survives_tag_deletion_but_manual_same_paper
                     (stable('native-'+kind,key),paper['id'],native_kind,'imported personal text','original','["ReadPaper"]',now,now))
         assert client.get('/api/value-metrics').json()['new_notes_7d']==before
         for kind,key in keys.items():
-            assert client.patch('/api/notes/'+stable('native-'+kind,key),json={'tags':[],'content':'edited imported thought'}).status_code==200
+            assert update_note(client, stable('native-'+kind,key), {'tags':[],'content':'edited imported thought'}).status_code==200
         assert client.get('/api/value-metrics').json()['new_notes_7d']==before
-        manual=client.post('/api/notes',json={'paper_id':paper['id'],'kind':'summary','content':'new manual thought','tags':['ReadPaper']})
+        manual=create_note(client, {'paper_id':paper['id'],'kind':'summary','content':'new manual thought','tags':['ReadPaper']})
         assert manual.status_code==200
         assert client.get('/api/value-metrics').json()['new_notes_7d']==before+1
         # Migration diagnostics have one dedicated API, not duplicate metric fields.

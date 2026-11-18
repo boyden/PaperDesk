@@ -1,4 +1,4 @@
-const MARGIN=8,MIN_WIDTH=360,MIN_HEIGHT=300;
+const MARGIN=8,MIN_WIDTH=320,MIN_HEIGHT=240;
 const edges=new Set(['n','ne','e','se','s','sw','w','nw']);
 const finite=value=>typeof value==='number'&&Number.isFinite(value);
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
@@ -15,8 +15,8 @@ function bounds(viewport){
 }
 
 function initialSize(b){
-  return {width:clamp(Math.min(680,b.width*.60),b.minWidth,b.availableWidth),
-    height:clamp(Math.min(500,b.height*.72),b.minHeight,b.availableHeight)};
+  return {width:clamp(Math.min(720,Math.max(0,b.width-32)),b.minWidth,b.availableWidth),
+    height:clamp(Math.min(600,Math.max(0,b.height-32)),b.minHeight,b.availableHeight)};
 }
 
 export function initialFigureFrame(viewport){

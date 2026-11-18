@@ -10,6 +10,7 @@ import httpx
 import pymupdf
 import pytest
 
+from api_contract_helpers import create_note, update_settings
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
@@ -121,7 +122,7 @@ def test_settings_change_revokes_remote_preview_before_any_transport(paper, serv
 
 def test_saved_settings_changed_back_still_revoke_an_unattempted_preview(paper, tmp_path):
     with patch.object(backend, 'SETTINGS', tmp_path / 'settings.json'):
-        initial = client.put('/api/settings', json={'translation_provider': 'microsoft', 'translation_target': 'zh'})
+        initial = update_settings(client, {'translation_provider': 'microsoft', 'translation_target': 'zh'})
         assert initial.status_code == 200, initial.text
         preview = client.post('/api/translation/preview', json={
             'paper_id': paper['id'], 'mode': 'translate_selection', 'page': 1,
@@ -129,8 +130,8 @@ def test_saved_settings_changed_back_still_revoke_an_unattempted_preview(paper, 
         })
         assert preview.status_code == 200, preview.text
         token = preview.json()['token']
-        assert client.put('/api/settings', json={'translation_target': 'en'}).status_code == 200
-        assert client.put('/api/settings', json={'translation_target': 'zh'}).status_code == 200
+        assert update_settings(client, {'translation_target': 'en'}).status_code == 200
+        assert update_settings(client, {'translation_target': 'zh'}).status_code == 200
         with patch.object(backend.httpx, 'AsyncClient') as transport:
             rejected = client.post('/api/translation/run', json={'token': token, 'approval': 'Send'})
             assert rejected.status_code == 403, rejected.text
@@ -198,9 +199,9 @@ def test_takeaway_unicode_limit_preserves_full_multiline_value_on_rejection(pape
 def test_single_paper_metadata_matches_library_without_fulltext(paper):
     folder = client.post('/api/folders', json={'name': 'Metadata membership'}).json()
     updated = client.patch('/api/papers/' + paper['id'], json={'folder_ids': [folder['id']], 'takeaway': 'My reading reason'}).json()
-    client.post('/api/notes', json={'paper_id': paper['id'], 'kind': 'highlight', 'quote': 'Pure highlight'})
-    client.post('/api/notes', json={'paper_id': paper['id'], 'kind': 'highlight', 'quote': 'Annotated highlight', 'content': 'A thought'})
-    client.post('/api/notes', json={'paper_id': paper['id'], 'kind': 'summary', 'content': 'A summary'})
+    create_note(client, {'paper_id': paper['id'], 'kind': 'highlight', 'quote': 'Pure highlight'})
+    create_note(client, {'paper_id': paper['id'], 'kind': 'highlight', 'quote': 'Annotated highlight', 'content': 'A thought'})
+    create_note(client, {'paper_id': paper['id'], 'kind': 'summary', 'content': 'A summary'})
     expected = next(row for row in client.get('/api/library').json()['papers'] if row['id'] == paper['id'])
     for identifier in [paper['id'], updated['short_id']]:
         response = client.get('/api/papers/' + identifier)

@@ -4,6 +4,7 @@ import sqlite3
 from unittest.mock import patch
 
 import pytest
+from api_contract_helpers import create_note
 from test_workflows import client
 from test_reader_details import paper, clean_added_records
 from backend import app as backend, paper_ids
@@ -62,7 +63,7 @@ def test_import_metadata_and_attachment_keep_fixed_six_letter_ids(paper):
 @pytest.mark.parametrize('conflict',[False,True])
 def test_backup_restore_preserves_addresses_and_never_overwrites_a_local_collision(paper,tmp_path,conflict):
     backup=client.get('/api/backup').content
-    note=client.post('/api/notes',json={'paper_id':paper['id'],'page':1,'content':'Keep original document identity'}).json()
+    note=create_note(client, {'paper_id':paper['id'],'page':1,'content':'Keep original document identity'}).json()
     backup=client.get('/api/backup').content
     with patch.object(backend,'DB',tmp_path/'restored.sqlite3'):
         backend.initialize()
