@@ -22,9 +22,18 @@ def migrate(c):
         report_json TEXT NOT NULL)''')
 
 
+SMALL_MEMBERSHIP_QUERY = 64
+
+
 def memberships(c, papers):
     by_paper = {}
-    for pid, fid in c.execute('SELECT paper_id,folder_id FROM paper_folders'):
+    ids = [paper['id'] for paper in papers]
+    if len(ids) <= SMALL_MEMBERSHIP_QUERY:
+        # A few papers (e.g. opening one) use the (paper_id, folder_id) primary key instead of the full table.
+        rows = c.execute('SELECT paper_id,folder_id FROM paper_folders WHERE paper_id IN (%s) ORDER BY rowid' % ','.join('?' * len(ids)), ids) if ids else []
+    else:
+        rows = c.execute('SELECT paper_id,folder_id FROM paper_folders ORDER BY rowid')
+    for pid, fid in rows:
         by_paper.setdefault(pid, []).append(fid)
     for paper in papers:
         paper['folder_ids'] = list(dict.fromkeys(([paper['folder_id']] if paper.get('folder_id') else []) + by_paper.get(paper['id'], [])))

@@ -1,4 +1,5 @@
 import {apiErrorMessage} from './apiErrorMessage';
+import {createAnalysisLoader,immediateAnalysisKinds,analysisData} from './analysisLoader.js';
 import {noteEditSubmission} from './noteEditSubmission';
 import {routeMetadata} from './routeMetadata';
 import {tr,useLanguage,setLanguage} from './i18n';
@@ -319,14 +320,14 @@ function Reader({ initial, folders, onClose, notify, onUpdate }) {
   const [notes, setNotes] = useState([]), [zoom, setZoom] = useState(100), [dark, setDark] = useState(localStorage.getItem('paperdesk-dark')==='true');
   const [selectionAction,setSelectionAction]=useState(null),[dismissedTranslation,setDismissedTranslation]=useState('');
   const [readerSettings,setReaderSettings]=useState(null),[lookupEngine,setLookupEngine]=useState(''),[readerSettingsError,setReaderSettingsError]=useState(''),[readerSettingsBusy,setReaderSettingsBusy]=useState(false);
-  const settingsGeneration=useRef(0),notesGeneration=useRef(0),figuresGeneration=useRef(0),translationsGeneration=useRef(0);
+  const settingsGeneration=useRef(0),notesGeneration=useRef(0),figuresGeneration=useRef(0),referencesGeneration=useRef(0),translationsGeneration=useRef(0),analysis=useRef(null);
   const settingsTrigger=useRef(null);
   const [selectionRequest,setSelectionRequest]=useState(null),[selectionSettings,setSelectionSettings]=useState(false);
   const [selection, setSelection] = useState(null), [cropMode, setCropMode] = useState(false), [anonymousPin,setAnonymousPin]=useState(null);
   const [noteModal,setNoteModal]=useState(null);
   const noteGuard=useRef(null),paperInfoGuard=useRef(null);
   const registerPaperInfoGuard=useCallback(value=>{paperInfoGuard.current=value;},[]);
-  const [figures, setFigures] = useState([]), [refs, setRefs] = useState({ items: [] }), [search, setSearch] = useState(''), [results, setResults] = useState([]);
+  const [figures, setFigures] = useState([]), [figuresLoaded, setFiguresLoaded] = useState(false), [refs, setRefs] = useState({ items: [] }), [search, setSearch] = useState(''), [results, setResults] = useState([]);
   const [searchState,setSearchState]=useState({query:'',current:0,total:0,pending:false});
   const [messages, setMessages] = useState([]), [question, setQuestion] = useState(''), [aiBusy, setAiBusy] = useState(false), [requestPreview, setRequestPreview] = useState(null), [aiSelection, setAiSelection] = useState('');
   const [aiFigure, setAiFigure] = useState(null);
@@ -335,7 +336,7 @@ function Reader({ initial, folders, onClose, notify, onUpdate }) {
   const [figureCapture,setFigureCapture]=useState(undefined),[figureEdit,setFigureEdit]=useState(null),[figuresLoading,setFiguresLoading]=useState(true);
   const pin=layoutPreference.pinnedFigureId?figures.find(f=>f.id===layoutPreference.pinnedFigureId)||null:anonymousPin;
   const setPin=figure=>{setAnonymousPin(figure&&!figure.id?figure:null);setLayoutPreference(v=>({...v,pinnedFigureId:figure?.id||null}));};
-  useEffect(()=>{if(figuresLoading)return;if(layoutPreference.pinnedFigureId&&!figures.some(f=>f.id===layoutPreference.pinnedFigureId)){setPin(null);notify(tr('固定图表已隐藏或删除，已取消固定'));}if(figureContextState?.id&&!figures.some(f=>f.id===figureContextState.id))setFigureContextState(null);},[figures,figuresLoading]);
+  useEffect(()=>{if(figuresLoading||!figuresLoaded)return;if(layoutPreference.pinnedFigureId&&!figures.some(f=>f.id===layoutPreference.pinnedFigureId)){setPin(null);notify(tr('固定图表已隐藏或删除，已取消固定'));}if(figureContextState?.id&&!figures.some(f=>f.id===figureContextState.id))setFigureContextState(null);},[figures,figuresLoading,figuresLoaded]);
   const [figureContextState,setFigureContextState]=useState(null),[aiSelectionPage,setAiSelectionPage]=useState(page);
   const {figure:figureView,items:figureSequence,index:figureIndex}=resolveFigureContext(figureContextState,figures);
   const setFigureView=(figure,collection=figures)=>setFigureContextState(figure?createFigureContext(figure,figures,collection):null);
@@ -368,13 +369,18 @@ function Reader({ initial, folders, onClose, notify, onUpdate }) {
   const closeFigure=useCallback(()=>setFigureContextState(null),[]);
   const observePage=useCallback(n=>{setPage(n);readingSession.current?.queue();},[]);
   function markReading(event){lastActive.current=Date.now();readingSession.current?.activity(typeof event==='string'?event:event.type);}
-  const readerReady=useCallback(async()=>{if(readyStatusChecked.current)return;readyStatusChecked.current=true;if(initial.status!=='unread')return;try{const current=await api('/papers/'+initial.id);if(current.status==='unread'){const saved=await api('/papers/'+initial.id,json({status:'reading',expected_fields:{status:'unread'}},'PATCH'));setP(v=>({...v,...saved}));}}catch(e){try{const latest=await api('/papers/'+initial.id);setP(v=>({...v,...latest}));if(latest.status==='unread')notify(e.message);}catch{notify(e.message);}}},[]);
+  const readerReady=useCallback(async()=>{analysis.current?.afterReady();if(readyStatusChecked.current)return;readyStatusChecked.current=true;if(initial.status!=='unread')return;try{const current=await api('/papers/'+initial.id);if(current.status==='unread'){const saved=await api('/papers/'+initial.id,json({status:'reading',expected_fields:{status:'unread'}},'PATCH'));setP(v=>({...v,...saved}));}}catch(e){try{const latest=await api('/papers/'+initial.id);setP(v=>({...v,...latest}));if(latest.status==='unread')notify(e.message);}catch{notify(e.message);}}},[]);
   const loadNotes=async()=>{const id=++notesGeneration.current;const [rows,currentHistory]=await Promise.all([api('/notes?paper_id='+p.id),api(`/papers/${p.id}/history`)]);if(id===notesGeneration.current){setNotes(rows);setHistory(currentHistory);}};
   const loadTranslations=async()=>{const id=++translationsGeneration.current;try{const rows=await api(`/papers/${p.id}/translations`);if(id===translationsGeneration.current){setTranslations(rows);setTranslationError('');}}catch(e){if(id===translationsGeneration.current)setTranslationError(e.message);throw e;}};
-  const loadFigures=async()=>{const id=++figuresGeneration.current;setFiguresLoading(true);try{const rows=await api(`/papers/${p.id}/figures`);if(id===figuresGeneration.current)setFigures(rows);}finally{if(id===figuresGeneration.current)setFiguresLoading(false);}};
+  const loadFigures=async()=>{const id=++figuresGeneration.current;setFiguresLoading(true);try{const rows=await api(`/papers/${p.id}/figures`);if(id===figuresGeneration.current){setFigures(rows);setFiguresLoaded(true);}return rows;}finally{if(id===figuresGeneration.current)setFiguresLoading(false);}};
+  const loadReferences=async()=>{const id=++referencesGeneration.current;const result=await api('/papers/'+p.id+'/references');if(id===referencesGeneration.current)setRefs(result);return result;};
+  // Figures/references are off the opening path (architecture 06 D1): idle after PDF ready, or when actually needed.
+  if(!analysis.current)analysis.current=createAnalysisLoader({loaders:{figures:()=>loadFigures(),references:()=>loadReferences()},onError:e=>notify(e.message)});
+  useEffect(()=>()=>analysis.current?.destroy(),[]);
+  useEffect(()=>{for(const kind of immediateAnalysisKinds({tab,sideOpen:side,pinnedFigureId:layoutPreference.pinnedFigureId}))analysis.current.ensure(kind).catch(()=>{});},[tab,side,layoutPreference.pinnedFigureId]);
   useEffect(()=>{loadTranslations().catch(e=>notify(e.message));refreshReaderSettings().then(s=>setLookupEngine(value=>value||s.dictionary_provider||'microsoft')).catch(e=>notify(e.message));},[]);
   useEffect(()=>{const refresh=()=>refreshReaderSettings().catch(()=>{});window.addEventListener('focus',refresh);return()=>window.removeEventListener('focus',refresh);},[]);
-  useEffect(() => { loadNotes().catch(e => notify(e.message)); loadFigures().catch(e=>notify(e.message)); api('/papers/' + p.id + '/references').then(setRefs).catch(e => notify(e.message)); api('/papers/' + p.id + '/chats').then(setMessages).catch(e => notify(e.message)); }, []);
+  useEffect(() => { loadNotes().catch(e => notify(e.message)); api('/papers/' + p.id + '/chats').then(setMessages).catch(e => notify(e.message)); }, []);
   useEffect(()=>{
     const session=createReadingProgressSession({position:()=>documentRef.current?.position(),write:body=>api('/papers/'+initial.id+'/reading-position',json(body)),onSaved:saved=>{setP(v=>({...v,...saved}));setClosePositionError('');},onError:error=>notify(error.message)});readingSession.current=session;
     const leaving=()=>{if(leaveWithoutPosition.current)return;const body=session.pendingSnapshot();if(body)fetch('/api/papers/'+initial.id+'/reading-position',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),keepalive:true}).catch(()=>{});};window.addEventListener('pagehide',leaving);
@@ -473,17 +479,20 @@ function Reader({ initial, folders, onClose, notify, onUpdate }) {
   async function draw(value){setDrawTool('');if(value.geometry.type==='text'){compose({...value,kind:'text',color:markColor},'text');return;}try{await api('/notes',json({paper_id:p.id,...value,kind:'drawing',color:markColor,creation_token:crypto.randomUUID()}));await loadNotes();notify(tr("图形已保存，可撤销"));}catch(e){notify(e.message);}}
   // In-text clicks anchor a non-modal card at the citation (PD-REF-001); side-panel expands keep the dialog.
   function showReferences(items,anchor){if(anchor){setReferenceView(null);setReferenceCard({items,anchor});}else setReferenceView(items);}
-  function openLink(link){
+  async function openLink(link){
     if(link.type==='reference'){
       const labels=link.labels||parseReferenceLabels(link.label);
-      showReferences(labels.map(label=>refs.items.find(r=>String(r.label)===String(label))||{label,text:tr("尚未识别这条参考文献。可以跳到文末查看。"),missing:true}),link.anchor);
+      const current=await analysisData(analysis.current,'references',refs);
+      showReferences(labels.map(label=>current.items.find(r=>String(r.label)===String(label))||{label,text:tr("尚未识别这条参考文献。可以跳到文末查看。"),missing:true}),link.anchor);
     }else if(link.type==='author-reference'){
-      const matched=refs.items.filter(r=>link.referenceIds?.includes(r.id));if(matched.length)showReferences(matched,link.anchor);
+      const current=await analysisData(analysis.current,'references',refs);
+      const matched=current.items.filter(r=>link.referenceIds?.includes(r.id));if(matched.length)showReferences(matched,link.anchor);
     }else if(link.type==='reference-items'){
       showReferences(link.items,link.anchor);
     }else{
-      const match=figures.find(f=>{const m=f.caption?.match(/(?:Fig(?:ure)?\.?|Table|图|表)\s*(\d+)/i);return m&&m[1]===link.label&&(/Table|表/i.test(m[0]))===link.table;});
-      if(match)setFigureView(match);else{changeTab('figures');setSide(true);notify(tr("未能匹配该图表，请从图表列表查看"));}
+      const list=await analysisData(analysis.current,'figures',figures);
+      const match=list.find(f=>{const m=f.caption?.match(/(?:Fig(?:ure)?\.?|Table|图|表)\s*(\d+)/i);return m&&m[1]===link.label&&(/Table|表/i.test(m[0]))===link.table;});
+      if(match)setFigureView(match,list);else{changeTab('figures');setSide(true);notify(tr("未能匹配该图表，请从图表列表查看"));}
     }
   }
   function locateReference(item){

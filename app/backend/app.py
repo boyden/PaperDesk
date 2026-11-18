@@ -89,6 +89,8 @@ def initialize():
         figure_catalog.migrate(c)
         paper_ids.migrate(c)
         library_folders.migrate(c)
+        # Single-paper opening counts only that paper's notes (architecture 06, D2).
+        c.execute('CREATE INDEX IF NOT EXISTS notes_paper ON notes(paper_id)')
 
 initialize()
 
@@ -230,11 +232,16 @@ def health():
 def library_rows(c, identifier=None):
     # Avoid loading every paper's full text and scanning notes once per paper.
     columns = ','.join('p."' + r[1].replace('"', '""') + '"' for r in c.execute('PRAGMA table_info(papers)') if r[1] != 'fulltext')
-    where = ' WHERE p.id=? OR p.short_id=?' if identifier else ''
+    if identifier:
+        # One paper: count only its own notes through notes_paper, never the whole library (06 D2).
+        rows = c.execute('SELECT ' + columns + ''',(SELECT COUNT(*) FROM notes n WHERE n.paper_id=p.id
+            AND organized_note(n.kind,n.content,n.quote)=1) note_count FROM papers p
+            WHERE p.id=? OR p.short_id=? ORDER BY p.updated DESC''', (identifier, identifier))
+        return [unpack(r) for r in rows]
     rows = c.execute('SELECT ' + columns + ''',COALESCE(n.note_count,0) note_count FROM papers p
         LEFT JOIN (SELECT paper_id,COUNT(*) note_count FROM notes
           WHERE organized_note(kind,content,quote)=1
-          GROUP BY paper_id) n ON n.paper_id=p.id''' + where + ' ORDER BY p.updated DESC', (identifier, identifier) if identifier else ())
+          GROUP BY paper_id) n ON n.paper_id=p.id ORDER BY p.updated DESC''')
     return [unpack(r) for r in rows]
 
 
