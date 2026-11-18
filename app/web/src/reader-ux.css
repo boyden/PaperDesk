@@ -1,22 +1,39 @@
-.reader-ux .reader-header{height:56px;min-height:56px;padding-left:18px;padding-right:18px}
-.reader-ux .primary-reader-toolbar{min-height:42px;height:42px;padding:0 18px;background:#fff;border-bottom:1px solid #e2e8f0;gap:7px}
-.reader-ux .primary-reader-toolbar .tool-btn{font-size:11px;padding:7px 10px}
-.reader-ux .primary-reader-toolbar .toolbar-divider{height:17px}
-.reader-ux .reader-detail-tools{min-height:40px;padding:5px 18px;background:#f8fafc}
-.reader-ux .selection-count{font-size:10px;white-space:nowrap;padding:0 5px}
-.reader-ux .selection-toolbar button:disabled{opacity:.45;cursor:wait}
+/* One global paper header, followed immediately by the three-column work area. */
+.reader.reader-ux{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;min-width:0;background:#fff;--reader-row-height:32px}
+.reader-ux>.reader-header{position:relative;z-index:40;display:flex;align-items:center;flex:0 0 56px;box-sizing:border-box;height:56px;min-height:56px;padding:0 18px;gap:16px;background:#fff;border-bottom:1px solid #e2e8f0;min-width:0}
+.reader-ux>.reader-body{position:relative;display:flex;flex:1 1 0;min-width:0;min-height:0;overflow:hidden}
+.reader-body>.reader-canvas{position:relative;z-index:0;isolation:isolate;display:flex;flex:1 1 0;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+.reader-body>.reader-navigation,.reader-body>.reader-side{position:relative;box-sizing:border-box;min-width:0;min-height:0;flex-direction:column;overflow:hidden;background:#fbfcfe;color:#475569}
+.reader-body>.reader-navigation:not([hidden]),.reader-body>.reader-side:not([hidden]){display:flex}
+.reader-body>.reader-navigation[hidden],.reader-body>.reader-side[hidden]{display:none}
+.reader-body>.reader-navigation{width:var(--reader-nav-width,228px);flex:0 0 var(--reader-nav-width,228px);border-right:1px solid #dfe5ed}
+.reader-body>.reader-side{width:var(--reader-side-width,360px);flex:0 0 var(--reader-side-width,360px);border-left:1px solid #dfe5ed}
+.reader-body>.reader-navigation.is-drawer,.reader-body>.reader-side.is-drawer{position:absolute;top:0;bottom:0;z-index:31;min-width:0;max-width:calc(100% - 16px)}
+.reader-body>.reader-navigation.is-drawer{left:0;width:min(var(--reader-nav-width,228px),calc(100% - 16px));box-shadow:8px 0 24px #0f172a24}
+.reader-body>.reader-side.is-drawer{right:0;width:min(var(--reader-side-width,360px),calc(100% - 16px));box-shadow:-8px 0 24px #0f172a24}
+.reader-panel-backdrop{position:absolute;inset:0;z-index:30;width:100%;height:100%;padding:0;border:0;border-radius:0;background:#0f172a24;cursor:default}
+/* These three rows share border-box sizing; content scroll boxes start together. */
+.reader-navigation>.reader-navigation-header,.reader-canvas>.primary-reader-toolbar,.reader-side>.reader-tabs{display:flex;align-items:center;box-sizing:border-box;flex:0 0 var(--reader-row-height);height:var(--reader-row-height);min-height:var(--reader-row-height);max-height:var(--reader-row-height);gap:4px;margin:0;padding:0 4px;border-bottom:1px solid #e2e8f0;background:#fff;white-space:nowrap}
+.reader-navigation-header>.navigation-tabs{display:flex;align-items:center;flex:1;min-width:0;gap:2px}
+.reader-navigation-header>.navigation-tabs>.action-hint-anchor,.reader-side>.reader-tabs>.action-hint-anchor{display:flex;align-items:center;justify-content:center;flex:1;min-width:28px;height:28px}
+.reader-navigation-header>.action-hint-anchor,.primary-reader-toolbar>.action-hint-anchor{flex:0 0 28px;height:28px}
+.reader-navigation-header button,.reader-side>.reader-tabs button,.primary-reader-toolbar>.action-hint-anchor>button{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;min-width:28px;height:28px;min-height:28px;padding:0;border:0;border-radius:4px;line-height:1;background:transparent;color:#64748b;flex-shrink:0}
+.reader-navigation-header button svg,.reader-side>.reader-tabs button svg,.primary-reader-toolbar>.action-hint-anchor>button svg{width:16px;height:16px;stroke-width:2}
+.reader-navigation-header button.active,.reader-side>.reader-tabs button.active,.primary-reader-toolbar .tool-btn.pressed{color:var(--brand);background:var(--brand-soft);box-shadow:inset 0 -2px var(--brand)}
+.reader-navigation-header button:not(:disabled):hover,.reader-side>.reader-tabs button:not(:disabled):hover,.primary-reader-toolbar .tool-btn:not(:disabled):hover{background:#edf3ff;color:#315fb8}
+.primary-reader-toolbar>.toolbar-divider{height:16px;flex:0 0 1px}.primary-reader-toolbar>.toolbar-spacer{flex:1}
+.reader-navigation>.navigation-content,.reader-side>.side-content{flex:1 1 0;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain}
+/* Hints and annotation tools cover the PDF only; neither changes column height. */
+.reader-canvas>.reader-pdf-overlays{position:absolute;z-index:20;top:var(--reader-row-height);right:0;bottom:var(--reader-controls-height,47px);left:0;display:flex;flex-direction:column;align-items:center;gap:8px;overflow:auto;pointer-events:none;overscroll-behavior:contain;scrollbar-width:none}
+.reader-pdf-overlays>*{pointer-events:auto;flex-shrink:0}
+.reader-pdf-overlays>.reader-detail-tools{align-self:stretch;display:flex;align-items:center;flex-wrap:wrap;gap:6px;box-sizing:border-box;padding:5px 8px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:11px}
+.reader-detail-tools select{font-size:11px;padding:5px 8px;max-width:115px}.reader-detail-tools .tool-btn{font-size:11px;padding:5px 7px}.reader-detail-tools button:disabled{opacity:.35;cursor:default}
+.reader-pdf-overlays>.reading-resume-prompt,.reader-pdf-overlays>.crop-hint{position:static;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:max-content;max-width:calc(100% - 16px);margin:8px 8px 0;padding:6px 8px;gap:6px;flex-wrap:wrap;border:1px solid #d9e4f4;border-radius:6px;background:var(--brand-soft);color:var(--brand-ink);font-size:12px;line-height:1.5;box-shadow:0 3px 12px #0f172a12;transform:none}
+.reader-pdf-overlays>.reading-position-error{background:#fff7ed;border-color:#fed7aa;color:#9a3412}.reader-pdf-overlays>.crop-hint{background:#fff;color:#526681}.reading-resume-prompt>span{overflow-wrap:anywhere}.reader-dark .reader-navigation,.reader-dark .reader-side,.reader-dark .reader-navigation-header,.reader-dark .primary-reader-toolbar,.reader-dark .reader-tabs{background:#202b3c;color:#d9e2ef;border-color:#405069}.reader-dark .navigation-content{background:#202b3c}.reader-dark .reader-detail-tools{background:#263248;border-color:#405069}.reader-dark .reader-navigation-header button,.reader-dark .reader-tabs button,.reader-dark .primary-reader-toolbar .tool-btn{color:#c0d0e6}.reader-dark .reader-navigation-header button.active,.reader-dark .reader-tabs button.active{color:var(--brand-ink)}.reader-dark .reader-pdf-overlays>.crop-hint{background:#263248;color:#d9e2ef;border-color:#405069}
 .paper-identity{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:16px 0 22px;font-size:12px;color:#64748b}
 .paper-identity code{font-size:11px;color:#334155;overflow-wrap:anywhere;user-select:all}
 .paper-route-state{position:fixed;inset:0;z-index:40;overflow:auto;background:#f8fafc}
 .paper-route-state>header{padding:16px 24px;border-bottom:1px solid #e2e8f0;background:white}
 .paper-route-state>.empty{max-width:680px;margin:40px auto;padding:24px}
 .paper-route-state .paper-identity{align-items:center}
-@media(max-width:700px){
- .reader-ux .reader-header{height:54px;min-height:54px;padding:0 10px}
- .reader-ux .primary-reader-toolbar{padding:0 8px;gap:2px}
- .reader-ux .primary-reader-toolbar .tool-btn{padding:7px}
- .reader-ux .reader-side{top:96px}
- .reader-ux.reader-annotation-open .reader-side{top:138px}
-}
-
-@media(max-width:700px){.reader-ux .reader-body>.reader-side,.reader-ux.reader-annotation-open .reader-body>.reader-side{top:0}}
+@media(max-width:700px){.reader-ux>.reader-header{flex-basis:54px;height:54px;min-height:54px;padding:0 8px;gap:6px}.reader-header .reader-heading{min-width:0}.reader-header .reader-header-actions{gap:2px;flex-shrink:0}.reader-header .language-picker{max-width:70px;padding-left:3px;padding-right:3px}.reader-header .reader-header-actions>.icon-btn{width:26px;min-width:26px}.reader-header .reader-header-actions .export-wrap>.btn{padding-left:5px;padding-right:5px}}

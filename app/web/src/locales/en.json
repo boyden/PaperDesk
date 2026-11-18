@@ -316,8 +316,6 @@
   "局限性和适用范围是什么？": "What are the limitations and scope of applicability?",
   "这篇论文如何影响我的研究，下一步可做什么？": "How does this paper affect my research, and what could I do next?",
   "精读十问": "Deep reading",
-  "精读十问 · 本地自定义模板": "Ten reading questions · Custom local template",
-  "根据个人精读流程编写，非 ReadPaper 原版题库。": "A personal reading template, not ReadPaper’s original question set.",
   "精读问题": "Reading question",
   "向 AI 提问": "Ask AI",
   "写下我的回答": "Write my answer",
@@ -1159,5 +1157,9 @@
   "调整左区总宽度": "Resize the left area",
   "关闭文件夹目录": "Close folders",
   "收起文件夹目录": "Collapse folders",
-  "展开文件夹目录": "Expand folders"
+  "展开文件夹目录": "Expand folders",
+  "已从头打开": "Opened from the beginning",
+  "关闭侧栏抽屉": "Close panel drawer",
+  "阅读工作区": "Reader workspace",
+  "PDF 页面操作": "PDF page actions"
 }
