@@ -37,7 +37,7 @@
 | [PD-FLD-006](../../docs/PRODUCT_PROMPT.md#pd-fld-006) | P2 | 侧栏宽度与独立滚动 |
 | [PD-RDR-001](../../docs/PRODUCT_PROMPT.md#pd-rdr-001) | P0 | 打开与稳定文献地址 |
 | [PD-RDR-002](../../docs/PRODUCT_PROMPT.md#pd-rdr-002) | P1 | 默认布局与独立侧栏 |
-| [PD-RDR-003](../../docs/PRODUCT_PROMPT.md#pd-rdr-003) | P1 | 三种布局快捷入口 |
+| [PD-RDR-003](../../docs/PRODUCT_PROMPT.md#pd-rdr-003) | P1 | 阅读布局与左右侧栏宽度 |
 | [PD-RDR-004](../../docs/PRODUCT_PROMPT.md#pd-rdr-004) | P0 | 原 PDF 显示与加载 |
 | [PD-RDR-005](../../docs/PRODUCT_PROMPT.md#pd-rdr-005) | P0 | 连续滚动与当前页 |
 | [PD-RDR-006](../../docs/PRODUCT_PROMPT.md#pd-rdr-006) | P1 | 按钮、键盘与页码输入 |
@@ -117,6 +117,16 @@
 | [PD-DAT-008](../../docs/PRODUCT_PROMPT.md#pd-dat-008) | P0 | 旧批注转换与待检查项 |
 | [PD-DAT-009](../../docs/PRODUCT_PROMPT.md#pd-dat-009) | P1 | 旧格式兼容与数据升级 |
 | [PD-DAT-010](../../docs/PRODUCT_PROMPT.md#pd-dat-010) | P0 | 迁入阅读状态、进度与时间 |
+| [PD-MCP-001](../../docs/PRODUCT_PROMPT.md#pd-mcp-001) | P1 | 连接设置、客户端配置与撤销 |
+| [PD-MCP-002](../../docs/PRODUCT_PROMPT.md#pd-mcp-002) | P0 | 工具契约、结构结果与可靠重试 |
+| [PD-MCP-003](../../docs/PRODUCT_PROMPT.md#pd-mcp-003) | P1 | 文献、页文、笔记与来源读取 |
+| [PD-MCP-004](../../docs/PRODUCT_PROMPT.md#pd-mcp-004) | P1 | 导入与文献、文件夹、默认来源整理 |
+| [PD-MCP-005](../../docs/PRODUCT_PROMPT.md#pd-mcp-005) | P0 | AI创建、编辑、删除笔记与撤销 |
+| [PD-MCP-006](../../docs/PRODUCT_PROMPT.md#pd-mcp-006) | P1 | 打开论文、读取选区与控制具体阅读器 |
+| [PD-MCP-007](../../docs/PRODUCT_PROMPT.md#pd-mcp-007) | P1 | 图表、引文、附件读取和导出产物 |
+| [PD-MCP-008](../../docs/PRODUCT_PROMPT.md#pd-mcp-008) | P1 | 已存翻译、长任务、取消与远程执行 |
+| [PD-MCP-009](../../docs/PRODUCT_PROMPT.md#pd-mcp-009) | P0 | 删除、恢复和外发的明确批准 |
+| [PD-MCP-010](../../docs/PRODUCT_PROMPT.md#pd-mcp-010) | P0 | 同业务同步、操作记录及完整验收 |
 | [PD-QLT-001](../../docs/PRODUCT_PROMPT.md#pd-qlt-001) | P1 | 大库与长文性能目标 |
 | [PD-QLT-002](../../docs/PRODUCT_PROMPT.md#pd-qlt-002) | P1 | 桌面、窄窗和无障碍 |
 | [PD-QLT-003](../../docs/PRODUCT_PROMPT.md#pd-qlt-003) | P2 | 阅读统计与隐私 |
