@@ -3,6 +3,8 @@ import {tr,useLanguage,setLanguage} from './i18n';
 import {FolderTree,FolderMemberships,folderIds} from './FolderTree';
 import {PaperTable,Pagination,FolderBreadcrumb,sortPapers,pageSlice,defaultDirection,PAGE_SIZES} from './PaperTable';
 import {LibrarySidebarResizer} from './LibrarySidebarResizer';
+import {LibraryNavigation} from './LibraryNavigation';
+import {librarySidebarLayout} from './librarySidebarModel';
 import {libraryEmptyState,paperMatchesLibrary} from './libraryEmptyState';
 import {ReadingStatusMenu} from './ReadingStatusMenu.jsx';
 import {LibraryActions} from './LibraryActions';
@@ -20,6 +22,7 @@ import { Library, Search, Plus, Upload, Folder, Star, Clock3, NotebookPen, Compa
 import 'katex/dist/katex.min.css';
 import './style.css';
 import './reader.css';
+import './library-sidebar.css';
 import { PdfDocument } from './PdfDocument';
 import {createReadingProgressSession} from './readingProgressSession';
 import { FigureViewer } from './FigureViewer';
@@ -70,6 +73,10 @@ function App() {
   const [folderParent, setFolderParent] = useState('');
   const [busy, setBusy] = useState('');
   const [mobileNav, setMobileNav] = useState(false);
+  const [libraryDrawer,setLibraryDrawer]=useState(()=>librarySidebarLayout(window.innerWidth).drawer);
+  const folderPane=useRef(null),folderDrawerTrigger=useRef(null);
+  const changeDrawerMode=useCallback(value=>{setLibraryDrawer(value);if(!value)setMobileNav(false);},[]);
+  const closeFolderDrawer=useCallback((restore=false)=>{setMobileNav(false);if(restore)requestAnimationFrame(()=>folderDrawerTrigger.current?.focus({preventScroll:true}));},[]);
   const [pendingDelete, setPendingDelete] = useState(null);
   const [attach, setAttach] = useState('');
   const [loaded, setLoaded] = useState(false);
@@ -78,6 +85,14 @@ function App() {
   const input = useRef();
   const notify = useCallback(message => setToast(message), []);
   const reload = useCallback(async () => { const data = await api('/library'); setLib(data); setLoaded(true); return data; }, []);
+  useEffect(()=>{
+    if(!libraryDrawer||!mobileNav||route.kind!=='library')return;
+    const outside=e=>{if(folderPane.current?.contains(e.target)||folderDrawerTrigger.current?.contains(e.target)||e.target.closest('.library-navigation,.library-aux-menu'))return;closeFolderDrawer(true);};
+    const escape=e=>{if(e.key!=='Escape'||e.isComposing||e.defaultPrevented||document.querySelector('[data-library-aux-menu-open="true"],[data-action-hint-open="true"]'))return;e.preventDefault();e.stopImmediatePropagation();closeFolderDrawer(true);};
+    document.addEventListener('pointerdown',outside,true);window.addEventListener('keydown',escape,true);
+    const frame=requestAnimationFrame(()=>{const target=folderPane.current?.querySelector('.folder-tree-row.active .folder-link')||folderPane.current?.querySelector('button,a');target?.focus({preventScroll:true});});
+    return()=>{cancelAnimationFrame(frame);document.removeEventListener('pointerdown',outside,true);window.removeEventListener('keydown',escape,true);};
+  },[libraryDrawer,mobileNav,route.kind,closeFolderDrawer]);
   useEffect(() => {
     let active = true;
     setReader(null); setRouteError('');
@@ -129,7 +144,7 @@ function App() {
     notify(errors.length ? errors.join('；') : tr`已导入 ${added} 篇文献${duplicates ? tr`，跳过 ${duplicates} 个重复文件` : ''}`);
   }
   function navigate(name){const action=()=>navigateWorkspace(name);if(workspaceGuard.current)workspaceGuard.current(action);else action();}
-  function navigateWorkspace(name) { window.history.replaceState(window.history.state,'',name==='settings'?'/?view=settings':'/');setView(name); setSort(name==='recent'?'last_read':'updated'); setQuery(''); setStatus('all');setTagFilter(''); setMobileNav(false); }
+  function navigateWorkspace(name) { window.history.replaceState(window.history.state,'',name==='settings'?'/?view=settings':'/');setView(name); setSort(name==='recent'?'last_read':'updated'); setQuery(''); setStatus('all');setTagFilter(''); closeFolderDrawer(libraryDrawer&&mobileNav); }
   let rows=lib.papers.filter(p=>paperMatchesLibrary(p,{view}));
   const scopeCount=rows.length;
   rows=rows.filter(p=>paperMatchesLibrary(p,{view,status,tag:tagFilter,query,fullMatches}));
@@ -140,19 +155,19 @@ function App() {
   const title = currentFolder?.name || ({ unfiled: tr('未分类文献'), library: tr("我的文献库"), starred: tr("星标文献"), recent: tr("继续阅读"), notes: tr("全部笔记"), discover: tr("发现文献"), settings: tr("工作台设置") }[view]);
 
 
-  return <div className="app-shell" onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); importFiles(e.dataTransfer.files, ''); } }}>
+  return <div className="app-shell" data-library-drawer={libraryDrawer} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); importFiles(e.dataTransfer.files, ''); } }}>
     <input className="hidden" ref={folderInput} type="file" webkitdirectory="" directory="" multiple onChange={e=>{importFiles(e.target.files,'');e.target.value='';}}/>
     <input ref={input} className="hidden" type="file" accept="application/pdf,.pdf" multiple={!attach} onChange={e => importFiles(e.target.files)} />
-    <aside inert={route.kind!=='library'} aria-hidden={route.kind!=='library'} id="library-folders-sidebar" className={'library-sidebar ' + (mobileNav ? 'mobile-open' : '')}>
-      <LibrarySidebarResizer/>
-      <a className="brand" href="#" onClick={e => { e.preventDefault(); navigate('recent'); }}><span className="brand-mark"><BookOpen size={21} /></span><span>PaperDesk<span className="brand-dot">.</span></span></a>
-      <nav className="library-shortcuts" aria-label={tr('工作空间')}>{[['library', Library, tr("全部文献"), lib.papers.length], ['recent', Clock3, tr("继续阅读")], ['starred', Star, tr("星标文献")], ['notes', NotebookPen, tr("全部笔记"), lib.note_count]].map(([key, C, label, count]) => <button key={key} className={'nav-item ' + (view === key ? 'active' : '')} onClick={() => navigate(key)}><C size={18} /><span>{label}</span>{count !== undefined && <small>{count}</small>}</button>)}</nav>
-      <div className="nav-caption folder-caption">{tr("文献文件夹")}<button className="icon-btn" title={tr("新建文件夹")} onClick={() => { setFolderName(''); setFolderParent(currentFolder?.id || ''); setFolderModal(true); }}><Plus size={15} /></button></div>
-      <FolderTree folders={lib.folders} papers={lib.papers} view={view} selected={selected} onNavigate={navigate} onEdit={setFolderEdit} reload={reload} notify={notify}/>
-      {!lib.folders.length && <button className="folder-empty" onClick={() => setFolderModal(true)}>{tr("＋ 创建第一个文件夹")}</button>}
-      <div className="library-footer-nav"><button className={'nav-item ' + (view === 'discover' ? 'active' : '')} onClick={() => navigate('discover')}><Compass size={16} /><span>{tr("发现文献")}</span></button><button className={'nav-item ' + (view === 'settings' ? 'active' : '')} onClick={() => navigate('settings')}><Settings size={16} /><span>{tr("设置")}</span></button></div>
+    {libraryDrawer&&mobileNav&&route.kind==='library'&&<button type="button" className="library-folder-backdrop" aria-label={tr('关闭文件夹目录')} onClick={()=>closeFolderDrawer(true)}/>}
+    <aside inert={route.kind!=='library'} aria-hidden={route.kind!=='library'} id="library-left-sidebar" className={'library-sidebar'+(mobileNav?' drawer-open':'')}>
+      <LibrarySidebarResizer onDrawerMode={changeDrawerMode}/>
+      <LibraryNavigation view={view} onNavigate={navigate} active={route.kind==='library'}/>
+      <section ref={folderPane} id="library-folders-sidebar" className="library-folder-panel" inert={libraryDrawer&&!mobileNav} aria-hidden={libraryDrawer&&!mobileNav}>
+        <div className="library-folder-header"><h2>{tr("文献文件夹")}</h2><button className="icon-btn" aria-label={tr("新建文件夹")} title={tr("新建文件夹")} onClick={()=>{setFolderName('');setFolderParent(currentFolder?.id||'');setFolderModal(true);}}><Plus size={15}/></button></div>
+        <FolderTree folders={lib.folders} papers={lib.papers} view={view} selected={selected} onNavigate={navigate} onPaperOpen={()=>closeFolderDrawer(libraryDrawer&&mobileNav)} onEdit={setFolderEdit} reload={reload} notify={notify} emptyAction={!lib.folders.length?<button type="button" className="library-folder-empty" onClick={()=>{setFolderName('');setFolderParent('');setFolderModal(true);}}>{tr("＋ 创建第一个文件夹")}</button>:null}/>
+      </section>
     </aside>
-    <main inert={route.kind!=='library'} aria-hidden={route.kind!=='library'} className="main-workspace"><div className="topbar"><button className="icon-btn mobile-menu" aria-label={tr("展开导航")} onClick={() => setMobileNav(!mobileNav)}><Menu size={20} /></button>{currentFolder ? <FolderBreadcrumb folders={lib.folders} current={currentFolder} onNavigate={navigate}/> : <h1 className="workspace-title">{title}</h1>}<div className="topbar-right"><select className="language-picker" aria-label="Interface language" value={language} onChange={e=>setLanguage(e.target.value)}><option value="en">English</option><option value="zh">简体中文</option></select><span className="local-badge"><span className="status-dot" />{tr(" 本地运行")}</span></div></div>
+    <main inert={route.kind!=='library'} aria-hidden={route.kind!=='library'} className="main-workspace"><div className="topbar"><button ref={folderDrawerTrigger} type="button" className="icon-btn library-folder-toggle" aria-label={tr(mobileNav?'收起文件夹目录':'展开文件夹目录')} aria-controls="library-folders-sidebar" aria-expanded={libraryDrawer&&mobileNav} onClick={()=>setMobileNav(value=>!value)}><Folder size={20}/></button>{currentFolder ? <FolderBreadcrumb folders={lib.folders} current={currentFolder} onNavigate={navigate}/> : <h1 className="workspace-title">{title}</h1>}<div className="topbar-right"><select className="language-picker" aria-label="Interface language" value={language} onChange={e=>setLanguage(e.target.value)}><option value="en">English</option><option value="zh">简体中文</option></select><span className="local-badge"><span className="status-dot" />{tr(" 本地运行")}</span></div></div>
       <div className="workspace-body">
       {['library', 'starred', 'recent', 'unfiled'].includes(view) || view.startsWith('folder:') ? <>
         <div className="library-bar"><div className="filter-tabs">{[['all', tr("全部")], ['unread', tr("未读")], ['reading', tr("阅读中")], ['done', tr("已读")]].map(([id, text]) => <button key={id} className={status === id ? 'selected' : ''} onClick={() => setStatus(id)}>{text}{id === 'all' && <small>{rows.length}</small>}</button>)}</div><div className="bar-actions"><LibraryActions onImport={()=>{setAttach('');input.current.click();}} onImportFolder={()=>folderInput.current.click()} onRepair={()=>setRepair(true)} exportHref={'/api/export/bibtex?ids='+(rows.map(p=>p.id).join(',')||'none')} exportCount={rows.length} onFolderEdit={currentFolder?()=>setFolderEdit(currentFolder):undefined} folderName={currentFolder?.name||''}/><button className={'icon-btn ' + (layout === 'list' ? 'pressed' : '')} title={tr("列表视图")} onClick={() => setLayout('list')}><List size={17} /></button><button className={'icon-btn ' + (layout === 'grid' ? 'pressed' : '')} title={tr("卡片视图")} onClick={() => setLayout('grid')}><LayoutGrid size={16} /></button></div></div>

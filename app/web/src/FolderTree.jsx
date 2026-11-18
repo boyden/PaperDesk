@@ -5,7 +5,7 @@ import {api,json} from './ui';
 import {paperPath} from './paperRoutes';
 export const folderIds=paper=>paper.folder_ids??(paper.folder_id?[paper.folder_id]:[]);
 
-export function FolderTree({folders,papers,view,selected,onNavigate,onEdit,reload,notify}){
+export function FolderTree({folders,papers,view,selected,onNavigate,onPaperOpen,onEdit,reload,notify,emptyAction}){
   const [expanded,setExpanded]=useState(new Set());
   const byFolder=new Map(),unfiled=[];
   for(const paper of papers){
@@ -14,7 +14,7 @@ export function FolderTree({folders,papers,view,selected,onNavigate,onEdit,reloa
     for(const id of ids){if(!byFolder.has(id))byFolder.set(id,[]);byFolder.get(id).push(paper);}
   }
   function paperRows(items,depth){
-    return items.map(paper=><a key={paper.id} className="folder-paper-link" style={{paddingLeft:25+depth*12}} href={paperPath(paper)} target="_blank" rel="noopener noreferrer" title={paper.title} draggable onDragStart={e=>e.dataTransfer.setData('application/paperdesk-paper',paper.id)}><FileText size={15}/><span>{paper.title}</span></a>);
+    return items.map(paper=><a key={paper.id} className="folder-paper-link" style={{paddingLeft:25+depth*12}} href={paperPath(paper)} target="_blank" rel="noopener noreferrer" title={paper.title} draggable onDragStart={e=>e.dataTransfer.setData('application/paperdesk-paper',paper.id)} onClick={e=>{if(!e.defaultPrevented)onPaperOpen?.(paper);}} onAuxClick={e=>{if(e.button===1&&!e.defaultPrevented)onPaperOpen?.(paper);}}><FileText size={15}/><span>{paper.title}</span></a>);
   }
   async function drop(event,target){
     const fid=event.dataTransfer.getData('application/paperdesk-folder'),pid=event.dataTransfer.getData('application/paperdesk-paper');
@@ -32,7 +32,7 @@ export function FolderTree({folders,papers,view,selected,onNavigate,onEdit,reloa
       </div>{open&&<>{children(folder.id,[...ancestors,folder.id])}{paperRows(members,ancestors.length+1)}</>}</React.Fragment>;
     });
   }
-  return <nav className="folder-tree" aria-label={tr('文献文件夹')}>{children()}{unfiled.length>0&&<><div className="unfiled-caption">{tr('未分类文献')}<small>{unfiled.length}</small></div>{paperRows(unfiled,0)}</>}</nav>;
+  return <nav className="folder-tree" aria-label={tr('文献文件夹')}>{children()}{emptyAction}{unfiled.length>0&&<><div className="unfiled-caption">{tr('未分类文献')}<small>{unfiled.length}</small></div>{paperRows(unfiled,0)}</>}</nav>;
 }
 export function FolderMemberships({folders,value,onChange}){
   const ids=folderIds(value);
