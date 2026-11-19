@@ -40,7 +40,16 @@
 
 ## 数据、备份与恢复
 
-不涉及正式数据。新增的后端校验只对之后提交的字段生效，不改已有记录。**未更新本机 8421**（未构建到 `app/dist`，后端未重启）。恢复：回退本批提交。
+新增的后端校验只对之后提交的字段生效，不改已有记录。
+
+### 2026-11-18 部署到本机 8421（用户回复“部署到 8421”）
+
+- 候选：`5b4f569`（`app/` 代码与 HEAD 一致；工作区仅 QA 用例文档未提交，不进构建）。同时生效的还有此前提交的 `9fb6771`（MCP 第二批）与 `64f5883`（PDF 打开 P1）。
+- 前置检查：无运行中或排队的翻译任务；`mcp-connections.json` 不存在，MCP 仍为关闭。
+- 备份：`archive/engineering/ENG-20261118-005/deploy-20261118-191313/` 下的 `library.sqlite3`（SQLite 在线备份，integrity_check ok）与 `settings.json`；`fingerprint.py` 记录每表行数与全行 SHA-256、索引、PDF 清单、设置哈希，结果在 `before.json`／`after.json`。
+- 操作：`npm run build` 输出到 `app/dist`（`index-seuJKf-O.js`／`index-CQ4VJztR.css`，旧哈希资源保留）；`run.py stop` 后 `run.py start --no-browser`，新 PID 45602。
+- 核对：首页引用资源与磁盘逐一哈希一致；所有表行数与内容哈希、PDF 清单、设置前后相同，唯一变化是启动迁移新增的 `notes_paper` 索引（1,184 篇／4,026 条笔记／47 个文件夹不变）；抽 20 篇（含笔记最多的 5 篇）单篇笔记数与文件夹归属和全库列表一致，单篇读取最长 0.023 s；文献库列表页实际加载新包，50 行均有标题铅笔与标签“＋”，有显示列菜单。只打开了列表页，未打开论文、未做任何编辑。
+- 恢复：代码回退到目标提交后重新构建并 `run.py stop/start`；数据可用上述备份替换 `data/library.sqlite3`（先停服务），或仅执行 `DROP INDEX notes_paper`。
 
 ## 限制与下一步
 
