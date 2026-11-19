@@ -1,0 +1,322 @@
+"""Paired browser-extension PDF import (PD-EXT-001 to 003).
+
+Pairing: the settings page (admin session, `settings_admin`) asks for a one-time pairing code; the user types it
+into the extension, which redeems it from its own `chrome-extension://<id>` origin. The server then binds that
+origin to a new connection and returns a per-connection secret exactly once; only its SHA-256 is stored, in
+`extension-connections.json` inside the data directory (never in library backups). Every later extension call
+must come from the bound origin and carry the secret as a bearer token; revoking a connection blocks all further
+calls without touching imported papers.
+
+Import: the extension uploads PDF bytes it fetched with the browser's own access. The upload goes through the
+same `paper_import.ingest` as the web import (validation, 80 MB / 1500 pages, SHA-256 de-duplication, no
+folder). Each upload carries a client `request_id`; its outcome is recorded in `extension_imports` in the same
+transaction, so a retry after a lost response returns the recorded result instead of importing again.
+"""
+import hashlib
+import json
+import os
+import re
+import secrets
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from fastapi import HTTPException
+
+from backend import library_folders
+from backend import paper_import
+from backend.settings_admin import BrowserAdmin
+
+STATE_FILE = 'extension-connections.json'
+EXTENSION_ORIGIN = re.compile(r'chrome-extension://[a-p]{32}')
+EXTENSION_API = '/api/extension/v1/'
+CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+CODE_LENGTH = 8
+CODE_SECONDS = 600
+CODE_ATTEMPTS = 5
+REQUEST_ID = re.compile(r'[A-Za-z0-9._:-]{8,128}')
+LEDGER_SECONDS = 180 * 86400
+
+DENIED = '请在PaperDesk设置中管理浏览器扩展'
+EXPIRED = '浏览器扩展管理会话已失效，请重新打开设置'
+CORRUPT = '浏览器扩展连接配置损坏，请保留文件并检查'
+UNPAIRED = '扩展尚未连接PaperDesk，请在设置中生成配对码后重新连接'
+REVOKED = '此扩展连接已在PaperDesk设置中撤销，请重新配对'
+WRONG_ORIGIN = '只有已配对的浏览器扩展可以提交'
+BAD_CODE = '配对码无效或已过期，请在PaperDesk设置中重新生成'
+NOT_PDF = '文件不是PDF（可能是登录页或错误页面）'
+
+
+def migrate(c):
+    c.execute('''CREATE TABLE IF NOT EXISTS extension_imports(
+        connection_id TEXT NOT NULL, request_id TEXT NOT NULL,
+        paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+        status TEXT NOT NULL CHECK(status IN ('imported','existing')), created REAL NOT NULL,
+        PRIMARY KEY(connection_id, request_id))''')
+
+
+def is_extension_request(request):
+    """Middleware exemption: extension API paths called from an extension origin. Authorization is checked later."""
+    return request.url.path.startswith(EXTENSION_API) and bool(EXTENSION_ORIGIN.fullmatch(request.headers.get('origin', '')))
+
+
+def _digest(secret):
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+def normalize_code(value):
+    return re.sub(r'[^A-Z0-9]', '', value.upper()) if isinstance(value, str) else ''
+
+
+class ExtensionAccess:
+    def __init__(self, ctx):
+        self.ctx = ctx
+        self.path = Path(ctx.data) / STATE_FILE
+        self.manifest_path = Path(ctx.root) / 'extension' / 'manifest.json'
+        self.lock = threading.RLock()
+        self.admin = BrowserAdmin('paperdesk_extension_admin', '/api/extension', DENIED, EXPIRED)
+        self.pairing = None  # {'digest', 'expires', 'attempts'}; only in memory, never persisted
+
+    # Connection store ------------------------------------------------------------------------------------------
+
+    def _load(self):
+        if not self.path.exists():
+            return {'connections': []}
+        try:
+            state = json.loads(self.path.read_text())
+        except (ValueError, OSError):
+            raise HTTPException(503, CORRUPT)
+        keys = {'id', 'name', 'origin', 'secret_hash', 'revoked', 'revision', 'created', 'last_import', 'imported', 'last_error'}
+        valid = isinstance(state, dict) and isinstance(state.get('connections'), list) and all(
+            isinstance(c, dict) and set(c) == keys and all(isinstance(c[k], str) for k in ('id', 'name', 'origin', 'secret_hash', 'revision', 'last_error'))
+            and type(c['revoked']) is bool and isinstance(c['created'], (int, float)) and type(c['imported']) is int
+            and (c['last_import'] is None or isinstance(c['last_import'], (int, float)))
+            for c in state['connections'])
+        if not valid:
+            raise HTTPException(503, CORRUPT)
+        return state
+
+    def _save(self, state):
+        temporary = self.path.with_suffix('.tmp')
+        fd = os.open(temporary, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
+        try:
+            with os.fdopen(fd, 'w') as output:
+                json.dump(state, output, ensure_ascii=False)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, self.path)
+            os.chmod(self.path, 0o600)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    @staticmethod
+    def _public(c):
+        return {key: c[key] for key in ('id', 'name', 'origin', 'revoked', 'revision', 'created', 'last_import', 'imported', 'last_error')}
+
+    @staticmethod
+    def _strict(body, keys, required=()):
+        if not isinstance(body, dict) or set(body) - set(keys) or set(required) - set(body):
+            raise HTTPException(400, '扩展参数不正确')
+
+    def _manifest(self):
+        try:
+            manifest = json.loads(self.manifest_path.read_text())
+        except (OSError, ValueError):
+            return None
+        return {key: manifest.get(key) for key in ('name', 'version', 'minimum_chrome_version', 'permissions', 'host_permissions', 'optional_host_permissions')}
+
+    # Settings (admin session) ----------------------------------------------------------------------------------
+
+    def admin_state(self, request):
+        self.admin.check(request)
+        with self.lock:
+            state = self._load()
+            pending = self.pairing if self.pairing and self.pairing['expires'] > time.time() else None
+            return {'connections': [self._public(c) for c in state['connections']],
+                    'pairing': {'expires_at': pending['expires']} if pending else None,
+                    'extension': {'path': str(self.manifest_path.parent), 'manifest': self._manifest()}}
+
+    def create_code(self, request, body):
+        self.admin.check(request)
+        self._strict(body, [])
+        code = ''.join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
+        with self.lock:
+            self.pairing = {'digest': _digest(code), 'expires': time.time() + CODE_SECONDS, 'attempts': 0}
+            return {'code': code[:4] + '-' + code[4:], 'expires_at': self.pairing['expires']}
+
+    def cancel_code(self, request, body):
+        self.admin.check(request)
+        self._strict(body, [])
+        with self.lock:
+            self.pairing = None
+        return {'pairing': None}
+
+    def revoke(self, request, identifier, body):
+        self.admin.check(request)
+        self._strict(body, ['expected_revision'], ['expected_revision'])
+        with self.lock:
+            state = self._load()
+            c = next((c for c in state['connections'] if c['id'] == identifier), None)
+            if not c:
+                raise HTTPException(404, '扩展连接不存在')
+            if c['revision'] != body['expected_revision']:
+                raise HTTPException(409, '扩展连接已在其他入口修改，请重新载入')
+            if c['revoked']:
+                raise HTTPException(409, '此扩展连接已撤销')
+            c.update(revoked=True, revision=uuid.uuid4().hex)
+            self._save(state)
+            return self._public(c)
+
+    # Extension side ----------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _origin(request):
+        origin = request.headers.get('origin', '')
+        if not EXTENSION_ORIGIN.fullmatch(origin):
+            raise HTTPException(403, WRONG_ORIGIN)
+        return origin
+
+    def pair(self, request, body):
+        origin = self._origin(request)
+        self._strict(body, ['code', 'name'], ['code'])
+        name = body.get('name', 'Chrome')
+        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80 or any(ord(ch) < 32 for ch in name):
+            raise HTTPException(400, '扩展名称需为1至80个可读字符')
+        code = normalize_code(body['code'])
+        with self.lock:
+            pending = self.pairing
+            if not pending or pending['expires'] < time.time():
+                self.pairing = None
+                raise HTTPException(403, BAD_CODE)
+            if len(code) != CODE_LENGTH or not secrets.compare_digest(_digest(code), pending['digest']):
+                pending['attempts'] += 1
+                if pending['attempts'] >= CODE_ATTEMPTS:
+                    self.pairing = None  # Too many wrong guesses: the user must generate a new code.
+                raise HTTPException(403, BAD_CODE)
+            self.pairing = None
+            state = self._load()
+            # One extension install holds one secret: re-pairing the same origin retires its older connection.
+            for c in state['connections']:
+                if c['origin'] == origin and not c['revoked']:
+                    c.update(revoked=True, revision=uuid.uuid4().hex)
+            secret = secrets.token_urlsafe(32)
+            connection = {'id': uuid.uuid4().hex, 'name': name.strip(), 'origin': origin, 'secret_hash': _digest(secret),
+                          'revoked': False, 'revision': uuid.uuid4().hex, 'created': time.time(), 'last_import': None,
+                          'imported': 0, 'last_error': ''}
+            state['connections'].append(connection)
+            self._save(state)
+        return {'connection_id': connection['id'], 'name': connection['name'], 'secret': secret}
+
+    def authenticate(self, request):
+        origin = self._origin(request)
+        token = request.headers.get('authorization', '')
+        if not token.startswith('Bearer ') or not 20 <= len(token[7:]) <= 200:
+            raise HTTPException(401, UNPAIRED)
+        digest = _digest(token[7:])
+        state = self._load()
+        c = next((c for c in state['connections'] if secrets.compare_digest(c['secret_hash'], digest)), None)
+        if not c:
+            raise HTTPException(401, UNPAIRED)
+        if c['revoked']:
+            raise HTTPException(403, REVOKED)
+        if c['origin'] != origin:
+            raise HTTPException(403, WRONG_ORIGIN)
+        return c
+
+    def connection(self, request, body):
+        self._strict(body, [])
+        c = self.authenticate(request)
+        return {'connection_id': c['id'], 'name': c['name']}
+
+    @staticmethod
+    def _request_id(value):
+        if not isinstance(value, str) or not REQUEST_ID.fullmatch(value):
+            raise HTTPException(400, 'request_id 需为8至128个字母、数字或 ._:- 字符')
+        return value
+
+    @staticmethod
+    def _outcome(c, connection_id, request_id):
+        row = c.execute('''SELECT e.status, p.id, p.short_id, p.title, p.pages FROM extension_imports e JOIN papers p ON p.id=e.paper_id
+                           WHERE e.connection_id=? AND e.request_id=?''', (connection_id, request_id)).fetchone()
+        if row is None:
+            return None
+        return {'request_id': request_id, 'status': row['status'],
+                'paper': {'id': row['id'], 'short_id': row['short_id'], 'title': row['title'], 'pages': row['pages']}}
+
+    def lookup(self, request, body):
+        self._strict(body, ['request_id'], ['request_id'])
+        c = self.authenticate(request)
+        request_id = self._request_id(body['request_id'])
+        with self.ctx.connect() as db:
+            found = self._outcome(db, c['id'], request_id)
+        return dict(found, replayed=True) if found else {'request_id': request_id, 'status': 'unknown'}
+
+    def _note(self, connection_id, status='', error=''):
+        """Connection summary for settings: last accepted submission, count of new papers, last failure."""
+        with self.lock:
+            state = self._load()
+            c = next((c for c in state['connections'] if c['id'] == connection_id), None)
+            if c is None:
+                return
+            if status:
+                c.update(last_import=time.time(), imported=c['imported'] + (status == 'imported'), last_error='')
+            else:
+                c['last_error'] = error[:200]
+            self._save(state)
+
+    def submit(self, request, request_id, upload):
+        c = self.authenticate(request)
+        request_id = self._request_id(request_id)
+        with self.ctx.connect() as db:
+            found = self._outcome(db, c['id'], request_id)
+        if found:
+            return dict(found, replayed=True)  # The earlier attempt was committed; its response was lost.
+        raw = upload.file.read(paper_import.MAX_BYTES + 1)
+        name = Path(upload.filename or '').name[:200] or 'document.pdf'
+        try:
+            if len(raw) > paper_import.MAX_BYTES:
+                raise HTTPException(413, '单个 PDF 最大 80 MB')
+            if b'%PDF-' not in raw[:1024]:
+                raise HTTPException(400, NOT_PDF)
+            outcome = {}
+
+            def record(db, result):
+                db.execute('DELETE FROM extension_imports WHERE created<?', (time.time() - LEDGER_SECONDS,))
+                db.execute('INSERT OR IGNORE INTO extension_imports VALUES(?,?,?,?,?)',
+                           (c['id'], request_id, result['paper']['id'], 'existing' if result['duplicate'] else 'imported', time.time()))
+                stored = self._outcome(db, c['id'], request_id)
+                if stored['paper']['id'] != result['paper']['id']:
+                    raise HTTPException(409, '此 request_id 已用于另一份 PDF')
+                outcome.update(stored)
+
+            paper_import.ingest(self.ctx, raw, name, record=record)
+        except HTTPException as error:
+            self._note(c['id'], error=str(error.detail))
+            raise
+        self._note(c['id'], status=outcome['status'])
+        return dict(outcome, replayed=False)
+
+    def folders(self, request, body):
+        self._strict(body, [])
+        self.authenticate(request)
+        with self.ctx.connect() as db:
+            rows = db.execute('SELECT f.id,f.name,f.parent_id FROM folders f LEFT JOIN folder_order o ON o.folder_id=f.id '
+                              'ORDER BY COALESCE(o.sort_order,2147483647),f.name').fetchall()
+        return {'folders': [dict(r) for r in rows]}
+
+    def add_to_folder(self, request, body):
+        """Explicit user action in the extension: add (never replace) one folder for a paper this connection imported."""
+        self._strict(body, ['request_id', 'folder_id'], ['request_id', 'folder_id'])
+        c = self.authenticate(request)
+        request_id = self._request_id(body['request_id'])
+        with self.ctx.lock, self.ctx.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            found = self._outcome(db, c['id'], request_id)
+            if not found:
+                raise HTTPException(404, '找不到这次导入的文献')
+            folders = library_folders.validate(db, [body['folder_id']])
+            db.execute('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', (found['paper']['id'], folders[0]))
+            db.execute('UPDATE papers SET updated=? WHERE id=?', (time.time(), found['paper']['id']))
+            ids = [r[0] for r in db.execute('SELECT folder_id FROM paper_folders WHERE paper_id=? ORDER BY rowid', (found['paper']['id'],))]
+        return dict(found, folder_ids=ids)

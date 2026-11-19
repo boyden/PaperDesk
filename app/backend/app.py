@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from backend import extension_access
 from backend import figure_catalog
 from backend import library_folders
 from backend import mcp_access
@@ -26,7 +27,7 @@ from backend import reading_exports
 from backend import readpaper_report
 from backend import reference_catalog
 from backend import translation_jobs
-from backend.api import library, reading, settings, translation
+from backend.api import extension, library, reading, settings, translation
 from backend.context import AppContext
 from backend.paper_records import library_rows, unpack, update_paper_transaction
 from backend.translations import model_translation_target
@@ -39,13 +40,17 @@ async def local_only(request: Request, call_next):
     if host not in {'127.0.0.1', 'localhost', 'testserver'}:
         return JSONResponse({'detail': '仅允许本机访问'}, status_code=403)
     origin = request.headers.get('origin')
-    if origin and origin != str(request.base_url).rstrip('/'):
+    # A browser extension's own origin may reach only the extension API, which then checks the paired origin and secret.
+    extension = extension_access.is_extension_request(request)
+    if origin and origin != str(request.base_url).rstrip('/') and not extension:
         # Vite forwards localhost requests to the same local backend during development.
         if origin not in {'http://127.0.0.1:5173', 'http://localhost:5173'}:
             return JSONResponse({'detail': '不允许跨站请求'}, status_code=403)
-    if request.headers.get('sec-fetch-site') == 'cross-site':
+    if request.headers.get('sec-fetch-site') == 'cross-site' and not extension:
         return JSONResponse({'detail': '不允许跨站请求'}, status_code=403)
     response = await call_next(request)
+    if request.url.path.startswith('/api/extension/'):
+        response.headers['Cache-Control'] = 'no-store'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['Referrer-Policy'] = 'no-referrer'
@@ -67,7 +72,7 @@ def create_app(ctx):
     app = FastAPI(title='PaperDesk Local', docs_url=None, redoc_url=None, lifespan=lifespan)
     app.middleware('http')(local_only)
 
-    for domain in (settings, library, reading, translation):
+    for domain in (settings, library, reading, translation, extension):
         app.include_router(domain.router(ctx))
     # Domain modules receive only the dependencies they use.
     features.install(app, {'connect': ctx.connect, 'LOCK': ctx.lock, 'paper': ctx.paper, 'unpack': unpack})

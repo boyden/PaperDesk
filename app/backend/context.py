@@ -14,6 +14,7 @@ import pymupdf as fitz
 from fastapi import HTTPException
 
 from backend import analysis_jobs
+from backend import extension_access
 from backend import figure_catalog
 from backend import library_folders
 from backend import mcp_writes
@@ -78,6 +79,7 @@ class AppContext:
             paper_ids.migrate(c)
             library_folders.migrate(c)
             mcp_writes.migrate(c)
+            extension_access.migrate(c)
             # Single-paper opening counts only that paper's notes (architecture 06, D2).
             c.execute('CREATE INDEX IF NOT EXISTS notes_paper ON notes(paper_id)')
         # One-time upgrades run after the schema exists, outside any open transaction.

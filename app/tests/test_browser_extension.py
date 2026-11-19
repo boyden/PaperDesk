@@ -1,0 +1,304 @@
+"""Browser-extension pairing and import (PD-EXT-001 to 003) on an isolated data directory.
+
+Covers: settings-only pairing with a one-time code, origin binding, bearer authentication, ordinary web pages and
+other extensions rejected, revocation, idempotent request_id (lost response reconciled), byte-hash de-duplication
+across URLs, PD-LIB-001 limits, HTML pretending to be a PDF, no folder by default and explicit folder add.
+"""
+import json
+import stat
+from pathlib import Path
+
+import pymupdf
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend import extension_access, paper_import
+from backend.api import extension, library, settings
+from backend.app import local_only
+from backend.context import AppContext
+
+APP = Path(__file__).resolve().parents[1]
+EXT = 'chrome-extension://' + 'a' * 32
+OTHER_EXT = 'chrome-extension://' + 'b' * 32
+
+
+def pdf(text='Extension paper', pages=1, encrypt=False):
+    doc = pymupdf.open()
+    for n in range(pages):
+        doc.new_page().insert_text((72, 72), f'{text} page {n + 1}')
+    options = {'encryption': pymupdf.PDF_ENCRYPT_AES_256, 'owner_pw': 'o', 'user_pw': 'u'} if encrypt else {}
+    data = doc.tobytes(**options)
+    doc.close()
+    return data
+
+
+@pytest.fixture
+def server(tmp_path):
+    # Routers and the real local-only middleware on a private data directory. `create_app` is not used here:
+    # domain installs keep one process-wide dependency map, which other test modules share (see test_app_assembly).
+    ctx = AppContext(APP, tmp_path / 'data')
+    ctx.initialize()
+    app = FastAPI()
+    app.middleware('http')(local_only)
+    for domain in (settings, library, extension):
+        app.include_router(domain.router(ctx))
+    with TestClient(app) as client:
+        client.ctx = ctx
+        yield client
+
+
+def admin_headers(client, csrf=None):
+    headers = {'Origin': str(client.base_url).rstrip('/'), 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors'}
+    return headers | ({'X-PaperDesk-CSRF': csrf} if csrf else {})
+
+
+def admin(client):
+    response = client.post('/api/extension/browser-session', headers=admin_headers(client))
+    assert response.status_code == 200 and response.headers['cache-control'] == 'no-store'
+    return response.json()['csrf']
+
+
+def new_code(client):
+    csrf = admin(client)
+    response = client.post('/api/extension/pairing-code', json={}, headers=admin_headers(client, csrf))
+    assert response.status_code == 200
+    return response.json()['code'], csrf
+
+
+def pair(client, origin=EXT):
+    code, _ = new_code(client)
+    response = client.post('/api/extension/v1/pair', json={'code': code.lower(), 'name': 'Chrome test'}, headers={'Origin': origin})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def ext(secret, origin=EXT):
+    return {'Origin': origin, 'Authorization': 'Bearer ' + secret}
+
+
+def submit(client, secret, raw, request_id='req-00000001', name='paper.pdf', origin=EXT):
+    return client.post('/api/extension/v1/imports', data={'request_id': request_id},
+                       files={'file': (name, raw, 'application/pdf')}, headers=ext(secret, origin))
+
+
+def count(client, table='papers'):
+    with client.ctx.connect() as c:
+        return c.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0]
+
+
+def test_pairing_code_is_one_time_bound_to_origin_and_secret_is_only_stored_hashed(server):
+    code, csrf = new_code(server)
+    assert len(code) == 9 and code[4] == '-'
+    state = server.get('/api/extension/admin', headers=admin_headers(server, csrf)).json()
+    assert state['pairing']['expires_at'] > 0 and code not in json.dumps(state)
+    # Ordinary web pages and same-origin pages without an extension origin cannot redeem a code.
+    assert server.post('/api/extension/v1/pair', json={'code': code}, headers={'Origin': 'https://evil.example'}).status_code == 403
+    assert server.post('/api/extension/v1/pair', json={'code': code}).status_code == 403
+    paired = server.post('/api/extension/v1/pair', json={'code': code, 'name': 'Chrome A'}, headers={'Origin': EXT})
+    assert paired.status_code == 200
+    secret = paired.json()['secret']
+    again = server.post('/api/extension/v1/pair', json={'code': code}, headers={'Origin': OTHER_EXT})
+    assert again.status_code == 403  # single use
+    stored = (server.ctx.data / extension_access.STATE_FILE)
+    assert secret not in stored.read_text() and stat.S_IMODE(stored.stat().st_mode) == 0o600
+    listed = server.get('/api/extension/admin', headers=admin_headers(server, csrf)).json()
+    assert secret not in json.dumps(listed) and listed['pairing'] is None
+    [connection] = listed['connections']
+    assert connection['origin'] == EXT and connection['name'] == 'Chrome A' and 'secret_hash' not in connection
+    assert server.post('/api/extension/v1/connection', json={}, headers=ext(secret)).json()['connection_id'] == connection['id']
+
+
+def test_wrong_codes_are_limited_and_expired_codes_fail(server, monkeypatch):
+    code, _ = new_code(server)
+    for _ in range(extension_access.CODE_ATTEMPTS):
+        assert server.post('/api/extension/v1/pair', json={'code': 'AAAA-AAAA'}, headers={'Origin': EXT}).status_code == 403
+    assert server.post('/api/extension/v1/pair', json={'code': code}, headers={'Origin': EXT}).status_code == 403
+    code, _ = new_code(server)
+    monkeypatch.setattr(extension_access.time, 'time', lambda: 10 ** 11)
+    assert server.post('/api/extension/v1/pair', json={'code': code}, headers={'Origin': EXT}).status_code == 403
+
+
+def test_admin_endpoints_require_same_origin_session_and_csrf(server):
+    assert server.post('/api/extension/browser-session', headers={'Origin': 'https://evil.example', 'Sec-Fetch-Site': 'cross-site'}).status_code == 403
+    assert server.post('/api/extension/browser-session').status_code == 403
+    csrf = admin(server)
+    assert server.post('/api/extension/pairing-code', json={}, headers=admin_headers(server)).status_code == 403
+    assert server.post('/api/extension/pairing-code', json={}, headers=admin_headers(server, 'wrong')).status_code == 403
+    # A paired extension's bearer can never act as the settings admin.
+    secret = pair(server)['secret']
+    bearer = admin_headers(server, csrf) | {'Authorization': 'Bearer ' + secret}
+    assert server.post('/api/extension/pairing-code', json={}, headers=bearer).status_code == 403
+    assert server.post('/api/extension/pairing-code', json={}, headers={'Origin': EXT, 'X-PaperDesk-CSRF': csrf}).status_code == 403
+
+
+def test_import_requires_paired_origin_and_secret(server):
+    secret = pair(server)['secret']
+    raw = pdf()
+    assert server.post('/api/extension/v1/imports', data={'request_id': 'req-00000001'}, files={'file': ('a.pdf', raw)},
+                       headers={'Origin': EXT}).status_code == 401
+    assert submit(server, 'x' * 43, raw).status_code == 401
+    assert submit(server, secret, raw, origin=OTHER_EXT).status_code == 403  # another extension holding the secret
+    # A normal web page is stopped by the local-only middleware before any parsing.
+    page = server.post('/api/extension/v1/imports', data={'request_id': 'req-00000001'}, files={'file': ('a.pdf', raw)},
+                       headers={'Origin': 'https://evil.example', 'Authorization': 'Bearer ' + secret, 'Sec-Fetch-Site': 'cross-site'})
+    assert page.status_code == 403 and page.json()['detail'] == '不允许跨站请求'
+    assert 'access-control-allow-origin' not in page.headers
+    assert count(server) == 0
+    ok = submit(server, secret, raw)
+    assert ok.status_code == 200 and ok.json()['status'] == 'imported' and 'access-control-allow-origin' not in ok.headers
+
+
+def test_import_is_idempotent_by_request_id_and_deduplicates_bytes(server):
+    secret = pair(server)['secret']
+    raw = pdf('Same bytes')
+    first = submit(server, secret, raw, 'req-first-0001', 'from-url-a.pdf').json()
+    assert first['status'] == 'imported' and first['replayed'] is False
+    assert len(first['paper']['short_id']) == 6 and first['paper']['pages'] == 1 and 'fulltext' not in first['paper']
+    # Lost response: the extension asks first, then may resend the same request_id; neither imports again.
+    looked = server.post('/api/extension/v1/imports/lookup', json={'request_id': 'req-first-0001'}, headers=ext(secret)).json()
+    assert looked['status'] == 'imported' and looked['paper']['id'] == first['paper']['id'] and looked['replayed']
+    replay = submit(server, secret, raw, 'req-first-0001').json()
+    assert replay['status'] == 'imported' and replay['replayed'] and replay['paper']['id'] == first['paper']['id']
+    # The same bytes found under another URL become a new request: reported as existing, never a second paper.
+    other = submit(server, secret, raw, 'req-second-002', 'from-url-b.pdf').json()
+    assert other['status'] == 'existing' and other['paper']['id'] == first['paper']['id']
+    assert count(server) == 1
+    csrf = admin(server)
+    [summary] = server.get('/api/extension/admin', headers=admin_headers(server, csrf)).json()['connections']
+    assert summary['imported'] == 1 and summary['last_import'] and summary['last_error'] == ''
+    unknown = server.post('/api/extension/v1/imports/lookup', json={'request_id': 'req-never-sent'}, headers=ext(secret)).json()
+    assert unknown == {'request_id': 'req-never-sent', 'status': 'unknown'}
+    assert submit(server, secret, raw, 'bad id!').status_code == 400
+
+
+def test_existing_paper_keeps_its_pdf_notes_progress_and_folders(server):
+    raw = pdf('Existing')
+    manual = server.post('/api/import', files={'file': ('manual.pdf', raw, 'application/pdf')}).json()['paper']
+    folder = server.post('/api/folders', json={'name': 'Kept'}).json()
+    with server.ctx.connect() as c:
+        c.execute("UPDATE papers SET page=1, status='reading', title='Edited title' WHERE id=?", (manual['id'],))
+        c.execute('INSERT INTO paper_folders VALUES(?,?)', (manual['id'], folder['id']))
+        c.execute("INSERT INTO notes(id,paper_id,page,content,created,updated) VALUES('n1',?,1,'my note',1,1)", (manual['id'],))
+    with server.ctx.connect() as c:
+        before = dict(c.execute('SELECT * FROM papers WHERE id=?', (manual['id'],)).fetchone())
+    stored = (server.ctx.files / manual['filename']).read_bytes()
+    secret = pair(server)['secret']
+    result = submit(server, secret, raw).json()
+    assert result['status'] == 'existing' and result['paper']['id'] == manual['id']
+    with server.ctx.connect() as c:
+        after = dict(c.execute('SELECT * FROM papers WHERE id=?', (manual['id'],)).fetchone())
+        memberships = [r[0] for r in c.execute('SELECT folder_id FROM paper_folders WHERE paper_id=?', (manual['id'],))]
+    assert after == before and memberships == [folder['id']] and result['paper']['title'] == 'Edited title'
+    with server.ctx.connect() as c:
+        assert c.execute("SELECT content FROM notes WHERE id='n1'").fetchone()[0] == 'my note'
+    assert (server.ctx.files / manual['filename']).read_bytes() == stored
+
+
+def test_new_import_has_no_folder_and_folder_is_added_only_explicitly(server):
+    secret = pair(server)['secret']
+    folder = server.post('/api/folders', json={'name': 'Reading list'}).json()
+    result = submit(server, secret, pdf('No folder')).json()
+    with server.ctx.connect() as c:
+        assert c.execute('SELECT COUNT(*) FROM paper_folders').fetchone()[0] == 0
+    folders = server.post('/api/extension/v1/folders', json={}, headers=ext(secret)).json()['folders']
+    assert [f['id'] for f in folders] == [folder['id']]
+    added = server.post('/api/extension/v1/imports/folder', json={'request_id': 'req-00000001', 'folder_id': folder['id']}, headers=ext(secret))
+    assert added.status_code == 200 and added.json()['folder_ids'] == [folder['id']]
+    assert added.json()['paper']['id'] == result['paper']['id']
+    # Only papers this connection imported; unknown folders are rejected without partial writes.
+    assert server.post('/api/extension/v1/imports/folder', json={'request_id': 'req-unknown-1', 'folder_id': folder['id']}, headers=ext(secret)).status_code == 404
+    assert server.post('/api/extension/v1/imports/folder', json={'request_id': 'req-00000001', 'folder_id': 'missing'}, headers=ext(secret)).status_code == 400
+    other = pair(server, OTHER_EXT)['secret']
+    assert server.post('/api/extension/v1/imports/folder', json={'request_id': 'req-00000001', 'folder_id': folder['id']}, headers=ext(other, OTHER_EXT)).status_code == 404
+
+
+@pytest.mark.parametrize('raw, status, detail', [
+    (b'<!doctype html><html><title>Sign in</title></html>', 400, extension_access.NOT_PDF),
+    (b'%PDF-1.7\n this is not really a pdf', 400, '无法读取 PDF 文件'),
+    (pdf(encrypt=True), 400, '请先解密 PDF；空白文档无法导入'),
+])
+def test_html_corrupt_and_encrypted_files_fail_without_creating_papers(server, raw, status, detail):
+    secret = pair(server)['secret']
+    response = submit(server, secret, raw)
+    assert response.status_code == status and response.json()['detail'] == detail
+    assert count(server) == 0 and count(server, 'extension_imports') == 0
+    assert not list(server.ctx.files.iterdir())
+    lookup = server.post('/api/extension/v1/imports/lookup', json={'request_id': 'req-00000001'}, headers=ext(secret)).json()
+    assert lookup['status'] == 'unknown'
+    csrf = admin(server)
+    assert server.get('/api/extension/admin', headers=admin_headers(server, csrf)).json()['connections'][0]['last_error'] == detail
+
+
+def test_size_and_page_limits_follow_library_import(server, monkeypatch):
+    secret = pair(server)['secret']
+    monkeypatch.setattr(paper_import, 'MAX_BYTES', 2000)
+    assert submit(server, secret, b'%PDF-1.4' + b'0' * 2100).status_code == 413
+    monkeypatch.setattr(paper_import, 'MAX_BYTES', 80 * 1024 * 1024)
+    monkeypatch.setattr(paper_import, 'MAX_PAGES', 2)
+    response = submit(server, secret, pdf(pages=3), 'req-pages-0001')
+    assert response.status_code == 400 and response.json()['detail'] == '单份文档最多 1500 页'
+    assert count(server) == 0
+
+
+def test_revocation_blocks_future_calls_but_keeps_imported_papers(server):
+    secret = pair(server)['secret']
+    first = submit(server, secret, pdf('Before revoke')).json()
+    csrf = admin(server)
+    [connection] = server.get('/api/extension/admin', headers=admin_headers(server, csrf)).json()['connections']
+    stale = server.post(f"/api/extension/connections/{connection['id']}/revoke", json={'expected_revision': 'old'}, headers=admin_headers(server, csrf))
+    assert stale.status_code == 409
+    revoked = server.post(f"/api/extension/connections/{connection['id']}/revoke", json={'expected_revision': connection['revision']}, headers=admin_headers(server, csrf))
+    assert revoked.status_code == 200 and revoked.json()['revoked'] is True
+    for response in (submit(server, secret, pdf('After revoke'), 'req-after-0001'),
+                     server.post('/api/extension/v1/connection', json={}, headers=ext(secret)),
+                     server.post('/api/extension/v1/imports/lookup', json={'request_id': 'req-00000001'}, headers=ext(secret))):
+        assert response.status_code == 403 and response.json()['detail'] == extension_access.REVOKED
+    assert [p['id'] for p in server.get('/api/library').json()['papers']] == [first['paper']['id']]
+
+
+def test_repairing_same_extension_retires_its_old_secret_but_other_extensions_stay(server):
+    old = pair(server)['secret']
+    other = pair(server, OTHER_EXT)['secret']
+    new = pair(server)['secret']
+    assert server.post('/api/extension/v1/connection', json={}, headers=ext(old)).status_code == 403
+    assert server.post('/api/extension/v1/connection', json={}, headers=ext(new)).status_code == 200
+    assert server.post('/api/extension/v1/connection', json={}, headers=ext(other, OTHER_EXT)).status_code == 200
+
+
+def test_deleted_paper_is_not_replayed_and_can_be_imported_again(server):
+    secret = pair(server)['secret']
+    raw = pdf('Deleted later')
+    first = submit(server, secret, raw).json()
+    assert server.delete('/api/papers/' + first['paper']['id']).status_code == 200
+    lookup = server.post('/api/extension/v1/imports/lookup', json={'request_id': 'req-00000001'}, headers=ext(secret)).json()
+    assert lookup['status'] == 'unknown'
+    again = submit(server, secret, raw).json()
+    assert again['status'] == 'imported' and again['paper']['id'] != first['paper']['id']
+
+
+def test_corrupt_connection_file_is_kept_and_reported(server):
+    path = server.ctx.data / extension_access.STATE_FILE
+    path.write_text('{"connections": [{"id": 1}]}')
+    response = server.post('/api/extension/v1/connection', json={}, headers=ext('x' * 43))
+    assert response.status_code == 503 and path.read_text() == '{"connections": [{"id": 1}]}'
+
+
+def test_admin_state_reports_the_tracked_manifest_permissions(server):
+    csrf = admin(server)
+    state = server.get('/api/extension/admin', headers=admin_headers(server, csrf)).json()
+    manifest = json.loads((APP / 'extension/manifest.json').read_text())
+    assert state['extension']['manifest']['permissions'] == manifest['permissions']
+    assert state['extension']['manifest']['host_permissions'] == manifest['host_permissions']
+    assert state['extension']['manifest']['optional_host_permissions'] == manifest['optional_host_permissions']
+    assert state['extension']['path'].endswith('extension')
+
+
+def test_extension_origin_reaches_only_the_extension_api(server):
+    secret = pair(server)['secret']
+    for method, path in (('get', '/api/library'), ('post', '/api/import'), ('get', '/api/extension/admin'), ('post', '/api/extension/pairing-code')):
+        response = getattr(server, method)(path, headers=ext(secret))
+        assert response.status_code == 403 and response.json()['detail'] == '不允许跨站请求'
+    # Look-alike origins get no exemption.
+    assert server.post('/api/extension/v1/connection', json={}, headers=ext(secret, 'chrome-extension://' + 'z' * 32)).status_code == 403
+    assert server.post('/api/extension/v1/connection', json={}, headers=ext(secret, EXT + '.evil.example')).status_code == 403
