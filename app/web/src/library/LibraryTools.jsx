@@ -30,6 +30,28 @@ export function FolderDeleteConfirm({folder,summary,busy,onCancel,onConfirm,canc
   return <section className="folder-delete-confirm" role="alertdialog" aria-label={tr('删除文件夹')}><p>{tr('确认删除文件夹 ')}<strong>{folder.name}</strong>？</p><dl className="folder-delete-counts"><div><dt>{tr('直接归属')}</dt><dd><strong>{summary.directCount===null?tr('未读取'):summary.directCount}</strong>{tr(' 篇')}</dd></div><div><dt>{tr('直接子文件夹')}</dt><dd><strong>{summary.childCount}</strong>{tr(' 个')}</dd></div></dl><p>{tr('只删除此文件夹及其归属关系，保留全部论文和 PDF。子文件夹升为顶层，各自后代及归属不变。')}</p><p>{tr('其他文件夹归属保持不变；仅失去全部归属的论文进入未分类。')}{summary.unfiledCount!==null&&<> {tr`本次 ${summary.unfiledCount} 篇将进入未分类。`}</>}</p><footer><button ref={cancelRef} type="button" className="btn" disabled={busy} onClick={onCancel}>{tr('取消')}</button><button type="button" className="btn text-danger" disabled={busy||summary.directCount===null} onClick={onConfirm}>{busy?tr('删除中…'):tr('确认删除文件夹')}</button></footer></section>;
 }
 
+// In-place rename from the folder menu (PD-FLD-003): name only; the server keeps the parent and rejects same-name siblings.
+export const renameFolder=(folder,name)=>api('/folders/'+folder.id,json({name},'PATCH'));
+
+// Deleting from the folder menu (PD-FLD-004): only the confirmation, no management dialog around it.
+export function FolderDeleteDialog({folder,folders,papers,onDeleted,onClose,reload,notify}){
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[committed,setCommitted]=useState(false),operation=useRef(null),cancelRef=useRef(null);
+  async function confirm(){
+    if(operation.current?.busy)return;
+    if(!operation.current)operation.current=createFolderMutation({write:()=>api('/folders/'+folder.id,{method:'DELETE'}),onWritten:()=>{setCommitted(true);onDeleted?.(folder.id);},refresh:reload});
+    setBusy(true);setError('');
+    try{await operation.current.run();onClose();notify(tr('文件夹已删除，论文与 PDF 均已保留'));}
+    catch(error){setError(operation.current.written?tr('文件夹已删除，但列表暂未刷新。请重试刷新。'):tr(error.message));}
+    finally{setBusy(false);}
+  }
+  function cancel(){if(!operation.current?.busy)onClose();}
+  return <Modal title={tr('删除文件夹')} onClose={cancel}><div className="folder-editor">
+    {committed?<footer><button type="button" className="btn" disabled={busy} onClick={onClose}>{tr('关闭')}</button><button type="button" className="btn primary" disabled={busy} onClick={confirm}>{busy?tr('处理中…'):tr('重试刷新')}</button></footer>
+      :<FolderDeleteConfirm folder={folder} summary={folderDeleteSummary(folder,folders,papers)} busy={busy} cancelRef={cancelRef} onCancel={cancel} onConfirm={confirm}/>}
+    {error&&<p role="alert" className="folder-action-error">{error}</p>}
+  </div></Modal>;
+}
+
 export function FolderEditor({folder,folders,papers,onDeleted,onClose,reload,notify}){
   const [name,setName]=useState(folder.name),[parent,setParent]=useState(folder.parent_id||''),[deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[committed,setCommitted]=useState('');
   const operation=useRef(null),deleteButton=useRef(null),cancelDelete=useRef(null),wasDeleting=useRef(false),summary=folderDeleteSummary(folder,folders,papers);

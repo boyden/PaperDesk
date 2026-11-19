@@ -26,7 +26,7 @@ test('moving a mixed batch displays its actual count and every replacement befor
   assert.match(html,/将移动 3 篇文献/);assert.match(html,/A、B.*移至.*C.*仅保留.*C/);assert.match(html,/未分类/);assert.match(html,/确认移动/);assert.equal(calls,0);
 });
 test('folder paper links retain real new-tab paths while folder drag code stays mounted independently of confirmation',()=>{
-  const html=render(FolderTree,{folders:[],papers:[{...paper,folder_ids:[]}],view:'library',selected:[],onNavigate:noop,onEdit:noop,reload:noop,notify:noop});
+  const html=render(FolderTree,{folders:[],papers:[{...paper,folder_ids:[]}],view:'library',selected:[],onNavigate:noop,reload:noop,notify:noop});
   assert.match(html,/class="folder-tree"/);assert.match(html,/href="\/papers\/abcdef" target="_blank" rel="noopener noreferrer"/);
 });
 test('extra tags are a native named button, never a hover-only small or an unexpected navigation link',()=>{

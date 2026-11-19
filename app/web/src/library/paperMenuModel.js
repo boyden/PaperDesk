@@ -1,6 +1,7 @@
 // Sidebar paper menu (PD-FLD-008): which items exist, move-target tree and placement. Pure: no I/O.
 import {folderIds} from './libraryFolderActions.js';
-import {folderPath} from './folderDragModel.js';
+import {folderPath,isDescendant} from './folderDragModel.js';
+import {siblingIds} from './sidebarOrderModel.js';
 
 // scopeId: the folder whose list holds the row; '' for 未分类 (nothing to move out of).
 export function paperMenuItems({paper,scopeId=''}){
@@ -9,6 +10,17 @@ export function paperMenuItems({paper,scopeId=''}){
   items.push({id:'separator',separator:true},{id:'delete',label:'删除文献',danger:true});
   return items;
 }
+
+// Compact folder menu (PD-FLD-003): the four sibling moves are disabled where they would not change the order.
+export function folderMenuItems({folders,folder}){
+  const siblings=siblingIds(folders,folder.parent_id),at=siblings.indexOf(folder.id),first=at<=0,last=at<0||at===siblings.length-1;
+  return [{id:'rename',label:'重命名'},{id:'move',label:'移动到…',submenu:true},
+    {id:'top',label:'移到顶部',disabled:first},{id:'up',label:'上移',disabled:first},{id:'down',label:'下移',disabled:last},{id:'bottom',label:'移到底部',disabled:last},
+    {id:'separator',separator:true},{id:'delete',label:'删除文件夹',danger:true}];
+}
+
+// Folders a folder may move into: never itself or one of its descendants.
+export const folderMoveCandidates=(folders,folderId)=>folders.filter(item=>item.id!==folderId&&!isDescendant(folders,folderId,item.id));
 
 export const actionItems=items=>items.filter(item=>!item.separator);
 

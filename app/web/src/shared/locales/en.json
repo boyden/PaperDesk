@@ -1755,5 +1755,11 @@
   "保存词典设置": "Save dictionary settings",
   "阅读时划选单词或短语，点“查词”使用这里的默认引擎；查词卡片顶栏也可临时换一个。": "Select a word or phrase while reading and click “Dictionary” to use the default engine set here; you can switch engines for one lookup from the card’s top bar.",
   "提供音标和释义，联网查询。": "Gives pronunciation and definitions. Remote service.",
-  "提供译文，不保证音标或词典释义，联网查询。": "Gives a translation; pronunciation and definitions are not guaranteed. Remote service."
+  "提供译文，不保证音标或词典释义，联网查询。": "Gives a translation; pronunciation and definitions are not guaranteed. Remote service.",
+  "移到顶部": "Move to top",
+  "上移": "Move up",
+  "下移": "Move down",
+  "移到底部": "Move to bottom",
+  "已在顶层": "Already at the top level",
+  "文件夹已变化，已重新加载，请重试": "The folders changed and were reloaded. Try again."
 }

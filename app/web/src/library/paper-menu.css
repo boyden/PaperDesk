@@ -2,7 +2,10 @@
 .paper-menu-layer{position:fixed;inset:0;z-index:400;pointer-events:none}
 .paper-menu{position:fixed;pointer-events:auto;box-sizing:border-box;width:220px;max-width:calc(100vw - 16px);overflow:auto;padding:4px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--ink);box-shadow:0 10px 30px #1e293b33;font-size:12px}
 .paper-menu-item{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:7px 10px;border-radius:5px;text-align:left;font-size:12px;line-height:1.4}
-.paper-menu-item:hover,.paper-menu-item:focus-visible,.paper-menu-item[aria-expanded=true]{background:var(--brand-soft);color:var(--brand-ink);outline:none}
+.paper-menu-item:hover:not(:disabled),.paper-menu-item:focus-visible,.paper-menu-item[aria-expanded=true]{background:var(--brand-soft);color:var(--brand-ink);outline:none}
+.paper-menu-item:disabled{color:var(--muted);opacity:.55;cursor:default}
+/* PD-FLD-003: the folder menu is sized to its items, without a title. */
+.paper-menu.compact{width:max-content;min-width:150px}
 .paper-menu-item.danger{color:#b4413d}.paper-menu-item.danger:hover,.paper-menu-item.danger:focus-visible{background:#fef2f2;color:#991b1b}
 .paper-menu-separator{height:1px;margin:4px 6px;background:var(--border)}
 .paper-menu-sub{width:260px;display:flex;flex-direction:column}

@@ -62,7 +62,7 @@ export function useFolderReparent({folders,reload,notify,onMoved}){
     if(next.reparent){setError('');setPlan({...next,...folderMoveSummary(folders,next)});return true;}
     writing.current=true;
     try{await write(next);}
-    catch(e){if(e?.status===409){notify(tr('文件夹已变化，已重新加载'));try{await reload();}catch{}}else notify(e.message);}
+    catch(e){if(e?.status===409){notify(tr('文件夹已变化，已重新加载，请重试'));try{await reload();}catch{}}else notify(e.message);}
     finally{writing.current=false;}
     return true;
   }
@@ -72,7 +72,7 @@ export function useFolderReparent({folders,reload,notify,onMoved}){
     setBusy(true);setError('');
     try{await write(plan);setPlan(null);notify(tr('已移动到 ')+plan.to);}
     catch(e){
-      if(e?.status===409){setPlan(null);notify(tr('文件夹已变化，已重新加载'));try{await reload();}catch{}}
+      if(e?.status===409){setPlan(null);notify(tr('文件夹已变化，已重新加载，请重试'));try{await reload();}catch{}}
       else setError(e.message);
     }
     finally{setBusy(false);}

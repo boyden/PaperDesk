@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dropHalf,insertionLine,insertionPlan,isReorder,orderedMovedIds} from '../web/src/library/sidebarOrderModel.js';
-import {actionItems,foldersAfterRemoval,menuPosition,menuStep,moveTargetUnchanged,moveTreeRows,paperMenuItems,submenuPosition} from '../web/src/library/paperMenuModel.js';
+import {readFileSync} from 'node:fs';
+import {dropHalf,folderSiblingPlan,insertionLine,insertionPlan,isReorder,orderedMovedIds} from '../web/src/library/sidebarOrderModel.js';
+import {actionItems,folderMenuItems,folderMoveCandidates,foldersAfterRemoval,menuPosition,menuStep,moveTargetUnchanged,moveTreeRows,paperMenuItems,submenuPosition} from '../web/src/library/paperMenuModel.js';
 import {beginPaperDrag,currentDrag,endDrag} from '../web/src/library/folderDragModel.js';
 
 const order=['a','b','c','d'];
@@ -118,4 +119,40 @@ test('arrow keys move through enabled items and wrap',()=>{
   assert.equal(menuStep(5,-1,'ArrowDown'),0);assert.equal(menuStep(5,4,'ArrowDown'),0);
   assert.equal(menuStep(5,0,'ArrowUp'),4);assert.equal(menuStep(5,2,'Home'),0);assert.equal(menuStep(5,2,'End'),4);
   assert.equal(menuStep(0,-1,'ArrowDown'),-1);assert.equal(menuStep(5,2,'x'),2);
+});
+
+// ---- PD-FLD-003 r21: compact folder menu and same-level sorting ----
+const tree=[{id:'a',name:'A',parent_id:null},{id:'b',name:'B',parent_id:null},{id:'c',name:'C',parent_id:null},{id:'a1',name:'A1',parent_id:'a'},{id:'a2',name:'A2',parent_id:'a'},{id:'only',name:'Only',parent_id:'a1'}];
+const enabled=folder=>folderMenuItems({folders:tree,folder}).filter(item=>!item.separator&&!item.disabled).map(item=>item.id);
+
+test('folder menu: fixed items; first, middle, last and only item disable the impossible sibling moves',()=>{
+  assert.deepEqual(folderMenuItems({folders:tree,folder:tree[0]}).map(item=>item.id),['rename','move','top','up','down','bottom','separator','delete']);
+  assert.deepEqual(enabled(tree[0]),['rename','move','down','bottom','delete']);
+  assert.deepEqual(enabled(tree[1]),['rename','move','top','up','down','bottom','delete']);
+  assert.deepEqual(enabled(tree[2]),['rename','move','top','up','delete']);
+  assert.deepEqual(enabled(tree[4]),['rename','move','top','up','delete'],'nested: last child of A');
+  assert.deepEqual(enabled(tree[5]),['rename','move','delete'],'an only child cannot be sorted');
+});
+
+test('sibling moves stay inside the parent and send the expected order; impossible ones plan nothing',()=>{
+  const go=(id,action)=>folderSiblingPlan({folders:tree,folderId:id,action});
+  assert.deepEqual(go('c','top').result,['c','a','b']);assert.equal(go('c','top').beforeId,'a');
+  assert.deepEqual(go('b','up').result,['b','a','c']);
+  assert.deepEqual(go('a','down').result,['b','a','c']);assert.equal(go('a','down').beforeId,'c');
+  const bottom=go('a','bottom');assert.deepEqual(bottom.result,['b','c','a']);assert.equal(bottom.beforeId,null);
+  assert.equal(bottom.reparent,false);assert.equal(bottom.parentId,null);assert.deepEqual(bottom.expected,['a','b','c']);
+  const nested=go('a2','up');assert.equal(nested.parentId,'a');assert.deepEqual(nested.result,['a2','a1']);
+  for(const [id,action] of [['a','top'],['a','up'],['c','down'],['c','bottom'],['only','up'],['missing','up']])assert.equal(go(id,action),null,id+' '+action);
+});
+
+test('a folder cannot be moved into itself or its descendants',()=>{
+  assert.deepEqual(folderMoveCandidates(tree,'a').map(folder=>folder.id),['b','c']);
+  assert.deepEqual(folderMoveCandidates(tree,'a1').map(folder=>folder.id),['a','b','c','a2']);
+});
+
+test('hovering the submenu item opens it; passing over other items closes it only after a grace delay',()=>{
+  const src=readFileSync(new URL('../web/src/library/PaperContextMenu.jsx',import.meta.url),'utf8');
+  assert.match(src,/if\(item\.submenu\)\{if\(!item\.disabled\)openSub\('hover'\);\}/);
+  assert.match(src,/setTimeout\(\(\)=>\{grace\.current=null;setSubOpen\(null\);\},SUBMENU_GRACE_MS\)/);
+  assert.match(src,/onMouseEnter=\{onPointerEnter\}/);
 });

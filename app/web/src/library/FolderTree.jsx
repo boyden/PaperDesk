@@ -4,9 +4,10 @@ import {tr} from '../shared/i18n';
 import {api,json} from '../shared/ui';
 import {copyPaperLink,paperPath} from '../shared/paperRoutes';
 import {InlineField} from './InlineEdit';
-import {PaperContextMenu} from './PaperContextMenu';
+import {FolderContextMenu,PaperContextMenu} from './PaperContextMenu';
+import {FolderDeleteDialog,renameFolder} from './LibraryTools';
 import {foldersAfterRemoval} from './paperMenuModel.js';
-import {dropHalf,dropZone,folderInsertionLine,folderInsertionPlan,insertionLine,insertionPlan,orderedMovedIds} from './sidebarOrderModel.js';
+import {dropHalf,dropZone,folderInsertionLine,folderInsertionPlan,folderSiblingPlan,insertionLine,insertionPlan,orderedMovedIds} from './sidebarOrderModel.js';
 import {folderIds} from './libraryFolderActions';
 import {useFolderMove,useFolderReparent} from './FolderMoveConfirm';
 import {HOVER_EXPAND_MS,EDGE_DELAY_MS,beginFolderDrag,beginPaperDrag,currentDrag,dragKind,edgeScrollStep,endDrag,folderPath,subscribeDrag} from './folderDragModel.js';
@@ -15,9 +16,9 @@ export {folderIds} from './libraryFolderActions';
 export const paperDragLabel=count=>tr`移动 ${count} 篇`;
 const folderDragLabel=name=>tr('移动文件夹 ')+name;
 
-export function FolderTree({folders,papers,order={},view,selected,onNavigate,onPaperOpen,onEdit,reload,notify,emptyAction,onImportFiles,onSaveFields,onDelete,onCreateFolder}){
+export function FolderTree({folders,papers,order={},view,selected,onNavigate,onPaperOpen,onFolderDeleted,reload,notify,emptyAction,onImportFiles,onSaveFields,onDelete,onCreateFolder}){
   const [expanded,setExpanded]=useState(new Set());
-  const [drag,setDrag]=useState(null),[hover,setHover]=useState(null),[slot,setSlot]=useState(null),[fslot,setFslot]=useState(null),[menu,setMenu]=useState(null),[renaming,setRenaming]=useState(null);
+  const [drag,setDrag]=useState(null),[hover,setHover]=useState(null),[slot,setSlot]=useState(null),[fslot,setFslot]=useState(null),[menu,setMenu]=useState(null),[renaming,setRenaming]=useState(null),[folderMenu,setFolderMenu]=useState(null),[folderRenaming,setFolderRenaming]=useState(null),[folderDeleting,setFolderDeleting]=useState(null);
   const arranging=useRef(false);
   const moving=useFolderMove({folders,papers,reload,notify});
   const reparent=useFolderReparent({folders,reload,notify,onMoved:plan=>{for(let id=plan.parentId;id;id=folders.find(f=>f.id===id)?.parent_id)keepOpen(id);}});
@@ -235,6 +236,31 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
   }
   const menuPaper=menu&&byId.get(menu.id);
 
+  // ---- PD-FLD-003: compact menu for one folder ----
+  const folderLink=id=>tree.current?.querySelector('[data-folder-row="'+id+'"] .folder-link');
+  function focusFolder(id){requestAnimationFrame(()=>folderLink(id)?.focus({preventScroll:true}));}
+  function closeFolderMenu(restoreFocus){const current=folderMenu;setFolderMenu(null);if(restoreFocus&&current)focusFolder(current.id);}
+  useEffect(()=>{
+    if(folderMenu&&!folders.some(folder=>folder.id===folderMenu.id)){setFolderMenu(null);notify(tr('这篇文献或文件夹已变化，菜单已关闭'));}
+  },[folderMenu,folders]);
+  function runFolderAction(action,extra={}){
+    const current=folderMenu,folder=current&&folders.find(item=>item.id===current.id);
+    setFolderMenu(null);
+    if(!folder){notify(tr('文件夹已变化，已重新加载，请重试'));reload().catch(()=>{});return;}
+    if(action==='rename'){setFolderRenaming(folder.id);return;}
+    // Confirmations return focus to whatever was focused when they opened: the folder.
+    folderLink(folder.id)?.focus({preventScroll:true});
+    if(action==='delete'){setFolderDeleting(folder);return;}
+    if(action==='move'){
+      if(extra.targetId&&!folders.some(item=>item.id===extra.targetId)){notify(tr('目标文件夹已不存在，请刷新后重试'));return;}
+      reparent.request(folderInsertionPlan({folders,dragId:folder.id,where:extra.targetId?{rowId:extra.targetId,zone:'inside'}:{root:true}}));
+      return;
+    }
+    // top/up/down/bottom: one write within the current parent, saved at once; a disabled step never gets here.
+    const plan=folderSiblingPlan({folders,folderId:folder.id,action});
+    if(plan)reparent.request(plan);
+  }
+
   function paperRow(paper,scope,depth){
     const key=rowKey(scope,paper.id),line=slot?.valid&&slot.scope===scope&&slot.line?.rowId===paper.id?' insert-'+slot.line.side:'',bad=slot&&!slot.valid&&slot.key===key?' insert-invalid':'';
     if(renaming?.id===paper.id&&renaming.scope===scope&&onSaveFields)return <div key={key} className="folder-paper-row editing" data-paper-row={key} style={{paddingLeft:25+depth*12}}><FileText size={15}/><InlineField startEditing value={paper.title} display={null} editLabel="重命名" onSave={(title,{keepMine}={})=>onSaveFields(paper,{title},{keepMine})} onLatest={()=>reload().catch(error=>notify(error.message))} onFinish={()=>{setRenaming(null);focusRow(scope,paper.id);}}/></div>;
@@ -256,10 +282,13 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
     return folders.filter(f=>(f.parent_id||null)===parent&&!ancestors.includes(f.id)).map(folder=>{
       const members=byFolder.get(folder.id)||[];
       const hasChildren=folders.some(f=>f.parent_id===folder.id)||members.length>0,open=expanded.has(folder.id);
-      return <React.Fragment key={folder.id}>{insertLine(folder,'before',ancestors.length)}<div className={'folder-tree-row '+(view==='folder:'+folder.id?'active':'')+hoverClass(folder.id)} style={{paddingLeft:8+ancestors.length*12}} {...folderRowProps(folder)}>
+      return <React.Fragment key={folder.id}>{insertLine(folder,'before',ancestors.length)}<div data-folder-row={folder.id} className={'folder-tree-row '+(view==='folder:'+folder.id?'active':'')+hoverClass(folder.id)} style={{paddingLeft:8+ancestors.length*12}} {...folderRowProps(folder)}>
         {hasChildren?<button className="folder-toggle" aria-label={tr(open?'收起文件夹':'展开文件夹')+' '+folder.name} aria-expanded={open} onClick={()=>setExpanded(prev=>{const next=new Set(prev);open?next.delete(folder.id):next.add(folder.id);autoOpened.current.delete(folder.id);return next;})}>{open?<ChevronDown size={13}/>:<ChevronRight size={13}/>}</button>:<span className="folder-toggle"/>}
-        <button className="folder-link" draggable onDragStart={event=>beginFolderDrag(event,folder,folderDragLabel)} onContextMenu={e=>{e.preventDefault();onEdit(folder);}} onClick={()=>onNavigate('folder:'+folder.id)} title={folder.name}><Folder size={16}/><span>{folder.name}</span><small>{members.length}</small></button>
-        <button className="folder-edit icon-btn" aria-label={tr('整理文件夹')+' '+folder.name} onClick={()=>onEdit(folder)}><MoreHorizontal size={14}/></button>
+        {folderRenaming===folder.id?<span className="folder-link editing"><Folder size={16}/><InlineField startEditing value={folder.name} display={null} editLabel="重命名" onSave={async name=>{await renameFolder(folder,name);await reload();}} onFinish={()=>{setFolderRenaming(null);focusFolder(folder.id);}}/></span>
+        :<button className="folder-link" draggable aria-haspopup="menu" onDragStart={event=>beginFolderDrag(event,folder,folderDragLabel)} onContextMenu={event=>{event.preventDefault();event.stopPropagation();setFolderMenu({id:folder.id,anchor:{x:event.clientX,y:event.clientY}});}}
+          onKeyDown={event=>{if(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey){event.preventDefault();const box=event.currentTarget.getBoundingClientRect();setFolderMenu({id:folder.id,anchor:{x:box.left+28,y:box.bottom}});}}}
+          onClick={()=>onNavigate('folder:'+folder.id)} title={folder.name}><Folder size={16}/><span>{folder.name}</span><small>{members.length}</small></button>}
+        <button className="folder-edit icon-btn" aria-haspopup="menu" aria-label={tr('更多')+' '+folder.name} title={tr('更多')} onClick={event=>{const box=event.currentTarget.getBoundingClientRect();setFolderMenu({id:folder.id,anchor:{x:box.left,y:box.bottom}});}}><MoreHorizontal size={14}/></button>
         {hint(folder.id)}{fslotHint(folder)}
       </div>{open&&<>{children(folder.id,[...ancestors,folder.id])}{paperRows(folder.id,ancestors.length+1)}</>}{insertLine(folder,'after',ancestors.length)}</React.Fragment>;
     });
@@ -270,7 +299,8 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
     {children()}{emptyAction}
     {unfiled.length>0&&<><div className="unfiled-caption">{tr('未分类文献')}<small>{unfiled.length}</small></div>{paperRows('',0)}</>}
     {drag?.kind==='papers'&&<div className={'folder-drop-zone unfiled'+hoverClass('unfiled')} {...dropProps('unfiled')}><Inbox size={14}/>{tr('未分类（清除全部文件夹归属）')}{hint('unfiled')}</div>}
-  </nav>{menuPaper&&<PaperContextMenu paper={menuPaper} scopeId={menu.scope} folders={folders} anchor={menu.anchor} onClose={closeMenu} onAction={runAction} onCreateFolder={onCreateFolder&&(()=>{setMenu(null);onCreateFolder();})}/>}{moving.dialog}{reparent.dialog}</>;
+  </nav>{menuPaper&&<PaperContextMenu paper={menuPaper} scopeId={menu.scope} folders={folders} anchor={menu.anchor} onClose={closeMenu} onAction={runAction} onCreateFolder={onCreateFolder&&(()=>{setMenu(null);onCreateFolder();})}/>}{folderMenu&&folders.some(folder=>folder.id===folderMenu.id)&&<FolderContextMenu folder={folders.find(folder=>folder.id===folderMenu.id)} folders={folders} anchor={folderMenu.anchor} onClose={closeFolderMenu} onAction={runFolderAction}/>}
+    {folderDeleting&&<FolderDeleteDialog folder={folderDeleting} folders={folders} papers={papers} reload={reload} notify={notify} onDeleted={id=>onFolderDeleted?.(id)} onClose={()=>setFolderDeleting(null)}/>}{moving.dialog}{reparent.dialog}</>;
 }
 
 export function FolderMemberships({folders,value,onChange}){
