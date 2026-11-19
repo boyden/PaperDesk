@@ -1149,7 +1149,6 @@
   "本机语音合成，非词典原声": "Local text-to-speech, not dictionary audio",
   "暂无可用本机语音，音标仍可阅读": "No local voice available. The phonetic text is still readable.",
   "本机朗读失败，请重试": "Local speech failed. Please try again.",
-  "设置与发现": "Settings and discovery",
   "调整左区总宽度": "Resize the left area",
   "关闭文件夹目录": "Close folders",
   "收起文件夹目录": "Collapse folders",
