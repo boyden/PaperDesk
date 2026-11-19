@@ -100,3 +100,8 @@
 - `update_paper` 的 `authors` 在本基线（作者为文本列）会因数组无法写入而回滚为 `INTERNAL_ERROR`；需与 PD-LIB-016 的有序姓名数组实现一起集成后再验。
 - `mcp_operations` 结果含所写内容（如笔记新正文），随 `library.sqlite3` 进入普通备份；恢复(`/api/restore`)不导入该表；不含配对秘密。
 - 正式 8421 未更新；未配置用户真实 AI 客户端；无外发。恢复：回退本批提交；新表为增量 `CREATE TABLE IF NOT EXISTS`，回退后残留空表无害。
+
+### 第三批集成与部署（2026-11-19，集成开发）
+
+- cherry-pick 为 `03a34a1`（en.json 键并集）；与 P2 合并后 `list_figures`/`get_figure`/`list_references` 改读后台分析结果（`6354df9`），未完成时返回可重试 `APP_UNAVAILABLE`；`update_paper.authors` 在当前数组作者模型下可用。全量回归 `archive/qa/runs/20261119-025430-605953-full` PASS（含 MCP 测试）。
+- 已部署 8421（同 ENG-20261119-001 部署记录）：新增空表 `mcp_operations`，其余表不变。现有 MCP 连接需在设置中选择权限（读取 / 整理资料）后才有写入工具。未在真实 AI 客户端验收，未做独立 QA；阅读器控制等余项见上节。

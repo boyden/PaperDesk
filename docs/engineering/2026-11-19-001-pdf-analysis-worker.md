@@ -90,3 +90,11 @@
 ## 追加记录
 
 - 2026-11-19：本记录随实现一起提交到 worktree 分支；提交号以 `git log` 为准，由集成方在合并后补入索引。
+
+## 2026-11-19 集成与部署 8421（集成开发；用户“搞完之后自动build 部署”）
+
+- 集成：cherry-pick 为 `7c60c7b`（仅 en.json 键并集冲突）；与 MCP 第三批合并后，MCP 图表/参考文献读取改走本分析服务（`6354df9`：explicit 优先级，未完成返回可重试 `APP_UNAVAILABLE` 及进度，`figure_catalog.overlay` 支持 include_hidden）。集成尖端全量回归 `archive/qa/runs/20261119-025430-605953-full` PASS。
+- 部署前在线备份与逐表摘要：`archive/engineering/ENG-20261119-001/deploy-p2-mcp3-20261119/`。重启后核对：原有 24 张表摘要全部不变，仅新增空表 `mcp_operations`（MCP 第三批）；新建 `app/data/analysis-cache.sqlite3`。
+- 实测：最近阅读的一篇 `GET /api/papers/{id}` 9 ms；`/figures` 先 202，后台完成后 200 complete（10 项，约 4.5 s 轮询）；页面资源 `index-0EGKTAYY.js` 与磁盘一致。
+- 恢复：停服务，回退到 `7c60c7b` 之前的提交即可（分析缓存是独立文件，可直接删除；主库未改结构）。
+- 仍待：06 §3 浏览器计时矩阵、30.9 MB 样本超时取舍（架构/PM）、02 模块边界文档更新（架构师）、独立 QA。
