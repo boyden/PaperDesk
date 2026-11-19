@@ -27,6 +27,7 @@ import '../library/library-sidebar.css';
 import {ReaderPage} from '../reader/ReaderPage';
 import {canonicalPaperPath,copyPaperLink} from '../shared/paperRoutes';
 import {usePaperRoute} from './usePaperRoute';
+import {readSettingsLocation} from '../shared/settingsPagesModel';
 import {statusNames,api,json,Modal,Empty} from '../shared/ui';
 import {BulkToolbar,FolderEditor} from '../library/LibraryTools';
 export function AppShell() {
@@ -129,8 +130,25 @@ export function AppShell() {
     setBusy(''); setAttach(''); if (input.current) input.current.value = ''; const refreshed=await reload(); if (forcedAttach && reader?.id===forcedAttach) openPaperRoute(refreshed.papers.find(p=>p.id===forcedAttach)||forcedAttach);
     notify(errors.length ? errors.join('；') : tr`已导入 ${added} 篇文献${duplicates ? tr`，跳过 ${duplicates} 个重复文件` : ''}`);
   }
-  function navigate(name){const action=()=>navigateWorkspace(name);if(workspaceGuard.current)workspaceGuard.current(action);else action();}
+  function navigate(name){if(name==='settings'&&view==='settings')return;const action=()=>navigateWorkspace(name);if(workspaceGuard.current)workspaceGuard.current(action);else action();}
+  const navigateWorkspaceRef=useRef(null);
   function navigateWorkspace(name) { window.history.replaceState(window.history.state,'',name==='settings'?'/?view=settings':'/');setView(name); setSort(name==='recent'?'last_read':'updated'); setQuery(''); setStatus('all');setTagFilter(''); closeFolderDrawer(libraryDrawer&&mobileNav); }
+  // History Back/Forward across settings (PD-GEN-009). Moves between sub-pages are handled inside SettingsPanel;
+  // here only entering settings, and leaving it for the library address, which honours the same draft guard.
+  const viewRef=useRef(view);viewRef.current=view;
+  useEffect(()=>{
+    const onPop=()=>{
+      const settings=readSettingsLocation(window.location);
+      if(settings){if(viewRef.current!=='settings')setView('settings');return;}
+      if(viewRef.current!=='settings'||window.location.pathname!=='/')return;
+      const guard=workspaceGuard.current;let ran=false;
+      const leave=()=>{ran=true;navigateWorkspaceRef.current('recent');};
+      if(guard)guard(leave);else leave();
+      if(!ran&&guard.address)window.history.pushState(window.history.state,'',guard.address());
+    };
+    window.addEventListener('popstate',onPop);
+    return()=>window.removeEventListener('popstate',onPop);
+  },[]);
   let rows=lib.papers.filter(p=>paperMatchesLibrary(p,{view}));
   const scopeCount=rows.length;
   rows=rows.filter(p=>paperMatchesLibrary(p,{view,status,tag:tagFilter,query,fullMatches}));
