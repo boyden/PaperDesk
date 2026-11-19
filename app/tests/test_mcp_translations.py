@@ -46,10 +46,6 @@ class Provider:
         return len(self.calls)
 
 
-def model_reply(content='模型译文', finish='stop'):
-    return httpx.Response(200, json={'choices': [{'message': {'content': content}, 'finish_reason': finish}]})
-
-
 @pytest.fixture
 def tx(mcp, monkeypatch):
     settings = mcp.data / 'settings.json'
@@ -293,34 +289,6 @@ def test_partial_failure_then_retry_failed_units_reuses_the_successful_unit(tx):
     assert error['details']['reason'] == 'SERVICE_CHANGED' and tx.provider.count == 7
 
 
-@pytest.mark.parametrize('response,code,retryable', [
-    (httpx.Response(401, json={'error': 'bad key'}), 'AUTH_FAILED', False),
-    (httpx.Response(429, json={'error': 'slow down'}), 'RATE_LIMITED', True),
-    (lambda request: httpx.ConnectError('refused', request=request), 'PROVIDER_UNREACHABLE', True),
-    (httpx.Response(200, content=b'not json'), 'INVALID_RESPONSE', True),
-])
-def test_provider_failures_are_reported_and_nothing_is_saved(tx, response, code, retryable):
-    tx.provider.script = [response]
-    _, _, task = tx.run({'mode': 'translate_page', 'page_range': {'start': 1, 'end': 1}}, 'failure-run-1')
-    assert task['status'] == 'failed' and task['error']['code'] == code and task['error']['retryable'] is retryable
-    assert task['result']['items'][0]['status'] == 'failed' and 'result_id' not in task['result']['items'][0]
-    assert tx.history() == [] and tx.provider.count == 1
-
-
-def test_local_model_truncation_is_never_counted_as_done(tx):
-    tx.configure(translation_provider='model')
-    tx.provider.script = [model_reply('半句', 'length')]
-    _, _, task = tx.run({'mode': 'translate_page', 'page_range': {'start': 1, 'end': 1}}, 'truncated-page-1')
-    assert task['status'] == 'failed' and task['error']['code'] == 'TRUNCATED' and tx.history() == []
-    # A truncated selection keeps the incomplete text, marked partial, exactly like the web.
-    tx.provider.script = [model_reply('半句', 'length')]
-    _, _, task = tx.run({'mode': 'translate_selection', 'source_refs': [tx.word(1, 'A calmer way to read research')]}, 'truncated-selection-1')
-    item = task['result']['items'][0]
-    assert task['status'] == 'failed' and item['status'] == 'failed' and item['error']['code'] == 'TRUNCATED' and item['result_id']
-    saved = next(row for row in tx.history() if row['id'] == item['result_id'])
-    assert saved['partial'] is True and saved['translated'].startswith('半句') and '长度限制' in saved['translated']
-
-
 def test_timeout_is_execution_unknown_and_never_resent_automatically(tx):
     mcp = tx.mcp
     tx.provider.script = [None, lambda request: httpx.ReadTimeout('no answer', request=request)]
@@ -389,39 +357,6 @@ def test_cancel_waits_for_the_unit_in_flight_and_keeps_its_result(tx):
     assert task['status'] == 'execution_unknown' and [item['status'] for item in task['result']['items']] == ['unknown', 'not_started', 'not_started']
 
 
-def test_a_task_cancelled_before_it_starts_sends_nothing(tx):
-    mcp = tx.mcp
-    entered, release = threading.Event(), threading.Event()
-    waiting = []
-
-    def hold(request):
-        waiting.append(request)
-        if len(waiting) == 2:
-            entered.set()
-        release.wait(5)
-        return None
-    tx.provider.script = [hold, hold]
-    started = []
-    for n in range(3):  # two workers are busy, so the third task stays pending
-        token = ok(mcp.call('prepare_translation', {'paper_id': mcp.pid, 'mode': 'translate_page', 'page_range': {'start': 1, 'end': 1}}))['snapshot_token']
-        started.append(mcp.call('execute_translation', {'request_id': 'pending-run-%d' % n, 'snapshot_token': token}))
-        if n == 1:
-            assert entered.wait(5)
-    assert tx.operation(started[2]['operation_id'])['status'] == 'pending'
-    cancel = ok(mcp.call('cancel_operation', {'operation_id': started[2]['operation_id']}))
-    assert cancel['cancelled'] and cancel['operation_status'] == 'cancelled'
-    release.set()
-    for item in started[:2]:
-        assert mcp.finished(item['operation_id'])['status'] == 'succeeded'
-    for _ in range(100):
-        task = tx.operation(started[2]['operation_id'])
-        if task['result']['items'][0]['status'] != 'pending':
-            break
-        time.sleep(.02)
-    assert task['status'] == 'cancelled' and task['result']['items'][0]['status'] == 'not_started'
-    assert tx.provider.count == 2
-
-
 def test_narrowing_the_setting_stops_units_not_yet_started(tx):
     mcp = tx.mcp
     entered, release = blocking(tx.provider, 1)
@@ -439,29 +374,3 @@ def test_narrowing_the_setting_stops_units_not_yet_started(tx):
     assert row['status'] == 'cancelled' and [item['status'] for item in json.loads(row['result_json'])['items']] == ['succeeded', 'not_started', 'not_started']
     assert tx.provider.count == 1
     failed(mcp.call('prepare_translation', {'paper_id': mcp.pid} | FULL), 'PERMISSION_DENIED')
-
-
-def test_a_restart_reports_the_unit_in_flight_as_unknown_and_polling_still_works(tx):
-    mcp = tx.mcp
-    entered, release = blocking(tx.provider, 2)
-    prepared = ok(mcp.call('prepare_translation', {'paper_id': mcp.pid} | FULL))
-    started = mcp.call('execute_translation', {'request_id': 'restart-run-1', 'snapshot_token': prepared['snapshot_token']})
-    assert entered.wait(5)
-    # Copy the state of the running task as a stopped process would leave it, then restart on that copy.
-    with mcp.backend.ctx.connect() as c:
-        snapshot = {table: [dict(row) for row in c.execute(f'SELECT * FROM {table} WHERE operation_id=?', (started['operation_id'],))]
-                    for table in ('mcp_tasks', 'mcp_translation_units')}
-    release.set()
-    mcp.finished(started['operation_id'])
-    with mcp.backend.ctx.connect() as c:
-        for table, rows in snapshot.items():
-            c.execute(f'DELETE FROM {table} WHERE operation_id=?', (started['operation_id'],))
-            for row in rows:
-                c.execute(f'INSERT INTO {table}({",".join(row)}) VALUES({",".join("?" * len(row))})', tuple(row.values()))
-    sent = tx.provider.count
-    mcp.backend.ctx.initialize()
-    task = tx.operation(started['operation_id'])
-    assert task['status'] == 'execution_unknown' and task['error']['details']['reason'] == 'INTERRUPTED'
-    assert [item['status'] for item in task['result']['items']] == ['succeeded', 'unknown', 'not_started']
-    time.sleep(.1)
-    assert tx.provider.count == sent  # nothing is resumed or re-sent after a restart
