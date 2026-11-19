@@ -1632,7 +1632,6 @@
   "· 排队中": "· Queued",
   " · 已分析 {0}/{1} 页": " · {0}/{1} pages analysed",
   "正在识别参考文献…": "Detecting references…",
-  "已交付读取、阅读器控制与本地整理（资料、文件夹、笔记、默认来源）；导入、导出和翻译任务未交付。": "Reading, reader control and local organizing (metadata, folders, notes, default sources) are delivered. Import, export and translation tasks are not.",
   "阅读器控制工具（两种权限均可用；只控制本机已打开的阅读器标签，界面回执后才算完成）": "Reader control tools (both permissions; only reader tabs open on this computer, complete only after the page confirms)",
   "AI连接请求切换或关闭右栏，请先处理未保存的修改。": "An AI connection asks to switch or close the right panel. Handle your unsaved changes first.",
   "继续执行": "Continue",
@@ -1644,7 +1643,6 @@
   "连接权限": "Connection permission",
   "读取与阅读器控制": "Read and control reader",
   "读取、控制并整理资料": "Read, control and organize materials",
-  "“读取”不改任何资料；“整理资料”允许该客户端直接修改资料字段、文件夹归属和笔记（可在笔记历史中撤销），不逐条确认。阅读器控制尚未交付。权限只能在此处修改，收窄后立即生效。": "“Read” never changes materials. “Organize” lets the client change metadata fields, folder membership and notes directly (notes can be undone from note history) without per-change confirmation. Reader control is not delivered yet. Permissions can only be changed here; narrowing takes effect immediately.",
   "权限：": "Permission: ",
   "连接设置已保存。": "Connection settings saved.",
   "请选择连接权限": "Choose a connection permission.",
@@ -1672,5 +1670,16 @@
   "添加阅读要点": "Add reading takeaway",
   "修改阅读要点": "Edit reading takeaway",
   "一句话要点": "One-line takeaway",
-  "Enter 换行，Ctrl/Cmd+Enter 保存，Esc 放弃": "Enter adds a line, Ctrl/Cmd+Enter saves, Esc discards"
+  "Enter 换行，Ctrl/Cmd+Enter 保存，Esc 放弃": "Enter adds a line, Ctrl/Cmd+Enter saves, Esc discards",
+  "已交付读取、阅读器控制、本地整理（资料、文件夹、笔记、默认来源）、导出与取消任务，以及从允许目录导入PDF；翻译任务未交付。": "Reading, reader control, local organizing (metadata, folders, notes, default sources), export and task cancel, and PDF import from allowed directories are delivered. Translation tasks are not.",
+  "“读取”不改任何资料；“整理资料”允许该客户端直接修改资料字段、文件夹归属和笔记（可在笔记历史中撤销），不逐条确认。导入PDF另需在连接的“编辑”里填写允许导入的目录，只能读取这些目录内的PDF。权限和目录只能在此处修改，收窄后立即生效。": "“Read” never changes materials. “Organize” lets the client change metadata fields, folder membership and notes directly (notes can be undone from note history) without per-change confirmation. Importing PDFs also needs allowed import directories, set under “Edit” for the connection; only PDFs inside them can be read. Permissions and directories can only be changed here; narrowing takes effect immediately.",
+  "任务工具（两种权限均可用；导出文件放在本机导出目录，24小时后过期）": "Task tools (both permissions; exported files stay in the local export directory and expire after 24 hours)",
+  "导入工具（需“整理资料”权限，且在连接里设置了允许导入的目录）": "Import tool (needs “Organize” and allowed import directories on the connection)",
+  "允许导入的目录：": "Allowed import directories: ",
+  "未设置（不能导入PDF）": "Not set (PDF import unavailable)",
+  "允许导入的目录（每行一个本机绝对路径；留空则不能导入）": "Allowed import directories (one absolute local path per line; leave empty to disable import)",
+  "导入目录需为最多20个本机绝对路径": "Import directories must be at most 20 absolute local paths.",
+  "导入目录必须是本机绝对路径": "Import directories must be absolute local paths.",
+  "导入目录不存在或不是文件夹": "An import directory does not exist or is not a folder.",
+  "不能把整个磁盘根目录设为导入目录": "A whole disk root cannot be an import directory."
 }
