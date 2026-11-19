@@ -412,7 +412,11 @@ class TranslationTasks:
 
     def _run(self, operation_id, connection_id, work):
         if not self.tasks._begin(operation_id):
-            return
+            # Cancelled before a worker took it: no unit was sent.
+            def unstarted(c):
+                c.execute("UPDATE mcp_translation_units SET status='not_started' WHERE operation_id=? AND status='pending'", (operation_id,))
+                self._sync(c, operation_id)
+            return self._write(unstarted)
         sent = []
         try:
             while True:

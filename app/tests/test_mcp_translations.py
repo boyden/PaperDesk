@@ -389,6 +389,39 @@ def test_cancel_waits_for_the_unit_in_flight_and_keeps_its_result(tx):
     assert task['status'] == 'execution_unknown' and [item['status'] for item in task['result']['items']] == ['unknown', 'not_started', 'not_started']
 
 
+def test_a_task_cancelled_before_it_starts_sends_nothing(tx):
+    mcp = tx.mcp
+    entered, release = threading.Event(), threading.Event()
+    waiting = []
+
+    def hold(request):
+        waiting.append(request)
+        if len(waiting) == 2:
+            entered.set()
+        release.wait(5)
+        return None
+    tx.provider.script = [hold, hold]
+    started = []
+    for n in range(3):  # two workers are busy, so the third task stays pending
+        token = ok(mcp.call('prepare_translation', {'paper_id': mcp.pid, 'mode': 'translate_page', 'page_range': {'start': 1, 'end': 1}}))['snapshot_token']
+        started.append(mcp.call('execute_translation', {'request_id': 'pending-run-%d' % n, 'snapshot_token': token}))
+        if n == 1:
+            assert entered.wait(5)
+    assert tx.operation(started[2]['operation_id'])['status'] == 'pending'
+    cancel = ok(mcp.call('cancel_operation', {'operation_id': started[2]['operation_id']}))
+    assert cancel['cancelled'] and cancel['operation_status'] == 'cancelled'
+    release.set()
+    for item in started[:2]:
+        assert mcp.finished(item['operation_id'])['status'] == 'succeeded'
+    for _ in range(100):
+        task = tx.operation(started[2]['operation_id'])
+        if task['result']['items'][0]['status'] != 'pending':
+            break
+        time.sleep(.02)
+    assert task['status'] == 'cancelled' and task['result']['items'][0]['status'] == 'not_started'
+    assert tx.provider.count == 2
+
+
 def test_narrowing_the_setting_stops_units_not_yet_started(tx):
     mcp = tx.mcp
     entered, release = blocking(tx.provider, 1)
