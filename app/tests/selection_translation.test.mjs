@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createSelectionNoteSaver,placeSelectionTranslation,remainingSelection,combineSelectionResults,prepareSelectionRequest,runSelectionRequest,selectionNote,snapshotSelection,startSelectionTranslation,selectionRequestIdentity,selectionAttemptState} from '../web/src/selectionTranslation.js';
+import {createSelectionNoteSaver,placeSelectionTranslation,remainingSelection,combineSelectionResults,prepareSelectionRequest,runSelectionRequest,selectionNote,snapshotSelection,startSelectionTranslation,selectionRequestIdentity,selectionAttemptState} from '../web/src/translation/selectionTranslation.js';
 const selection={key:'selection-a',page:2,quote:'First paragraph.\n\nSecond paragraph.',rects:[[.1,.2,.3,.05]],segments:[{page:2,quote:'First paragraph.',rects:[[.1,.2,.3,.05]]},{page:3,quote:'Second paragraph.',rects:[[.2,.3,.4,.06]]}]};
 const preview={engine:'translation',remote:true,token:'token-a',payload:{requests:[{},{}]},review:{complete:true,service:'Microsoft',sections:[{text:selection.quote}]}};
 const rows=[{batch:'old',translated:'Do not display this',created:0},{batch:'token-a',translated:'Second translation',created:2},{batch:'token-a',translated:'First translation',created:1}];

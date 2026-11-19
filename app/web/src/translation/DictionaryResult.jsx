@@ -1,9 +1,9 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Volume2,Square} from 'lucide-react';
-import {tr} from './shared/i18n';
-import {Markdown} from './shared/ui';
-import {ActionHint} from './shared/ActionHint';
-import {dictionarySections} from './shared/requestPreviewActions';
+import {tr} from '../shared/i18n';
+import {Markdown} from '../shared/ui';
+import {ActionHint} from '../shared/ActionHint';
+import {dictionarySections} from '../shared/requestPreviewActions';
 import {createLocalPronunciation,localEnglishVoice,pronounceableWord} from './localPronunciation';
 import './dictionary-result.css';
 

@@ -7,7 +7,7 @@ import {build} from 'esbuild';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 const require=createRequire(new URL('../package.json',import.meta.url));
-const output=await build({stdin:{contents:"export {ActionHint,actionHintPosition} from './shared/ActionHint.jsx';export {DictionaryMenu} from './DictionaryMenu.jsx';export {DictionaryLookupButton} from './DictionaryLookupButton.jsx';export {setLanguage} from './shared/i18n.js';",resolveDir:fileURLToPath(new URL('../web/src/',import.meta.url))},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
+const output=await build({stdin:{contents:"export {ActionHint,actionHintPosition} from './shared/ActionHint.jsx';export {DictionaryMenu} from './translation/DictionaryMenu.jsx';export {DictionaryLookupButton} from './translation/DictionaryLookupButton.jsx';export {setLanguage} from './shared/i18n.js';",resolveDir:fileURLToPath(new URL('../web/src/',import.meta.url))},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,module,module.exports);
 const {ActionHint,actionHintPosition,DictionaryMenu,DictionaryLookupButton,setLanguage}=module.exports;
 const render=(C,props,...children)=>renderToStaticMarkup(React.createElement(C,props,...children));
@@ -72,6 +72,6 @@ test('toolbar CSS never hides or recolors generic hint wrappers through old span
     const css=await readFile(new URL('../web/src/'+file,import.meta.url),'utf8');
     assert.doesNotMatch(css,/\.selection-(?:context-)?toolbar\s*>\s*span\b/);
   }
-  const css=await readFile(new URL('../web/src/dictionary-menu.css',import.meta.url),'utf8');
+  const css=await readFile(new URL('../web/src/translation/dictionary-menu.css',import.meta.url),'utf8');
   assert.doesNotMatch(css,/dictionary-menu-split|dictionary-menu-arrow|dictionary-lookup-button/);
 });

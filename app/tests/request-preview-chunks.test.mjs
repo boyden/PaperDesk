@@ -7,7 +7,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 const require=createRequire(new URL('../package.json',import.meta.url));
-const output=await build({entryPoints:[fileURLToPath(new URL('../web/src/UserRequestPreview.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
+const output=await build({entryPoints:[fileURLToPath(new URL('../web/src/translation/UserRequestPreview.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,module,module.exports);
 const {UserRequestPreview}=module.exports;
 

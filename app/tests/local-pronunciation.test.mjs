@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {createLocalPronunciation,localEnglishVoice,pronounceableWord} from '../web/src/localPronunciation.js';
+import {createLocalPronunciation,localEnglishVoice,pronounceableWord} from '../web/src/translation/localPronunciation.js';
 
 const us={lang:'en-US',localService:true},uk={lang:'en-GB',localService:true},remote={lang:'en-US',localService:false,default:true};
 test('pronunciation chooses only actual local voices, keeping UK and US accents distinct',()=>{
@@ -43,7 +43,7 @@ test('missing voices never fall back to a remote service, and a playback failure
 });
 
 const require=createRequire(new URL('../package.json',import.meta.url));
-const output=await build({stdin:{contents:"export {DictionaryResult} from './DictionaryResult.jsx';",resolveDir:fileURLToPath(new URL('../web/src/',import.meta.url))},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'result-composition',setup(build){build.onResolve({filter:/^react$/},()=>({path:'react',external:true}));build.onResolve({filter:/^(?:\.\.?\/)+shared\/ui$/},()=>({path:'markdown',namespace:'result-fixture'}));build.onLoad({filter:/.*/,namespace:'result-fixture'},()=>({contents:"import React from 'react'; export const Markdown=({text})=>React.createElement('div',{className:'markdown'},text);"}));}}]});
+const output=await build({stdin:{contents:"export {DictionaryResult} from './translation/DictionaryResult.jsx';",resolveDir:fileURLToPath(new URL('../web/src/',import.meta.url))},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'result-composition',setup(build){build.onResolve({filter:/^react$/},()=>({path:'react',external:true}));build.onResolve({filter:/^(?:\.\.?\/)+shared\/ui$/},()=>({path:'markdown',namespace:'result-fixture'}));build.onLoad({filter:/.*/,namespace:'result-fixture'},()=>({contents:"import React from 'react'; export const Markdown=({text})=>React.createElement('div',{className:'markdown'},text);"}));}}]});
 const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,module,module.exports);
 test('dictionary result displays selectable IPA once and retains every meaning and word form without inventing playback',()=>{
   const html=renderToStaticMarkup(React.createElement(module.exports.DictionaryResult,{word:'optimizing',text:'美 /ˈɑptɪmaɪzɪŋ/\n\nv. 进行优化\n\nadj. 优化的\n\n词形变化：\n原形：optimize'}));

@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {addAuthor,renameAuthor,removeAuthor,moveAuthor,authorSummary,AuthorListError} from '../web/src/library/authorListModel.js';
 import {readingProgressSummary} from '../web/src/library/readingProgress.js';
-import {selectionSendText} from '../web/src/selectionTranslation.js';
+import {selectionSendText} from '../web/src/translation/selectionTranslation.js';
 
 const require=createRequire(new URL('../package.json',import.meta.url));
 // Renders a component with its first `useState(false)` forced to true (the editor's "editing" flag).

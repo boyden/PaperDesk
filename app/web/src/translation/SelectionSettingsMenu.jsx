@@ -1,7 +1,7 @@
 import React,{useRef,useState} from 'react';
-import {tr} from './shared/i18n';
-import {api,json} from './shared/ui';
-import {settingsEditSubmission} from './shared/settingsEditModel';
+import {tr} from '../shared/i18n';
+import {api,json} from '../shared/ui';
+import {settingsEditSubmission} from '../shared/settingsEditModel';
 
 export function SelectionSettingsMenu({settings,onSettings,onClose,loadError,onReload,loading}){
   const [saving,setSaving]=useState(false),[error,setError]=useState(''),[advanced,setAdvanced]=useState(false),[message,setMessage]=useState('');

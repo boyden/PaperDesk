@@ -1,8 +1,8 @@
 import React from 'react';
 import {BookOpen} from 'lucide-react';
-import {tr} from './shared/i18n';
-import {ActionHint} from './shared/ActionHint';
-import {isLongSelection} from './shared/selectionActions';
+import {tr} from '../shared/i18n';
+import {ActionHint} from '../shared/ActionHint';
+import {isLongSelection} from '../shared/selectionActions';
 import {dictionaryChoices} from './dictionaryMenuModel';
 
 // The toolbar owns one explicit lookup action. Source selection belongs to the

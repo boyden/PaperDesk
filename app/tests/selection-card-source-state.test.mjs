@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 
 const require=createRequire(new URL('../package.json',import.meta.url));
-const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/SelectionTranslation.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
+const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/translation/SelectionTranslation.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 
 // Exercise the real component's callbacks and dependency-driven state updates.
 // Hooks and the portal/DOM surface are synthetic; this is not browser evidence.

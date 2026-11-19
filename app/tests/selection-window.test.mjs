@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {changeSelectionWindow,fitSelectionWindow,readSelectionWindowSize,writeSelectionWindowSize} from '../web/src/selectionWindow.js';
+import {changeSelectionWindow,fitSelectionWindow,readSelectionWindowSize,writeSelectionWindowSize} from '../web/src/translation/selectionWindow.js';
 const bounds={left:100,top:80,right:1100,bottom:780},base={left:400,top:200,width:360,height:300};
 test('eight resize directions hold their opposite edges and stop before inversion',()=>{
   for(const edge of ['n','ne','e','se','s','sw','w','nw']){

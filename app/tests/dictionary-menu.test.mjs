@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dictionaryChoices,dictionaryChoice,dictionaryFocus,dictionaryMenuPosition} from '../web/src/dictionaryMenuModel.js';
+import {dictionaryChoices,dictionaryChoice,dictionaryFocus,dictionaryMenuPosition} from '../web/src/translation/dictionaryMenuModel.js';
 
 const choices=dictionaryChoices({youdao:{name:'有道词典',remote:true,available:true},ollama:{name:'本机模型',remote:false,available:false,disabled_reason:'模型尚未配置'},microsoft:{name:'微软译文',remote:true,available:true}});
 

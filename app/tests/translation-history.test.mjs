@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {historyBatches,historyPages,historyResultPages,historySelectedPage,historyMode,historyCompleteness,historyNoteKinds,historyDefaultNoteKind} from '../web/src/translationHistoryModel.js';
+import {historyBatches,historyPages,historyResultPages,historySelectedPage,historyMode,historyCompleteness,historyNoteKinds,historyDefaultNoteKind} from '../web/src/translation/translationHistoryModel.js';
 const rows=[
   {id:'d',batch:'dictionary',mode:'dictionary',provider:'shared',created:2,page:2,source_pages:[2],completeness_known:1},
   {id:'s',batch:'selection',mode:'translate_selection',provider:'shared',created:3,page:0,source_pages:[2,3],completeness_known:1},

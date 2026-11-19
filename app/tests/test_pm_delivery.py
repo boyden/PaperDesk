@@ -83,7 +83,7 @@ def test_model_selection_click_exact_scope_and_persisted_completeness(paper, ser
         assert '可能不完整' in saved[0]['translated']
     # Feed the actual API response and persisted rows into the real card helper.
     # This prevents independent Python/JS mocks from concealing a contract gap.
-    adapter = Path(__file__).resolve().parents[1] / 'web/src/selectionTranslation.js'
+    adapter = Path(__file__).resolve().parents[1] / 'web/src/translation/selectionTranslation.js'
     probe = '''
       const {runSelectionRequest,selectionNote,snapshotSelection}=await import(process.argv[1]);
       const {strict:assert}=await import('node:assert');

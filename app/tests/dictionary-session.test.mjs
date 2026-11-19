@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createDictionarySession} from '../web/src/dictionarySession.js';
+import {createDictionarySession} from '../web/src/translation/dictionarySession.js';
 function setup(){
   const jobs=[],states=[],successes=[],complete=[];
   const source={key:'word',page:2,quote:'intensity',segments:[{page:2,quote:'intensity',rects:[[.1,.2,.1,.02]]}]};

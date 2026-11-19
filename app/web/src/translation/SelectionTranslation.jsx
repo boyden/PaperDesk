@@ -1,16 +1,16 @@
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Check,Copy,Languages,BookOpen,LoaderCircle,NotebookPen,Pencil,RefreshCw,X,Maximize2,Minimize2,RotateCcw,PanelRight,MoreHorizontal,MapPin} from 'lucide-react';
 import {changeSelectionWindow,fitSelectionWindow,windowArea,readSelectionWindowSize,writeSelectionWindowSize} from './selectionWindow';
 import {createDictionarySession} from './dictionarySession';
 import {DictionaryMenu} from './DictionaryMenu.jsx';
-import {ActionHint} from './shared/ActionHint.jsx';
+import {ActionHint} from '../shared/ActionHint.jsx';
 import {DictionaryResult} from './DictionaryResult';
 import {dictionaryMenuPosition} from './dictionaryMenuModel';
 import {selectionSaveReason,selectionSourceSnapshot} from './selectionCardModel';
-import {pageContentBounds} from './viewer/CoordinateAdapter';
-import {api,json,Markdown} from './shared/ui';
+import {pageContentBounds} from '../viewer/CoordinateAdapter';
+import {api,json,Markdown} from '../shared/ui';
 import {createSelectionNoteSaver,placeSelectionTranslation,remainingSelection,combineSelectionResults,selectionAttemptState,selectionNote,snapshotSelection,startSelectionTranslation} from './selectionTranslation.js';
 import './selection-translation.css';
 

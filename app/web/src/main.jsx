@@ -22,6 +22,7 @@ import {McpCommandNotice,nextFrames,useMcpReaderLink} from './McpReaderControl';
 import {layoutNeedsGuard} from './mcpReaderLink';
 import {settingsEditSubmission} from './shared/settingsEditModel';
 import McpSettings from './McpSettings';
+import {TranslationSettings} from './translation/TranslationSettings';
 import {figureContext as createFigureContext,resolveFigureContext} from './figureContext';
 import {libraryEmptyState,paperMatchesLibrary} from './library/libraryEmptyState';
 import {LibraryActions} from './library/LibraryActions';
@@ -44,12 +45,12 @@ import { FigureViewer } from './FigureViewer';
 import {ReaderNavigation} from './ReaderNavigation';
 import {ReadingControls} from './ReadingControls';
 import {SelectionToolbar} from './SelectionToolbar';
-import {SelectionTranslation} from './SelectionTranslation.jsx';
-import {DictionaryLookupButton} from './DictionaryLookupButton';
+import {SelectionTranslation} from './translation/SelectionTranslation.jsx';
+import {DictionaryLookupButton} from './translation/DictionaryLookupButton';
 import {ActionHint} from './shared/ActionHint';
-import {SelectionSettingsMenu} from './SelectionSettingsMenu';
+import {SelectionSettingsMenu} from './translation/SelectionSettingsMenu';
 import {isLongSelection,mergeSelection} from './shared/selectionActions';
-import {UserRequestPreview} from './UserRequestPreview';
+import {UserRequestPreview} from './translation/UserRequestPreview';
 import {runReviewedRequest} from './shared/requestPreviewActions';
 import {ReferenceCard,ReferencePopup,ReferencePopover} from './ReferenceCards';
 import {parseReferenceLabels} from './shared/referenceLinks';
@@ -60,7 +61,8 @@ import {FigureCatalog,FigureRegionEditor} from './FigureCatalog';
 
 import {statusNames,api,json,Markdown,Modal,Empty,cropURL} from './shared/ui';
 import {BulkToolbar,FolderEditor} from './library/LibraryTools';
-import {DeepReading,ReaderInfo,TranslationPanel} from './ReaderTools';
+import {DeepReading,ReaderInfo} from './ReaderTools';
+import {TranslationPanel} from './translation/TranslationPanel';
 import {NotesPanel} from './notes/NotesPanel';
 import {ColorChoices} from './notes/ColorChoices';
 function App() {
@@ -218,51 +220,6 @@ function SettingsPanel({ notify, reload,onRegisterLeaveGuard }) {
   if (!s) return <div className="settings-layout"><GeneralSettings/><div className="loading"><LoaderCircle className="spin" />{tr(" 加载设置")}</div></div>;
   const set = (k, v) => setS({ ...s, [k]: v });
   return <div className="settings-layout"><GeneralSettings/><section className="settings-card"><div className="section-heading"><Sparkles size={20} /><div><h3>{tr("AI 与翻译")}</h3><p>{tr("阅读、笔记和文献管理无需模型即可使用。")}</p></div></div><form onSubmit={async e => { e.preventDefault(); setSaving(true); try { const actual=await api('/settings',json(settingsEditSubmission(settingsBaseline.current,s,['provider','base_url','model','context_chars']),'PUT'));settingsBaseline.current=actual;setS(actual); notify(tr("模型设置已保存")); } catch (e) { notify(e.message); } finally { setSaving(false); } }}><label className="field">{tr("模型服务")}<select value={s.provider} onChange={e => { const local = e.target.value === 'ollama'; setS({ ...s, provider: e.target.value, base_url: local ? 'http://127.0.0.1:11434/v1' : s.provider === 'ollama' ? '' : s.base_url, model: local ? 'qwen3-vl:4b' : '' }); }}><option value="ollama">{tr("Ollama · 本地模型")}</option><option value="compatible">{tr("OpenAI 兼容服务")}</option></select></label><label className="field">{tr("API 地址")}<input required value={s.base_url} onChange={e => set('base_url', e.target.value)} placeholder={tr("https://你的模型服务/v1")} /></label><div className="form-row"><label className="field">{tr("模型名称")}<input required value={s.model} onChange={e => set('model', e.target.value)} /></label><label className="field">{tr("上下文上限（字符）")}<input type="number" min="4000" max="200000" value={s.context_chars} onChange={e => set('context_chars', Number(e.target.value))} /></label></div><label className="field">{tr("API 密钥")}<input type="password" autoComplete="off" value={s.api_key || ''} onChange={e => set('api_key', e.target.value)} placeholder={s.has_key ? tr("已保存密钥；留空保留现有密钥") : tr("本地 Ollama 通常不需要密钥")} /></label>{s.has_key && <label className="checkbox"><input type="checkbox" checked={s.clear_key || false} onChange={e => set('clear_key', e.target.checked)} />{tr(" 清除已保存的密钥")}</label>}<div className="info-box"><ShieldCheck size={19} /><p>{tr("整页、全文翻译和 AI 提问使用远程服务时，会展示完整请求，由你点击 ")}<strong>Send</strong>{tr(" 确认。密钥仅保存在本机后端配置中。")}</p></div><button className="btn primary" disabled={saving}>{saving ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />}{tr("保存模型设置")}</button></form></section><div><TranslationSettings notify={notify} /><McpSettings notify={notify} /><section className="settings-card"><div className="section-heading"><Database size={20} /><div><h3>{tr("数据与备份")}</h3><p>{tr("开放格式，随时带走。")}</p></div></div><label className="field">{tr("数据目录")}<code className="data-path">{s.data_dir}</code></label><a href="/api/backup" className="btn full-width"><Download size={16} />{tr(" 导出完整备份")}</a><button className="btn full-width" disabled={restoring} onClick={() => file.current.click()}>{restoring ? <LoaderCircle className="spin" size={16} /> : <FileUp size={16} />}{tr(" 从备份合并恢复")}</button><input type="file" accept=".zip" ref={file} className="hidden" onChange={async e => { if (!e.target.files[0]) return; setRestoring(true); const form = new FormData(); form.append('file', e.target.files[0]); try { const r = await api('/restore', { method: 'POST', body: form }); notify(tr`恢复 ${r.imported} 篇，跳过 ${r.skipped} 篇已有文献`); await reload(); } catch (err) { notify(err.message); } finally { setRestoring(false); e.target.value = ''; } }} /><p className="fineprint">{tr("包含原始 PDF、文献信息、笔记和对话。恢复时保留现有文献；模型密钥不包含在备份内。")}</p><ReadPaperMigrationReport notify={notify} onRegisterLeaveGuard={onRegisterLeaveGuard}/></section><section className="settings-card setup-guide"><h3>{tr("第一次使用本地 AI？")}</h3><ol><li>{tr("安装并启动 Ollama。")}</li><li>{tr("在终端运行 ")}<code>ollama pull qwen3-vl:4b</code>{tr("，或选择适合你电脑的模型。")}</li><li>{tr("将模型名称填入左侧设置。")}</li></ol><p className="fineprint">{tr("首次下载模型需要网络和磁盘空间。模型未启动时，网站会明确提示连接失败。")}</p></section></div></div>;
-}
-
-function TranslationSettings({ notify }) {
-  const translationBaseline=useRef(null);
-  const [config, setConfig] = useState(null), [saving, setSaving] = useState(false), [advanced,setAdvanced]=useState(false);
-  const fromSettings = s => ({ translation_provider:s.translation_provider, translation_url:s.translation_url, translation_target:s.translation_target,
-    dictionary_provider:s.dictionary_provider||'microsoft', selection_action:s.selection_action||'translate',
-    translation_profiles:s.translation_profiles, translation_engines:s.translation_engines, has_translation_key:s.has_translation_key, translation_key:'', clear_translation_key:false });
-  useEffect(() => { api('/settings').then(s => {translationBaseline.current=s;setConfig(fromSettings(s));}).catch(e => notify(e.message)); }, []);
-  if (!config) return null;
-  const engine = config.translation_engines[config.translation_provider];
-  const change = (key, value) => setConfig({ ...config, [key]: value });
-  const selectEngine = provider => {
-    const next = config.translation_engines[provider], profile = config.translation_profiles[provider];
-    const target = next.languages && !next.languages.includes(config.translation_target) ? next.languages[0] : config.translation_target;
-    setConfig({ ...config, translation_provider:provider, translation_url:profile?.url || next.url || config.translation_url,
-      translation_target:target, translation_key:'', has_translation_key:profile?.has_key || false, clear_translation_key:false });
-  };
-  return <section className="settings-card"><div className="section-heading"><Languages size={20} /><div><h3>{tr("独立翻译服务")}</h3><p>{tr("在线翻译与本机 AI 问答分别配置。")}</p></div></div>
-    <form onSubmit={async e => { e.preventDefault(); setSaving(true); try {
-      const r=await api('/settings',json(settingsEditSubmission(translationBaseline.current,config,['translation_provider','translation_url','dictionary_provider','selection_action','translation_target']),'PUT'));
-      translationBaseline.current=r;
-      setConfig(fromSettings(r)); notify(tr("翻译设置已保存"));
-    } catch (e) { notify(e.message); } finally { setSaving(false); } }}>
-      <label className="field">{tr("选中长段文字后")}<select aria-label={tr("选中长段文字后")} value={config.selection_action} disabled={saving} onChange={e=>change('selection_action',e.target.value)}><option value="translate">{tr("打开翻译卡片")}</option><option value="toolbar">{tr("仅显示工具栏")}</option></select></label>
-      <p className="fineprint">{tr("选中长段文字后，使用设置中的默认来源打开翻译卡片；只处理选区，译文可编辑并保存为笔记。")}</p>
-      <label className="field">{tr("查词引擎")}<select aria-label={tr("查词引擎")} value={config.dictionary_provider} disabled={saving} onChange={e=>change('dictionary_provider',e.target.value)}><option value="youdao_dict">{tr("有道词典 · 音标与释义")}</option><option value="microsoft">{tr("微软翻译 · 仅译文")}</option></select></label>
-      <label className="field">{tr("翻译引擎")}<select aria-label={tr("翻译引擎")} value={config.translation_provider} disabled={saving} onChange={e => selectEngine(e.target.value)}>
-        {Object.entries(config.translation_engines).filter(([id,entry])=>!entry.dictionary&&(advanced||['microsoft','model','deepl',config.translation_provider].includes(id))).map(([id,entry])=><option value={id} key={id}>{tr(entry.name)}</option>)}
-      </select></label>
-      <label className="checkbox"><input type="checkbox" checked={advanced} onChange={e=>setAdvanced(e.target.checked)}/>{tr('显示高级翻译引擎')}</label>
-      {config.translation_provider !== 'model' && <>
-        <label className="field">{tr("翻译接口完整地址")}<input required readOnly={!engine.custom_url} value={config.translation_url} onChange={e => setConfig({...config, translation_url:e.target.value, translation_key:'', has_translation_key:false})} /></label>
-        {engine.key_label ? <><label className="field">{tr(engine.key_label)}<input type="password" autoComplete="off" value={config.translation_key} onChange={e => setConfig({...config, translation_key:e.target.value, clear_translation_key:false})} placeholder={config.has_translation_key ? tr("此引擎已保存凭据；留空保留") : engine.required_key ? tr("填写此引擎的凭据") : tr("实例无需密钥时可留空")} /></label>
-          {config.has_translation_key && <label className="checkbox"><input type="checkbox" checked={config.clear_translation_key} onChange={e => change('clear_translation_key',e.target.checked)} />{tr("清除此引擎的凭据")}</label>}
-          <p className="fineprint">{tr("凭据按引擎保存在本机，切换引擎不会清除已保存的凭据。")}</p>
-        </> : <p className="fineprint">{tr("此接口无需填写专用密钥。")}</p>}
-        {engine.dictionary || engine.automatic_target ? <p className="fineprint">{engine.dictionary ? tr("用于中英单词与短语释义。阅读时划选文字，点击“查词”即可使用，无需切换默认翻译引擎。") : tr("此接口由有道自动判断翻译方向，不指定目标语言。")}</p> :
-          <label className="field">{tr("目标语言")}<select aria-label={tr("翻译目标语言")} value={config.translation_target} onChange={e => change('translation_target',e.target.value)}>
-            {[['zh',tr("中文")],['en','English'],['ja',tr("日本語")],['de','Deutsch'],['fr','Français']].filter(([id]) => !engine.languages || engine.languages.includes(id)).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
-          </select></label>}
-        <p className="fineprint">{tr("开启后选中的长段文字会交给所选引擎翻译；点击查词或选区翻译即可直接处理。整页、全文及 AI 提问仍会先展示发送预览。服务不可用时可切换引擎或本机模型。")}</p>
-      </>}
-      <button className="btn primary" disabled={saving}>{saving ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}{tr("保存翻译设置")}</button>
-    </form></section>;
 }
 
 function Reader({ initial, folders, onClose, notify, onUpdate }) {

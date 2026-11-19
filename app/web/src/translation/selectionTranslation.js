@@ -1,4 +1,4 @@
-import {hasReadableReview,runReviewedRequest,runDictionaryLookup,runSelectionTranslation} from './shared/requestPreviewActions.js';
+import {hasReadableReview,runReviewedRequest,runDictionaryLookup,runSelectionTranslation} from '../shared/requestPreviewActions.js';
 // PD-STC-003: the text a selection translation sends. Same rule as backend selection_send_text:
 // trim the ends, turn each real line break (LF/CRLF/CR) and the whitespace touching it into one space.
 export function selectionSendText(text){

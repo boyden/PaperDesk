@@ -1,8 +1,8 @@
 import React,{useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Check,ChevronDown} from 'lucide-react';
-import {tr} from './shared/i18n';
-import {ActionHint} from './shared/ActionHint.jsx';
+import {tr} from '../shared/i18n';
+import {ActionHint} from '../shared/ActionHint.jsx';
 import {dictionaryChoices,dictionaryChoice,dictionaryFocus,dictionaryMenuPosition} from './dictionaryMenuModel.js';
 import './dictionary-menu.css';
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {placeSelectionTranslation} from '../web/src/selectionTranslation.js';
+import {placeSelectionTranslation} from '../web/src/translation/selectionTranslation.js';
 
 const wide={left:0,top:0,right:1200,bottom:900};
 const selection={left:220,top:500,right:320,bottom:530};

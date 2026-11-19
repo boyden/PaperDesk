@@ -1,8 +1,8 @@
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import React from 'react';
 import {Send} from 'lucide-react';
-import {Modal} from './shared/ui';
-import {hasReadableReview} from './shared/requestPreviewActions';
+import {Modal} from '../shared/ui';
+import {hasReadableReview} from '../shared/requestPreviewActions';
 import './request-preview.css';
 
 export function UserRequestPreview({preview,onSend,onClose,busy=false}){
