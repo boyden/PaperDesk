@@ -258,3 +258,25 @@ def test_object_reads_figures_references_attachments_translations_and_translatio
     assert isinstance(references['items'], list) and references['style']
     metadata = mcp.client.post('/api/metadata', json={'title': 'No PDF'}).json()['paper']
     assert failed(mcp.call('list_figures', {'paper_id': metadata['id']}), 'NOT_FOUND')['details']['reason'] == 'no_pdf'
+
+
+def test_preferences_read_allowed_fields_and_update_through_settings_with_revision(mcp, tmp_path, monkeypatch):
+    monkeypatch.setattr(mcp.backend, 'SETTINGS', tmp_path / 'isolated settings.json')  # never the shared test settings
+    read_connection, read_auth = pair(mcp.client, 'read', name='Preference reader', enable=False)
+    prefs = ok(mcp.call('get_preferences', {}, read_auth))
+    assert set(prefs) == {'translation_provider', 'translation_target', 'dictionary_provider', 'selection_action', 'revision',
+                          'translation_providers', 'dictionary_providers', 'selection_actions'}
+    text = str(prefs)
+    assert 'http' not in text and 'api_key' not in text and 'data_dir' not in text and 'url' not in text
+    failed(mcp.call('update_preferences', {'request_id': 'prefs-read-01', 'patch': {'selection_action': 'toolbar'}, 'expected_revision': prefs['revision']}, read_auth), 'PERMISSION_DENIED')
+    for index, change in enumerate([{'translation_url': 'https://evil.test'}, {'api_key': 'x'}, {'selection_action': 'shout'}, {}, {'translation_target': 3}]):
+        failed(mcp.call('update_preferences', {'request_id': f'prefs-bad-{index:02}', 'patch': change, 'expected_revision': prefs['revision']}), 'VALIDATION_ERROR')
+    assert mcp.client.get('/api/settings').json()['selection_action'] == prefs['selection_action']
+    args = {'request_id': 'prefs-update-01', 'patch': {'selection_action': 'toolbar', 'translation_target': 'en'}, 'expected_revision': prefs['revision']}
+    result = mcp.call('update_preferences', args)
+    data = ok(result)
+    assert data['selection_action'] == 'toolbar' and data['translation_target'] == 'en' and data['changed'] == ['selection_action', 'translation_target']
+    web = mcp.client.get('/api/settings').json()
+    assert web['selection_action'] == 'toolbar' and web['translation_target'] == 'en'
+    assert mcp.call('update_preferences', args)['operation_id'] == result['operation_id']  # a retry replays, no second save
+    failed(mcp.call('update_preferences', args | {'request_id': 'prefs-stale-01'}), 'CONFLICT')  # the old revision is stale now

@@ -32,12 +32,22 @@ const ADD = {readOnlyHint: false, destructiveHint: false, idempotentHint: true, 
 const CHANGE = {readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false};
 const WRITE_NOTE = ' Needs the "read, control and organize" permission. Send a new request_id (8-128 visible characters) per intended write and reuse it only to retry the same call; a retry returns the stored operation and never writes twice.';
 const error = z.object({code: z.string(), message: z.string(), details: z.unknown().optional(), retryable: z.boolean().optional()}).passthrough();
+// Reader commands answer with their current operation state; only failed/cancelled carry an error.
+const ENDED = ['failed', 'cancelled'];
 const result = data => z.object({
-  ok: z.boolean(), status: z.enum(['succeeded', 'failed']), data: data.nullable(), error: error.nullable(),
-  operation_id: z.string().optional(),
+  ok: z.boolean(), status: z.enum(['succeeded', 'pending', 'waiting_user', 'running', 'execution_unknown', 'failed', 'cancelled']),
+  data: data.nullable(), error: error.nullable(), operation_id: z.string().optional(),
 }).strict().refine(value => value.ok
-  ? value.status === 'succeeded' && value.data !== null && value.error === null
-  : value.status === 'failed' && value.data === null && value.error !== null, 'Result state must match its content');
+  ? !ENDED.includes(value.status) && value.data !== null && value.error === null
+  : ENDED.includes(value.status) && value.data === null && value.error !== null, 'Result state must match its content');
+const readerId = z.string().regex(/^[0-9a-f]{32}$/, 'reader_id comes from list_readers');
+const readerSummary = z.object({reader_id: readerId, paper_id: id, page: pageNumber, page_count: z.number().int().nonnegative(), zoom: z.number(),
+  context_revision: z.string(), has_selection: z.boolean()}).passthrough();
+const command = z.object({kind: z.enum(['open', 'navigate', 'layout']), reader_id: readerId.nullable(), paper_id: id, status: z.string(),
+  expires_at: z.number(), result: object.nullable(), replayed: z.boolean().optional()}).passthrough();
+const UI = {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false};
+const COMMAND_NOTE = ' Returns operation_id with status pending and expires_at: the reader page must take it within 30 seconds, and it only succeeds after the page applied it and sent its receipt, so poll paperdesk_get_operation. If the user has an unsaved draft the status becomes waiting_user (up to 10 minutes) and the user decides; a started command with no receipt after 60 seconds becomes execution_unknown. Send a new request_id (8-128 visible characters) per intended command; retrying the same request_id returns the same operation and never applies twice. MCP navigation does not count as the user\'s reading time or position.';
+const target = {page: pageNumber.optional(), source_ref: sourceRef.optional()};
 
 export const SESSION_SCHEMA = z.object({
   connection_id: id, scope_revision: z.string(), tools: z.array(z.string().regex(/^paperdesk_[a-z][a-z0-9_]*$/)),
@@ -84,9 +94,32 @@ const definitions = [
     list(z.object({result_id: id, batch: z.string(), mode: z.string(), completeness_known: z.boolean()}).passthrough(), owner)],
   ['get_translation', 'Read one stored translation result of this paper with complete original and translated text, sources, provider and completeness. Never calls a provider.',
     z.object({paper_id: id, result_id: id}).strict(), z.object({...owner, translation: z.object({result_id: id, original: z.string(), translated: z.string()}).passthrough(), revision: z.string()}).strict()],
-  ['get_operation', 'Read the stored result of one of this connection\'s write operations by operation_id. Writes are committed synchronously, so a found operation is final; refresh only re-reads it and never re-executes.',
+  ['get_operation', 'Read one of this connection\'s operations by operation_id. Writes are committed synchronously, so a found write is final. Reader commands report pending, waiting_user, running, succeeded, failed, cancelled or execution_unknown, with the reader receipt as result once succeeded. refresh=true only re-reads the reader to reconcile execution_unknown; it never re-executes or re-applies anything.',
     z.object({operation_id: id, refresh: z.boolean().optional()}).strict(),
-    z.object({operation_id: id, tool: z.string(), request_id: z.string(), status: z.string(), committed: z.boolean(), created: z.number(), expires_at: z.number(), result: object}).strict(), READ],
+    z.object({operation_id: id, tool: z.string(), request_id: z.string(), status: z.string(), committed: z.boolean(), created: z.number(), expires_at: z.number(),
+      result: object.nullable(), error: error.nullable().optional(), command: object.optional()}).strict(), READ],
+  ['get_preferences', 'Read the default translation source, target language, dictionary source and the action after selecting text, with the available choices and a revision for update_preferences. Service addresses, keys and model settings are never returned.',
+    z.object({}).strict(), z.object({translation_provider: z.string(), translation_target: z.string(), dictionary_provider: z.string(), selection_action: z.string(),
+      revision: z.string(), translation_providers: z.array(object), dictionary_providers: z.array(object), selection_actions: z.array(z.string())}).strict()],
+  ['list_readers', 'List the PaperDesk reader tabs that are open and connected on this computer, in the order they opened: reader_id, paper, page, zoom and context_revision. Selection text is never included here. There is no default reader; always pass a reader_id.',
+    z.object({}).strict(), z.object({items: z.array(readerSummary), total: z.number().int().nonnegative()}).strict()],
+  ['get_reader', 'Read one reader: paper, page, zoom, fit-width, left/right panel layout, right tab and context_revision (needed by navigate_reader/set_reader_layout). Only include_selection=true returns the current text selection, with source_refs into stored page text that create_note accepts; segments that cannot be matched to stored text have source_ref null. Reading never clears the selection or translates.',
+    z.object({reader_id: readerId, include_selection: z.boolean().optional()}).strict(),
+    readerSummary.extend({layout: object, fit_width: z.boolean(), selection: object.nullable().optional()})],
+  ['open_reader', 'Open one paper in a new browser tab of this PaperDesk on this computer. Optional page or source_ref (one of them) sets the position; without them the normal 30-day opening position applies. Only PaperDesk\'s own reader address is opened. If no tab can be opened the result is UI_OPEN_BLOCKED with reader_url/open_url for the user; a link is never reported as an opened reader. On success get_operation returns the new reader_id.' + COMMAND_NOTE,
+    z.object({request_id: requestId, paper_id: id, ...target}).strict().refine(value => !(value.page !== undefined && value.source_ref !== undefined), 'Give page or source_ref, not both'),
+    command, UI],
+  ['navigate_reader', 'Move one reader to a page or to a source_ref (from read_pages, search_text, get_note or get_reader selection) of the paper it shows. expected_context_revision is the context_revision from get_reader; if the user moved or changed the reader since, the result is CONTEXT_CHANGED and nothing moves. Other readers are never affected.' + COMMAND_NOTE,
+    z.object({request_id: requestId, reader_id: readerId, expected_context_revision: z.string().min(1), ...target}).strict()
+      .refine(value => (value.page === undefined) !== (value.source_ref === undefined), 'Give exactly one of page or source_ref'),
+    command, UI],
+  ['set_reader_layout', 'Change one reader\'s zoom (40-400) or fit_width (true), left/right panel open state, left_width (180-360), right_width (280-480) or right_tab (notes, figures, references, ai, translation, info). Widths are limited further by the window. Switching or closing the right panel while the user edits something waits for the user (waiting_user).' + COMMAND_NOTE,
+    z.object({request_id: requestId, reader_id: readerId, expected_context_revision: z.string().min(1),
+      patch: nonEmpty(z.object({zoom: z.number().int().min(40).max(400).optional(), fit_width: z.literal(true).optional(), left_open: z.boolean().optional(),
+        right_open: z.boolean().optional(), left_width: z.number().int().min(180).max(360).optional(), right_width: z.number().int().min(280).max(480).optional(),
+        right_tab: z.enum(['notes', 'figures', 'references', 'ai', 'translation', 'info']).optional()}).strict())
+        .refine(value => !(value.zoom !== undefined && value.fit_width !== undefined), 'Give zoom or fit_width, not both')}).strict(),
+    command, UI],
   ['update_paper', 'Change only the given metadata fields of one paper in place, with the same field rules as the PaperDesk editor. expected_fields must contain exactly the patched fields with the values you read; a different stored value returns CONFLICT and changes nothing. Folders use set_paper_folders; reading position, progress and identity cannot be patched.' + WRITE_NOTE,
     z.object({request_id: requestId, paper_id: id, patch: nonEmpty(z.object({title: z.string().optional(), authors: z.array(z.string()).optional(), year: z.string().optional(),
       journal: z.string().optional(), doi: z.string().optional(), abstract: z.string().optional(), tags: z.array(z.string()).optional(),
@@ -112,6 +145,9 @@ const definitions = [
     z.object({request_id: requestId, note_id: id, expected_revision: z.string().min(1)}).strict(), written, CHANGE],
   ['replay_note_change', 'Undo or redo the latest note change of one paper on the history shared with the PaperDesk page. expected_history_revision (from get_paper/get_note or the last write) must still be current, so another entry\'s later change is never undone by mistake.' + WRITE_NOTE,
     z.object({request_id: requestId, paper_id: id, action: z.enum(['undo', 'redo']), expected_history_revision: z.string().min(1)}).strict(), written, CHANGE],
+  ['update_preferences', 'Change only translation_provider, translation_target, dictionary_provider or selection_action (translate or toolbar), with the same rules as PaperDesk settings. expected_revision is the revision from get_preferences; if settings changed, CONFLICT and nothing is saved. Saving never runs a lookup or translation.' + WRITE_NOTE,
+    z.object({request_id: requestId, patch: nonEmpty(z.object({translation_provider: z.string().min(1).optional(), translation_target: z.string().min(1).optional(),
+      dictionary_provider: z.string().min(1).optional(), selection_action: z.enum(['translate', 'toolbar']).optional()}).strict()), expected_revision: z.string().min(1)}).strict(), written, CHANGE],
 ];
 
 export const RESOURCE_TEMPLATES = [

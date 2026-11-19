@@ -20,6 +20,8 @@ import {librarySidebarLayout} from './librarySidebarModel';
 import {readerPanelLayout,readerPanelResizeBounds,readReaderLayout,actionableResume} from './readerPanelLayout';
 import {ReaderPanelResizer} from './ReaderPanelResizer';
 import {ReaderExportMenu} from './ReaderExportMenu';
+import {McpCommandNotice,nextFrames,useMcpReaderLink} from './McpReaderControl';
+import {layoutNeedsGuard} from './mcpReaderLink';
 import {settingsEditSubmission} from './settingsEditModel';
 import McpSettings from './McpSettings';
 import {figureContext as createFigureContext,resolveFigureContext} from './figureContext';
@@ -383,7 +385,7 @@ function Reader({ initial, folders, onClose, notify, onUpdate }) {
   const closeFigure=useCallback(()=>setFigureContextState(null),[]);
   const observePage=useCallback(n=>{setPage(n);readingSession.current?.queue();},[]);
   function markReading(event){lastActive.current=Date.now();readingSession.current?.activity(typeof event==='string'?event:event.type);}
-  const readerReady=useCallback(async()=>{analysis.current?.afterReady();if(readyStatusChecked.current)return;readyStatusChecked.current=true;if(initial.status!=='unread')return;try{const current=await api('/papers/'+initial.id);if(current.status==='unread'){const saved=await api('/papers/'+initial.id,json({status:'reading',expected_fields:{status:'unread'}},'PATCH'));setP(v=>({...v,...saved}));}}catch(e){try{const latest=await api('/papers/'+initial.id);setP(v=>({...v,...latest}));if(latest.status==='unread')notify(e.message);}catch{notify(e.message);}}},[]);
+  const readerReady=useCallback(async()=>{analysis.current?.afterReady();mcpLink.current?.ready();if(readyStatusChecked.current)return;readyStatusChecked.current=true;if(initial.status!=='unread')return;try{const current=await api('/papers/'+initial.id);if(current.status==='unread'){const saved=await api('/papers/'+initial.id,json({status:'reading',expected_fields:{status:'unread'}},'PATCH'));setP(v=>({...v,...saved}));}}catch(e){try{const latest=await api('/papers/'+initial.id);setP(v=>({...v,...latest}));if(latest.status==='unread')notify(e.message);}catch{notify(e.message);}}},[]);
   const loadNotes=async()=>{const id=++notesGeneration.current;const [rows,currentHistory]=await Promise.all([api('/notes?paper_id='+p.id),api(`/papers/${p.id}/history`)]);if(id===notesGeneration.current){setNotes(rows);setHistory(currentHistory);}};
   const loadTranslations=async()=>{const id=++translationsGeneration.current;try{const rows=await api(`/papers/${p.id}/translations`);if(id===translationsGeneration.current){setTranslations(rows);setTranslationError('');}}catch(e){if(id===translationsGeneration.current)setTranslationError(e.message);throw e;}};
   // Architecture 06 D4: 202 progress while the analysis process works, then the complete result; a failure keeps its retry flag.
@@ -439,6 +441,31 @@ function Reader({ initial, folders, onClose, notify, onUpdate }) {
     catch(e) { setClosePositionError(e.message);setClosingReader(false); }
   }
   const go = (n, fraction = 0,interaction='navigate') => { markReading(interaction);const next = Math.min(p.pages,Math.max(1,n)); documentRef.current?.jumpTo(next,fraction); setPage(next); };
+  // PD-MCP-006: AI commands reuse these controllers and guards. Moving the view for MCP is not reading activity.
+  const [mcpWaiting,setMcpWaiting]=useState(null),mcpHost=useRef(null);
+  mcpHost.current={
+    state:()=>p.pages>=1?{paper_id:p.id,page,page_count:p.pages,zoom:Math.round(zoom),left_open:navigationOpen,right_open:side,left_width:Math.round(panelLayout.leftWidth),right_width:Math.round(panelLayout.rightWidth),left_tab:navigationMode,right_tab:tab,left_mode:panelLayout.left,right_mode:panelLayout.right,visible:document.visibilityState==='visible',focused:document.hasFocus()}:null,
+    selection:()=>{const segments=(selection?.segments?.length?selection.segments:selection?[{page:selection.page,quote:selection.quote}]:[]).filter(s=>Number.isInteger(s.page)&&s.page>0&&s.quote).map(s=>({page:s.page,quote:s.quote}));return segments.length?{segments}:null;},
+    run:(command,proceed)=>{if(command.kind==='layout'&&layoutNeedsGuard(command.patch,{rightVisible:sideVisible,rightTab:tab}))guardEditors(proceed);else proceed();},
+    apply:async command=>{
+      if(command.kind==='layout'){
+        const patch=command.patch;setResizeLayout(null);
+        if('zoom' in patch||patch.fit_width)setZoom(patch.fit_width?100:patch.zoom);
+        if(patch.right_tab&&patch.right_tab!==tab)tabScrollPositions.current[tab]=sideScroll.current?.scrollTop||0;
+        setLayoutPreference(v=>({...v,...('left_open' in patch?{leftOpen:patch.left_open,...(patch.left_open?{lastOpened:'left'}:{})}:{}),...('right_open' in patch?{rightOpen:patch.right_open,...(patch.right_open?{lastOpened:'right'}:{})}:{}),
+          ...('left_width' in patch?{leftWidth:patch.left_width}:{}),...('right_width' in patch?{rightWidth:patch.right_width}:{}),...(patch.right_tab?{rightTab:patch.right_tab}:{})}));
+        await nextFrames();notify(tr('AI连接已调整阅读器布局'));return;
+      }
+      const target=command.target;
+      if(target?.page){
+        const next=Math.min(p.pages,Math.max(1,target.page));await documentRef.current?.jumpTo(next,target.fraction||0);setPage(next);
+        if(target.rects?.length){setFlash({page:next,rects:target.rects});clearTimeout(flashTimer.current);flashTimer.current=setTimeout(()=>setFlash(null),2200);}
+        await nextFrames();notify(tr`AI连接已将阅读器移到第 ${next} 页`);
+      }
+    },
+    onWaiting:(command,controls)=>setMcpWaiting(command?{command,controls}:null),
+  };
+  const mcpLink=useMcpReaderLink(mcpHost,[page,zoom,layoutPreference,panelLayout.left,panelLayout.right,panelLayout.leftWidth,panelLayout.rightWidth,selection]);
   const clearSelection=useCallback(()=>{const clear=()=>{setSelection(null);setSelectionRequest(null);setSelectionSettings(false);setRequestPreview(current=>current?.mode==='dictionary'?null:current);setDismissedTranslation('');window.getSelection()?.removeAllRanges();};if(selectionGuard.current)selectionGuard.current(clear);else clear();},[]);
   function changePanMode(value){setPanMode(value);setDrawTool('');setCropMode(false);}
   const changeZoom=value=>setZoom(Math.min(400,Math.max(40,Number(value)||100)));
@@ -572,6 +599,7 @@ function Reader({ initial, folders, onClose, notify, onUpdate }) {
     </div>
     {figureEdit&&<FigureRegionEditor pid={p.id} figures={figures} figure={figureEdit} onClose={()=>setFigureEdit(null)} onSaved={async()=>{try{await loadFigures();}catch{notify(tr('图表已保存，但列表暂未刷新。'));}setFigureEdit(null);changeTab('figures');setSide(true);}}/>}
     {figureView && <FigureViewer figure={figureView} index={figureIndex} total={figureSequence.length} onNavigate={index=>{const item=figureSequence[index];if(item)setFigureContextState(v=>({...v,id:item.id}));}} src={cropURL(p.id,figureView.page,figureView.rect)+'&scale=3'} onClose={closeFigure} onPin={figure => {setPin(figure);setSide(true);}} onLocate={figure => go(figure.page,figure.rect[1])}/>}
+    <McpCommandNotice waiting={mcpWaiting}/>
     {noteModal&&<NoteEditor key={noteModal.id||noteModal.draft_key} note={noteModal} pages={p.pages} paperId={p.id} guardRef={noteGuard} onSave={saveNote} onClose={()=>setNoteModal(null)}/>}
     {referenceCard&&<ReferencePopover items={referenceCard.items} anchor={referenceCard.anchor} onClose={()=>setReferenceCard(null)} onLocate={locateReference} notify={notify}/>}{referenceView&&<ReferencePopup items={referenceView} onClose={()=>setReferenceView(null)} onLocate={locateReference} notify={notify}/>}
     {help&&<Modal title={tr("阅读快捷键")} onClose={()=>setHelp(false)}><dl className="shortcut-list"><dt>Page Up / Down、← / →</dt><dd>{tr("上一页 / 下一页")}</dd><dt>Home / End</dt><dd>{tr("文档首尾")}</dd><dt>{tr("Ctrl / Cmd + 追加选区")}</dt><dd>{tr("选择多个片段，可跨页")}</dd><dt>Ctrl / Cmd + Z</dt><dd>{tr("撤销最近的笔记或标注操作")}</dd><dt>Ctrl / Cmd + Shift + Z</dt><dd>{tr("重做；输入框使用文字编辑器原生撤销")}</dd><dt>Ctrl / Cmd + F</dt><dd>{tr('打开文内搜索')}</dd><dt>Alt / Option + Q / W</dt><dd>{tr('切换左 / 右侧栏')}</dd><dt>Alt / Option + 0</dt><dd>{tr('适合宽度')}</dd><dt>Alt / Option + R</dt><dd>{tr("截图框选")}</dd><dt>{tr("双击 PDF 空白 / 笔记空白")}</dt><dd>{tr("在当前页写自由笔记")}</dd><dt>Esc</dt><dd>{tr("关闭浮窗 / 退出绘制")}</dd></dl></Modal>}

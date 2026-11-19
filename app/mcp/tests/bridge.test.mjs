@@ -61,15 +61,22 @@ test('invalid backend data, oversized results, truncated UTF8 and cancellation a
   await assert.rejects(factory(async () => { throw Error(); }).session(abort.signal), {code: 'CANCELLED'});
 });
 
-const READ_NAMES = ['get_figure', 'get_note', 'get_operation', 'get_paper', 'get_status', 'get_translation', 'list_attachments', 'list_figures', 'list_folders',
+const READ_NAMES = ['get_figure', 'get_note', 'get_operation', 'get_paper', 'get_preferences', 'get_status', 'get_translation', 'list_attachments', 'list_figures', 'list_folders',
   'list_notes', 'list_papers', 'list_references', 'list_translations', 'read_pages', 'search_text'];
-const WRITE_NAMES = ['create_folder', 'create_note', 'delete_note', 'replay_note_change', 'set_paper_folders', 'update_folder', 'update_note', 'update_paper'];
+const WRITE_NAMES = ['create_folder', 'create_note', 'delete_note', 'replay_note_change', 'set_paper_folders', 'update_folder', 'update_note', 'update_paper', 'update_preferences'];
+const READER_READ_NAMES = ['get_reader', 'list_readers'];
+const READER_COMMAND_NAMES = ['navigate_reader', 'open_reader', 'set_reader_layout'];
 
 test('catalog only has the delivered tools and actual authorized intersection, never future names', () => {
-  const tools = availableTools({...session, tools: ['paperdesk_get_paper', 'paperdesk_get_status', 'paperdesk_execute_translation', 'paperdesk_open_reader', 'shell']});
+  const tools = availableTools({...session, tools: ['paperdesk_get_paper', 'paperdesk_get_status', 'paperdesk_execute_translation', 'paperdesk_import_pdf', 'shell']});
   assert.deepEqual(tools.map(tool => tool.name), ['paperdesk_get_paper', 'paperdesk_get_status']);
-  assert.deepEqual([...CATALOG.keys()].sort(), [...READ_NAMES, ...WRITE_NAMES].sort());
-  for (const name of READ_NAMES) assert.equal(CATALOG.get(name).tool.annotations.readOnlyHint, true, name);
+  assert.deepEqual([...CATALOG.keys()].sort(), [...READ_NAMES, ...READER_READ_NAMES, ...READER_COMMAND_NAMES, ...WRITE_NAMES].sort());
+  for (const name of [...READ_NAMES, ...READER_READ_NAMES]) assert.equal(CATALOG.get(name).tool.annotations.readOnlyHint, true, name);
+  for (const name of READER_COMMAND_NAMES) {
+    const {annotations, inputSchema} = CATALOG.get(name).tool;
+    assert.deepEqual(annotations, {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false}, name);
+    assert.ok(inputSchema.required.includes('request_id'), name);
+  }
   for (const name of WRITE_NAMES) {
     const {annotations, inputSchema} = CATALOG.get(name).tool;
     assert.equal(annotations.readOnlyHint, false, name);
@@ -94,6 +101,27 @@ test('read schema rejects forged approval, duplicate filters, implicit page zero
     ['list_papers', {starred: true}], ['list_papers', {importance_min: 6}], ['list_notes', {kinds: ['shell']}], ['list_notes', {color: 'none'}],
   ]) assert.equal(CATALOG.get(name).input.safeParse(args).success, false, name + JSON.stringify(args));
   assert.equal(CATALOG.get('list_papers').input.safeParse({query: '研究😀', limit: 20, sort: 'updated_desc'}).success, true);
+});
+
+test('reader schemas need explicit reader_id/context, one target and a strict layout patch', () => {
+  const rid = 'request-0001', reader = 'a'.repeat(32), base = {request_id: rid, reader_id: reader, expected_context_revision: 'c'};
+  for (const [name, args] of [
+    ['get_reader', {reader_id: 'latest'}], ['get_reader', {reader_id: reader, include_selection: 'yes'}], ['list_readers', {active: true}],
+    ['open_reader', {paper_id: 'p'}], ['open_reader', {request_id: rid, paper_id: 'p', url: 'https://example.com'}],
+    ['open_reader', {request_id: rid, paper_id: 'p', page: 2, source_ref: 'page-text:p:2:abc'}], ['open_reader', {request_id: rid, paper_id: 'p', page: 0}],
+    ['navigate_reader', {...base}], ['navigate_reader', {...base, page: 1, source_ref: 'r'}], ['navigate_reader', {request_id: rid, reader_id: reader, page: 1}],
+    ['set_reader_layout', {...base, patch: {}}], ['set_reader_layout', {...base, patch: {zoom: 120, fit_width: true}}],
+    ['set_reader_layout', {...base, patch: {fit_width: false}}], ['set_reader_layout', {...base, patch: {left_tab: 'pages'}}],
+    ['set_reader_layout', {...base, patch: {right_width: 900}}], ['set_reader_layout', {...base, patch: {right_tab: 'chat'}}],
+  ]) assert.equal(CATALOG.get(name).input.safeParse(args).success, false, name + JSON.stringify(args));
+  assert.equal(CATALOG.get('navigate_reader').input.safeParse({...base, source_ref: {ref: 'page-text:p:2:abc', start: 0, end: 3}}).success, true);
+  assert.equal(CATALOG.get('set_reader_layout').input.safeParse({...base, patch: {fit_width: true, right_open: true, right_tab: 'figures'}}).success, true);
+  // A pending command is a successful answer without an error; a failed one has an error and no data.
+  const output = CATALOG.get('navigate_reader').output;
+  const pending = {kind: 'navigate', reader_id: reader, paper_id: 'p', status: 'pending', expires_at: 1, result: null, replayed: false};
+  assert.equal(output.safeParse({ok: true, status: 'pending', operation_id: 'o', data: pending, error: null}).success, true);
+  assert.equal(output.safeParse({ok: true, status: 'failed', operation_id: 'o', data: pending, error: null}).success, false);
+  assert.equal(output.safeParse({ok: false, status: 'cancelled', operation_id: 'o', data: null, error: {code: 'CANCELLED', message: 'x'}}).success, true);
 });
 
 test('write schemas need a request_id, reject forged approval, unknown patch fields, empty patches and mixed note sources', () => {

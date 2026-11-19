@@ -17,7 +17,7 @@ from backend.mcp_reads import (HISTORY_SQL, NOTE_COLORS, NOTE_SQL, ReadError, _n
                                folders_revision, history_revision, note_revision, note_source_refs, page_ref, revision)
 
 WRITE_TOOLS = ('update_paper', 'create_folder', 'update_folder', 'set_paper_folders',
-               'create_note', 'update_note', 'delete_note', 'replay_note_change')
+               'create_note', 'update_note', 'delete_note', 'replay_note_change', 'update_preferences')
 OPERATION_TOOLS = ('get_operation',)
 RETENTION_SECONDS = 30 * 86400
 PAPER_PATCH = ('title', 'authors', 'year', 'journal', 'doi', 'abstract', 'tags', 'status', 'remarks', 'takeaway',
@@ -35,6 +35,7 @@ ARGUMENTS = {
     'update_note': ({'request_id', 'note_id', 'patch', 'expected_revision'}, ('note_id', 'patch', 'expected_revision')),
     'delete_note': ({'request_id', 'note_id', 'expected_revision'}, ('note_id', 'expected_revision')),
     'replay_note_change': ({'request_id', 'paper_id', 'action', 'expected_history_revision'}, ('paper_id', 'action', 'expected_history_revision')),
+    'update_preferences': ({'request_id', 'patch', 'expected_revision'}, ('patch', 'expected_revision')),
 }
 LEDGER = '''CREATE TABLE IF NOT EXISTS mcp_operations(operation_id TEXT PRIMARY KEY, connection_id TEXT NOT NULL,
     request_id TEXT NOT NULL, tool TEXT NOT NULL, payload_hash TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT,
@@ -44,7 +45,9 @@ HTTP_CODES = {400: 'VALIDATION_ERROR', 404: 'NOT_FOUND', 409: 'CONFLICT', 413: '
 
 def migrate(c):
     """Operation identities live in the library database so they commit with the business write."""
+    from backend.mcp_readers import migrate as reader_commands
     c.execute(LEDGER)
+    reader_commands(c)
 
 
 def _failed(error):
@@ -98,11 +101,13 @@ def _patch(value, allowed):
 
 
 class WriteTools:
-    def __init__(self, *, connect, lock, features, update_paper, add_folder, folders, library_rows, memberships, unpack):
+    def __init__(self, *, connect, lock, features, update_paper, add_folder, folders, library_rows, memberships, unpack, preferences=None):
         """features: reader_features (notes/history/folder editor); update_paper/add_folder: app transactions; folders: library_folders."""
         self.connect, self.lock, self.features = connect, lock, features
         self.update_paper_transaction, self.add_folder_transaction, self.folders = update_paper, add_folder, folders
         self.library_rows, self.memberships, self.unpack = library_rows, memberships, unpack
+        self.preferences = preferences  # mcp_preferences.Preferences (settings.json; the ledger row commits right after)
+        self.commands = None  # reader command lifecycle (mcp_readers.ReaderHub), attached by mcp_access.install
 
     # ------------------------------------------------------------------ dispatch and operation ledger
     def call(self, name, args, connection, runtime_info):
@@ -175,8 +180,14 @@ class WriteTools:
         identity = dict(operation_id=row['operation_id'], tool='paperdesk_' + row['tool'], request_id=row['request_id'], created=row['created'], expires_at=row['expires'])
         if row['status'] == 'expired' or row['expires'] <= time.time():
             raise ReadError('OPERATION_EXPIRED', 'This operation record has expired; its result is no longer kept.', details=identity)
+        if row['status'] == 'command':
+            # Reader commands finish only on the page's receipt; refresh reconciles with the reader, never re-applies.
+            return {'ok': True, 'status': 'succeeded', 'data': identity | self.commands.operation(row['operation_id'], args.get('refresh', False)), 'error': None}
         # Writes here are synchronous: a recorded operation is committed and terminal. refresh only re-reads it.
         return {'ok': True, 'status': 'succeeded', 'data': identity | dict(status=row['status'], committed=True, result=json.loads(row['result_json'])), 'error': None}
+
+    def _update_preferences(self, c, a, connection, request_id):
+        return self.preferences.update(a['patch'], a['expected_revision'])
 
     # ------------------------------------------------------------------ shared reads inside the write transaction
     def _paper_row(self, c, identifier):

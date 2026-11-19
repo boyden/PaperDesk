@@ -7,7 +7,7 @@ import re
 from urllib.parse import quote, unquote
 
 READ_TOOLS = ('get_status', 'list_papers', 'get_paper', 'list_folders', 'list_notes', 'get_note', 'read_pages', 'search_text',
-              'list_figures', 'get_figure', 'list_references', 'list_attachments', 'list_translations', 'get_translation')
+              'list_figures', 'get_figure', 'list_references', 'list_attachments', 'list_translations', 'get_translation', 'get_preferences')
 PAGE_TEXT_DEFAULT, PAGE_TEXT_MAXIMUM, PAGE_RANGE_MAXIMUM = 20000, 50000, 5
 SEARCH_QUERY_MAXIMUM, SEARCH_CONTEXT, SEARCH_MATCH_MAXIMUM = 200, 80, 5000
 RESOURCE_TEMPLATES = (
@@ -24,7 +24,7 @@ PAPER_FIELDS = ('title', 'authors', 'year', 'journal', 'doi', 'abstract', 'takea
 PAPER_LIST_FIELDS = set(PAPER_FIELDS) - {'abstract', 'remarks', 'read_offset', 'version_group', 'impact_factor', 'quartile', 'metric_year'}
 NOTE_FIELDS = ('paper_id', 'page', 'kind', 'content', 'quote', 'rects', 'segments', 'geometry', 'color', 'tags', 'created', 'updated', 'sort_order', 'paper_title', 'task_token', 'source_provider', 'translation_target', 'translation_model')
 ARGUMENTS = {
-    'get_status': set(), 'get_paper': {'paper_id'}, 'get_note': {'note_id'},
+    'get_status': set(), 'get_preferences': set(), 'get_paper': {'paper_id'}, 'get_note': {'note_id'},
     'list_papers': {'query', 'folder_id', 'tags', 'importance_min', 'status', 'sort', 'cursor', 'limit'},
     'list_folders': {'parent_id', 'cursor', 'limit'},
     'list_figures': {'paper_id', 'kind', 'include_hidden', 'cursor', 'limit'}, 'get_figure': {'paper_id', 'figure_id'},
@@ -217,10 +217,10 @@ def page_ref(paper_id, page, text):
 
 
 class ReadTools:
-    def __init__(self, *, connect, library_rows, memberships, unpack, figures=None, references=None, translations=None):
+    def __init__(self, *, connect, library_rows, memberships, unpack, figures=None, references=None, translations=None, preferences=None):
         """figures(pid, include_hidden), references(pid) and translations(c, pid, pages) are the web's own readers."""
         self.connect, self.library_rows, self.memberships, self.unpack = connect, library_rows, memberships, unpack
-        self.figures, self.references, self.translations = figures, references, translations
+        self.figures, self.references, self.translations, self.preferences = figures, references, translations, preferences
 
     def call_read_tool(self, name, args, connection, runtime_info):
         """Return business results; authentication/revocation stays in the caller."""
@@ -231,12 +231,15 @@ class ReadTools:
             allowed = [tool for tool in READ_TOOLS if tool in runtime_info.get('tools', [])]
             if name not in allowed:
                 raise ReadError('PERMISSION_DENIED', 'This tool is not enabled for this connection.')
+            if name == 'get_preferences':
+                return {'ok': True, 'status': 'succeeded', 'data': self.preferences.read(), 'error': None}
             if name == 'get_status':
                 from backend.mcp_writes import OPERATION_TOOLS, WRITE_TOOLS  # deferred: mcp_writes imports this module
-                delivered = READ_TOOLS + OPERATION_TOOLS + WRITE_TOOLS
+                from backend.mcp_readers import READER_TOOLS
+                delivered = READ_TOOLS + READER_TOOLS + OPERATION_TOOLS + WRITE_TOOLS
                 public_tools = ['paperdesk_' + tool for tool in delivered if tool in runtime_info.get('tools', [])]
                 organize = 'organize' in connection['scopes']
-                data = dict(connection_id=connection.get('id'), scope_revision=connection.get('scope_revision'), tools=public_tools, installation_id=runtime_info.get('installation_id'), server_version=runtime_info.get('server_version'), limitations={'permission': 'organize' if organize else 'read', 'read_only': not organize, 'implemented_tools': public_tools, 'default_limit': 20, 'maximum_limit': 100, 'paper_sorts': list(PAPER_SORTS), 'note_sort': 'created_desc', 'translation_sort': 'created_desc', 'page_text': {'source': 'stored_extracted_text', 'maximum_pages': PAGE_RANGE_MAXIMUM, 'default_chars': PAGE_TEXT_DEFAULT, 'maximum_chars': PAGE_TEXT_MAXIMUM, 'offsets': 'unicode_code_points', 'geometry': 'not_returned', 'ocr': 'not_performed'}, 'resource_templates': [uri for uri, tool in RESOURCE_TEMPLATES if tool in allowed], 'source_refs': 'stored_note_provenance_and_page_text_snapshots', 'writes': {'request_id': '8-128 characters, never reused for another payload', 'operation_retention_days': 30, 'ui_refresh': 'not_pushed; open pages show the change after their next reload'} if organize else None, 'unimplemented': ['reader_control', 'import_pdf', 'preferences', 'figure_images', 'translation_execution', 'exports', 'approval_changes', 'activity_view']})
+                data = dict(connection_id=connection.get('id'), scope_revision=connection.get('scope_revision'), tools=public_tools, installation_id=runtime_info.get('installation_id'), server_version=runtime_info.get('server_version'), limitations={'permission': 'organize' if organize else 'read', 'read_only': not organize, 'implemented_tools': public_tools, 'default_limit': 20, 'maximum_limit': 100, 'paper_sorts': list(PAPER_SORTS), 'note_sort': 'created_desc', 'translation_sort': 'created_desc', 'page_text': {'source': 'stored_extracted_text', 'maximum_pages': PAGE_RANGE_MAXIMUM, 'default_chars': PAGE_TEXT_DEFAULT, 'maximum_chars': PAGE_TEXT_MAXIMUM, 'offsets': 'unicode_code_points', 'geometry': 'not_returned', 'ocr': 'not_performed'}, 'resource_templates': [uri for uri, tool in RESOURCE_TEMPLATES if tool in allowed], 'source_refs': 'stored_note_provenance_and_page_text_snapshots', 'reader_control': {'scope': 'reader pages of this PaperDesk origin that are open and polling', 'claim_seconds': 30, 'wait_user_seconds': 600, 'apply_seconds': 60, 'success': 'only after the reader page receipt; poll get_operation', 'reading_statistics': 'not changed by MCP navigation'}, 'writes': {'request_id': '8-128 characters, never reused for another payload', 'operation_retention_days': 30, 'ui_refresh': 'not_pushed; open pages show the change after their next reload'} if organize else None, 'unimplemented': ['import_pdf', 'figure_images', 'translation_execution', 'exports', 'approval_changes', 'activity_view']})
             else:
                 with self.connect() as c:
                     if not c.in_transaction:

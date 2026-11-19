@@ -15,22 +15,24 @@ from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from backend.mcp_reads import READ_TOOLS
+from backend.mcp_readers import READER_TOOLS
 from backend.mcp_writes import OPERATION_TOOLS, WRITE_TOOLS
 
-TOOLS = READ_TOOLS + OPERATION_TOOLS + WRITE_TOOLS
+TOOLS = READ_TOOLS + READER_TOOLS + OPERATION_TOOLS + WRITE_TOOLS
 # Permission chosen by the user in settings: "read" (read and reader control) or "organize" (also local writes).
 PERMISSIONS = {'read': ['read'], 'organize': ['read', 'organize']}
 
 
 def connection_tools(connection):
-    """Delivered tools this connection may discover and call; writes only after the user granted organize."""
-    return READ_TOOLS + OPERATION_TOOLS + (WRITE_TOOLS if 'organize' in connection['scopes'] else ())
+    """Delivered tools this connection may discover and call; reader control comes with read, writes only with organize."""
+    return READ_TOOLS + READER_TOOLS + OPERATION_TOOLS + (WRITE_TOOLS if 'organize' in connection['scopes'] else ())
 
 
 class McpAccess:
     def __init__(self, data, root, reads, writes=None):
         self.path = Path(data) / 'mcp-connections.json'
         self.root, self.reads, self.writes = Path(root), reads, writes
+        self.readers = None  # mcp_readers.ReaderHub, attached by install()
         self.lock = threading.RLock()
         self.browser_sessions = {}
         self.runtime_id = uuid.uuid4().hex
@@ -248,6 +250,8 @@ class McpAccess:
             runtime = self._runtime(state, c)
             if name in READ_TOOLS:
                 result = self.reads.call_read_tool(name, body, self._public(c), runtime)
+            elif name in READER_TOOLS and self.readers is not None:
+                result = self.readers.call(name, body, self._public(c), runtime, str(request.base_url).rstrip('/'))
             elif self.writes is None:
                 result = {'ok': False, 'status': 'failed', 'data': None,
                           'error': {'code': 'PERMISSION_DENIED', 'message': '此工具未交付或未获授权'}}
@@ -306,6 +310,8 @@ class McpAccess:
 def install(app, ctx):
     from backend.mcp_reads import ReadTools
     from backend.mcp_writes import WriteTools
+    from backend.mcp_readers import ReaderHub, install as install_readers
+    from backend.mcp_preferences import Preferences
     from backend import translation_history
     from backend.mcp_reads import ReadError
 
@@ -330,15 +336,20 @@ def install(app, ctx):
             library = [dict(row) for row in c.execute('SELECT id,title,doi FROM papers')]
         return ctx['reference_catalog'].with_local_matches(parsed, library, pid)
 
+    preferences = Preferences(settings=ctx['get_settings'], save=ctx['settings_save_transaction'], engines=ctx['ENGINES'],
+                              availability=ctx['service_availability'], dictionary_providers=ctx['DICTIONARY_PROVIDERS'])
     reads = ReadTools(connect=ctx['connect'], library_rows=ctx['library_rows'],
                       memberships=ctx['library_folders'].memberships, unpack=ctx['unpack'],
                       figures=figures, references=references,
-                      translations=translation_history.history)
+                      translations=translation_history.history, preferences=preferences)
     writes = WriteTools(connect=ctx['connect'], lock=ctx['LOCK'], features=ctx['features'],
                         update_paper=ctx['update_paper_transaction'], add_folder=ctx['add_folder_transaction'],
                         folders=ctx['library_folders'], library_rows=ctx['library_rows'],
-                        memberships=ctx['library_folders'].memberships, unpack=ctx['unpack'])
+                        memberships=ctx['library_folders'].memberships, unpack=ctx['unpack'], preferences=preferences)
     access = McpAccess(ctx['DATA'], ctx['ROOT'], reads, writes)
+    access.readers = writes.commands = ReaderHub(connect=ctx['connect'], lock=ctx['LOCK'], access=access,
+                                                 sources=lambda c, pid, refs: writes._sources(c, {'id': pid}, refs))
+    install_readers(app, access, access.readers)
     app.state.mcp_access = access
 
     @app.middleware('http')

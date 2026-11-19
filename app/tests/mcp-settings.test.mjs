@@ -11,7 +11,7 @@ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getIte
 test.after(()=>{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;});
 const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/McpSettings.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 const load=(react=React)=>{const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?react:require(name),module,module.exports);return module.exports;};
-const {default:McpSettings,createMcpAdminClient,copyMcpConfiguration,MCP_READ_TOOLS,MCP_WRITE_TOOLS}=load();
+const {default:McpSettings,createMcpAdminClient,copyMcpConfiguration,MCP_READ_TOOLS,MCP_READER_TOOLS,MCP_WRITE_TOOLS}=load();
 const response=(body,status=200)=>({ok:status<400,status,json:async()=>body});
 
 test('fresh admin client only creates the browser session explicitly and sends its CSRF on every admin call',async()=>{
@@ -41,9 +41,9 @@ test('error responses never echo arbitrary secret-bearing server text and preser
 });
 test('initial SSR neither enables nor creates anything and lists exactly the delivered read and write tools with clear delivery boundaries',()=>{
   const html=renderToStaticMarkup(React.createElement(McpSettings));
-  assert.match(html,/已交付读取与本地整理（资料、文件夹、笔记）；阅读器控制、导入、导出和翻译任务未交付。/);
+  assert.match(html,/已交付读取、阅读器控制与本地整理（资料、文件夹、笔记、默认来源）；导入、导出和翻译任务未交付。/);
   assert.match(html,/客户端可读取授权资料，其模型可能处理这些内容。/);
-  assert.equal(MCP_READ_TOOLS.length,15);assert.equal(MCP_WRITE_TOOLS.length,8);for(const name of [...MCP_READ_TOOLS,...MCP_WRITE_TOOLS])assert.ok(html.includes(name));
+  assert.equal(MCP_READ_TOOLS.length,16);assert.equal(MCP_READER_TOOLS.length,5);assert.equal(MCP_WRITE_TOOLS.length,9);for(const name of [...MCP_READ_TOOLS,...MCP_READER_TOOLS,...MCP_WRITE_TOOLS])assert.ok(html.includes(name));
   assert.doesNotMatch(html,/<select|type="checkbox"|PAPERDESK_MCP_TOKEN|<textarea|永久在线状态/);
 });
 test('loaded UI labels a past protocol test honestly, disables revoked configuration and shows last tool call separately',()=>{

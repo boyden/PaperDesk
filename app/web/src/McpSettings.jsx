@@ -3,8 +3,9 @@ import {Plug,Copy,LoaderCircle,Check,Pencil,ShieldOff} from 'lucide-react';
 import {tr} from './i18n';
 import './mcp-settings.css';
 
-export const MCP_READ_TOOLS=['paperdesk_get_status','paperdesk_list_papers','paperdesk_get_paper','paperdesk_list_folders','paperdesk_list_notes','paperdesk_get_note','paperdesk_read_pages','paperdesk_search_text','paperdesk_list_figures','paperdesk_get_figure','paperdesk_list_references','paperdesk_list_attachments','paperdesk_list_translations','paperdesk_get_translation','paperdesk_get_operation'];
-export const MCP_WRITE_TOOLS=['paperdesk_update_paper','paperdesk_create_folder','paperdesk_update_folder','paperdesk_set_paper_folders','paperdesk_create_note','paperdesk_update_note','paperdesk_delete_note','paperdesk_replay_note_change'];
+export const MCP_READ_TOOLS=['paperdesk_get_status','paperdesk_list_papers','paperdesk_get_paper','paperdesk_list_folders','paperdesk_list_notes','paperdesk_get_note','paperdesk_read_pages','paperdesk_search_text','paperdesk_list_figures','paperdesk_get_figure','paperdesk_list_references','paperdesk_list_attachments','paperdesk_list_translations','paperdesk_get_translation','paperdesk_get_preferences','paperdesk_get_operation'];
+export const MCP_READER_TOOLS=['paperdesk_list_readers','paperdesk_get_reader','paperdesk_open_reader','paperdesk_navigate_reader','paperdesk_set_reader_layout'];
+export const MCP_WRITE_TOOLS=['paperdesk_update_paper','paperdesk_create_folder','paperdesk_update_folder','paperdesk_set_paper_folders','paperdesk_create_note','paperdesk_update_note','paperdesk_delete_note','paperdesk_replay_note_change','paperdesk_update_preferences'];
 /** Settings-only permission choice; tool arguments can never widen it. */
 export const MCP_PERMISSIONS=[['read','读取与阅读器控制'],['organize','读取、控制并整理资料']];
 export const mcpPermission=connection=>(connection?.scopes||[]).includes('organize')?'organize':'read';
@@ -57,10 +58,11 @@ export default function McpSettings(){
   const patchConnection=connection=>setState(value=>({...value,connections:value.connections.map(item=>item.id===connection.id?connection:item)}));
   const date=value=>typeof value==='number'&&value>0?new Date(value*1000).toLocaleString():tr('尚无工具调用');
   return <section className="settings-card mcp-settings" aria-label={tr('AI连接（MCP）')}>
-    <div className="section-heading"><Plug size={20}/><div><h3>{tr('AI连接（MCP）')}</h3><p>{tr('已交付读取与本地整理（资料、文件夹、笔记）；阅读器控制、导入、导出和翻译任务未交付。')}</p></div></div>
+    <div className="section-heading"><Plug size={20}/><div><h3>{tr('AI连接（MCP）')}</h3><p>{tr('已交付读取、阅读器控制与本地整理（资料、文件夹、笔记、默认来源）；导入、导出和翻译任务未交付。')}</p></div></div>
     <p className="info-box">{tr('客户端可读取授权资料，其模型可能处理这些内容。')}</p>
     <p className="fineprint">{tr('通用 stdio 提供 command、args、env；请按客户端要求配置，不保证所有客户端可直接粘贴。')}</p>
     <details className="mcp-tool-list"><summary>{tr('已交付的读取工具')}</summary><ul>{MCP_READ_TOOLS.map(tool=><li key={tool}><code>{tool}</code></li>)}</ul></details>
+    <details className="mcp-tool-list"><summary>{tr('阅读器控制工具（两种权限均可用；只控制本机已打开的阅读器标签，界面回执后才算完成）')}</summary><ul>{MCP_READER_TOOLS.map(tool=><li key={tool}><code>{tool}</code></li>)}</ul></details>
     <details className="mcp-tool-list"><summary>{tr('“整理资料”权限另含的写入工具')}</summary><ul>{MCP_WRITE_TOOLS.map(tool=><li key={tool}><code>{tool}</code></li>)}</ul></details>
     {loading&&<p role="status"><LoaderCircle className="spin" size={14}/>{tr('正在读取MCP设置…')}</p>}
     {error&&<p role="alert" className="mcp-error">{error}</p>}{message&&<p role="status">{message}</p>}
