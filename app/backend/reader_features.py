@@ -585,13 +585,18 @@ def annotation_export(doc, notes):
 
 
 def save_translation(pid, page, original, translated, provider, batch, partial=False,
-                     target='', source_provider=None, model='', source_quote='', source_page=0, mode='', source_segments=None, source_pages=None, skipped_pages=None):
-    with C['connect']() as c:
-        c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)', (uuid.uuid4().hex, pid, page, original, translated, provider, batch, time.time()))
-        c.execute('''INSERT OR REPLACE INTO translation_batches(
-            batch,paper_id,partial,completed,total,provider,target,model,source_quote,source_page,mode,source_segments,source_pages,completeness_known,classification_basis,skipped_pages)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-            (batch, pid, int(partial), 0 if partial else 1, 1, source_provider or provider, target, model, source_quote, source_page, mode, json.dumps(source_segments or [], ensure_ascii=False), json.dumps(source_pages if source_pages is not None else list(dict.fromkeys(s['page'] for s in source_segments or [])) or [source_page or page]), 1, 'task_snapshot', json.dumps(skipped_pages or [])))
+                     target='', source_provider=None, model='', source_quote='', source_page=0, mode='', source_segments=None, source_pages=None, skipped_pages=None,
+                     result_id=None, c=None):
+    """One result row plus its batch provenance; inside the caller's transaction when c is given (MCP tasks)."""
+    if c is None:
+        with C['connect']() as c:
+            return save_translation(pid, page, original, translated, provider, batch, partial, target, source_provider, model, source_quote,
+                                    source_page, mode, source_segments, source_pages, skipped_pages, result_id, c)
+    c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)', (result_id or uuid.uuid4().hex, pid, page, original, translated, provider, batch, time.time()))
+    c.execute('''INSERT OR REPLACE INTO translation_batches(
+        batch,paper_id,partial,completed,total,provider,target,model,source_quote,source_page,mode,source_segments,source_pages,completeness_known,classification_basis,skipped_pages)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+        (batch, pid, int(partial), 0 if partial else 1, 1, source_provider or provider, target, model, source_quote, source_page, mode, json.dumps(source_segments or [], ensure_ascii=False), json.dumps(source_pages if source_pages is not None else list(dict.fromkeys(s['page'] for s in source_segments or [])) or [source_page or page]), 1, 'task_snapshot', json.dumps(skipped_pages or [])))
 
 
 def install(app, context):
