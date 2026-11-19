@@ -20,7 +20,7 @@
 .pt-title-cell a:hover{color:#2563eb}
 .pt-status{flex:0 0 7px;height:7px;border-radius:50%;margin-top:6px;background:#e5484d}
 .pt-status.reading{background:#e5a50a}.pt-status.done{background:#30a46c}
-.pt-meta{display:flex;gap:10px;margin:2px 0 0 15px;font-size:10px;color:#94a3b8}.pt-meta span{display:inline-flex;align-items:center;gap:3px}
+.pt-meta{display:flex;gap:10px;margin:2px 0 0;font-size:10px;color:#94a3b8}.pt-meta span{display:inline-flex;align-items:center;gap:3px}
 .paper-table .pt-tags .tag{font-size:10px;margin-right:4px;max-width:100%;vertical-align:middle}
 .pt-empty{color:#b0b7c1}
 .paper-table .pt-year,.paper-table .pt-quartile,.paper-table .pt-if,.paper-table .pt-date{font-variant-numeric:tabular-nums}
@@ -68,7 +68,7 @@
 .paper-table .has-takeaway .pt-title-cell a{-webkit-line-clamp:1}
 .takeaway-preview{border:0;background:none;text-align:left;cursor:pointer;width:100%;padding:0;white-space:pre-line}
 .takeaway-preview:hover,.takeaway-preview:focus-visible{color:#2563eb;text-decoration:underline}
-.paper-table .takeaway-preview.compact{margin-left:15px;max-width:calc(100% - 15px);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.5}
+.paper-table .takeaway-preview.compact{margin-left:0;min-width:0;flex:0 1 auto;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.5}
 .takeaway-full{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;max-height:65vh;overflow:auto}
 
 /* Column resizing (PD-LIB-006): adaptive table until the first manual width, then fixed widths with internal scroll. */
@@ -91,3 +91,17 @@
 
 /* Reading status column (PD-LIB-006/011 r12): its own column after importance; header does not sort. */
 .paper-table td.pt-state{white-space:nowrap}
+/* Reading takeaway (PD-LIB-015): pencil right after the one-line preview; empty rows get "+ One-line takeaway"
+   beside the title pencil, shown like it on row hover/focus so the compact row height never grows. */
+.pt-takeaway-row{display:flex;align-items:center;gap:4px;min-width:0;margin-top:3px}
+.pt-takeaway-row .takeaway-pencil{opacity:0}
+.paper-table tbody tr:hover .pt-takeaway-row .takeaway-pencil,.paper-table tbody tr:focus-within .pt-takeaway-row .takeaway-pencil,.pt-takeaway-row .takeaway-pencil:focus-visible{opacity:1}
+.pt-takeaway-add{flex:none;opacity:0}
+.paper-table tbody tr:hover .pt-takeaway-add,.paper-table tbody tr:focus-within .pt-takeaway-add{opacity:1}
+@media (hover:none){.pt-takeaway-row .takeaway-pencil,.pt-takeaway-add{opacity:1}}
+.takeaway-add{font-size:11px;white-space:nowrap}
+.takeaway-popover{width:360px}
+.takeaway-popover-label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#64748b}
+.takeaway-popover textarea{min-height:96px;max-height:40vh;resize:vertical;border:1px solid #cbd5e1;border-radius:6px;padding:6px 8px;font-size:13px;line-height:1.5;color:#1f2937}
+.takeaway-popover textarea[aria-invalid="true"]{border-color:#dc2626}
+.pt-takeaway-row .paper-takeaway{margin:0}

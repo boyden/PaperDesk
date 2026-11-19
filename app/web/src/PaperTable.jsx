@@ -9,6 +9,7 @@ import {PaperTags} from './PaperTags';
 import {InlineField,MetricsEditor,TagManager,ColumnMenu,visibleColumns} from './InlineEdit.jsx';
 import {beginPaperDrag} from './folderDragModel.js';
 import {AuthorCell} from './AuthorList.jsx';
+import {TakeawayEditor} from './TakeawayEditor.jsx';
 import {COLUMN_MIN,COLUMN_MAX,COLUMN_DEFAULT,FIXED_COLUMNS,RESIZABLE_COLUMNS,frozenWidths,resizeColumn,resetColumn,tableWidth,keyboardWidth} from './columnWidthModel.js';
 import './paper-table.css';
 
@@ -117,7 +118,7 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
     </tr></thead>
     <tbody>{rows.map(p=>{const checked=selected.includes(p.id);return <tr key={p.id} className={checked?'selected':''} draggable onDragStart={e=>beginPaperDrag(e,p.id,selected,count=>tr`移动 ${count} 篇`)}>
       <td className="pt-check"><input type="checkbox" aria-label={tr("选择文献：")+p.title} checked={checked} onChange={e=>toggle(p,e.target.checked)}/></td>
-      <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell">{cell(p,'title','修改标题',{reveal:'row',multiline:true,display:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={p.title}>{p.title}</a>})}</div><TakeawayPreview value={p.takeaway} compact/>{(!p.filename||p.note_count>0)&&<div className="pt-meta">{!p.filename&&<span><FileText size={11}/>{tr('仅元数据')}</span>}{p.note_count>0&&<span><NotebookPen size={11}/>{p.note_count}</span>}</div>}</td>
+      <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell">{cell(p,'title','修改标题',{reveal:'row',multiline:true,display:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={p.title}>{p.title}</a>})}{onSaveFields&&!String(p.takeaway||'').trim()&&<span className="pt-takeaway-add"><TakeawayEditor paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/></span>}</div>{String(p.takeaway||'').trim()&&<div className="pt-takeaway-row"><TakeawayPreview value={p.takeaway} compact/>{onSaveFields&&<TakeawayEditor paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>}</div>}{(!p.filename||p.note_count>0)&&<div className="pt-meta">{!p.filename&&<span><FileText size={11}/>{tr('仅元数据')}</span>}{p.note_count>0&&<span><NotebookPen size={11}/>{p.note_count}</span>}</div>}</td>
       <td className="pt-tags"><div className="pt-tags-cell"><PaperTags tags={p.tags} onTag={onTag}/>{onTagChange&&<TagManager paper={p} allTags={allTags} onChange={change=>onTagChange(p,change)}/>}</div></td>
       <td className="pt-authors">{onSaveFields?<AuthorCell paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:<span title={(p.authors||[]).join('; ')}>{(p.authors||[]).slice(0,2).join('; ')}{(p.authors||[]).length>2?' +'+((p.authors||[]).length-2):''}</span>}</td>
       <td className="pt-year">{cell(p,'year','修改年份',{inputMode:'numeric'})}</td>

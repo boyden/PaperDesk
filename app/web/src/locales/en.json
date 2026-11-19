@@ -1662,5 +1662,9 @@
   "公式以 TeX 源文本写入批注": "Formulas are written as TeX source",
   "插图不能写入批注，只保留图片标记文字": "Images cannot be written to comments; only the image markup text is kept",
   "按模型上下文分为 {0} 次请求，下方逐一列出；只发送这些请求。": "Split into {0} requests to fit the model context, each listed below; only these requests are sent.",
-  "已完成 {0} / {1} 段，其余未完成，未标记为成功；详情见翻译历史。": "{0} / {1} parts completed; the rest did not finish and are not marked successful. See translation history."
+  "已完成 {0} / {1} 段，其余未完成，未标记为成功；详情见翻译历史。": "{0} / {1} parts completed; the rest did not finish and are not marked successful. See translation history.",
+  "添加阅读要点": "Add reading takeaway",
+  "修改阅读要点": "Edit reading takeaway",
+  "一句话要点": "One-line takeaway",
+  "Enter 换行，Ctrl/Cmd+Enter 保存，Esc 放弃": "Enter adds a line, Ctrl/Cmd+Enter saves, Esc discards"
 }

@@ -126,3 +126,16 @@ test('the left bar has one interface-language entry with the two languages as ra
   const nav=readFileSync(new URL('../web/src/LibraryNavigation.jsx',import.meta.url),'utf8');
   assert.match(nav,/'全部笔记'\]\][^\n]*\n\s*<LanguageMenu\/>/,'directly after the All notes icon');
 });
+
+test('reading takeaway is edited from the list: pencil beside the preview, add entry when empty (PD-LIB-015)', async () => {
+  const editor=await load('TakeawayEditor.jsx');
+  assert.deepEqual(editor.takeawayDraftState('a\nb','a\nb'),{length:3,over:false,changed:false});
+  assert.equal(editor.takeawayDraftState('x'.repeat(1001),'').over,true);
+  assert.equal(editor.takeawayDraftState('😀'.repeat(1000),'').over,false,'limit counts code points');
+  const filled=renderToStaticMarkup(React.createElement(editor.TakeawayEditor,{paper:{id:'p',takeaway:'Line one\nLine two'},onSave:async()=>({})}));
+  assert.match(filled,/class="inline-edit-pencil takeaway-pencil"[^>]*aria-label="修改阅读要点"/);
+  const empty=renderToStaticMarkup(React.createElement(editor.TakeawayEditor,{paper:{id:'p',takeaway:''},onSave:async()=>({})}));
+  assert.match(empty,/aria-label="添加阅读要点"/);assert.match(empty,/一句话要点/);
+  const table=readFileSync(new URL('../web/src/PaperTable.jsx',import.meta.url),'utf8');
+  assert.match(table,/<TakeawayPreview value=\{p\.takeaway\} compact\/>\{onSaveFields&&<TakeawayEditor/);
+});
