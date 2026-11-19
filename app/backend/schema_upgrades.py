@@ -129,3 +129,56 @@ def authors_list(db, data):
         return report
     finally:
         c.close()
+
+
+def folder_single_source(db, data):
+    """Architecture 05 / HOF-20261117-003 M1: paper_folders becomes the only folder store; papers.folder_id goes.
+
+    Any old single-folder value not yet in paper_folders is added first (as that paper's first membership,
+    matching how it used to be shown); every paper's resulting folder list must equal what the old merged
+    read showed before the column is dropped. Values pointing at deleted folders are reported, not kept.
+    """
+    c = sqlite3.connect(db, isolation_level=None)
+    try:
+        if 'folder_id' not in {r[1] for r in c.execute('PRAGMA table_info(papers)')}:
+            return None
+        recovery = _recovery_point(c, data, 'folder-single-source') if c.execute('SELECT COUNT(*) FROM papers').fetchone()[0] else None
+        counts, others = _counts(c), _paper_digest(c, 'folder_id')
+        c.execute('BEGIN IMMEDIATE')
+        try:
+            folders = {r[0] for r in c.execute('SELECT id FROM folders')}
+            def shown(pid, legacy):
+                ids = [r[0] for r in c.execute('SELECT folder_id FROM paper_folders WHERE paper_id=? ORDER BY rowid', (pid,))]
+                return list(dict.fromkeys(([legacy] if legacy else []) + ids))
+            before = {pid: shown(pid, legacy) for pid, legacy in c.execute('SELECT id, folder_id FROM papers').fetchall()}
+            added, dangling = [], []
+            for pid, legacy in c.execute('SELECT id, folder_id FROM papers').fetchall():
+                if not legacy:
+                    continue
+                if legacy not in folders:
+                    dangling.append(pid)
+                    continue
+                current = [r[0] for r in c.execute('SELECT folder_id FROM paper_folders WHERE paper_id=? ORDER BY rowid', (pid,))]
+                if legacy not in current:
+                    c.execute('DELETE FROM paper_folders WHERE paper_id=?', (pid,))
+                    c.executemany('INSERT INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid, fid) for fid in [legacy] + current])
+                    added.append(pid)
+            c.execute('ALTER TABLE papers DROP COLUMN folder_id')
+            after = {pid: [r[0] for r in c.execute('SELECT folder_id FROM paper_folders WHERE paper_id=? ORDER BY rowid', (pid,))] for pid in before}
+            for pid, ids in before.items():
+                expected = [fid for fid in ids if fid in folders]
+                if sorted(after[pid]) != sorted(expected):
+                    raise UpgradeError('folder membership would change for ' + pid)
+            if _counts(c)['papers'] != counts['papers'] or _paper_digest(c, 'folder_id') != others:
+                raise UpgradeError('papers changed outside folder_id during the folder upgrade')
+            report = {'removed_field': 'papers.folder_id', 'added_memberships': added, 'dangling_old_values': dangling,
+                      'recovery_point': recovery.name if recovery else None, 'counts_before': counts, 'counts_after': _counts(c)}
+            c.execute('CREATE TABLE IF NOT EXISTS schema_upgrades(id TEXT PRIMARY KEY, applied REAL NOT NULL, report TEXT NOT NULL)')
+            c.execute('INSERT INTO schema_upgrades VALUES(?,?,?)', ('folder-single-source', time.time(), json.dumps(report, ensure_ascii=False)))
+            c.execute('COMMIT')
+        except BaseException:
+            c.execute('ROLLBACK')
+            raise
+        return report
+    finally:
+        c.close()

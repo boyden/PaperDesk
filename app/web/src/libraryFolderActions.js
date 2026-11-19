@@ -1,4 +1,4 @@
-export const folderIds=paper=>paper.folder_ids??(paper.folder_id?[paper.folder_id]:[]);
+export const folderIds=paper=>Array.isArray(paper.folder_ids)?paper.folder_ids:[];
 
 export function folderDeleteSummary(folder,folders,papers){
   const children=folders.filter(item=>item.parent_id===folder.id);

@@ -632,28 +632,27 @@ def install(app, context):
             raise HTTPException(400, '请选择文献')
         ids = list(dict.fromkeys(ids))
         values = body.get('values', {})
-        if set(values) - {'status', 'folder_id', 'add_tags'}:
+        if set(values) - {'status', 'folder_ids', 'add_tags'}:
             raise HTTPException(400, '不支持此批量操作')
         with C['LOCK'], C['connect']() as c:
             papers = []
             for pid in ids:
-                p = c.execute('SELECT id,tags,folder_id FROM papers WHERE id=?', (pid,)).fetchone()
+                p = c.execute('SELECT id,tags FROM papers WHERE id=?', (pid,)).fetchone()
                 if p is None:
                     raise HTTPException(404, '文献不存在，批量操作未应用')
                 papers.append(dict(p))
             if 'status' in values and values['status'] not in {'unread', 'reading', 'done'}:
                 raise HTTPException(400, '阅读状态无效')
-            if values.get('folder_id') and not c.execute('SELECT id FROM folders WHERE id=?', (values['folder_id'],)).fetchone():
-                raise HTTPException(400, '文件夹不存在')
+            from backend.library_folders import replace, validate
+            folder_ids = validate(c, values['folder_ids']) if 'folder_ids' in values else None
             added = tags(values.get('add_tags', []))
             for p in papers:
-                fields = {k:v for k,v in values.items() if k != 'add_tags'}
+                fields = {k:v for k,v in values.items() if k not in {'add_tags', 'folder_ids'}}
                 if 'add_tags' in values:
                     fields['tags'] = json.dumps(tags(json.loads(p['tags']) + added), ensure_ascii=False)
                 fields['updated'] = time.time()
-                if 'folder_id' in fields:
-                    from backend.library_folders import replace
-                    replace(c, p['id'], [fields['folder_id']] if fields['folder_id'] else [])
+                if folder_ids is not None:
+                    replace(c, p['id'], folder_ids)
                 c.execute('UPDATE papers SET ' + ','.join(k+'=?' for k in fields) + ' WHERE id=?', list(fields.values())+[p['id']])
         return {'updated': len(ids)}
 

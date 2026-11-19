@@ -42,7 +42,10 @@ def migrate(connection):
         short_id TEXT PRIMARY KEY CHECK(length(short_id)=6 AND short_id NOT GLOB '*[^a-z]*'),
         paper_id TEXT NOT NULL UNIQUE)''')
     connection.execute('CREATE UNIQUE INDEX IF NOT EXISTS papers_short_id_unique ON papers(short_id)')
-    for row in connection.execute('SELECT id,short_id FROM papers').fetchall():
+    # Only papers whose stored address is missing or differs from its reservation (architecture 05 M0);
+    # a healthy library is not rewritten on every start.
+    for row in connection.execute('''SELECT p.id,p.short_id FROM papers p LEFT JOIN paper_short_ids s ON s.paper_id=p.id
+                                     WHERE s.short_id IS NULL OR p.short_id IS NOT s.short_id''').fetchall():
         assign(connection, row[0], row[1])
 
 

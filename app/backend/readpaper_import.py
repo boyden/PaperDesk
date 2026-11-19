@@ -124,9 +124,7 @@ def merge_export(c, archive, data_dir, progress=lambda value: None):
                     # ReadPaper uses folderId=0 for its unfiled root.
                     memberships = list(dict.fromkeys(folder_ids[str(r['folderId'])] for item in records for r in item.get('folderRelations') or [] if str(r['folderId']) != '0'))
                     c.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid,fid) for fid in memberships])
-                    # Existing primary folders, progress, metadata and notes stay intact.
-                    if not match and memberships:
-                        c.execute('UPDATE papers SET folder_id=? WHERE id=?', (memberships[0],pid))
+                    # Existing memberships, progress, metadata and notes stay intact.
                     report['memberships'] += len(memberships)
                     c.execute('INSERT INTO readpaper_sources(source_id,paper_id,source_json) VALUES(?,?,?)', (sid,pid,json.dumps(records,ensure_ascii=False)))
                     report['source_annotations_archived'] += sum(bool(item.get('note')) for item in records)

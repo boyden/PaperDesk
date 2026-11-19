@@ -74,7 +74,7 @@ def initialize():
           id TEXT PRIMARY KEY, title TEXT NOT NULL, authors TEXT DEFAULT '[]', year TEXT DEFAULT '',
           journal TEXT DEFAULT '', doi TEXT DEFAULT '', abstract TEXT DEFAULT '',
           filename TEXT DEFAULT '', sha256 TEXT UNIQUE, pages INTEGER DEFAULT 0,
-          folder_id TEXT DEFAULT '', tags TEXT DEFAULT '[]', status TEXT DEFAULT 'unread',
+          tags TEXT DEFAULT '[]', status TEXT DEFAULT 'unread',
           page INTEGER DEFAULT 1, created REAL, updated REAL,
           fulltext TEXT DEFAULT '', demo INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS page_text(paper_id TEXT, page INTEGER, text TEXT, PRIMARY KEY(paper_id,page),
@@ -97,6 +97,7 @@ def initialize():
     # One-time upgrades run after the schema exists, outside any open transaction.
     schema_upgrades.remove_starred(DB, DATA)
     schema_upgrades.authors_list(DB, DATA)
+    schema_upgrades.folder_single_source(DB, DATA)
 
 initialize()
 
@@ -162,9 +163,8 @@ def get_settings():
         defaults.update(json.loads(SETTINGS.read_text()))
     provider, endpoint = defaults['translation_provider'], defaults['translation_url']
     # Migrate the previous single-engine key without returning it to the browser.
-    legacy = defaults.pop('translation_key', '')
-    if legacy and provider not in defaults['translation_keys']:
-        defaults['translation_keys'][provider] = {'url': endpoint, 'key': legacy}
+    # Keys live only in translation_keys; a stray single key in the file is never read (architecture 05 M0).
+    defaults.pop('translation_key', None)
     profile = defaults['translation_keys'].get(provider, {})
     defaults['translation_key'] = profile.get('key', '') if profile.get('url') == endpoint else ''
     return defaults
@@ -224,12 +224,15 @@ def ingest(raw, name, folder='', attach_to=None, demo=False):
             if existing:
                 c.execute('UPDATE papers SET filename=?,sha256=?,pages=?,fulltext=?,updated=? WHERE id=?', (filename, digest, len(doc), full, now, pid))
             else:
-                c.execute('INSERT INTO papers(id,title,authors,year,doi,filename,sha256,pages,folder_id,created,updated,fulltext,demo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                          (pid, title[:600], paper_authors.encode([meta['author'].strip()] if (meta.get('author') or '').strip() else []), year.group(0) if year else '', doi.group(0).rstrip('.,;') if doi else '', filename, digest, len(doc), folder, now, now, full, int(demo)))
+                c.execute('INSERT INTO papers(id,title,authors,year,doi,filename,sha256,pages,created,updated,fulltext,demo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                          (pid, title[:600], paper_authors.encode([meta['author'].strip()] if (meta.get('author') or '').strip() else []), year.group(0) if year else '', doi.group(0).rstrip('.,;') if doi else '', filename, digest, len(doc), now, now, full, int(demo)))
+                if folder:
+                    c.execute('INSERT INTO paper_folders(paper_id,folder_id) VALUES(?,?)', (pid, folder))
             paper_ids.assign(c, pid)
             c.executemany('INSERT INTO page_text VALUES(?,?,?)', [(pid, n + 1, t) for n, t in enumerate(texts)])
     doc.close()
-    return {'paper': unpack(paper(pid)), 'duplicate': False}
+    with connect() as c:
+        return {'paper': library_folders.memberships(c, [unpack(paper(pid))])[0], 'duplicate': False}
 
 
 @app.get('/api/health')
@@ -344,11 +347,13 @@ def update_paper_transaction(c, pid, body):
     p = dict(row)
     if {'page','read_offset','last_read_at','reading_progress','read_position_known','read_position_evidence'} & body.keys():
         raise HTTPException(400,'资料更新不能写阅读位置，请通过真实 PDF 阅读交互保存')
-    allowed = {'title', 'authors', 'year', 'journal', 'doi', 'abstract', 'folder_id', 'tags', 'status', 'remarks', 'takeaway', 'importance', 'impact_factor', 'quartile', 'metric_year'}
+    if 'folder_id' in body:
+        raise HTTPException(400, '文件夹归属请使用 folder_ids 数组')
+    allowed = {'title', 'authors', 'year', 'journal', 'doi', 'abstract', 'tags', 'status', 'remarks', 'takeaway', 'importance', 'impact_factor', 'quartile', 'metric_year'}
     if 'expected_fields' in body:
         expected = body['expected_fields']
         submitted = set(body) & (allowed | {'folder_ids'})
-        if not isinstance(expected, dict) or set(expected) != submitted or 'folder_id' in submitted:
+        if not isinstance(expected, dict) or set(expected) != submitted:
             raise HTTPException(400, 'expected_fields 必须与本次修改字段完全对应，文件夹请使用 folder_ids')
         current = library_folders.memberships(c, [unpack(row)])[0]
         def normalized(field, value):
@@ -415,9 +420,6 @@ def update_paper_transaction(c, pid, body):
             values['importance'] = max(0, min(5, int(values['importance'])))
         except (ValueError, TypeError):
             raise HTTPException(400, '重要度无效')
-    if values.get('folder_id'):
-        if not c.execute('SELECT id FROM folders WHERE id=?', (values['folder_id'],)).fetchone():
-            raise HTTPException(400, '文件夹不存在')
     values['updated'] = time.time()
     if 'takeaway' in values:
         if not isinstance(values['takeaway'], str) or len(values['takeaway']) > 1000:
@@ -426,9 +428,6 @@ def update_paper_transaction(c, pid, body):
     if 'folder_ids' in body:
         ids = library_folders.validate(c, body['folder_ids'])
         library_folders.replace(c, pid, ids)
-        values.pop('folder_id', None)
-    elif 'folder_id' in values and values['folder_id'] != p['folder_id']:
-        library_folders.replace(c, pid, [values['folder_id']] if values['folder_id'] else [])
     c.execute('UPDATE papers SET ' + ','.join(k + '=?' for k in values) + ' WHERE id=?', list(values.values()) + [pid])
     result = library_folders.memberships(c, [unpack(c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone())])[0]
     return result
@@ -462,7 +461,6 @@ def add_folder(body: dict):
 def delete_folder(fid: str):
     with LOCK, connect() as c:
         c.execute('DELETE FROM paper_folders WHERE folder_id=?', (fid,))
-        c.execute("UPDATE papers SET folder_id=COALESCE((SELECT folder_id FROM paper_folders WHERE paper_id=papers.id LIMIT 1),'') WHERE folder_id=?", (fid,))
         c.execute('UPDATE folders SET parent_id=NULL WHERE parent_id=?', (fid,))
         c.execute('DELETE FROM folders WHERE id=?', (fid,))
     return {'ok': True}
@@ -1290,7 +1288,8 @@ def add_metadata(body: dict):
             raise HTTPException(400, str(error))
         c.execute('INSERT INTO papers(id,title,authors,year,journal,doi,created,updated) VALUES(?,?,?,?,?,?,?,?)', (pid, title[:600], paper_authors.encode(authors), str(body.get('year', ''))[:10], str(body.get('journal', ''))[:500], doi[:300], now, now))
         paper_ids.assign(c, pid)
-    return {'paper': unpack(paper(pid)), 'duplicate': False}
+    with connect() as c:
+        return {'paper': library_folders.memberships(c, [unpack(paper(pid))])[0], 'duplicate': False}
 
 
 @app.get('/api/backup')
@@ -1357,6 +1356,7 @@ async def restore(file: UploadFile = File(...)):
                         if hashlib.sha256(content).hexdigest() != p['sha256']:
                             raise ValueError('PDF checksum mismatch')
                 imported = 0
+                legacy_folders = []
                 with LOCK, connect() as c:
                     accepted = set()
                     if 'paper_short_ids' in tables:
@@ -1368,6 +1368,9 @@ async def restore(file: UploadFile = File(...)):
                         cols = [r[1] for r in c.execute('PRAGMA table_info(papers)') if r[1] in p and r[1] != 'short_id']
                         # Old packages stored authors as one string: converted once here (PD-DAT-009), never kept as text.
                         p['authors'] = paper_authors.encode(paper_authors.from_legacy(p.get('authors'))[0])
+                        # Old packages kept a single folder in papers.folder_id: it becomes a membership once folders exist.
+                        if p.get('folder_id'):
+                            legacy_folders.append((p['id'], p['folder_id']))
                         c.execute('INSERT INTO papers(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [p[k] for k in cols])
                         paper_ids.assign(c, p['id'], p.get('short_id'))
                         if p['filename']:
@@ -1388,6 +1391,8 @@ async def restore(file: UploadFile = File(...)):
                             if table == 'translation_job_units' and d.get('status') == 'running':
                                 d['status'] = 'pending'
                             c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols])
+                    c.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) SELECT ?,? WHERE EXISTS(SELECT 1 FROM folders WHERE id=?)',
+                                  [(pid, fid, fid) for pid, fid in legacy_folders])
                 old.close()
         return {'imported': imported, 'skipped': len(papers) - imported}
     except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error):

@@ -17,7 +17,7 @@ export function useFolderMove({folders,papers,reload,notify}){
   async function confirm(){
     if(!plan||session.current?.busy)return;
     setBusy(true);setError('');
-    try{if(!session.current.written)folderMovePlan({folders,papers,ids:plan.ids,targetId:plan.targetId});await session.current.run({ids:[...plan.ids],values:{folder_id:plan.targetId}});setPlan(null);notify(tr`已移动 ${plan.count} 篇文献`);}
+    try{if(!session.current.written)folderMovePlan({folders,papers,ids:plan.ids,targetId:plan.targetId});await session.current.run({ids:[...plan.ids],values:{folder_ids:plan.targetId?[plan.targetId]:[]}});setPlan(null);notify(tr`已移动 ${plan.count} 篇文献`);}
     catch(error){setError(session.current.written?tr('文献已移动，但列表暂未刷新。请重试刷新。'):tr(error.message));}
     finally{setBusy(false);}
   }

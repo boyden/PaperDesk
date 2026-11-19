@@ -12,7 +12,7 @@ export function paperEditSnapshot(paper={}){
   for(const field of PAPER_EDIT_FIELDS){
     if(field==='tags')value[field]=setValues(paper.tags);
     else if(field==='authors')value[field]=authorList(paper.authors);
-    else if(field==='folder_ids')value[field]=setValues(Array.isArray(paper.folder_ids)?paper.folder_ids:paper.folder_id?[paper.folder_id]:[]);
+    else if(field==='folder_ids')value[field]=setValues(Array.isArray(paper.folder_ids)?paper.folder_ids:[]);
     else if(field==='importance'){
       const number=Number(paper.importance??0);value[field]=Number.isFinite(number)?number:String(paper.importance??'');
     }else value[field]=String(paper[field]??(field==='status'?'unread':''));

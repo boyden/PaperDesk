@@ -42,8 +42,10 @@ def test_restore_multifolder_dedup_idempotence_and_preserve_existing(tmp_path):
             again=merge_export(c,archive,module.DATA)
             assert again['already_imported']==2 and again['added']==0
         # Editing metadata does not erase other folder memberships.
-        updated=client.patch(f'/api/papers/{pid}',json={'title':'New title','folder_id':result['folder_id']}).json()
+        updated=client.patch(f'/api/papers/{pid}',json={'title':'New title'}).json()
         assert set(updated['folder_ids'])==ids
+        # The single-folder field is gone from the protocol (architecture 05 M1).
+        assert client.patch(f'/api/papers/{pid}',json={'title':'No','folder_id':stable('folder','child')}).status_code==400
         invalid=client.patch(f'/api/papers/{pid}',json={'title':'Must not save','folder_ids':['missing']})
         assert invalid.status_code==400
         assert next(x for x in client.get('/api/library').json()['papers'] if x['id']==pid)['title']=='New title'
@@ -51,9 +53,10 @@ def test_restore_multifolder_dedup_idempotence_and_preserve_existing(tmp_path):
         changed=client.patch(f'/api/papers/{pid}',json={'folder_ids':kept}).json();assert changed['folder_ids']==kept
         client.delete('/api/folders/'+kept[0])
         after=next(x for x in client.get('/api/library').json()['papers'] if x['id']==pid)
-        assert after['folder_ids']==[kept[1]] and after['folder_id']==kept[1]
+        assert after['folder_ids']==[kept[1]] and 'folder_id' not in after
         # Explicit Move replaces memberships; adding details never does.
-        assert client.post('/api/papers/bulk-update',json={'ids':[pid],'values':{'folder_id':stable('folder','parent')}}).status_code==200
+        assert client.post('/api/papers/bulk-update',json={'ids':[pid],'values':{'folder_ids':[stable('folder','parent')]}}).status_code==200
+        assert client.post('/api/papers/bulk-update',json={'ids':[pid],'values':{'folder_id':stable('folder','parent')}}).status_code==400
         after=next(x for x in client.get('/api/library').json()['papers'] if x['id']==pid)
         assert after['folder_ids']==[stable('folder','parent')]
     finally:

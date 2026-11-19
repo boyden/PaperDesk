@@ -446,7 +446,7 @@ function Reader({ initial, folders, onClose, notify, onUpdate }) {
     notify(tr('笔记已保存'));return record.id?{id:record.id}:result;
   }
   async function editSavedNote(id){try{const latest=await api('/notes?paper_id='+p.id),original=latest.find(n=>n.id===id);if(!original)throw Error(tr('笔记已删除'));compose(original);}catch(e){notify(e.message);}}
-  function captureFigure(figure){setFigureCapture(figure||null);setPanMode(false);setDrawTool('');setCropMode(true);setSelection(null);if(figure)go(figure.page,figure.rect[1]);}
+  function captureFigure(figure){setFigureCapture(figure||null);setPanMode(false);setDrawTool('');setCropMode(true);if(figure)go(figure.page,figure.rect[1]);}
   function finishCrop(figure) {
     setCropMode(false);
     if(figureCapture!==undefined){setFigureEdit({...figureCapture,...figure});setFigureCapture(undefined);return;}

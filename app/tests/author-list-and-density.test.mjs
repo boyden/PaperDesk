@@ -102,3 +102,9 @@ test('card: checkbox, cover, then title and authors beside it; status and More s
   const bare=renderToStaticMarkup(React.createElement(card.PaperCard,{paper:{id:'b'.repeat(32),title:'T',authors:[],status:'unread',pages:0,filename:''},selected:true,selection:['q'],onSelect(){},onEdit(){}}));
   assert.match(bare,/作者待补充/);assert.match(bare,/待添加 PDF/);assert.match(bare,/仅元数据/);
 });
+
+test('capturing a figure region pauses the text selection like the crop shortcut; it never clears it silently (PM-009 A08)', () => {
+  const main=readFileSync(new URL('../web/src/main.jsx',import.meta.url),'utf8');
+  const body=main.match(/function captureFigure\(figure\)\{[^\n]*?\}\n/)[0];
+  assert.match(body,/setCropMode\(true\)/);assert.doesNotMatch(body,/setSelection\(/);
+});

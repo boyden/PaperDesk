@@ -115,10 +115,10 @@ def test_folder_cycles_bulk_changes_and_searchable_remarks(paper):
     pid=paper['id'];client.patch('/api/papers/'+pid,json={'remarks':'unique-remark-research','importance':4})
     client.post('/api/papers/'+pid+'/reading-position',json={'page':1,'read_offset':.62,'interaction':'scroll'})
     assert pid in client.get('/api/search',params={'q':'unique-remark-research'}).json()
-    r=client.post('/api/papers/bulk-update',json={'ids':[pid],'values':{'folder_id':b,'status':'done','add_tags':['methods']}})
+    r=client.post('/api/papers/bulk-update',json={'ids':[pid],'values':{'folder_ids':[b],'status':'done','add_tags':['methods']}})
     assert r.status_code==200,r.text
     row=next(p for p in client.get('/api/library').json()['papers'] if p['id']==pid)
-    assert row['folder_id']==b and row['status']=='done' and row['tags']==['methods'] and row['read_offset']==.62
+    assert row['folder_ids']==[b] and 'folder_id' not in row and row['status']=='done' and row['tags']==['methods'] and row['read_offset']==.62
     # Invalid selection must not partially update valid records.
     assert client.post('/api/papers/bulk-update',json={'ids':[pid,'missing'],'values':{'status':'unread'}}).status_code==404
     assert next(p for p in client.get('/api/library').json()['papers'] if p['id']==pid)['status']=='done'

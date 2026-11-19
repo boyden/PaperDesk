@@ -1,4 +1,4 @@
-"""Additional folder memberships; keep legacy papers.folder_id compatible."""
+"""Folder memberships: paper_folders is the only store of which folders hold a paper (PD-FLD, architecture 05)."""
 from fastapi import HTTPException
 
 
@@ -36,7 +36,7 @@ def memberships(c, papers):
     for pid, fid in rows:
         by_paper.setdefault(pid, []).append(fid)
     for paper in papers:
-        paper['folder_ids'] = list(dict.fromkeys(([paper['folder_id']] if paper.get('folder_id') else []) + by_paper.get(paper['id'], [])))
+        paper['folder_ids'] = by_paper.get(paper['id'], [])
     return papers
 
 
@@ -54,4 +54,3 @@ def replace(c, pid, ids):
     ids = validate(c, ids)
     c.execute('DELETE FROM paper_folders WHERE paper_id=?', (pid,))
     c.executemany('INSERT INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid, fid) for fid in ids])
-    c.execute('UPDATE papers SET folder_id=? WHERE id=?', (ids[0] if ids else '', pid))
