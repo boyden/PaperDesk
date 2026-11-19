@@ -13,6 +13,8 @@ import {LibraryNavigation} from '../library/LibraryNavigation';
 import {librarySidebarLayout} from '../library/librarySidebarModel';
 import {libraryEmptyState,paperMatchesLibrary} from '../library/libraryEmptyState';
 import {LibraryActions} from '../library/LibraryActions';
+import {ImportReport} from '../library/ImportReport';
+import {createImportReport,hasPdf,importCounts,importedPaperIds,prepareRetry,runImport} from '../library/importBatch.js';
 import {SettingsPanel} from './SettingsPanel';
 import {MetadataRepair} from '../library/MetadataRepair';
 import {NotesReview} from '../notes/NotesReview';
@@ -69,6 +71,9 @@ export function AppShell() {
   const [loaded, setLoaded] = useState(false);
   const [selected,setSelected]=useState([]),[tagFilter,setTagFilter]=useState(''),[folderEdit,setFolderEdit]=useState(null);
   const folderInput=useRef();
+  const [importReport,setImportReport]=useState(null),[reportOpen,setReportOpen]=useState(false),[importProgress,setImportProgress]=useState(null);
+  const importing=useRef(false),importCancel=useRef(false),libRef=useRef(lib);libRef.current=lib;
+  const importedIds=importReport?importedPaperIds(importReport):[];
   const input = useRef();
   const notify = useCallback(message => setToast(apiErrorMessage(message)), []);
   const reload = useCallback(async () => { const data = await api('/library'); setLib(data); setLoaded(true); return data; }, []);
@@ -104,35 +109,59 @@ export function AppShell() {
   useEffect(() => { try { localStorage.setItem('paperdesk.library.pageSize', String(pageSize)); } catch {} }, [pageSize]);
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(''), 4500); return () => clearTimeout(id); }, [toast]);
   useEffect(() => { let active = true; const timer = setTimeout(() => { if (query.trim()) api('/search?q=' + encodeURIComponent(query)).then(r => active && setFullMatches(r)).catch(() => {}); else setFullMatches([]); }, 250); return () => { active = false; clearTimeout(timer); }; }, [query]);
-  async function update(p, values) { const result = await api('/papers/' + p.id, json(values, 'PATCH')); await reload();if(!paperMatchesLibrary(result,{view,status,tag:tagFilter,query,fullMatches})){setSelected(ids=>ids.filter(id=>id!==result.id));if(route.kind==='library')notify(tr('已保存，已移出当前结果'));}setReader(current=>current?.id===result.id?{...current,...result}:current);return result; }
+  async function update(p, values) { const result = await api('/papers/' + p.id, json(values, 'PATCH')); await reload();if(!paperMatchesLibrary(result,{view,status,tag:tagFilter,query,fullMatches,importedIds})){setSelected(ids=>ids.filter(id=>id!==result.id));if(route.kind==='library')notify(tr('已保存，已移出当前结果'));}setReader(current=>current?.id===result.id?{...current,...result}:current);return result; }
   async function importFiles(files, forcedAttach = attach, intoFolder = null) {
-    const list = Array.from(files).filter(f => f.name.toLowerCase().endsWith('.pdf'));
-    if (!list.length) return notify(tr("请选择 PDF 文件"));
-    let added = 0, duplicates = 0, errors = [];
-    const knownFolders=[...lib.folders];
-    async function importFolder(file){
-      let parent=view.startsWith('folder:')?view.slice(7):'';
-      const parts=(file.webkitRelativePath||'').split('/').slice(0,-1).filter(Boolean);
-      for(const name of parts){
-        let folder=knownFolders.find(f=>f.name===name&&(f.parent_id||'')===parent);
-        if(!folder){folder=await api('/folders',json({name,parent_id:parent||null}));knownFolders.push(folder);}
-        parent=folder.id;
+    if (importing.current) return notify(tr('已有导入正在进行，请等待完成或先取消'));
+    if (forcedAttach) return attachPdf(files, forcedAttach);
+    const report = createImportReport(files, {folderPick: Array.from(files).some(f => f.webkitRelativePath)});
+    if (input.current) input.current.value = '';
+    if (!hasPdf(report)) return notify(tr("请选择 PDF 文件"));
+    report.intoFolder = intoFolder; report.baseParent = view.startsWith('folder:') ? view.slice(7) : '';
+    await executeImport(report);
+  }
+  // One batch at a time; the summary opens when it ends and the library scope stays where the user left it (PD-LIB-001).
+  async function executeImport(report) {
+    importing.current = true; importCancel.current = false; setReportOpen(false);
+    const knownFolders = [...libRef.current.folders];
+    async function importFolder(file) {
+      let parent = report.baseParent;
+      const parts = (file.webkitRelativePath || '').split('/').slice(0, -1).filter(Boolean);
+      for (const name of parts) {
+        let folder = knownFolders.find(f => f.name === name && (f.parent_id || '') === parent);
+        if (!folder) { folder = await api('/folders', json({name, parent_id: parent || null})); knownFolders.push(folder); }
+        parent = folder.id;
       }
       return parent;
     }
-    for (let i = 0; i < list.length; i++) {
-      setBusy(tr`正在导入 ${i + 1} / ${list.length} · ${list[i].name}`);
-      const data = new FormData(); data.append('file', list[i]);
-      try { const result = await api('/import?folder=' + encodeURIComponent(forcedAttach?'':intoFolder??await importFolder(list[i])) + '&attach_to=' + encodeURIComponent(forcedAttach), { method: 'POST', body: data }); if (result.duplicate) duplicates++; else added++; }
-      catch (e) { errors.push(list[i].name + '：' + e.message); }
-      if (forcedAttach) break;
-    }
-    setBusy(''); setAttach(''); if (input.current) input.current.value = ''; const refreshed=await reload(); if (forcedAttach && reader?.id===forcedAttach) openPaperRoute(refreshed.papers.find(p=>p.id===forcedAttach)||forcedAttach);
-    notify(errors.length ? errors.join('；') : tr`已导入 ${added} 篇文献${duplicates ? tr`，跳过 ${duplicates} 个重复文件` : ''}`);
+    try {
+      await runImport(report, {
+        isCancelled: () => importCancel.current,
+        onProgress: ({index, total, item}) => setImportProgress({index, total, name: item.name, counts: importCounts(report), cancelling: importCancel.current}),
+        send: async item => {
+          if (item.folder === undefined) item.folder = report.intoFolder ?? await importFolder(item.file);
+          const data = new FormData(); data.append('file', item.file);
+          return api('/import?folder=' + encodeURIComponent(item.folder) + '&attach_to=', {method: 'POST', body: data});
+        },
+      });
+    } finally { importing.current = false; setImportProgress(null); }
+    try { await reload(); } catch (e) { notify(e.message); }
+    setImportReport({...report, items: [...report.items]}); setReportOpen(true);
+  }
+  function retryImport() { if (!importReport || importing.current) return; executeImport(prepareRetry(importReport)); }
+  async function attachPdf(files, paperId) {
+    const file = Array.from(files).find(f => f.name.toLowerCase().endsWith('.pdf'));
+    if (!file) return notify(tr("请选择 PDF 文件"));
+    importing.current = true; let message = '';
+    setBusy(tr`正在导入 ${1} / ${1} · ${file.name}`);
+    try { const data = new FormData(); data.append('file', file); const result = await api('/import?folder=&attach_to=' + encodeURIComponent(paperId), {method: 'POST', body: data}); message = tr`已导入 ${result.duplicate ? 0 : 1} 篇文献${result.duplicate ? tr`，跳过 ${1} 个重复文件` : ''}`; }
+    catch (e) { message = file.name + '：' + e.message; }
+    finally { importing.current = false; setBusy(''); setAttach(''); if (input.current) input.current.value = ''; }
+    const refreshed = await reload(); if (reader?.id === paperId) openPaperRoute(refreshed.papers.find(p => p.id === paperId) || paperId);
+    notify(message);
   }
   function navigate(name){if(name==='settings'&&view==='settings')return;const action=()=>navigateWorkspace(name);if(workspaceGuard.current)workspaceGuard.current(action);else action();}
   const navigateWorkspaceRef=useRef(null);
-  function navigateWorkspace(name) { window.history.replaceState(window.history.state,'',name==='settings'?'/?view=settings':'/');setView(name); setSort(name==='recent'?'last_read':'updated'); setQuery(''); setStatus('all');setTagFilter(''); closeFolderDrawer(libraryDrawer&&mobileNav); }
+  function navigateWorkspace(name) { window.history.replaceState(window.history.state,'',name==='settings'?'/?view=settings':'/');setView(name); setSort(name==='recent'?'last_read':name==='imported'?'created':'updated'); setQuery(''); setStatus('all');setTagFilter(''); closeFolderDrawer(libraryDrawer&&mobileNav); }
   // History Back/Forward across settings (PD-GEN-009). Moves between sub-pages are handled inside SettingsPanel;
   // here only entering settings, and leaving it for the library address, which honours the same draft guard.
   const viewRef=useRef(view);viewRef.current=view;
@@ -149,16 +178,16 @@ export function AppShell() {
     window.addEventListener('popstate',onPop);
     return()=>window.removeEventListener('popstate',onPop);
   },[]);
-  let rows=lib.papers.filter(p=>paperMatchesLibrary(p,{view}));
+  let rows=lib.papers.filter(p=>paperMatchesLibrary(p,{view,importedIds}));
   const scopeCount=rows.length;
-  rows=rows.filter(p=>paperMatchesLibrary(p,{view,status,tag:tagFilter,query,fullMatches}));
+  rows=rows.filter(p=>paperMatchesLibrary(p,{view,status,tag:tagFilter,query,fullMatches,importedIds}));
   rows = sortPapers(rows, sort, sortDir);
   const libraryTags=[...new Set(lib.papers.flatMap(p=>Array.isArray(p.tags)?p.tags:[]))].sort((a,b)=>a.localeCompare(b));
   const loadPaper=id=>api('/papers/'+id);
   const paged = pageSlice(rows, page, pageSize),emptyKind=libraryEmptyState({loaded,total:lib.papers.length,view,scopeCount,filteredCount:rows.length});
   function clearLibraryFilters(){setQuery('');setStatus('all');setTagFilter('');if(!['recent','library'].includes(view))setView('library');}
   const currentFolder = lib.folders.find(f => view === 'folder:' + f.id);
-  const title = currentFolder?.name || ({ unfiled: tr('未分类文献'), library: tr("我的文献库"), recent: tr("继续阅读"), notes: tr("全部笔记"), discover: tr("发现文献"), settings: tr("工作台设置") }[view]);
+  const title = currentFolder?.name || ({ unfiled: tr('未分类文献'), library: tr("我的文献库"), recent: tr("继续阅读"), imported: tr('本次导入结果'), notes: tr("全部笔记"), discover: tr("发现文献"), settings: tr("工作台设置") }[view]);
 
 
   return <div className="app-shell" data-library-drawer={libraryDrawer} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); importFiles(e.dataTransfer.files, ''); } }}>
@@ -175,11 +204,11 @@ export function AppShell() {
     </aside>
     <main inert={route.kind!=='library'} aria-hidden={route.kind!=='library'} className="main-workspace"><div className="topbar"><button ref={folderDrawerTrigger} type="button" className="icon-btn library-folder-toggle" aria-label={tr(mobileNav?'收起文件夹目录':'展开文件夹目录')} aria-controls="library-folders-sidebar" aria-expanded={libraryDrawer&&mobileNav} onClick={()=>setMobileNav(value=>!value)}><Folder size={20}/></button>{currentFolder ? <FolderBreadcrumb folders={lib.folders} current={currentFolder} onNavigate={navigate}/> : <h1 className="workspace-title">{title}</h1>}<div className="topbar-right"><span className="local-badge"><span className="status-dot" />{tr(" 本地运行")}</span></div></div>
       <div className="workspace-body">
-      {['library', 'recent', 'unfiled'].includes(view) || view.startsWith('folder:') ? <>
-        <div className="library-bar"><div className="filter-tabs">{[['all', tr("全部")], ['unread', tr("未读")], ['reading', tr("阅读中")], ['done', tr("已读")]].map(([id, text]) => <button key={id} className={status === id ? 'selected' : ''} onClick={() => setStatus(id)}>{text}{id === 'all' && <small>{rows.length}</small>}</button>)}</div><div className="bar-actions"><LibraryActions onImport={()=>{setAttach('');input.current.click();}} onImportFolder={()=>folderInput.current.click()} onRepair={()=>setRepair(true)} exportHref={'/api/export/bibtex?ids='+(rows.map(p=>p.id).join(',')||'none')} exportCount={rows.length} onFolderEdit={currentFolder?()=>setFolderEdit(currentFolder):undefined} folderName={currentFolder?.name||''}/><button className={'icon-btn ' + (layout === 'list' ? 'pressed' : '')} title={tr("列表视图")} onClick={() => setLayout('list')}><List size={17} /></button><button className={'icon-btn ' + (layout === 'grid' ? 'pressed' : '')} title={tr("卡片视图")} onClick={() => setLayout('grid')}><LayoutGrid size={16} /></button></div></div>
+      {['library', 'recent', 'unfiled', 'imported'].includes(view) || view.startsWith('folder:') ? <>
+        <div className="library-bar"><div className="filter-tabs">{[['all', tr("全部")], ['unread', tr("未读")], ['reading', tr("阅读中")], ['done', tr("已读")]].map(([id, text]) => <button key={id} className={status === id ? 'selected' : ''} onClick={() => setStatus(id)}>{text}{id === 'all' && <small>{rows.length}</small>}</button>)}</div><div className="bar-actions">{importReport&&!reportOpen&&!importProgress&&<button type="button" className="btn small import-report-reopen" onClick={()=>setReportOpen(true)}>{tr('导入报告')}</button>}<LibraryActions onImport={()=>{setAttach('');input.current.click();}} onImportFolder={()=>folderInput.current.click()} onRepair={()=>setRepair(true)} exportHref={'/api/export/bibtex?ids='+(rows.map(p=>p.id).join(',')||'none')} exportCount={rows.length} onFolderEdit={currentFolder?()=>setFolderEdit(currentFolder):undefined} folderName={currentFolder?.name||''}/><button className={'icon-btn ' + (layout === 'list' ? 'pressed' : '')} title={tr("列表视图")} onClick={() => setLayout('list')}><List size={17} /></button><button className={'icon-btn ' + (layout === 'grid' ? 'pressed' : '')} title={tr("卡片视图")} onClick={() => setLayout('grid')}><LayoutGrid size={16} /></button></div></div>
         <div className="search-row"><label className="search-box"><Search size={17} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder={tr("搜索标题、作者、标签或全文内容…")} />{query && <button className="icon-btn" onClick={() => setQuery('')}><X size={14} /></button>}</label><TagFilterButton tags={libraryTags} value={tagFilter} onChange={setTagFilter}/><select aria-label={tr("排序方式")} value={sort} onChange={e => setSort(e.target.value)}><option value="last_read">{tr("最近阅读")}</option><option value="updated">{tr("最近更新")}</option><option value="year">{tr("发表年份")}</option><option value="title">{tr("标题排序")}</option><option value="authors">{tr("作者排序")}</option><option value="created">{tr("导入时间")}</option><option value="importance">{tr("重要度")}</option><option value="impact">{tr("影响因子")}</option></select></div>
         <BulkToolbar layout={layout} selected={selected} setSelected={setSelected} rows={rows} pageRows={paged.items} folders={lib.folders} reload={reload} notify={notify}/>
-        {!loaded ? <div className="loading"><LoaderCircle className="spin" />{tr(" 正在打开文献库")}</div> : rows.length ? <>{layout === 'list' ? <PaperTable notify={notify} onStatus={(p,status)=>update(p,{status})} metricRows={rows} rows={paged.items} selected={selected} setSelected={setSelected} sort={sort} dir={sortDir} onSort={sortByColumn} onEdit={setEdit} onTag={setTagFilter} onImportance={(p, importance) => update(p, { importance }).catch(e => notify(e.message))} onSaveFields={(p,values,{keepMine}={})=>saveInlineFields({paper:p,values,load:loadPaper,save:update,keepMine})} onTagChange={(p,change)=>saveTagChange({paper:p,...change,load:loadPaper,save:update})} onLatest={()=>reload().catch(e=>notify(e.message))} allTags={libraryTags} columnPreference={columnPreference} columnWidths={columnWidths} onColumnWidths={saveColumnWidths} onColumnPreference={value=>{setColumnPreference(value);try{writeColumnPreference(window.localStorage,value);}catch{}}}/> : <div className="paper-cards">{paged.items.map(p => <PaperCard key={p.id} paper={p} selected={selected.includes(p.id)} selection={selected} notify={notify} onSelect={(paper,checked)=>setSelected(current=>checked?[...new Set([...current,paper.id])]:current.filter(id=>id!==paper.id))} onStatus={(paper,status)=>update(paper,{status})} onEdit={setEdit}/>)}</div>}<Pagination total={rows.length} page={paged.page} pages={paged.pages} from={paged.from} to={paged.to} size={pageSize} onPage={n => { setPage(n); window.scrollTo({ top: 0 }); }} onSize={setPageSize}/></> : <div className="library-empty"><Empty title={emptyKind==='library'?tr('从一篇论文，开始你的研究空间'):emptyKind==='recent'?tr('还没有阅读记录'):tr('没有找到匹配的文献')} text={emptyKind==='library'?tr('把 PDF 拖到这里，或批量导入文件。正文、图表和笔记，从此放在一起。'):emptyKind==='recent'?tr('从已有文献中打开一篇，之后可在这里继续阅读。'):[title,query,tagFilter,status!=='all'?statusNames[status]:''].filter(Boolean).join(' · ')}><div className="empty-actions">{emptyKind==='library'?<><button className="btn primary" onClick={()=>{setAttach('');input.current.click();}}><Upload size={16}/>{tr('导入 PDF')}</button><button className="btn" onClick={async()=>{try{setBusy(tr('正在创建示例…'));await api('/demo',json({}));await reload();}catch(e){notify(e.message);}finally{setBusy('');}}}>{tr('体验示例文献')}<ArrowUpRight size={15}/></button></>:emptyKind==='recent'?<button className="btn primary" onClick={()=>navigate('library')}>{tr('查看全部文献')}</button>:<button className="btn primary" onClick={clearLibraryFilters}>{tr('清除筛选')}</button>}</div></Empty></div>}
+        {!loaded ? <div className="loading"><LoaderCircle className="spin" />{tr(" 正在打开文献库")}</div> : rows.length ? <>{layout === 'list' ? <PaperTable notify={notify} onStatus={(p,status)=>update(p,{status})} metricRows={rows} rows={paged.items} selected={selected} setSelected={setSelected} sort={sort} dir={sortDir} onSort={sortByColumn} onEdit={setEdit} onTag={setTagFilter} onImportance={(p, importance) => update(p, { importance }).catch(e => notify(e.message))} onSaveFields={(p,values,{keepMine}={})=>saveInlineFields({paper:p,values,load:loadPaper,save:update,keepMine})} onTagChange={(p,change)=>saveTagChange({paper:p,...change,load:loadPaper,save:update})} onLatest={()=>reload().catch(e=>notify(e.message))} allTags={libraryTags} columnPreference={columnPreference} columnWidths={columnWidths} onColumnWidths={saveColumnWidths} onColumnPreference={value=>{setColumnPreference(value);try{writeColumnPreference(window.localStorage,value);}catch{}}}/> : <div className="paper-cards">{paged.items.map(p => <PaperCard key={p.id} paper={p} selected={selected.includes(p.id)} selection={selected} notify={notify} onSelect={(paper,checked)=>setSelected(current=>checked?[...new Set([...current,paper.id])]:current.filter(id=>id!==paper.id))} onStatus={(paper,status)=>update(paper,{status})} onEdit={setEdit}/>)}</div>}<Pagination total={rows.length} page={paged.page} pages={paged.pages} from={paged.from} to={paged.to} size={pageSize} onPage={n => { setPage(n); window.scrollTo({ top: 0 }); }} onSize={setPageSize}/></> : <div className="library-empty"><Empty title={emptyKind==='library'?tr('从一篇论文，开始你的研究空间'):emptyKind==='recent'?tr('还没有阅读记录'):tr('没有找到匹配的文献')} text={emptyKind==='library'?tr('把 PDF 拖到这里，或批量导入文件。正文、图表和笔记，从此放在一起。'):emptyKind==='recent'?(importedIds.length?tr('刚导入的文献还没有打开过，所以不在这里；导入已完成，可在导入结果或全部文献中找到。'):tr('从已有文献中打开一篇，之后可在这里继续阅读。')):[title,query,tagFilter,status!=='all'?statusNames[status]:''].filter(Boolean).join(' · ')}><div className="empty-actions">{emptyKind==='library'?<><button className="btn primary" onClick={()=>{setAttach('');input.current.click();}}><Upload size={16}/>{tr('导入 PDF')}</button><button className="btn" onClick={async()=>{try{setBusy(tr('正在创建示例…'));await api('/demo',json({}));await reload();}catch(e){notify(e.message);}finally{setBusy('');}}}>{tr('体验示例文献')}<ArrowUpRight size={15}/></button></>:emptyKind==='recent'?<>{importedIds.length>0&&<button className="btn primary" onClick={()=>navigate('imported')}>{tr('查看导入结果')}</button>}<button className={'btn'+(importedIds.length?'':' primary')} onClick={()=>navigate('library')}>{tr('查看全部文献')}</button></>:<button className="btn primary" onClick={clearLibraryFilters}>{tr('清除筛选')}</button>}</div></Empty></div>}
         <div className="library-footer"><span>{rows.length}{tr(" 篇文献 ")}<i>·</i>{tr(" 数据已保存在本机")}</span><span><ShieldCheck size={13} />{tr(" 私有文献库")}</span></div>
       </> : view === 'notes' ? <NotesReview lib={lib} notify={notify} onNotesChanged={reload} onRegisterLeaveGuard={registerWorkspaceGuard}/> : view === 'discover' ? <Discover reload={reload} notify={notify} /> : <SettingsPanel notify={notify} reload={reload} onRegisterLeaveGuard={registerWorkspaceGuard}/>}
       </div>
@@ -191,6 +220,8 @@ export function AppShell() {
     {pendingDelete && <Modal title={tr("删除这篇文献？")} onClose={() => setPendingDelete(null)}><p className="modal-copy">“{pendingDelete.title}{tr("” 的本地 PDF、笔记和阅读记录将一起删除。建议先在设置中导出备份。")}</p><footer><button className="btn" onClick={() => setPendingDelete(null)}>{tr("取消")}</button><button className="btn danger" onClick={async () => { try { await api('/papers/' + pendingDelete.id, { method: 'DELETE' }); setPendingDelete(null); await reload(); notify(tr("文献已删除")); } catch (e) { notify(e.message); } }}>{tr("删除文献")}</button></footer></Modal>}
     {folderEdit&&<FolderEditor folder={folderEdit} folders={lib.folders} papers={lib.papers} onDeleted={id=>{if(view==='folder:'+id)navigate('library');}} reload={reload} notify={notify} onClose={()=>setFolderEdit(null)}/>}
     {folderModal && <Modal title={tr("新建文件夹")} onClose={() => setFolderModal(false)}><form onSubmit={async e => { e.preventDefault(); try { await api('/folders', json({ name: folderName, parent_id: folderParent })); await reload(); setFolderModal(false); setFolderName(''); } catch (e) { notify(e.message); } }}><label className="field">{tr("文件夹名称")}<input autoFocus value={folderName} onChange={e => setFolderName(e.target.value)} required placeholder={tr("例如：空间蛋白组学")} /></label><label className="field">{tr("放入文件夹")}<select value={folderParent} onChange={e => setFolderParent(e.target.value)}><option value="">{tr("顶层文件夹")}</option>{lib.folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label><footer><button className="btn primary" type="submit">{tr("创建文件夹")}</button></footer></form></Modal>}
+    {importProgress && <div className="busy-pill" role="status"><LoaderCircle size={17} className="spin" /><span className="busy-progress"><span>{tr`正在导入 ${importProgress.index + 1} / ${importProgress.total} · ${importProgress.name}`}</span><small>{importProgress.cancelling ? tr('当前文件处理完后停止，已完成的文献保留') : tr`新增 ${importProgress.counts.added} · 已在库中 ${importProgress.counts.duplicate} · 失败 ${importProgress.counts.failed}`}</small></span><button type="button" className="btn small" disabled={importProgress.cancelling} onClick={() => { importCancel.current = true; setImportProgress(p => p && {...p, cancelling: true}); }}>{tr('取消剩余文件')}</button></div>}
+    {importReport && reportOpen && !importProgress && route.kind === 'library' && <ImportReport report={importReport} inRecent={view === 'recent'} onView={() => { setReportOpen(false); navigate('imported'); }} onRetry={retryImport} onClose={() => setReportOpen(false)} />}
     {busy && <div className="busy-pill"><LoaderCircle size={17} className="spin" />{busy}</div>}{toast && <div className="toast" role="status"><CheckCircle2 size={17} />{toast}<button onClick={() => setToast('')} aria-label={tr("关闭通知")}><X size={15} /></button></div>}
   </div>;
 }

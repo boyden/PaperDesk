@@ -66,7 +66,7 @@ export function SettingsPanel({notify,reload,onRegisterLeaveGuard}){
     extension:<ExtensionSettings/>,
     data:<DataSettings notify={notify} reload={reload} onRegisterLeaveGuard={registerChildGuard}/>,
   }[category];
-  return <div className="settings-workspace">
+  return <div className="settings-frame"><div className="settings-workspace">
     <nav className="settings-nav" aria-label={tr('设置分类')}>
       <ul>{SETTINGS_CATEGORIES.map(item=><li key={item.id}><a href={settingsPath(item.id)} aria-current={category===item.id?'page':undefined} onClick={event=>{if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.button!==0)return;event.preventDefault();select(item.id);}}>{categoryTitle(item.id,getLanguage())}</a></li>)}</ul>
     </nav>
@@ -75,5 +75,5 @@ export function SettingsPanel({notify,reload,onRegisterLeaveGuard}){
       {pending&&<div className="settings-draft-confirm" role="alertdialog" aria-label={tr('设置有未保存的修改')}><p>{tr('有未保存的修改，离开前如何处理？')}</p><div><button type="button" className="btn small primary" ref={confirmRef} disabled={saving} onClick={saveAndLeave}>{tr('保存并离开')}</button><button type="button" className="btn small" disabled={saving} onClick={()=>proceed(pending.action)}>{tr('放弃修改')}</button><button type="button" className="btn small" disabled={saving} onClick={()=>setPending(null)}>{tr('继续编辑')}</button></div></div>}
       <div className="settings-page" key={category}>{page}</div>
     </div>
-  </div>;
+  </div></div>;
 }

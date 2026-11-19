@@ -23,5 +23,5 @@ export function writeLibraryWidth(width,storage){
   try{const target=storage||globalThis.localStorage;if(width===null)target.removeItem(LIBRARY_WIDTH_KEY);else if(Number.isFinite(width)&&width>0)target.setItem(LIBRARY_WIDTH_KEY,String(width));}catch{}
 }
 export function libraryWorkspace(view){
-  return view==='unfiled'||String(view).startsWith('folder:')?'library':view;
+  return view==='unfiled'||view==='imported'||String(view).startsWith('folder:')?'library':view;
 }
