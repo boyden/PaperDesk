@@ -14,6 +14,7 @@ from fastapi.responses import Response
 from backend.pdf_coordinates import display_matrix, extracted_rect
 from backend import translation_history
 from backend import paper_authors
+from backend import library_folders
 from backend import selection_text
 from backend import reading_exports
 
@@ -479,7 +480,11 @@ def update_folder(c, fid, body):
         if not ancestor:
             raise HTTPException(400, '父文件夹不存在')
         cursor = ancestor['parent_id']
-    c.execute('UPDATE folders SET name=?,parent_id=? WHERE id=?', (name, parent, fid))
+    if name != row['name']:
+        library_folders.check_name(c, name, parent, fid)
+        c.execute('UPDATE folders SET name=? WHERE id=?', (name, fid))
+    if parent != (row['parent_id'] or None):
+        library_folders.move(c, fid, parent)  # the same placement rules as dragging; the end of the new parent
 
 
 EXPORT_REASONS = {

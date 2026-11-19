@@ -30,7 +30,7 @@ def router(ctx):
         with ctx.connect() as c:
             papers = library_rows(c)
             library_folders.memberships(c, papers)
-            folders = [dict(r) for r in c.execute('SELECT f.* FROM folders f LEFT JOIN folder_order o ON o.folder_id=f.id ORDER BY COALESCE(o.sort_order,2147483647),f.name')]
+            folders = [dict(r) for r in c.execute('SELECT f.* FROM folders f LEFT JOIN folder_order o ON o.folder_id=f.id ORDER BY COALESCE(o.sort_order,2147483647),f.name,f.id')]
             notes = c.execute('SELECT COUNT(*) FROM notes WHERE organized_note(kind,content,quote)=1').fetchone()[0]
             order = sidebar_order.orders(c)
         return {'papers': papers, 'folders': folders, 'note_count': notes, 'sidebar_order': order}
@@ -89,12 +89,23 @@ def router(ctx):
         with ctx.connect() as c:
             return library_folders.create(c, body)
 
+    @api.post('/api/folders/{fid}/order')
+    def arrange_folder(fid: str, body: dict):
+        # One write: new parent and sibling position together (PD-FLD-003). expected_* guard against a stale tree.
+        if not isinstance(body, dict) or set(body) - {'parent_id', 'before_id', 'expected_order', 'expected_parent'} \
+                or not isinstance(body.get('expected_order'), list) or not all(isinstance(i, str) for i in body['expected_order']) \
+                or not all(body.get(k) is None or isinstance(body[k], str) for k in ('parent_id', 'before_id', 'expected_parent')):
+            raise HTTPException(400, '排序请求无效')
+        with ctx.lock, ctx.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            return library_folders.move(c, fid, body.get('parent_id'), body.get('before_id'), body['expected_order'], body.get('expected_parent', False))
+
     @api.delete('/api/folders/{fid}')
     def delete_folder(fid: str):
         with ctx.lock, ctx.connect() as c:
             c.execute('DELETE FROM paper_folders WHERE folder_id=?', (fid,))
             sidebar_order.forget_scope(c, fid)
-            c.execute('UPDATE folders SET parent_id=NULL WHERE parent_id=?', (fid,))
+            library_folders.detach_children(c, fid)
             c.execute('DELETE FROM folders WHERE id=?', (fid,))
         return {'ok': True}
 

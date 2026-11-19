@@ -65,6 +65,81 @@ def replace(c, pid, ids):
     c.executemany('INSERT INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid, fid) for fid in ids])
 
 
+CHANGED = '文件夹已变化，请重新加载后再调整'
+LAST = 2147483647
+
+
+def child_orders(c):
+    """{parent id or '': [child ids in shown order]}. Shown order: stored position, then name, then id.
+
+    Folders that were never arranged have no folder_order row and keep their name order after arranged ones,
+    so existing data keeps the order it already displayed.
+    """
+    out = {}
+    for fid, parent in c.execute('SELECT f.id,f.parent_id FROM folders f LEFT JOIN folder_order o ON o.folder_id=f.id '
+                                 'ORDER BY COALESCE(o.sort_order,%d),f.name,f.id' % LAST):
+        out.setdefault(parent or '', []).append(fid)
+    return out
+
+
+def _write_order(c, ids):
+    c.executemany('INSERT OR REPLACE INTO folder_order(folder_id,sort_order) VALUES(?,?)', [(fid, n) for n, fid in enumerate(ids)])
+
+
+def check_name(c, name, parent, exclude=None):
+    """Same name under one parent is refused (case-insensitive); 409 names the existing folder."""
+    key = name.casefold()
+    for _, other in c.execute('SELECT id,name FROM folders WHERE COALESCE(parent_id,\'\')=? AND id IS NOT ?', (parent or '', exclude)):
+        if other.strip().casefold() == key:
+            raise HTTPException(409, '同一位置已有同名文件夹“%s”' % other)
+
+
+def is_inside(c, ancestor, fid):
+    """True when fid is ancestor itself or lies below it."""
+    seen = set()
+    while fid and fid not in seen:
+        if fid == ancestor:
+            return True
+        seen.add(fid)
+        row = c.execute('SELECT parent_id FROM folders WHERE id=?', (fid,)).fetchone()
+        fid = row[0] if row else None
+    return False
+
+
+def move(c, fid, parent, before_id=None, expected=None, expected_parent=False):
+    """Place folder `fid` under `parent` (None = top level) before sibling `before_id` (None = last).
+
+    One write moves the parent and the sibling order together. `expected` is the child order of the target
+    parent the client saw and `expected_parent` the folder's parent it saw (False = not checked): a mismatch
+    is 409 and nothing is written. The caller holds the write transaction. An unchanged result writes nothing.
+    """
+    parent = parent or None
+    row = c.execute('SELECT name,parent_id FROM folders WHERE id=?', (fid,)).fetchone()
+    if not row:
+        raise HTTPException(404, '文件夹不存在')
+    if parent and not c.execute('SELECT 1 FROM folders WHERE id=?', (parent,)).fetchone():
+        raise HTTPException(400, '父文件夹不存在')
+    if parent and is_inside(c, fid, parent):
+        raise HTTPException(400, '不能移动到自身或子文件夹中')
+    if expected_parent is not False and (row['parent_id'] or None) != (expected_parent or None):
+        raise HTTPException(409, CHANGED)
+    shown = child_orders(c).get(parent or '', [])
+    if expected is not None and shown != expected:
+        raise HTTPException(409, CHANGED)
+    rest = [i for i in shown if i != fid]
+    if before_id is not None and before_id not in rest:
+        raise HTTPException(409, CHANGED)
+    result = rest[:rest.index(before_id)] + [fid] + rest[rest.index(before_id):] if before_id is not None else rest + [fid]
+    reparent = (row['parent_id'] or None) != parent
+    if not reparent and result == shown:
+        return {'changed': False, 'parent_id': parent, 'order': shown}
+    if reparent:
+        check_name(c, row['name'], parent, fid)
+        c.execute('UPDATE folders SET parent_id=? WHERE id=?', (parent, fid))
+    _write_order(c, result)
+    return {'changed': True, 'parent_id': parent, 'order': result}
+
+
 def create(c, body):
     name = str(body.get('name', '')).strip()[:80]
     if not name:
@@ -73,5 +148,18 @@ def create(c, body):
     parent = body.get('parent_id') or None
     if parent and not c.execute('SELECT id FROM folders WHERE id=?', (parent,)).fetchone():
         raise HTTPException(400, '父文件夹不存在')
+    check_name(c, name, parent)
+    siblings = child_orders(c).get(parent or '', [])
     c.execute('INSERT INTO folders VALUES(?,?,?)', (fid, name, parent))
+    _write_order(c, siblings + [fid])  # a new folder appends; the siblings keep the order they showed
     return {'id': fid, 'name': name, 'parent_id': parent}
+
+
+def detach_children(c, fid):
+    """Deleting a folder lifts its children to the top level, appended after the existing top-level folders in their shown order."""
+    orders = child_orders(c)
+    lifted = orders.get(fid, [])
+    c.execute('DELETE FROM folder_order WHERE folder_id=?', (fid,))
+    if lifted:
+        c.execute('UPDATE folders SET parent_id=NULL WHERE parent_id=?', (fid,))
+        _write_order(c, [i for i in orders.get('', []) if i != fid] + lifted)
