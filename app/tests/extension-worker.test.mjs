@@ -31,7 +31,7 @@ function fakeChrome(storage) {
       async get(keys) { return Object.fromEntries(keys.filter(k => k in storage).map(k => [k, structuredClone(storage[k])])); },
       async set(values) { Object.assign(storage, structuredClone(values)); },
     }, onChanged: event()},
-    action: {badge: '', async setBadgeText({text}) { this.badge = text; }, async setBadgeBackgroundColor() {}},
+    action: {badge: '', title: '', async setBadgeText({text}) { this.badge = text; }, async setBadgeBackgroundColor() {}, async setTitle({title}) { this.title = title; }, async setIcon() {}},
     alarms: {alarms, async create(name, info) { alarms.set(name, info); }, async clear(name) { alarms.delete(name); }, async get(name) { return alarms.get(name); }, onAlarm: event()},
     runtime: {id: 'self', onStartup: event(), onInstalled: event(), onMessage: event(), getManifest: () => ({version: '0.1.0'})},
     webRequest: {onHeadersReceived: event()},
@@ -142,7 +142,7 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     assert.equal(paperdesk.fetched.includes('https://denied.example/x.pdf'), false);
     assert.equal(storage.tasks.some(t => t.url.startsWith(SERVER)), false);
     assert.equal(paperdesk.papers.size, 1);
-    assert.equal(chrome.action.badge, '!');
+    assert.equal(chrome.action.badge, '');assert.match(chrome.action.title, /an import failed/);
     await send({type: 'markSeen'});
     assert.equal(chrome.action.badge, '');
   });
@@ -177,7 +177,7 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     pdfLoaded('https://allowed.example/c.pdf');
     await until(() => task('https://allowed.example/c.pdf')?.reason === 'offline', 'offline wait');
     assert.equal(task('https://allowed.example/c.pdf').status, 'queued');
-    assert.equal(chrome.action.badge, '1');
+    assert.equal(chrome.action.badge, '');assert.match(chrome.action.title, /1 in progress/);
     assert.ok(chrome.alarms.alarms.has('paperdesk-retry'));
     assert.equal((await send({type: 'state'})).connection.status, 'offline');
     paperdesk.offline = false;

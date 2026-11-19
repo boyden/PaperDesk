@@ -16,6 +16,7 @@ const EN = {
   'PaperDesk本身，不会触发导入': 'PaperDesk itself; never imported from',
   '允许此网站': 'Allow this site', '移除此网站': 'Remove this site', '允许所有网站': 'Allow all sites',
   '检查此页': 'Check this page',
+  'PaperDesk Importer · 有导入失败': 'PaperDesk Importer · an import failed', 'PaperDesk Importer · {0} 项进行中': 'PaperDesk Importer · {0} in progress',
   '只有你允许的网站会被自动检查；本机地址（127.0.0.1、localhost）默认允许。': 'Only sites you allow are checked automatically; loopback addresses (127.0.0.1, localhost) are allowed by default.',
   '最近任务': 'Recent tasks', '暂无任务。': 'No tasks yet.', '清除已完成': 'Clear finished',
   '发现': 'Found', '排队': 'Queued', '获取中': 'Fetching', '导入中': 'Importing', '成功': 'Imported', '已存在': 'Already in library', '失败': 'Failed', '已取消': 'Cancelled',

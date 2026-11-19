@@ -5,6 +5,7 @@ import {
   normalizeUrl, ownOrigins, readDeclaredPdfLinks, sitePattern, displayFilename, urlFilename,
 } from './lib/detect.js';
 import * as T from './lib/tasks.js';
+import {t} from './lib/i18n.js';
 import {fetchPdf, FetchError} from './lib/fetch-pdf.js';
 import {createClient, normalizeServer, PaperDeskError} from './lib/paperdesk.js';
 
@@ -38,9 +39,37 @@ function load() {
 
 async function persist() {
   await chrome.storage.local.set({connection: state.connection, tasks: state.tasks});
-  const mark = T.badge(state.tasks);
-  await chrome.action.setBadgeText({text: mark.text});
-  await chrome.action.setBadgeBackgroundColor({color: mark.color});
+  await showMark(T.badge(state.tasks));
+}
+
+// Status is drawn inside the icon's bottom-right corner; Chrome's own badge sits outside the square and cannot move.
+const ICON_SIZES = [16, 32];
+let iconImages = null;
+async function iconImage(size) {
+  const blob = await (await fetch(chrome.runtime.getURL(`icons/paperdesk-${size}.png`))).blob();
+  return createImageBitmap(blob);
+}
+async function paintIcon(color) {
+  if (typeof OffscreenCanvas === 'undefined') return;
+  iconImages ||= await Promise.all(ICON_SIZES.map(iconImage));
+  const imageData = {};
+  ICON_SIZES.forEach((size, index) => {
+    const canvas = new OffscreenCanvas(size, size), g = canvas.getContext('2d');
+    g.drawImage(iconImages[index], 0, 0, size, size);
+    if (color) {
+      const r = size * 0.19, c = size * 0.74;
+      g.beginPath(); g.arc(c, c, r + Math.max(1, size / 16), 0, Math.PI * 2); g.fillStyle = '#ffffff'; g.fill();
+      g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.fillStyle = color; g.fill();
+    }
+    imageData[size] = g.getImageData(0, 0, size, size);
+  });
+  await chrome.action.setIcon({imageData});
+}
+async function showMark(mark) {
+  await chrome.action.setBadgeText({text: ''});
+  const title = mark.text === '!' ? t('PaperDesk Importer · 有导入失败') : mark.text ? t('PaperDesk Importer · {0} 项进行中', mark.text) : 'PaperDesk Importer';
+  await chrome.action.setTitle({title});
+  await paintIcon(mark.text ? mark.color : '').catch(() => {});
 }
 
 function mutate(fn) {
