@@ -195,22 +195,81 @@ def test_existing_paper_keeps_its_pdf_notes_progress_and_folders(server):
     assert (server.ctx.files / manual['filename']).read_bytes() == stored
 
 
-def test_new_import_has_no_folder_and_folder_is_added_only_explicitly(server):
+def membership(client, secret, request_id='req-00000001', origin=EXT):
+    return client.post('/api/extension/v1/imports/membership', json={'request_id': request_id}, headers=ext(secret, origin))
+
+
+def add_folders(client, secret, ids, request_id='req-00000001', origin=EXT):
+    return client.post('/api/extension/v1/imports/folders', json={'request_id': request_id, 'folder_ids': ids}, headers=ext(secret, origin))
+
+
+def folder_ids(client, paper_id):
+    with client.ctx.connect() as c:
+        return [r[0] for r in c.execute('SELECT folder_id FROM paper_folders WHERE paper_id=? ORDER BY rowid', (paper_id,))]
+
+
+def test_new_import_has_no_folder_and_membership_is_read_live(server):
     secret = pair(server)['secret']
-    folder = server.post('/api/folders', json={'name': 'Reading list'}).json()
+    a, b = (server.post('/api/folders', json={'name': n}).json() for n in 'AB')
     result = submit(server, secret, pdf('No folder')).json()
+    assert count(server, 'paper_folders') == 0
+    read = membership(server, secret).json()
+    assert read['folder_ids'] == [] and {f['id'] for f in read['folders']} == {a['id'], b['id']} and read['paper']['id'] == result['paper']['id']
+    # A change made from another entry point shows on the next read (no extension-side cache).
     with server.ctx.connect() as c:
-        assert c.execute('SELECT COUNT(*) FROM paper_folders').fetchone()[0] == 0
-    folders = server.post('/api/extension/v1/folders', json={}, headers=ext(secret)).json()['folders']
-    assert [f['id'] for f in folders] == [folder['id']]
-    added = server.post('/api/extension/v1/imports/folder', json={'request_id': 'req-00000001', 'folder_id': folder['id']}, headers=ext(secret))
-    assert added.status_code == 200 and added.json()['folder_ids'] == [folder['id']]
-    assert added.json()['paper']['id'] == result['paper']['id']
-    # Only papers this connection imported; unknown folders are rejected without partial writes.
-    assert server.post('/api/extension/v1/imports/folder', json={'request_id': 'req-unknown-1', 'folder_id': folder['id']}, headers=ext(secret)).status_code == 404
-    assert server.post('/api/extension/v1/imports/folder', json={'request_id': 'req-00000001', 'folder_id': 'missing'}, headers=ext(secret)).status_code == 400
+        c.execute('INSERT INTO paper_folders VALUES(?,?)', (result['paper']['id'], a['id']))
+    assert membership(server, secret).json()['folder_ids'] == [a['id']]
+    assert membership(server, secret, 'req-unknown-1').status_code == 404
     other = pair(server, OTHER_EXT)['secret']
-    assert server.post('/api/extension/v1/imports/folder', json={'request_id': 'req-00000001', 'folder_id': folder['id']}, headers=ext(other, OTHER_EXT)).status_code == 404
+    assert membership(server, other, origin=OTHER_EXT).status_code == 404
+    assert membership(server, secret, origin=OTHER_EXT).status_code == 403
+    assert server.post('/api/extension/v1/imports/membership', json={'request_id': 'req-00000001'}, headers={'Origin': EXT}).status_code == 401
+
+
+def test_multi_add_is_atomic_add_only_idempotent_and_keeps_other_memberships(server):
+    secret = pair(server)['secret']
+    a, b, c_, d = (server.post('/api/folders', json={'name': n}).json() for n in 'ABCD')
+    pid = submit(server, secret, pdf('Multi')).json()['paper']['id']
+    assert add_folders(server, secret, [a['id']]).json()['folder_ids'] == [a['id']]
+    # A+B+C in one request; D added from another entry point in between is kept; A is not duplicated.
+    with server.ctx.connect() as c:
+        c.execute('INSERT INTO paper_folders VALUES(?,?)', (pid, d['id']))
+    done = add_folders(server, secret, [a['id'], b['id'], c_['id']])
+    assert done.status_code == 200 and set(done.json()['folder_ids']) == {a['id'], b['id'], c_['id'], d['id']}
+    again = add_folders(server, secret, [b['id'], c_['id']])
+    assert again.status_code == 200 and folder_ids(server, pid) == done.json()['folder_ids'] and count(server, 'paper_folders') == 4
+    # A deleted/invalid target fails the whole request and writes nothing.
+    server.delete('/api/folders/' + c_['id'])
+    before = folder_ids(server, pid)
+    e = server.post('/api/folders', json={'name': 'E'}).json()
+    failed = add_folders(server, secret, [e['id'], c_['id']])
+    assert failed.status_code == 409 and '未加入任何文件夹' in failed.json()['detail'] and folder_ids(server, pid) == before
+    assert add_folders(server, secret, [e['id'], 'missing']).status_code == 409 and folder_ids(server, pid) == before
+    for bad in ([], 'x', [1], [a['id']] * 0):
+        assert add_folders(server, secret, bad).status_code == 400
+
+
+def test_multi_add_only_for_own_papers_with_paired_origin(server):
+    secret = pair(server)['secret']
+    a = server.post('/api/folders', json={'name': 'A'}).json()
+    submit(server, secret, pdf('Own'))
+    other = pair(server, OTHER_EXT)['secret']
+    assert add_folders(server, other, [a['id']], origin=OTHER_EXT).status_code == 404
+    assert add_folders(server, secret, [a['id']], 'req-unknown-1').status_code == 404
+    assert add_folders(server, secret, [a['id']], origin=OTHER_EXT).status_code == 403
+    assert server.post('/api/extension/v1/imports/folders', json={'request_id': 'req-00000001', 'folder_ids': [a['id']]}, headers={'Origin': EXT}).status_code == 401
+    assert server.post('/api/extension/v1/imports/folders', json={'request_id': 'req-00000001', 'folder_ids': [a['id']], 'x': 1}, headers=ext(secret)).status_code == 400
+    assert count(server, 'paper_folders') == 0
+
+
+def test_concurrent_multi_adds_keep_every_membership(server):
+    from concurrent.futures import ThreadPoolExecutor
+    secret = pair(server)['secret']
+    ids = [server.post('/api/folders', json={'name': n}).json()['id'] for n in 'ABCD']
+    pid = submit(server, secret, pdf('Race')).json()['paper']['id']
+    with ThreadPoolExecutor(4) as pool:
+        codes = list(pool.map(lambda pair_: add_folders(server, secret, list(pair_)).status_code, [ids[:2], ids[1:3], ids[2:], [ids[0], ids[3]]]))
+    assert codes == [200] * 4 and set(folder_ids(server, pid)) == set(ids)
 
 
 @pytest.mark.parametrize('raw, status, detail', [

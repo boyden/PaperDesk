@@ -24,8 +24,8 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from backend import library_folders
 from backend import paper_import
+from backend import sidebar_order
 from backend.settings_admin import BrowserAdmin
 
 STATE_FILE = 'extension-connections.json'
@@ -297,26 +297,56 @@ class ExtensionAccess:
         self._note(c['id'], status=outcome['status'])
         return dict(outcome, replayed=False)
 
-    def folders(self, request, body):
-        self._strict(body, [])
-        self.authenticate(request)
-        with self.ctx.connect() as db:
-            rows = db.execute('SELECT f.id,f.name,f.parent_id FROM folders f LEFT JOIN folder_order o ON o.folder_id=f.id '
-                              'ORDER BY COALESCE(o.sort_order,2147483647),f.name').fetchall()
-        return {'folders': [dict(r) for r in rows]}
+    MAX_TARGETS = 200
 
-    def add_to_folder(self, request, body):
-        """Explicit user action in the extension: add (never replace) one folder for a paper this connection imported."""
-        self._strict(body, ['request_id', 'folder_id'], ['request_id', 'folder_id'])
+    def _own_paper(self, db, connection_id, request_id):
+        found = self._outcome(db, connection_id, request_id)
+        if not found:
+            raise HTTPException(404, '找不到这次导入的文献，可能已在PaperDesk中删除')
+        return found
+
+    @staticmethod
+    def _membership(db, found):
+        """Current truth for one paper: the folder tree plus the ids in paper_folders (never a client cache)."""
+        rows = db.execute('SELECT f.id,f.name,f.parent_id FROM folders f LEFT JOIN folder_order o ON o.folder_id=f.id '
+                          'ORDER BY COALESCE(o.sort_order,2147483647),f.name').fetchall()
+        ids = [r[0] for r in db.execute('SELECT folder_id FROM paper_folders WHERE paper_id=? ORDER BY rowid', (found['paper']['id'],))]
+        paper = {key: found['paper'][key] for key in ('id', 'short_id', 'title')}
+        return {'request_id': found['request_id'], 'paper': paper, 'folders': [dict(r) for r in rows], 'folder_ids': ids}
+
+    def membership(self, request, body):
+        """Read the paper's current folder membership and the folder tree (only papers this connection imported)."""
+        self._strict(body, ['request_id'], ['request_id'])
         c = self.authenticate(request)
         request_id = self._request_id(body['request_id'])
+        with self.ctx.connect() as db:
+            return self._membership(db, self._own_paper(db, c['id'], request_id))
+
+    def add_to_folders(self, request, body):
+        """Explicit user action in the extension: add several folders to a paper this connection imported.
+
+        All targets are validated and written in one transaction: any missing target fails the whole request and
+        nothing is written. Only adds: existing memberships (including ones added elsewhere meanwhile) are never
+        removed, and repeating the request changes nothing. Returns the fresh membership read after the write.
+        """
+        self._strict(body, ['request_id', 'folder_ids'], ['request_id', 'folder_ids'])
+        c = self.authenticate(request)
+        request_id = self._request_id(body['request_id'])
+        targets = body['folder_ids']
+        if not isinstance(targets, list) or not targets or len(targets) > self.MAX_TARGETS or not all(isinstance(fid, str) and fid for fid in targets):
+            raise HTTPException(400, '请选择要加入的文件夹')
+        targets = list(dict.fromkeys(targets))
         with self.ctx.lock, self.ctx.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            found = self._outcome(db, c['id'], request_id)
-            if not found:
-                raise HTTPException(404, '找不到这次导入的文献')
-            folders = library_folders.validate(db, [body['folder_id']])
-            db.execute('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', (found['paper']['id'], folders[0]))
-            db.execute('UPDATE papers SET updated=? WHERE id=?', (time.time(), found['paper']['id']))
-            ids = [r[0] for r in db.execute('SELECT folder_id FROM paper_folders WHERE paper_id=? ORDER BY rowid', (found['paper']['id'],))]
-        return dict(found, folder_ids=ids)
+            found = self._own_paper(db, c['id'], request_id)
+            pid = found['paper']['id']
+            known = {r[0] for r in db.execute('SELECT id FROM folders')}
+            if any(fid not in known for fid in targets):
+                raise HTTPException(409, '所选文件夹已在PaperDesk中删除，未加入任何文件夹，请重新选择')
+            before = db.execute('SELECT COUNT(*) FROM paper_folders WHERE paper_id=?', (pid,)).fetchone()[0]
+            added = db.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid, fid) for fid in targets]).rowcount
+            if added:
+                if not before:
+                    sidebar_order.forget(db, pid, [sidebar_order.UNFILED])  # no longer in the independent 未分类 list
+                db.execute('UPDATE papers SET updated=? WHERE id=?', (time.time(), pid))
+            return self._membership(db, found)

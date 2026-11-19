@@ -49,12 +49,12 @@ def router(ctx):
     def lookup(request: Request, body: dict):
         return access.lookup(request, body)
 
-    @api.post('/api/extension/v1/folders')
-    def folders(request: Request, body: dict):
-        return access.folders(request, body)
+    @api.post('/api/extension/v1/imports/membership')
+    def membership(request: Request, body: dict):
+        return access.membership(request, body)
 
-    @api.post('/api/extension/v1/imports/folder')
-    def add_to_folder(request: Request, body: dict):
-        return access.add_to_folder(request, body)
+    @api.post('/api/extension/v1/imports/folders')
+    def add_to_folders(request: Request, body: dict):
+        return access.add_to_folders(request, body)
 
     return api
