@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {tr} from './i18n';
 import {Modal,api,json} from './ui';
 import {folderMovePlan,createFolderMutation} from './libraryFolderActions';
+import {folderDropState,folderPath} from './folderDragModel.js';
 import './folder-actions.css';
 
 export function useFolderMove({folders,papers,reload,notify}){
@@ -39,4 +40,31 @@ export function FolderMoveConfirm({plan,onConfirm,onCancel,busy=false,error='',c
     {error&&<p className="folder-action-error" role="alert">{error}</p>}
     <footer><button ref={cancel} type="button" className="btn" disabled={busy} onClick={onCancel}>{committed?tr('关闭'):tr('取消')}</button><button type="button" className="btn primary" disabled={busy} onClick={onConfirm}>{busy?tr('处理中…'):committed?tr('重试刷新'):tr('确认移动')}</button></footer>
   </div></Modal>;
+}
+
+// Moving a folder to another parent (or the top level) is confirmed first with its old and new path (PD-FLD-003).
+export function useFolderReparent({folders,reload,notify,onMoved}){
+  const [plan,setPlan]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  function request(folderId,targetId){
+    if(plan||busy)return false;
+    const state=folderDropState(folders,folderId,targetId);
+    if(!state.valid){if(state.reason==='unchanged')notify(tr('文件夹已在该位置'));return false;}
+    setError('');setPlan({folderId,targetId,from:state.from,to:state.to});return true;
+  }
+  function cancel(){if(!busy)setPlan(null);}
+  async function confirm(){
+    if(!plan||busy)return;
+    const state=folderDropState(folders,plan.folderId,plan.targetId);
+    if(!state.valid){setError(tr(state.reason==='missing'?'文件夹已不存在，请刷新后重试':'不能移动到自身或其子文件夹'));return;}
+    setBusy(true);setError('');
+    try{await api('/folders/'+plan.folderId,json({parent_id:plan.targetId},'PATCH'));setPlan(null);onMoved?.(plan);notify(tr('已移动到 ')+(plan.targetId?folderPath(folders,plan.targetId):tr('顶层')));try{await reload();}catch(e){notify(e.message);}}
+    catch(e){setError(e.message);}
+    finally{setBusy(false);}
+  }
+  return {request,dialog:plan&&createPortal(<Modal title={tr('移动文件夹')} onClose={cancel}><div className="folder-move-confirm">
+    <p>{tr('原位置：')}<strong>{plan.from}</strong></p><p>{tr('新位置：')}<strong>{plan.to}</strong></p>
+    <p className="fineprint">{tr('子文件夹和论文归属随之移动，不会删除任何论文。')}</p>
+    {error&&<p className="folder-action-error" role="alert">{error}</p>}
+    <footer><button type="button" className="btn" disabled={busy} onClick={cancel} autoFocus>{tr('取消')}</button><button type="button" className="btn primary" disabled={busy} onClick={confirm}>{busy?tr('处理中…'):tr('确认移动')}</button></footer>
+  </div></Modal>,document.body)};
 }

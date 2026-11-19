@@ -26,7 +26,7 @@
 .paper-table .pt-year,.paper-table .pt-quartile,.paper-table .pt-if,.paper-table .pt-date{font-variant-numeric:tabular-nums}
 .paper-table .pt-actions{text-align:right;padding-right:10px}
 .paper-table .pt-actions .icon-btn{width:26px;height:26px}
-.paper-table .pt-actions .icon-btn.starred{color:#e5a50a}
+
 .importance-input{display:inline-flex}
 .importance-input button{width:16px;height:22px;padding:0;font-size:14px;line-height:1;color:#d5d9df;transition:color .1s}
 .importance-input button.on{color:#f5b301}

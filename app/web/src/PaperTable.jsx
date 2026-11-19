@@ -1,5 +1,5 @@
 import React,{useEffect,useRef} from 'react';
-import {Star,MoreHorizontal,FileText,NotebookPen,ChevronUp,ChevronDown,ChevronLeft,ChevronRight} from 'lucide-react';
+import {MoreHorizontal,FileText,NotebookPen,ChevronUp,ChevronDown,ChevronLeft,ChevronRight} from 'lucide-react';
 import {tr,getLanguage} from './i18n';
 import {ReadingStatusMenu} from './ReadingStatusMenu.jsx';
 import {paperPath} from './paperRoutes';
@@ -7,6 +7,7 @@ import {pageNumbers,folderChain,PAGE_SIZES,pageSelection,togglePageSelection} fr
 import {TakeawayPreview} from './TakeawayField';
 import {PaperTags} from './PaperTags';
 import {InlineField,MetricsEditor,TagManager,ColumnMenu,visibleColumns} from './InlineEdit.jsx';
+import {beginPaperDrag} from './folderDragModel.js';
 import './paper-table.css';
 
 export {sortPapers,pageSlice,defaultDirection,PAGE_SIZES} from './libraryList';
@@ -26,7 +27,7 @@ function SortHeader({id,label,sort,dir,onSort,className}){
   return <th className={className} aria-sort={active?(dir==='asc'?'ascending':'descending'):'none'}><button type="button" className={'sort-head '+(active?'active':'')} onClick={()=>onSort(id)}>{label}{active?(dir==='asc'?<ChevronUp size={13}/>:<ChevronDown size={13}/>):<ChevronDown size={13} className="sort-idle"/>}</button></th>;
 }
 
-export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,onSort,onEdit,onStar,onImportance,onTag,onStatus,notify,onSaveFields,onTagChange,onLatest,allTags=[],columnPreference={},onColumnPreference}){
+export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,onSort,onEdit,onImportance,onTag,onStatus,notify,onSaveFields,onTagChange,onLatest,allTags=[],columnPreference={},onColumnPreference}){
   const dateKey=sort==='last_read'?'last_read_at':sort==='created'?'created':'updated';
   const toggle=(p,checked)=>setSelected(current=>togglePageSelection(current,[p],checked));
   const headerCheck=useRef(null),pageState=pageSelection(rows,selected);
@@ -51,7 +52,7 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
       <SortHeader id={dateKey==='last_read_at'?'last_read':dateKey} label={dateKey==='last_read_at'?tr('最近阅读'):dateKey==='created'?tr('添加日期'):tr('更新日期')} className="pt-date" sort={sort} dir={dir} onSort={onSort}/>
       <th className="pt-actions"><span className="sr-only">{tr('操作')}</span>{onColumnPreference&&<ColumnMenu visible={visible} onToggle={(id,shown)=>onColumnPreference({...columnPreference,[id]:shown})}/>}</th>
     </tr></thead>
-    <tbody>{rows.map(p=>{const checked=selected.includes(p.id);return <tr key={p.id} className={checked?'selected':''} draggable onDragStart={e=>e.dataTransfer.setData('application/paperdesk-paper',p.id)}>
+    <tbody>{rows.map(p=>{const checked=selected.includes(p.id);return <tr key={p.id} className={checked?'selected':''} draggable onDragStart={e=>beginPaperDrag(e,p.id,selected,count=>tr`移动 ${count} 篇`)}>
       <td className="pt-check"><input type="checkbox" aria-label={tr("选择文献：")+p.title} checked={checked} onChange={e=>toggle(p,e.target.checked)}/></td>
       <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell"><ReadingStatusMenu compact paper={p} onChange={onStatus?status=>onStatus(p,status):undefined} notify={notify}/>{cell(p,'title','修改标题',{alwaysVisible:true,multiline:true,display:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={p.title}>{p.title}</a>})}</div><TakeawayPreview value={p.takeaway} compact/>{p.last_read_at>0&&<div className="pt-meta">{Math.round(p.reading_progress||0)}% · {tr('第 ')}{p.page}/{p.pages}{tr(' 页')}</div>}{(!p.filename||p.note_count>0)&&<div className="pt-meta">{!p.filename&&<span><FileText size={11}/>{tr('仅元数据')}</span>}{p.note_count>0&&<span><NotebookPen size={11}/>{p.note_count}</span>}</div>}</td>
       <td className="pt-tags"><PaperTags tags={p.tags} onTag={onTag}/>{onTagChange&&<TagManager paper={p} allTags={allTags} onChange={change=>onTagChange(p,change)}/>}</td>
@@ -62,7 +63,7 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
       <td className="pt-if">{onSaveFields?<MetricsEditor paper={p} field="impact_factor" onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:<span title={p.metric_year?tr`${p.metric_year} 年数据，手工记录`:''}>{p.impact_factor||''}</span>}</td>
       <td className="pt-importance"><ImportanceStars value={p.importance||0} onChange={v=>onImportance(p,v)}/></td>
       <td className="pt-date" title={tr`添加 ${formatDate(p.created)} · 更新 ${formatDate(p.updated)}`+' · '+tr('系统记录，只读')}>{formatDate(p[dateKey])}</td>
-      <td className="pt-actions"><button type="button" aria-label={p.starred?tr("取消星标"):tr("添加星标")} className={'icon-btn '+(p.starred?'starred':'')} onClick={()=>onStar(p)}><Star size={15} fill={p.starred?'currentColor':'none'}/></button><button type="button" className="icon-btn" aria-label={tr("编辑文献信息")} title={tr("编辑文献信息")} onClick={()=>onEdit(p)}><MoreHorizontal size={17}/></button></td>
+      <td className="pt-actions"><button type="button" className="icon-btn" aria-label={tr("编辑文献信息")} title={tr("编辑文献信息")} onClick={()=>onEdit(p)}><MoreHorizontal size={17}/></button></td>
     </tr>;})}</tbody>
   </table></div>;
 }

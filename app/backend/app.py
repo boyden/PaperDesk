@@ -39,6 +39,7 @@ from backend.pdf_coordinates import normalized_rect
 from backend import reading_exports
 from backend import translation_jobs
 from backend import mcp_access
+from backend import schema_upgrades
 from backend import figure_catalog
 from backend.translations import ENGINES, build_request, with_credentials, parse_response
 
@@ -72,7 +73,7 @@ def initialize():
           journal TEXT DEFAULT '', doi TEXT DEFAULT '', abstract TEXT DEFAULT '',
           filename TEXT DEFAULT '', sha256 TEXT UNIQUE, pages INTEGER DEFAULT 0,
           folder_id TEXT DEFAULT '', tags TEXT DEFAULT '[]', status TEXT DEFAULT 'unread',
-          starred INTEGER DEFAULT 0, page INTEGER DEFAULT 1, created REAL, updated REAL,
+          page INTEGER DEFAULT 1, created REAL, updated REAL,
           fulltext TEXT DEFAULT '', demo INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS page_text(paper_id TEXT, page INTEGER, text TEXT, PRIMARY KEY(paper_id,page),
           FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
@@ -91,6 +92,8 @@ def initialize():
         library_folders.migrate(c)
         # Single-paper opening counts only that paper's notes (architecture 06, D2).
         c.execute('CREATE INDEX IF NOT EXISTS notes_paper ON notes(paper_id)')
+    # One-time upgrades run after the schema exists, outside any open transaction.
+    schema_upgrades.remove_starred(DB, DATA)
 
 initialize()
 
@@ -336,7 +339,7 @@ def update_paper_transaction(c, pid, body):
     p = dict(row)
     if {'page','read_offset','last_read_at','reading_progress','read_position_known','read_position_evidence'} & body.keys():
         raise HTTPException(400,'资料更新不能写阅读位置，请通过真实 PDF 阅读交互保存')
-    allowed = {'title', 'authors', 'year', 'journal', 'doi', 'abstract', 'folder_id', 'tags', 'status', 'starred', 'remarks', 'takeaway', 'importance', 'impact_factor', 'quartile', 'metric_year'}
+    allowed = {'title', 'authors', 'year', 'journal', 'doi', 'abstract', 'folder_id', 'tags', 'status', 'remarks', 'takeaway', 'importance', 'impact_factor', 'quartile', 'metric_year'}
     if 'expected_fields' in body:
         expected = body['expected_fields']
         submitted = set(body) & (allowed | {'folder_ids'})

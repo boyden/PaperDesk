@@ -36,7 +36,7 @@ const definitions = [
   ['get_status', 'Read the authenticated PaperDesk connection, running build and actually available capabilities.',
     z.object({}).strict(), SESSION_SCHEMA.extend({limitations: object})],
   ['list_papers', 'List lightweight paper metadata. Omit cursor on the first page; reuse the returned cursor with the same filters. Data changes may require restarting the listing.',
-    z.object({query: z.string().optional(), folder_id: id.optional(), tags: strings.optional(), starred: z.boolean().optional(),
+    z.object({query: z.string().optional(), folder_id: id.optional(), tags: strings.optional(), importance_min: z.number().int().min(0).max(5).optional(),
       status: z.enum(['unread', 'reading', 'done']).optional(), sort: z.enum(['updated_desc', 'title_asc', 'year_desc', 'last_read_desc']).optional(), ...page}).strict(), list(paper)],
   ['get_paper', 'Read one paper by its returned ID, including revision, history revision and a local reader URL. Does not open the reader or change reading history.',
     z.object({paper_id: id}).strict(), z.object({paper, revision: z.string(), history_revision: z.string(),

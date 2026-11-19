@@ -18,12 +18,12 @@ RESOURCE_URI = re.compile(r'paperdesk://papers/([^/?#]+)/(?:(metadata)|pages/([1
 PAPER_SORTS = ('updated_desc', 'title_asc', 'year_desc', 'last_read_desc')
 NOTE_KINDS = {'summary', 'excerpt', 'vocabulary', 'highlight', 'screenshot', 'drawing', 'text'}
 NOTE_COLORS = {'yellow', 'blue', 'pink', 'purple', 'orange'}
-PAPER_FIELDS = ('title', 'authors', 'year', 'journal', 'doi', 'abstract', 'takeaway', 'remarks', 'tags', 'status', 'starred', 'importance', 'impact_factor', 'quartile', 'metric_year', 'created', 'updated', 'last_read_at', 'reading_progress', 'page', 'pages', 'read_offset', 'note_count', 'folder_ids', 'version_group')
+PAPER_FIELDS = ('title', 'authors', 'year', 'journal', 'doi', 'abstract', 'takeaway', 'remarks', 'tags', 'status', 'importance', 'impact_factor', 'quartile', 'metric_year', 'created', 'updated', 'last_read_at', 'reading_progress', 'page', 'pages', 'read_offset', 'note_count', 'folder_ids', 'version_group')
 PAPER_LIST_FIELDS = set(PAPER_FIELDS) - {'abstract', 'remarks', 'read_offset', 'version_group', 'impact_factor', 'quartile', 'metric_year'}
 NOTE_FIELDS = ('paper_id', 'page', 'kind', 'content', 'quote', 'rects', 'segments', 'geometry', 'color', 'tags', 'created', 'updated', 'sort_order', 'paper_title', 'task_token', 'source_provider', 'translation_target', 'translation_model')
 ARGUMENTS = {
     'get_status': set(), 'get_paper': {'paper_id'}, 'get_note': {'note_id'},
-    'list_papers': {'query', 'folder_id', 'tags', 'starred', 'status', 'sort', 'cursor', 'limit'},
+    'list_papers': {'query', 'folder_id', 'tags', 'importance_min', 'status', 'sort', 'cursor', 'limit'},
     'list_notes': {'paper_id', 'query', 'kinds', 'tags', 'color', 'cursor', 'limit'},
     'read_pages': {'paper_id', 'start_page', 'end_page', 'max_chars', 'cursor'},
     'search_text': {'paper_id', 'query', 'start_page', 'end_page', 'cursor', 'limit'},
@@ -95,8 +95,8 @@ def _arguments(name, args):
     for field in ('tags', 'kinds'):
         if field in result:
             result[field] = _array(result[field], field, NOTE_KINDS if field == 'kinds' else None)
-    if 'starred' in result and type(result['starred']) is not bool:
-        raise ReadError('VALIDATION_ERROR', 'starred must be boolean.', details={'field': 'starred'})
+    if 'importance_min' in result and (type(result['importance_min']) is not int or not 0 <= result['importance_min'] <= 5):
+        raise ReadError('VALIDATION_ERROR', 'importance_min must be an integer from 0 to 5.', details={'field': 'importance_min'})
     if 'status' in result and result['status'] not in ('unread', 'reading', 'done'):
         raise ReadError('VALIDATION_ERROR', 'Unsupported reading status.', details={'field': 'status'})
     if 'color' in result and (not isinstance(result['color'], str) or result['color'] not in NOTE_COLORS):
@@ -265,7 +265,7 @@ class ReadTools:
             rows = [paper for paper in papers if (not query or query in '\n'.join(str(paper.get(key, '')) for key in ('title', 'authors', 'doi', 'takeaway', 'tags')).casefold())
                     and ('folder_id' not in filters or filters['folder_id'] in paper.get('folder_ids', []))
                     and all(tag in paper.get('tags', []) for tag in filters.get('tags', []))
-                    and ('starred' not in filters or bool(paper.get('starred')) == filters['starred'])
+                    and ('importance_min' not in filters or _number(paper.get('importance')) >= filters['importance_min'])
                     and ('status' not in filters or paper.get('status') == filters['status'])]
             sort = args['sort']
             rows.sort(key=lambda paper: paper['id'])

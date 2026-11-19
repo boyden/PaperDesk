@@ -1,6 +1,6 @@
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Library,Clock3,Star,NotebookPen,Settings,Compass} from 'lucide-react';
+import {Library,Clock3,NotebookPen,Settings,Compass} from 'lucide-react';
 import {ActionHint} from './ActionHint';
 import {tr} from './i18n';
 import {libraryWorkspace} from './librarySidebarModel';
@@ -40,7 +40,7 @@ export function LibraryNavigation({view,onNavigate,active=true}){
   return <div ref={root} className="library-navigation" aria-label={tr('工作空间')} data-library-aux-menu-open={menu?'true':undefined}>
     <ActionHint label="PaperDesk"><button type="button" className="library-brand-button" aria-label="PaperDesk" onClick={()=>navigate('recent')}>{brandFailed?<span className="library-brand-fallback">PaperDesk</span>:<img src="/brand/paperdesk-mark.svg?v=20261117-1" width="28" height="28" alt="" onError={()=>setBrandFailed(true)}/>}</button></ActionHint>
     <nav className="library-navigation-items" aria-label={tr('工作空间')}>
-      {[["library",Library,'全部文献'],['recent',Clock3,'继续阅读'],['starred',Star,'星标文献'],['notes',NotebookPen,'全部笔记']].map(([key,Icon,label])=><ActionHint key={key} label={tr(label)}><button type="button" className={'library-navigation-button'+(workspace===key?' active':'')} aria-current={workspace===key?'page':undefined} aria-label={tr(label)} onClick={()=>navigate(key)}><Icon size={18}/></button></ActionHint>)}
+      {[["library",Library,'全部文献'],['recent',Clock3,'继续阅读'],['notes',NotebookPen,'全部笔记']].map(([key,Icon,label])=><ActionHint key={key} label={tr(label)}><button type="button" className={'library-navigation-button'+(workspace===key?' active':'')} aria-current={workspace===key?'page':undefined} aria-label={tr(label)} onClick={()=>navigate(key)}><Icon size={18}/></button></ActionHint>)}
     </nav>
     <div className="library-navigation-bottom"><ActionHint label={tr('设置与发现')}><button ref={gear} type="button" className={'library-navigation-button'+(['settings','discover'].includes(view)?' active':'')} aria-label={tr('设置与发现')} aria-haspopup="menu" aria-expanded={menu} aria-controls={menu?menuId:undefined} onClick={()=>menu?close(true):open()} onKeyDown={e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();open();}}}><Settings size={18}/></button></ActionHint></div>
     {menu&&active&&createPortal(<div ref={popup} id={menuId} role="menu" aria-label={tr('设置与发现')} data-library-aux-menu-open="true" className="library-aux-menu" onKeyDown={keys} style={position?{...position,visibility:'visible'}:{left:0,top:0,visibility:'hidden'}}><button type="button" role="menuitem" onClick={()=>navigate('settings')}><Settings size={16}/>{tr('设置')}</button><button type="button" role="menuitem" onClick={()=>navigate('discover')}><Compass size={16}/>{tr('发现文献')}</button></div>,document.body)}

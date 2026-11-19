@@ -17,7 +17,7 @@ def reads(tmp_path):
     with sqlite3.connect(path) as c:
         c.executescript('''
           CREATE TABLE papers(id TEXT PRIMARY KEY,short_id TEXT,title TEXT,authors TEXT,year TEXT,journal TEXT,doi TEXT,
-            tags TEXT,status TEXT,starred INTEGER,updated REAL,created REAL,last_read_at REAL,pages INTEGER,
+            tags TEXT,status TEXT,importance INTEGER,updated REAL,created REAL,last_read_at REAL,pages INTEGER,
             filename TEXT,fulltext TEXT,abstract TEXT,takeaway TEXT,folder_id TEXT,page INTEGER,read_offset REAL,reading_progress REAL);
           CREATE TABLE notes(id TEXT PRIMARY KEY,paper_id TEXT,page INTEGER,kind TEXT,content TEXT,quote TEXT,
             rects TEXT,segments TEXT,geometry TEXT,tags TEXT,color TEXT,created REAL,updated REAL,sort_order REAL);
@@ -114,7 +114,7 @@ def test_read_scope_is_required_even_when_tool_was_discovered(reads,scopes):
     ('paperdesk_list_papers',{}),('list_papers',{'unexpected':1}),('get_status',{'limit':1}),
     ('get_paper',{}),('get_note',{'note_id':''}),('get_paper',{'paper_id':1}),('list_notes',{'paper_id':None}),
     ('list_papers',{'limit':True}),('list_papers',{'limit':0}),('list_papers',{'limit':1.0}),
-    ('list_papers',{'starred':1}),('list_papers',{'sort':'title'}),('list_papers',{'status':'read'}),
+    ('list_papers',{'importance_min':6}),('list_papers',{'importance_min':True}),('list_papers',{'starred':True}),('list_papers',{'sort':'title'}),('list_papers',{'status':'read'}),
     ('list_notes',{'kinds':['excerpt','excerpt']}),('list_notes',{'kinds':['unknown']}),
     ('list_notes',{'tags':'tag'}),('list_notes',{'tags':['tag','tag']}),('list_notes',{'color':[]}),('list_notes',{'color':'none'}),
 ])
@@ -146,7 +146,7 @@ def test_paper_pagination_is_complete_and_stable_for_equal_values(reads):
 
 
 def test_filters_use_actual_memberships_all_tags_and_reading_state(reads):
-    result=data(reads['call']('list_papers',{'folder_id':'folder','tags':['b','a'],'starred':True,'status':'reading','query':'researcher'}))
+    result=data(reads['call']('list_papers',{'folder_id':'folder','tags':['b','a'],'importance_min':1,'status':'reading','query':'researcher'}))
     assert [row['paper_id'] for row in result['items']]==['0'*32]
     assert result['filters']['tags']==['a','b']
     assert reads['call']('list_papers',{'folder_id':'missing'})['error']['code']=='NOT_FOUND'

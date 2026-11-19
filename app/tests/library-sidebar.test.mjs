@@ -59,17 +59,17 @@ test('missing, malformed, and blocked storage fall back without preventing layou
 });
 test('folder and unfiled workspaces activate the library icon',()=>{
   assert.equal(libraryWorkspace('folder:one'),'library');assert.equal(libraryWorkspace('unfiled'),'library');
-  for(const name of ['library','recent','starred','notes','settings','discover'])assert.equal(libraryWorkspace(name),name);
+  for(const name of ['library','recent','notes','settings','discover'])assert.equal(libraryWorkspace(name),name);
 });
-test('the closed rail has four workspace buttons, a brand, and one auxiliary trigger',()=>{
+test('the closed rail has three workspace buttons (no favourites), a brand, and one auxiliary trigger',()=>{
   let calls=0;const html=render(LibraryNavigation,{view:'recent',onNavigate(){calls++;}});
-  assert.equal((html.match(/<button /g)||[]).length,6);assert.equal((html.match(/class="library-navigation-button/g)||[]).length,5);
+  assert.equal((html.match(/<button /g)||[]).length,5);assert.equal((html.match(/class="library-navigation-button/g)||[]).length,4);assert.doesNotMatch(html,/星标|starred/);
   assert.equal((html.match(/aria-current="page"/g)||[]).length,1);assert.match(html,/aria-label="继续阅读"/);
   assert.match(html,/aria-haspopup="menu" aria-expanded="false"/);assert.doesNotMatch(html,/role="menuitem"|library-aux-menu"|library-footer-nav|nav-caption/);
   assert.equal(calls,0);
 });
 test('each workspace gets its matching accessible current state, including folder scope',()=>{
-  for(const [view,label] of [['library','全部文献'],['recent','继续阅读'],['starred','星标文献'],['notes','全部笔记'],['folder:one','全部文献']]){
+  for(const [view,label] of [['library','全部文献'],['recent','继续阅读'],['notes','全部笔记'],['folder:one','全部文献']]){
     const html=render(LibraryNavigation,{view,onNavigate(){}});
     assert.match(html,new RegExp('aria-current="page" aria-label="'+label+'"'));
   }
@@ -84,6 +84,8 @@ const {FolderTree}=await component('FolderTree.jsx',{...React,
   // hook starts closed; its confirmation behavior has its own handler tests.
   useState:initial=>initial instanceof Set?[expanded,change=>{expanded=typeof change==='function'?change(expanded):change;}]:[typeof initial==='function'?initial():initial,()=>{}],
   useRef:initial=>({current:initial}),
+  // Drag subscriptions are effects; this direct call checks callbacks only.
+  useEffect:()=>{},
 });
 const walk=node=>!node||typeof node!=='object'?[]:[node,...React.Children.toArray(node.props?.children).flatMap(walk)];
 test('switching workspace props preserves expanded nodes and direct multi-membership counts',()=>{
@@ -91,7 +93,7 @@ test('switching workspace props preserves expanded nodes and direct multi-member
   let tree=FolderTree({...props,view:'recent'}),nodes=walk(tree);
   const counts=nodes.filter(node=>node.type==='small').map(node=>node.props.children);assert.deepEqual(counts,[1,1]);
   nodes.find(node=>node.props?.className==='folder-toggle'&&node.type==='button').props.onClick();
-  for(const view of ['library','recent','starred','notes','settings']){
+  for(const view of ['library','recent','notes','settings']){
     tree=FolderTree({...props,view});nodes=walk(tree);assert.equal(nodes.filter(node=>node.type==='a').length,1);assert.equal(expanded.has('f1'),true);
   }
 });

@@ -79,7 +79,7 @@ test('read schema rejects forged approval, duplicate filters, implicit page zero
     ['get_status', {approved: true}], ['get_paper', {paper_id: 'a', page: 0}],
     ['get_note', {note_id: 'n', confirmation: 'Send'}], ['list_papers', {limit: 101}],
     ['list_papers', {limit: 0}], ['list_papers', {tags: ['a', 'a']}],
-    ['list_papers', {starred: 1}], ['list_notes', {kinds: ['shell']}], ['list_notes', {color: 'none'}],
+    ['list_papers', {starred: true}], ['list_papers', {importance_min: 6}], ['list_notes', {kinds: ['shell']}], ['list_notes', {color: 'none'}],
   ]) assert.equal(CATALOG.get(name).input.safeParse(args).success, false, name + JSON.stringify(args));
   assert.equal(CATALOG.get('list_papers').input.safeParse({query: '研究😀', limit: 20, sort: 'updated_desc'}).success, true);
 });

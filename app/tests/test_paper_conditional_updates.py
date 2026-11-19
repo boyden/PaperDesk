@@ -25,9 +25,9 @@ def test_same_field_race_allows_one_save_and_preserves_losing_draft(paper):
     assert current(paper)['remarks']==winner
 
 
-def test_unrelated_star_and_reading_updates_are_preserved(paper):
+def test_unrelated_importance_and_reading_updates_are_preserved(paper):
     initial=current(paper)
-    assert client.patch('/api/papers/'+paper['id'],json={'starred':1}).status_code==200
+    assert client.patch('/api/papers/'+paper['id'],json={'importance':4}).status_code==200
     assert client.post('/api/papers/'+paper['id']+'/reading-position',json={'page':2,'read_offset':.4,'interaction':'navigate'}).status_code==200
     recent=current(paper)
     response=client.patch('/api/papers/'+paper['id'],json={'remarks':'only this dirty field',
@@ -35,7 +35,7 @@ def test_unrelated_star_and_reading_updates_are_preserved(paper):
     assert response.status_code==200,response.text
     latest=current(paper)
     assert latest['remarks']=='only this dirty field'
-    for field in ['starred','page','read_offset','last_read_at','reading_progress']:
+    for field in ['importance','page','read_offset','last_read_at','reading_progress']:
         assert latest[field]==recent[field]
 
 
