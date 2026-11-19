@@ -10,7 +10,7 @@ import pytest
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from test_pm_delivery import services, model_response
-from backend import app as backend
+from backend.translations import ENGINES
 from backend import reader_features as features
 
 
@@ -20,7 +20,7 @@ def execute_selection(paper, services, *, selected='Selected evidence only.', fi
     })
     assert response.status_code == 200, response.text
     preview = response.json()
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.post.return_value = model_response(finish)
         transport.return_value.__aenter__.return_value = session
@@ -50,7 +50,7 @@ def test_model_target_matches_preview_payload_execution_and_history(paper, servi
     else:
         assert all(payload['messages'][0]['content'] == sections[0] for payload in sent)
         assert sections[1:] == [payload['messages'][1]['content'] for payload in sent]
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.post.return_value = model_response('stop')
         transport.return_value.__aenter__.return_value = session
@@ -67,7 +67,7 @@ def test_model_target_matches_preview_payload_execution_and_history(paper, servi
 
 def test_unsupported_model_target_stops_before_execution(paper, services):
     services['translation_target'] = 'unknown'
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         response = client.post('/api/translation/preview', json={
             'paper_id': paper['id'], 'mode': 'translate_selection', 'selection': 'Selected words.', 'page': 1,
         })
@@ -151,7 +151,7 @@ def test_translation_batch_upgrade_keeps_existing_rows_without_inventing_metadat
 
 
 def test_completed_retry_chain_covers_original_selection_and_has_one_deleted_identity(paper, services):
-    services.update(translation_provider='microsoft', translation_url=backend.ENGINES['microsoft']['url'], translation_target='en')
+    services.update(translation_provider='microsoft', translation_url=ENGINES['microsoft']['url'], translation_target='en')
     original, missing = 'A' * 3500 + 'B' * 500, 'B' * 500
     original_segments = [{'page': 1, 'quote': original, 'rects': [[.1, .1, .2, .03]]}]
 
@@ -163,7 +163,7 @@ def test_completed_retry_chain_covers_original_selection_and_has_one_deleted_ide
         return value.json()
 
     first = prepared(original, original_segments)
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.request.side_effect = [
             httpx.Response(200, request=httpx.Request('POST', first['endpoint']), json=[{'translations': [{'text': 'First complete chunk.'}]}]),
@@ -177,7 +177,7 @@ def test_completed_retry_chain_covers_original_selection_and_has_one_deleted_ide
             'rects': original_segments[0]['rects']}
     assert client.post('/api/notes', json=body).status_code == 409
     retry = prepared(missing, [{'page': 1, 'quote': missing, 'rects': original_segments[0]['rects']}])
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.request.return_value = httpx.Response(200, request=httpx.Request('POST', retry['endpoint']), json=[{'translations': [{'text': 'Missing complete chunk.'}]}])
         transport.return_value.__aenter__.return_value = session
@@ -204,7 +204,7 @@ def test_dictionary_task_note_keeps_query_service_and_actual_target(paper, servi
     }).json()
     response = ([{'translations': [{'text': 'Beleg'}]}] if provider == 'microsoft' else
                 {'ec': {'word': [{'trs': [{'pos': 'n.', 'tran': '证据'}]}]}})
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.request.return_value = httpx.Response(200, request=httpx.Request('GET', preview['endpoint']), json=response)
         transport.return_value.__aenter__.return_value = session

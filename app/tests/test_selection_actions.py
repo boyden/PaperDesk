@@ -8,6 +8,8 @@ from api_contract_helpers import update_settings
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
+from backend.api.translation import SELECTION_TRANSLATION_SYSTEM
+from backend.translations import ENGINES
 
 REAL_GET_SETTINGS = backend.ctx.get_settings
 
@@ -16,7 +18,7 @@ REAL_GET_SETTINGS = backend.ctx.get_settings
 def settings():
     value = REAL_GET_SETTINGS()
     value.update(provider='ollama', base_url='http://127.0.0.1:11434/v1', model='local-test', api_key='', context_chars=24000,
-                 translation_provider='microsoft', translation_url=backend.ENGINES['microsoft']['url'], translation_key='',
+                 translation_provider='microsoft', translation_url=ENGINES['microsoft']['url'], translation_key='',
                  dictionary_provider='microsoft', selection_action='translate')
     with patch.object(backend.ctx, 'get_settings', side_effect=lambda: deepcopy(value)):
         yield value
@@ -57,7 +59,7 @@ def test_dictionary_provider_only_sends_selected_word_and_lookup_is_single_use(p
     request = item['payload']['requests'][0]
     assert (request['json'] == ['evidence']) if provider == 'microsoft' else (request['params']['q'] == 'evidence')
     value = [{'translations': [{'text': '证据'}]}] if provider == 'microsoft' else {'ec': {'word': [{'trs': [{'pos': 'n.', 'tran': '证据'}]}]}}
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock();session.request.return_value = transport_result(value)
         transport.return_value.__aenter__.return_value = session
         result = client.post('/api/translation/run', json={'token': item['token'], 'action': 'lookup', 'selection': 'DO NOT SEND THIS'})
@@ -93,7 +95,7 @@ def test_selection_limit_page_and_nontext_validation(paper, settings, provider):
 @pytest.mark.parametrize('field', ['automatic_selection', 'direct_selection', 'require_approval'])
 @pytest.mark.parametrize('value', [True, False])
 def test_removed_preview_protocol_flags_are_rejected_before_transport(paper, endpoint, field, value):
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         response = client.post(endpoint, json={'paper_id': paper['id'], 'mode': 'translate_selection',
                                                'page': 1, 'selection': 'Source text.', field: value})
         assert response.status_code == 400, response.text
@@ -108,7 +110,7 @@ def test_reviewed_cross_page_translation_executes_only_immutable_source_chunks(p
     # Each segment is cleaned on its own (PD-STC-003): line breaks become spaces, segments stay separate.
     expected = ''.join(' '.join(segment['quote'].split('\n')).strip() for segment in segments)
     assert ''.join(section['text'] for section in item['review']['sections']) == expected
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.request.return_value = transport_result([{'translations': [{'text': '段落译文'}]}])
         transport.return_value.__aenter__.return_value = session
@@ -132,7 +134,7 @@ def test_changed_settings_revoke_the_snapshot_but_toolbar_mode_allows_new_explic
     settings['translation_provider'] = provider
     item = preview(paper).json()
     settings['selection_action'] = 'toolbar'
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         assert client.post(endpoint, json={'token': item['token'], 'approval': 'Send'}).status_code == 403
         settings['selection_action'] = 'translate'
         assert client.post(endpoint, json={'token': item['token'], 'approval': 'Send'}).status_code == 400
@@ -150,7 +152,7 @@ def test_old_actions_and_dictionary_action_cannot_execute_other_modes(paper, set
         cases.append(('/api/translation/run', response.json()))
     ai = client.post('/api/ai/preview', json={'paper_id': paper['id'], 'mode': 'chat', 'question': 'Explain the paper'}).json()
     cases.append(('/api/ai/run', ai))
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         for endpoint, item in cases:
             actions = ['translate_selected', 'lookup', 'unknown']
             if backend.ctx.previews[item['token']]['mode'] != 'translate_selection':
@@ -172,10 +174,10 @@ def test_model_selection_contains_no_title_history_question_or_unselected_geomet
     assert response.status_code == 200, response.text
     item = response.json()
     assert item['engine'] == 'ai' and item['remote'] is False
-    assert item['payload']['messages'] == [{'role': 'system', 'content': backend.SELECTION_TRANSLATION_SYSTEM},
+    assert item['payload']['messages'] == [{'role': 'system', 'content': SELECTION_TRANSLATION_SYSTEM},
                                            {'role': 'user', 'content': selected}]
     assert 'PRIVATE' not in str(item['payload']) and paper['title'] not in str(item['payload'])
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.post.return_value = transport_result({'choices': [{'message': {'content': '仅翻译选中文字。'}, 'finish_reason': 'stop'}]})
         transport.return_value.__aenter__.return_value = session
@@ -190,7 +192,7 @@ def test_model_selection_contains_no_title_history_question_or_unselected_geomet
 def test_model_result_and_persisted_history_report_the_same_completeness(paper, settings, finish, partial):
     settings['translation_provider'] = 'model'
     item = preview(paper).json()
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.post.return_value = transport_result({'choices': [{'message': {'content': '本机返回的译文。'}, 'finish_reason': finish}]})
         transport.return_value.__aenter__.return_value = session
@@ -212,7 +214,7 @@ def test_remote_selection_uses_the_current_review_protocol_and_runs_once(paper, 
     assert 'direct_selection' not in item and 'selection_action' not in item
     endpoint = '/api/ai/run' if provider == 'model' else '/api/translation/run'
     value = {'choices': [{'message': {'content': '所选文字。'}, 'finish_reason': 'stop'}]} if provider == 'model' else [{'translations': [{'text': '所选文字。'}]}]
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.request.return_value = transport_result(value)
         session.post.return_value = transport_result(value)
@@ -231,7 +233,7 @@ def test_preview_engine_cannot_be_executed_by_the_other_executor(paper, settings
     translation = preview(paper).json()
     settings['translation_provider'] = 'model'
     model = preview(paper).json()
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         assert client.post('/api/ai/run', json={'token': translation['token'], 'approval': 'Send'}).status_code == 400
         assert client.post('/api/translation/run', json={'token': model['token'], 'approval': 'Send'}).status_code == 400
         transport.assert_not_called()

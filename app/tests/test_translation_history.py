@@ -15,7 +15,7 @@ from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from test_pm_delivery import services
 from test_translation_task_notes import execute_selection
-from backend import app as backend
+from backend.translations import ENGINES
 from backend import reader_features as features
 from backend import translation_history as history
 from backend import translation_jobs as jobs
@@ -37,13 +37,13 @@ def saved(paper, mode, *, page=1, partial=False, source_pages=None, original='se
 
 @pytest.mark.parametrize('mode', ['dictionary', 'translate_selection', 'translate_page', 'translate_full'])
 def test_foreground_api_persists_original_mode_scope_and_service(paper, services, mode):
-    services.update(translation_provider='microsoft', translation_url=backend.ENGINES['microsoft']['url'], dictionary_provider='microsoft')
+    services.update(translation_provider='microsoft', translation_url=ENGINES['microsoft']['url'], dictionary_provider='microsoft')
     request = {'paper_id': paper['id'], 'mode': mode, 'page': 2}
     if mode in {'dictionary', 'translate_selection'}:
         request['selection'] = 'intensity'
     preview = client.post('/api/translation/preview', json=request).json()
     response = httpx.Response(200, request=httpx.Request('POST', 'https://mock.invalid'), json=[{'translations': [{'text': '强度'}]}])
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.request.return_value = response
         transport.return_value.__aenter__.return_value = session
@@ -66,7 +66,7 @@ def test_model_aggregate_retains_all_source_segments_without_fake_row_page(paper
     preview = client.post('/api/translation/preview', json={'paper_id': paper['id'], 'mode': 'translate_selection',
         'page': 1, 'selection': 'first evidence\n\nlast evidence', 'segments': selected}).json()
     from test_pm_delivery import model_response
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock(); session.post.return_value = model_response('stop')
         transport.return_value.__aenter__.return_value = session
         assert client.post('/api/ai/run', json={'token': preview['token'], 'action':'translate_selection'}).status_code == 200

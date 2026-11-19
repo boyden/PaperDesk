@@ -1,6 +1,7 @@
 from datetime import datetime
 import uuid
 import json
+import time
 import sqlite3
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
@@ -11,13 +12,14 @@ from api_contract_helpers import create_note, update_note
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
+from backend import reader_features as features
 from backend.readpaper_import import stable
 from test_readpaper_report import add_source
 
 
 def test_discovery_previews_exact_query_and_does_not_send_without_approval():
     query='A synthetic query about cells'
-    with patch('backend.app.httpx.AsyncClient') as transport:
+    with patch('httpx.AsyncClient') as transport:
         assert client.get('/api/discover',params={'q':query}).status_code==403
         preview=client.post('/api/discover/preview',json={'query':query}).json()
         assert preview['query']==query
@@ -38,7 +40,7 @@ def test_metrics_use_seven_local_calendar_days_and_do_not_count_copied_highlight
     zone=ZoneInfo('America/New_York')
     now=datetime(2026,11,17,1,0,tzinfo=zone).timestamp()
     start=datetime(2026,11,11,tzinfo=zone).timestamp()
-    with patch.object(backend.time,'time',return_value=now):
+    with patch.object(time,'time',return_value=now):
         before=client.get('/api/value-metrics?tz=America%2FNew_York').json()['new_notes_7d']
         entries=[('summary','first day','',start,'[]'),('excerpt','now','',now,'[]'),
                  ('summary','too old','',start-1,'[]'),('summary','future','',now+1,'[]'),
@@ -63,7 +65,7 @@ def test_imported_identity_exclusion_survives_tag_deletion_but_manual_same_paper
     source=[{'id':'record','note':{'marks':[{'id':keys['mark'],'type':0}],
         'words':[{'id':keys['word']}],'summary':{'id':keys['summary'],'content':'imported summary'}}}]
     sid,_,_=add_source(paper,source,{'entries':3,'issues':[]})
-    with patch.object(backend.time,'time',return_value=now):
+    with patch.object(time,'time',return_value=now):
         before=client.get('/api/value-metrics').json()['new_notes_7d']
         with connect() as c:
             for kind,key in keys.items():
@@ -86,7 +88,7 @@ def test_imported_identity_exclusion_survives_tag_deletion_but_manual_same_paper
 def test_source_record_index_identity_excludes_items_without_own_ids(paper):
     record_id=uuid.uuid4().hex
     now=datetime(2026,11,17,12,tzinfo=ZoneInfo('America/New_York')).timestamp()
-    with patch.object(backend.time,'time',return_value=now):
+    with patch.object(time,'time',return_value=now):
         before=client.get('/api/value-metrics').json()['new_notes_7d']
         add_source(paper,[{'id':record_id,'note':{'marks':[{'type':0}],
             'words':[{'word':'fallback'}],'summary':{'content':'summary without own id'}}}])
@@ -108,9 +110,9 @@ def test_uncertain_source_fails_optional_overview_without_writing(paper,raw):
         before=[tuple(r) for r in c.execute('SELECT * FROM readpaper_sources')]
     def readonly():
         c=sqlite3.connect(backend.ctx.db.as_uri()+'?mode=ro',uri=True);c.row_factory=sqlite3.Row
-        c.create_function('organized_note',3,backend.features.organized_note,deterministic=True)
+        c.create_function('organized_note',3,features.organized_note,deterministic=True)
         return c
-    with patch.object(backend.ctx, 'connect',side_effect=readonly),patch.object(backend.httpx,'AsyncClient') as transport:
+    with patch.object(backend.ctx, 'connect',side_effect=readonly),patch.object(httpx,'AsyncClient') as transport:
         response=client.get('/api/value-metrics')
         assert response.status_code==503 and '无法确认' in response.json()['detail']
         assert 'new_notes_7d' not in response.json()

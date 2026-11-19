@@ -130,7 +130,7 @@ def test_translation_chunks_keep_page_identity_and_require_approval(paper):
     assert r.status_code==200,r.text
     preview=r.json();assert preview['pages']==[1,3]
     assert client.post('/api/translation/run',json={'token':preview['token']}).status_code==403
-    with patch('backend.app.httpx.AsyncClient') as mock:
+    with patch('httpx.AsyncClient') as mock:
         session=AsyncMock();session.request.side_effect=[httpx.Response(200,json=[{'translations':[{'text':text}]}],request=httpx.Request('POST','https://example.test')) for text in ('一','三')]
         mock.return_value.__aenter__.return_value=session
         result=client.post('/api/translation/run',json={'token':preview['token'],'action':'translate_selection'})

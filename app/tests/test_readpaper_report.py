@@ -4,6 +4,8 @@ import sqlite3
 import uuid
 from unittest.mock import patch
 
+import httpx
+
 from api_contract_helpers import update_note
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
@@ -53,7 +55,7 @@ def test_report_counts_native_id_and_geometry_not_editable_tags_and_preserves_ra
         return c
     with (patch.dict(readpaper_report.C,{'connect':readonly}),
           patch.object(readpaper_annotations,'convert_sources') as convert,
-          patch.object(backend.httpx,'AsyncClient') as remote):
+          patch.object(httpx,'AsyncClient') as remote):
         response=client.get('/api/readpaper-migration-report')
         detail=client.get('/api/readpaper-migration-report/'+sid)
         convert.assert_not_called();remote.assert_not_called()

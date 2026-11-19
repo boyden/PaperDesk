@@ -14,6 +14,8 @@ from api_contract_helpers import create_note, update_settings
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
+from backend.api.translation import SELECTION_TRANSLATION_SYSTEM
+from backend.translations import ENGINES
 
 
 @pytest.fixture
@@ -49,16 +51,16 @@ def test_model_selection_click_exact_scope_and_persisted_completeness(paper, ser
     # PD-STC-003 r9: the layout line break is sent as one space; the source keeps it.
     sent = 'Only this selected evidence. Keep its line break.'
     assert preview['payload']['messages'] == [
-        {'role': 'system', 'content': backend.SELECTION_TRANSLATION_SYSTEM},
+        {'role': 'system', 'content': SELECTION_TRANSLATION_SYSTEM},
         {'role': 'user', 'content': sent},
     ]
     assert backend.ctx.previews[preview['token']]['source_quote'] == selected
     assert backend.ctx.previews[preview['token']]['source_segments'][0]['quote'] == selected
     assert paper['title'] not in str(preview['payload']) and 'UNSELECTED' not in str(preview['payload'])
     assert [section['text'] for section in preview['review']['sections']] == [
-        backend.SELECTION_TRANSLATION_SYSTEM, sent,
+        SELECTION_TRANSLATION_SYSTEM, sent,
     ]
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.post.return_value = model_response(finish)
         transport.return_value.__aenter__.return_value = session
@@ -107,7 +109,7 @@ def test_model_selection_click_exact_scope_and_persisted_completeness(paper, ser
 @pytest.mark.parametrize('provider,endpoint', [('model', '/api/ai/run'), ('microsoft', '/api/translation/run')])
 def test_settings_change_revokes_remote_preview_before_any_transport(paper, services, provider, endpoint):
     services.update(provider='compatible', base_url='https://model.example/v1', translation_provider=provider,
-                    translation_url=backend.ENGINES['microsoft']['url'] if provider == 'microsoft' else '')
+                    translation_url=ENGINES['microsoft']['url'] if provider == 'microsoft' else '')
     response = client.post('/api/translation/preview', json={
         'paper_id': paper['id'], 'mode': 'translate_selection', 'page': 1,
         'selection': 'Reviewed text only.', 'question': 'Translate this text.',
@@ -115,7 +117,7 @@ def test_settings_change_revokes_remote_preview_before_any_transport(paper, serv
     assert response.status_code == 200, response.text
     token = response.json()['token']
     services['translation_target'] = 'en'
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         result = client.post(endpoint, json={'token': token, 'approval': 'Send'})
         assert result.status_code == 403
         assert '设置已变化' in result.json()['detail']
@@ -137,7 +139,7 @@ def test_saved_settings_changed_back_still_revoke_an_unattempted_preview(paper, 
         token = preview.json()['token']
         assert update_settings(client, {'translation_target': 'en'}).status_code == 200
         assert update_settings(client, {'translation_target': 'zh'}).status_code == 200
-        with patch.object(backend.httpx, 'AsyncClient') as transport:
+        with patch.object(httpx, 'AsyncClient') as transport:
             rejected = client.post('/api/translation/run', json={'token': token, 'approval': 'Send'})
             assert rejected.status_code == 403, rejected.text
             transport.assert_not_called()
@@ -148,7 +150,7 @@ def test_truncated_translation_history_stays_partial_after_backup_restore(paper,
         'paper_id': paper['id'], 'mode': 'translate_selection', 'page': 1,
         'selection': 'Evidence to translate.', 'question': 'Translate.',
     }).json()
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.post.return_value = model_response('length')
         transport.return_value.__aenter__.return_value = session

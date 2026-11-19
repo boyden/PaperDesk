@@ -38,7 +38,7 @@ def test_dictionary_lookup_is_single_use_and_retains_real_pronunciation_and_mean
     preview = client.post('/api/translation/preview', json=body).json()
     value = {'ec': {'word': [{'ukphone': 'ˈevɪdəns', 'trs': [{'pos': 'n.', 'tran': '证据；依据'}]}]}}
     response = httpx.Response(200, json=value, request=httpx.Request('GET', 'https://dict.youdao.com/jsonapi'))
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.request.return_value = response
         transport.return_value.__aenter__.return_value = session
@@ -124,7 +124,7 @@ def test_dictionary_action_does_not_start_other_remote_requests(paper):
     with patch.object(backend.ctx, 'get_settings', return_value=settings):
         translation = client.post('/api/translation/preview', json={'paper_id': paper['id'], 'mode': 'translate_selection', 'selection': 'Evidence'}).json()
         model = client.post('/api/ai/preview', json={'paper_id': paper['id'], 'mode': 'chat', 'question': 'Explain evidence'}).json()
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         for preview, endpoint in [(translation, '/api/translation/run'), (model, '/api/ai/run')]:
             assert client.post(endpoint, json={'token': preview['token'], 'action': 'lookup', 'dictionary_action': True}).status_code == 403
         transport.assert_not_called()
@@ -133,7 +133,7 @@ def test_dictionary_action_does_not_start_other_remote_requests(paper):
 def test_failed_dictionary_lookup_can_retry_once_with_a_fresh_token(paper):
     body = {'paper_id': paper['id'], 'page': 1, 'mode': 'dictionary', 'selection': 'aligns'}
     preview = client.post('/api/translation/preview', json=body).json()
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.request.side_effect = httpx.ConnectError('Unavailable')
         transport.return_value.__aenter__.return_value = session

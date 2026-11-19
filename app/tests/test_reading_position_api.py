@@ -1,6 +1,7 @@
 """PM016 integration: trusted interactions, immutable opening decisions and dry review."""
 import hashlib
 import json
+import time
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -37,7 +38,7 @@ def stored(p):
 
 
 def save(p,page=8,offset=.4,interaction='scroll',when=NOW):
-    with patch.object(backend.time,'time',return_value=when):
+    with patch.object(time,'time',return_value=when):
         return client.post(f"/api/papers/{p['id']}/reading-position",json={'page':page,'read_offset':offset,'interaction':interaction})
 
 
@@ -53,7 +54,7 @@ def test_open_uses_server_boundary_without_mutating_saved_resume(reading_paper,e
     p=reading_paper
     assert save(p,when=NOW-elapsed).status_code==200
     before=stored(p)
-    with patch.object(backend.time,'time',return_value=NOW):
+    with patch.object(time,'time',return_value=NOW):
         response=client.get('/api/papers/'+p['short_id'])
         data=response.json();opening=data['opening_position']
         assert opening['reason']==reason and opening['initial_page']==initial
@@ -66,7 +67,7 @@ def test_open_uses_server_boundary_without_mutating_saved_resume(reading_paper,e
 
 def test_fresh_default_open_metadata_and_invalid_writes_do_not_create_reading_evidence(reading_paper):
     p=reading_paper;before=stored(p)
-    with patch.object(backend.time,'time',return_value=NOW):
+    with patch.object(time,'time',return_value=NOW):
         first=client.get('/api/papers/'+p['id']).json()['opening_position']
         assert first['reason']=='unknown_position' and first['initial_page']==1 and first['resume'] is None
         assert client.patch('/api/papers/'+p['id'],json={'status':'done','remarks':'metadata only'}).status_code==200
@@ -133,7 +134,7 @@ def test_legacy_default_is_not_trusted_only_because_source_has_percentage(readin
     p=reading_paper
     source(p,{'readingStatus':'READING','progress':80,'lastReadTime':'2020-01-01T00:00:00Z'})
     before=stored(p)
-    with patch.object(backend.time,'time',return_value=NOW):
+    with patch.object(time,'time',return_value=NOW):
         position=client.get('/api/papers/'+p['id']).json()['opening_position']
     assert position['reason']=='unknown_position' and not position['position_known']
     assert position['evidence']=='legacy_source_needs_review'
@@ -145,7 +146,7 @@ def test_invalid_persisted_position_is_explained_without_clamping_into_evidence(
     with connect() as c:
         c.execute('UPDATE papers SET page=99,read_offset=.4,read_position_known=1,last_read_at=? WHERE id=?',(NOW-1,p['id']))
     before=stored(p)
-    with patch.object(backend.time,'time',return_value=NOW):
+    with patch.object(time,'time',return_value=NOW):
         result=client.get('/api/papers/'+p['id']).json()
     assert result['page']==99 and result['opening_position']['reason']=='invalid_position'
     assert result['opening_position']['initial_page']==1 and result['opening_position']['resume'] is None
@@ -157,7 +158,7 @@ def test_legacy_suspect_is_reviewed_not_reset_and_dry_script_is_read_only(readin
     with connect() as c:
         c.execute('UPDATE papers SET status=?,page=10,read_offset=0,reading_progress=100,last_read_at=?,read_position_known=NULL WHERE id=?',('done',NOW-1,p['id']))
     before=stored(p)
-    with patch.object(backend.time,'time',return_value=NOW):
+    with patch.object(time,'time',return_value=NOW):
         opened=client.get('/api/papers/'+p['id']).json()['opening_position']
     assert opened['reason']=='unknown_position' and not opened['position_known']
     assert opened['evidence']=='legacy_derived_needs_review' and any('待核对' in w for w in opened['warnings'])
@@ -174,6 +175,6 @@ def test_legacy_suspect_is_reviewed_not_reset_and_dry_script_is_read_only(readin
     assert item['source']['progress_present'] and item['source']['progress']==0
     assert hashlib.sha256(database.read_bytes()).hexdigest()==fingerprint
     assert save(p,page=10,offset=0).status_code==200
-    with patch.object(backend.time,'time',return_value=NOW):
+    with patch.object(time,'time',return_value=NOW):
         corrected=client.get('/api/papers/'+p['id']).json()['opening_position']
     assert corrected['reason']=='recent' and corrected['initial_page']==10

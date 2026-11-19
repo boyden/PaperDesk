@@ -35,8 +35,8 @@ class McpAccess:
         self.browser_sessions = {}
         self.runtime_id = uuid.uuid4().hex
         source = hashlib.sha256()
-        for file in sorted((self.root / 'backend').glob('*.py')):
-            source.update(file.name.encode())
+        for file in sorted((self.root / 'backend').rglob('*.py')):
+            source.update(file.relative_to(self.root / 'backend').as_posix().encode())
             source.update(file.read_bytes())
         self.server_version = 'local-' + source.hexdigest()[:16]
 

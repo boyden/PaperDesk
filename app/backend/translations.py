@@ -1,5 +1,12 @@
-"""Translation transports. Credentials are injected only after request approval."""
+"""Translation transports and locally configured service availability.
+
+Credentials are injected only after request approval; availability never probes a provider."""
 from copy import deepcopy
+from urllib.parse import urlparse
+
+from fastapi import HTTPException
+
+from backend import translation_history
 
 
 ENGINES = {
@@ -129,3 +136,60 @@ def parse_response(provider, data):
     if not isinstance(result, str) or not result.strip():
         raise ValueError('Empty translation')
     return result
+
+
+DICTIONARY_PROVIDERS = ('microsoft', 'youdao_dict')
+
+
+def model_translation_target(settings):
+    target = str(settings.get('translation_target') or 'zh')
+    labels = {'zh': '中文', 'zh-hans': '简体中文', 'zh-cn': '简体中文', 'zh-hant': '繁体中文',
+              'en': '英语', 'ja': '日语', 'ko': '韩语', 'de': '德语', 'fr': '法语',
+              'es': '西班牙语', 'it': '意大利语', 'pt': '葡萄牙语', 'ru': '俄语', 'ar': '阿拉伯语'}
+    label = labels.get(target.lower())
+    if not label:
+        raise HTTPException(400, '模型翻译暂不支持此目标语言，请在设置中选择支持的语言')
+    return target, label
+
+
+def service_availability(settings, provider, dictionary=False):
+    """Local configuration only; never probe providers or claim model health."""
+    engine = ENGINES.get(provider, {})
+    profile = settings.get('translation_keys', {}).get(provider, {})
+    endpoint_value = settings.get('base_url', '') if provider == 'model' else (
+        engine.get('url', '') if dictionary else settings.get('translation_url', '') if provider == settings.get('translation_provider') else profile.get('url') or engine.get('url', ''))
+    try:
+        endpoint = urlparse(str(endpoint_value))
+        valid = bool(endpoint.hostname and endpoint.scheme in {'http', 'https'} and not endpoint.username and
+                     not endpoint.password and not endpoint.query and not endpoint.fragment and
+                     (endpoint.scheme == 'https' or endpoint.hostname in {'localhost', '127.0.0.1', '::1'}))
+    except ValueError:
+        valid, endpoint = False, urlparse('')
+    reason = '' if valid else '服务尚未配置有效接口'
+    if engine.get('dictionary') and not dictionary:
+        reason = '此服务只支持查词，请使用独立查词来源'
+    if not reason and provider != 'model' and not engine.get('custom_url') and endpoint_value != engine.get('url'):
+        reason = '此服务需要使用固定接口地址'
+    key = '' if dictionary else profile.get('key', '') if profile.get('url') == endpoint_value else (
+        settings.get('translation_key', '') if provider == settings.get('translation_provider') else '')
+    if not reason and engine.get('required_key') and not key:
+        reason = '此服务尚未配置 API 密钥'
+    if not reason and provider == 'model':
+        if not str(settings.get('model', '')).strip():
+            reason = '当前模型尚未配置'
+        elif settings.get('provider') == 'openai' and not settings.get('api_key'):
+            reason = '当前模型服务尚未配置 API 密钥'
+        else:
+            try:
+                model_translation_target(settings)
+            except HTTPException as exc:
+                reason = str(exc.detail)
+    if not reason and engine.get('languages') and settings.get('translation_target') not in engine['languages']:
+        reason = '此服务暂不支持当前目标语言'
+    return {'remote': endpoint.hostname not in {'localhost', '127.0.0.1', '::1'},
+            'available': not bool(reason), 'disabled_reason': reason}
+
+
+def dictionary_engines(settings):
+    return {provider: {'name': translation_history.LABELS[provider],
+                       **service_availability(settings, provider, dictionary=True)} for provider in DICTIONARY_PROVIDERS}

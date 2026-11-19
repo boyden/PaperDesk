@@ -116,7 +116,7 @@ def test_remote_ai_requires_review_and_key_is_never_returned():
     assert client.post('/api/ai/run', json={'token': preview['token']}).status_code == 403
     # No real remote request: verify the approval gate, request body, and history.
     response = type('FakeResponse', (), {'raise_for_status': lambda self: None, 'json': lambda self: {'choices': [{'message': {'content': 'Grounded answer [第 1 页]'}, 'finish_reason': 'stop'}]}})()
-    with patch('backend.app.httpx.AsyncClient') as mock:
+    with patch('httpx.AsyncClient') as mock:
         session = AsyncMock()
         session.post.return_value = response
         mock.return_value.__aenter__.return_value = session
@@ -211,7 +211,7 @@ def test_translation_api_adapters_require_approval(provider, url, result):
     assert preview['engine'] == 'translation'
     assert client.post('/api/translation/run',json={'token':preview['token']}).status_code == 403
     response = type('FakeTranslation', (), {'raise_for_status':lambda self:None, 'json':lambda self:result})()
-    with patch('backend.app.httpx.AsyncClient') as mock:
+    with patch('httpx.AsyncClient') as mock:
         session = AsyncMock()
         session.request.return_value = response
         mock.return_value.__aenter__.return_value = session
@@ -278,7 +278,7 @@ def test_translation_preview_snapshot_partial_failure_and_no_fallback():
     update_settings(client, {'translation_provider':'tencent', 'translation_key':'snapshot-secret'})
     preview = client.post('/api/translation/preview', json={'paper_id':pid, 'mode':'translate_selection', 'selection':'abc ' * 1100}).json()
     update_settings(client, {'translation_provider':'microsoft'})
-    with patch('backend.app.httpx.AsyncClient') as mock:
+    with patch('httpx.AsyncClient') as mock:
         revoked = client.post('/api/translation/run', json={'token':preview['token'], 'approval':'Send'})
         assert revoked.status_code == 403
         mock.assert_not_called()
@@ -286,7 +286,7 @@ def test_translation_preview_snapshot_partial_failure_and_no_fallback():
     # still keeps its exact provider/chunks, with no fallback after a 429.
     update_settings(client, {'translation_provider':'tencent'})
     preview = client.post('/api/translation/preview', json={'paper_id':pid, 'mode':'translate_selection', 'selection':'abc ' * 1100}).json()
-    with patch('backend.app.httpx.AsyncClient') as mock:
+    with patch('httpx.AsyncClient') as mock:
         session = AsyncMock()
         session.request.side_effect = [httpx.Response(200, json={'auto_translation':['第一段']}, request=httpx.Request('POST', 'https://transmart.qq.com/api/imt')),
                                        httpx.Response(429, request=httpx.Request('POST', 'https://transmart.qq.com/api/imt'))]

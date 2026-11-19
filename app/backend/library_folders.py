@@ -1,4 +1,6 @@
 """Folder memberships: paper_folders is the only store of which folders hold a paper (PD-FLD, architecture 05)."""
+import uuid
+
 from fastapi import HTTPException
 
 
@@ -54,3 +56,15 @@ def replace(c, pid, ids):
     ids = validate(c, ids)
     c.execute('DELETE FROM paper_folders WHERE paper_id=?', (pid,))
     c.executemany('INSERT INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid, fid) for fid in ids])
+
+
+def create(c, body):
+    name = str(body.get('name', '')).strip()[:80]
+    if not name:
+        raise HTTPException(400, '请输入文件夹名称')
+    fid = uuid.uuid4().hex
+    parent = body.get('parent_id') or None
+    if parent and not c.execute('SELECT id FROM folders WHERE id=?', (parent,)).fetchone():
+        raise HTTPException(400, '父文件夹不存在')
+    c.execute('INSERT INTO folders VALUES(?,?,?)', (fid, name, parent))
+    return {'id': fid, 'name': name, 'parent_id': parent}

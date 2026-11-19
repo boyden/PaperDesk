@@ -12,6 +12,7 @@ import pytest
 
 from test_workflows import client
 from backend import app as backend
+from backend import reader_features as features
 
 
 @pytest.fixture
@@ -175,7 +176,7 @@ def test_a_history_write_failure_rolls_back_the_note_update_as_well(note_case):
     _, nid = note_case
     baseline = read_note(nid)
     before = database_snapshot()
-    with patch.object(backend.features, 'record', side_effect=OSError('Synthetic history disk failure')):
+    with patch.object(features, 'record', side_effect=OSError('Synthetic history disk failure')):
         with pytest.raises(OSError, match='Synthetic history disk failure'):
             raw_edit(nid, {'content': 'Must roll back', 'tags': ['failed-write']}, baseline)
     assert database_snapshot() == before

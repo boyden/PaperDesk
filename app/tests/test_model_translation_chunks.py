@@ -27,7 +27,7 @@ def prepare(paper, mode='translate_full', page=1):
 
 
 def run(preview, responses):
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.post.side_effect = responses
         transport.return_value.__aenter__.return_value = session
@@ -56,7 +56,7 @@ def batch(paper, token):
 def test_long_document_is_split_within_each_request_limit_and_fully_reviewed(paper, remote):
     texts = {1: words('alpha', 900), 2: '', 3: words('gamma', 300)}
     set_pages(paper, texts)
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         response = prepare(paper)
         transport.assert_not_called()
     assert response.status_code == 200, response.text
@@ -120,7 +120,7 @@ def test_truncated_chunk_is_never_counted_complete(paper, remote):
 
 
 def test_limits_are_checked_before_any_transmission(paper, remote):
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         set_pages(paper, {1: 'x' * 100001, 2: 'y' * 100000})
         over = prepare(paper)
         assert over.status_code == 400 and '20 万' in over.json()['detail']
@@ -139,7 +139,7 @@ def test_remote_chunks_still_require_send(paper, remote):
     set_pages(paper, {1: words('alpha', 900)})
     preview = prepare(paper, mode='translate_page').json()
     assert preview['remote'] is True
-    with patch.object(backend.httpx, 'AsyncClient') as transport:
+    with patch.object(httpx, 'AsyncClient') as transport:
         for body in [{}, {'approval': ''}, {'approval': 'send'}, {'action': 'translate_selection'}]:
             assert client.post('/api/ai/run', json={'token': preview['token'], **body}).status_code == 403
         transport.assert_not_called()

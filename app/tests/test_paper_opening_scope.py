@@ -8,6 +8,9 @@ from api_contract_helpers import create_note
 from test_workflows import client
 from test_reader_details import clean_added_records  # noqa: F401  (autouse cleanup fixture)
 from backend import app as backend
+from backend import library_folders
+from backend import reader_features as features
+from backend.paper_records import library_rows
 
 
 def imported(label):
@@ -60,12 +63,12 @@ def test_opening_one_paper_only_evaluates_its_own_notes(library):
         everything = c.execute('SELECT COUNT(*) FROM notes').fetchone()[0]
     assert everything > own
     calls = []
-    original = backend.features.organized_note
+    original = features.organized_note
 
     def counting(kind, content, quote):
         calls.append(kind)
         return original(kind, content, quote)
-    with patch.object(backend.features, 'organized_note', counting):
+    with patch.object(features, 'organized_note', counting):
         assert client.get('/api/papers/' + target['id']).status_code == 200
     assert len(calls) == own
 
@@ -83,6 +86,6 @@ def test_membership_lookup_for_one_paper_does_not_scan_the_whole_table(library):
     statements = []
     with backend.ctx.connect() as c:
         c.set_trace_callback(statements.append)
-        backend.library_folders.memberships(c, backend.library_rows(c, papers[0]['id']))
+        library_folders.memberships(c, library_rows(c, papers[0]['id']))
     membership = [sql for sql in statements if 'paper_folders' in sql]
     assert membership and all('WHERE paper_id IN' in sql for sql in membership)

@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from fastapi.responses import Response
 from markdown_it import MarkdownIt
 from latex2mathml.converter import convert as mathml
+from backend import paper_authors
 from backend import translation_history
 
 C = {}
@@ -195,6 +196,15 @@ def bilingual_pdf(pid, batch):
         raw = output.tobytes(garbage=4, deflate=True)
     output.close()
     return Response(raw, media_type='application/pdf', headers={'Content-Disposition':'attachment; filename="'+stem+'.pdf"'})
+
+
+def bibtex(p):
+    clean = lambda v: re.sub(r'[{}\\]', '', str(v)).replace('\n', ' ')
+    authors = paper_authors.names(p['authors'])
+    key = re.sub(r'[^A-Za-z0-9]', '', (authors[0] if authors else '').split(' ')[0]) or 'paper'
+    fields = {'title': p['title'], 'author': ' and '.join(authors), 'year': p['year'], 'journal': p['journal'], 'doi': p['doi']}
+    return '@article{' + key + p['year'] + p['id'][:6] + ',\n' + ',\n'.join('  ' + k + ' = {' + clean(v) + '}' for k, v in fields.items() if v) + '\n}\n'
+
 
 
 def install(app, context):

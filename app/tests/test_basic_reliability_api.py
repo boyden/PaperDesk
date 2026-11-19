@@ -164,7 +164,7 @@ def test_restore_keeps_archive_bomb_budgets(paper, case):
         infos = [zipfile.ZipInfo('entry-' + str(n)) for n in range(50001)]
     else:
         infos.append(infos[0])
-    with patch('backend.app.zipfile.ZipFile.infolist', return_value=infos):
+    with patch('zipfile.ZipFile.infolist', return_value=infos):
         result = client.post('/api/restore', files={'file': ('bad.zip', backup, 'application/zip')})
     assert result.status_code == 400
     assert client.get('/api/papers/' + paper['id']).status_code == 200
