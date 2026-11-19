@@ -235,7 +235,7 @@ def router(ctx):
                                 (ctx.files / p['filename']).write_bytes(z.read('pdfs/' + p['filename']))
                             accepted.add(p['id'])
                             imported += 1
-                        for table in ('folders', 'folder_order', 'paper_folders', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'chats', 'translations', 'translation_batches', 'attachments', 'reading_activity', 'translation_jobs', 'translation_job_units', 'figure_regions'):
+                        for table in ('folders', 'folder_order', 'paper_folders', 'sidebar_order', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'chats', 'translations', 'translation_batches', 'attachments', 'reading_activity', 'translation_jobs', 'translation_job_units', 'figure_regions'):
                             if table not in tables:
                                 continue
                             old_cols = {r[1] for r in old.execute('PRAGMA table_info(' + table + ')')}

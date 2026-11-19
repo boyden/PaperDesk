@@ -3,6 +3,8 @@ import uuid
 
 from fastapi import HTTPException
 
+from backend import sidebar_order
+
 
 def migrate(c):
     c.execute('''CREATE TABLE IF NOT EXISTS paper_folders(
@@ -10,6 +12,7 @@ def migrate(c):
         folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
         PRIMARY KEY(paper_id,folder_id))''')
     c.execute('CREATE INDEX IF NOT EXISTS folder_papers ON paper_folders(folder_id,paper_id)')
+    sidebar_order.migrate(c)
     c.execute('''CREATE TABLE IF NOT EXISTS folder_order(
         folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,
         sort_order INTEGER NOT NULL DEFAULT 0)''')
@@ -54,6 +57,10 @@ def validate(c, ids):
 
 def replace(c, pid, ids):
     ids = validate(c, ids)
+    before = [r[0] for r in c.execute('SELECT folder_id FROM paper_folders WHERE paper_id=?', (pid,))]
+    # A list the paper leaves forgets its place; a paper that was unfiled and joins a folder forgets its 未分类 place.
+    left = [fid for fid in before if fid not in ids] + ([sidebar_order.UNFILED] if ids and not before else [])
+    sidebar_order.forget(c, pid, left)
     c.execute('DELETE FROM paper_folders WHERE paper_id=?', (pid,))
     c.executemany('INSERT INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid, fid) for fid in ids])
 

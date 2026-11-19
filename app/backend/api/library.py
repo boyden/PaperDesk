@@ -10,6 +10,7 @@ import pymupdf as fitz
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from backend import library_folders
+from backend import sidebar_order
 from backend import paper_authors
 from backend import paper_ids
 from backend import paper_import
@@ -31,7 +32,8 @@ def router(ctx):
             library_folders.memberships(c, papers)
             folders = [dict(r) for r in c.execute('SELECT f.* FROM folders f LEFT JOIN folder_order o ON o.folder_id=f.id ORDER BY COALESCE(o.sort_order,2147483647),f.name')]
             notes = c.execute('SELECT COUNT(*) FROM notes WHERE organized_note(kind,content,quote)=1').fetchone()[0]
-        return {'papers': papers, 'folders': folders, 'note_count': notes}
+            order = sidebar_order.orders(c)
+        return {'papers': papers, 'folders': folders, 'note_count': notes, 'sidebar_order': order}
 
     @api.get('/api/value-metrics')
     def value_metrics(tz: str = 'America/New_York'):
@@ -73,6 +75,15 @@ def router(ctx):
             ctx.analysis.forget(p['sha256'])
         return {'ok': True}
 
+    @api.post('/api/sidebar-order')
+    def arrange_sidebar(body: dict):
+        # One write: same-list reorder, or (move=true) FLD-005 membership replacement plus insertion.
+        if not isinstance(body, dict) or set(body) - {'scope', 'paper_ids', 'before_id', 'expected_order', 'move'}:
+            raise HTTPException(400, '排序请求无效')
+        with ctx.lock, ctx.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            return sidebar_order.place(c, body.get('scope', ''), body.get('paper_ids'), body.get('before_id'), body.get('expected_order'), bool(body.get('move')))
+
     @api.post('/api/folders')
     def add_folder(body: dict):
         with ctx.connect() as c:
@@ -82,6 +93,7 @@ def router(ctx):
     def delete_folder(fid: str):
         with ctx.lock, ctx.connect() as c:
             c.execute('DELETE FROM paper_folders WHERE folder_id=?', (fid,))
+            sidebar_order.forget_scope(c, fid)
             c.execute('UPDATE folders SET parent_id=NULL WHERE parent_id=?', (fid,))
             c.execute('DELETE FROM folders WHERE id=?', (fid,))
         return {'ok': True}
