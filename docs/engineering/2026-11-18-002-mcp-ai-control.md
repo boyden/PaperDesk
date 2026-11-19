@@ -140,3 +140,9 @@
 - 打开标签依赖本机默认浏览器；用户实际使用 `localhost` 源时，新标签为 `127.0.0.1` 源，按浏览器源隔离的本地布局偏好不共享。
 - 仍未交付：`import_pdf`、`export`、`prepare/execute/retry_translation`、`cancel_operation`、`prepare_change/commit_change`、图表图像资源、PD-MCP-010 在线变更推送与“最近操作”视图、用户手册 MCP 子页、真实宿主客户端验收与独立 QA。
 - 正式 8421 未更新、未配置真实 AI 客户端、无外发。恢复：回退本批提交；新表 `mcp_reader_commands` 为增量建表，回退后残留无害。
+
+### 第四批集成与部署（2026-11-19，集成开发）
+
+- 子任务按要求先 rebase 到 S4 尖端 `e756ce2`，cherry-pick 为 `3562cdc`、`747fddf`，无冲突；集成全量回归 `archive/qa/runs/20261119-041555-689953-full` PASS。
+- 部署 8421：部署前后逐表摘要、9 个只读接口摘要及 settings.json 字节对照见 `archive/engineering/ENG-20261118-002/deploy-batch4-20261119/`。结果：原有 25 张表全部不变，仅新增空表 `mcp_reader_commands`；settings.json 未变；`/` 因前端资源更新而变、打开详情仅 `server_now` 时间戳不同；页面资源 `index-BpbJ9zxY.js` 与磁盘一致；只读打开正式页面 50 行、无错误提示、控制台无错误。正式库无 MCP 连接，未在正式页面执行阅读器命令。
+- 待 PM 决定：MCP 打开的阅读器是否沿用“首次打开未读转阅读中”。
