@@ -125,3 +125,45 @@ S2证据在archive/engineering/ENG-20261117-018/S2/，包含归档映射和独�
 - 部署：`run.py stop/start` 用同一 `uvicorn backend.app:app` 入口重启。部署前后对正式服务做逐表摘要与 9 个只读接口响应摘要（`archive/engineering/ENG-20261117-018/S4/deploy-20261119/before.json`、`after.json`）：25 张表全部不变；接口响应除打开详情中按请求变化的 `opening_position.server_now` 时间戳外一致（两次连续请求对照确认该字段本身即逐次变化）。
 - 恢复：`git revert` 上述 S4 提交并重启；无数据操作。
 - 仍待：两应用同进程完全隔离（模块级 `C`）、S3 前端归组、S5 文档收尾。
+
+<a id="s3-frontend-features"></a>
+### S3结果：前端按功能归组
+
+- 日期／角色：2026-11-19，America/New_York；Claude 兼任开发工程师（ENG），独立 worktree 分支 `worktree-agent-ac7ebd7b707ea42e0`，基线 `c28bacb`（已部署的集成顶点）。未合并、未推送、未部署。自测，非独立 QA。
+- 本地提交：`113d9b0` S3a 共享依赖；`a00d7f0` S3b 文献库与笔记；`afe888e` S3c 查词/翻译/历史；`c0c7058` S3d 阅读页与应用壳。顺序按计划 共享→文献库/笔记→翻译→阅读页；每组移动后同批改全部 import 与测试路径并删除原文件，无旧路径 re-export、无双入口。API、页面 URL、数据、i18n 键、Vite 入口（`/src/main.jsx`）、`copy-pdfjs-assets`/`run_qa.py` 均无需改动。
+- 结果：`main.jsx` 由 612 行降为 5 行，只挂载 `AppShell`。`web/src` 目录依赖无环：`app→library/notes/reader/translation/shared`，`reader→library/notes/translation/viewer/shared`，`library/notes/translation→shared`（`translation→viewer` 仅坐标适配），`viewer→shared`；`shared` 不依赖上层。文件级循环 0。
+
+#### 目录与职责
+
+| 目录 | 内容 |
+|---|---|
+| `app/`（12） | `AppShell.jsx`（原 `App`，含文献库列表视图状态与路由切换）、`SettingsPanel.jsx`、`usePaperRoute`/`routeMetadata`、`LanguageSettings`、`McpSettings`、ReadPaper 迁移报告；全局样式 `style.css`、`reader.css`（实际为全局主题与阅读布局混合层，规则级拆分留 S5） |
+| `library/`（35） | 列表/表格/卡片、就地编辑、作者、标签、阅读状态、文件夹树与移动、侧栏、批量工具、元数据修复；由 `main.jsx` 提出的 `EditPaper.jsx`、`Discover.jsx`；对应模型与样式 |
+| `notes/`（19） | 独立笔记回看 `NotesReview`、笔记编辑/控件/菜单/Markdown、生词条目及模型；由 `ReaderTools` 提出的 `NotesPanel.jsx`、`ColorChoices.jsx` |
+| `translation/`（21） | 查词菜单/结果/会话、选区翻译卡片与模型、选区设置菜单、翻译历史、请求预览；提出的 `TranslationPanel.jsx`（带 `translation-jobs.css`）、`TranslationSettings.jsx` |
+| `reader/`（33） | `ReaderPage.jsx`（原 `Reader` 整段，hooks 顺序与依赖未改）、`PdfDocument`、图表/引文/导出/附件、导航与面板布局、阅读控件、选区工具条、MCP 阅读联动、分析加载；剩余 `ReaderTools.jsx`（`ReaderInfo`/`ReadingStats`/`DeepReading`） |
+| `shared/`（17） | `ui`、`i18n`+`locales/en.json`（相邻、单份）、`apiErrorMessage`、`ActionHint`、`LanguageMenu`、`paperRoutes`、`paperEditModel`、`PaperConflictChoices`、`TakeawayField`/`takeaway`、`referenceLinks`、`selectionActions`、`requestPreviewActions`、`settingsEditModel`、新提的 `annotationColors.js`（原 `viewer/OverlayManager` 的 `markColors`，使笔记颜色选择不依赖 PDF 叠加层） |
+| `viewer/`（11） | 原分层保留；只改 import 路径与 `markColors` 来源 |
+
+`reader→library` 依赖（`InlineEdit`/`inlinePaperEdit` 标题就地改、`AuthorList`/`FolderTree.FolderMemberships` 资料编辑）按“阅读页编辑同一文献记录”保留，未为此拆出共享层；`AllNotes` 只是 `NotesReview` 的同参数包装，删去后直接渲染 `NotesReview`。
+
+#### 旧→新路径与测试
+
+逐组 JSON 映射与逐行改写日志：`archive/engineering/ENG-20261117-018/S3/g1-shared.json`、`g2-library-notes.json`、`g3-translation.json`、`g4-reader-app.json`、`g4b-analysis-loader.json` 及同名 `*-edits.txt`；函数级提取清单、CSS 修改与验证汇总在 `S3/summary.json`；搬迁/提取/比较脚本在 `S3/tools/`（`move.mjs` 解析每个相对 import 后按映射重算，`split.py` 按顶层函数边界原样搬移并按使用情况分配 import）。
+
+测试只改路径与 mock 边界，断言不删不放宽：`../web/src/X` 字面路径按映射更新；`'../web/src/'+file` 列表与 esbuild `stdin` 入口改为子目录路径；`/^\.\/ui$/` mock 过滤改为 `/^(?:\.\.?\/)+shared\/ui$/`（仍只替换 `shared/ui` 一个模块）；`language-settings` 的 `external` 改为 `../shared/i18n`；读源码文本的断言改读代码现所在文件——阅读器挂载不预取分析、`captureFigure` → `reader/ReaderPage.jsx`，标签筛选按钮 → `app/AppShell.jsx`，`<GeneralSettings/>` → `app/SettingsPanel.jsx`，“无顶栏语言控件”与“拖放不直接写入”同时检查 `main.jsx`、`AppShell`、`ReaderPage`（及 `SettingsPanel`/`PaperTable`）；CSS 断言读 `app/style.css`、`app/reader.css`、`reader/reader-navigation-controls.css`。`tests/test_pm_delivery.py` 的适配器路径改为 `translation/selectionTranslation.js`。JS 测试名清单与基线逐条一致（480 项）。
+
+#### 验证命令与结果
+
+- `cd app && .venv/bin/python scripts/run_qa.py full`：基线 `20261119-042304-271916-full`；S3a `20261119-072248-983785-full`；S3b `20261119-072620-528698-full`；S3c `20261119-072746-669402-full`；S3d（最终 `c0c7058` 源码）`20261119-075137-382300-full`，均 PASS（737 Python／480 JS／26 MCP／assets／build），快照一致、运行期间源码未变。每组另跑 `node --test tests/*.test.mjs`。
+- 构建对比（`S3/tools/check.sh`）：S3a 后 `index.js`/`index.css` 与基线逐字节相同；最终 `index.js` 字符串字面量多重集合与基线完全一致（17,080 项，含全部界面文案与 i18n 键调用），`en.json` 为纯重命名，react/math/pdf/worker 分块与字体逐字节相同。
+- CSS 顺序：提取 `AppShell`/`ReaderPage` 后无法保持原模块首次导入顺序——`author-list.css` 移到 `reading-status-menu/paper-card/folder-actions` 之后，`mcp-settings.css` 移到 `library-actions.css` 之后，`reader-export-menu.css` 移到全局样式（style/reader/library-sidebar 等 11 个文件）之后。为此在 8446 隔离服务上用浏览器逐元素核对：一是基线与新构建每个元素（含 `::before/::after`）计算样式哈希，覆盖文献库列表/卡片/更多操作/笔记（1280 与 600 px）、导航菜单/设置（1280 px）及阅读页/导出菜单/带标注导出弹窗/资料/翻译/AI/图表/引文/笔记标签（1280 px；阅读页、导出菜单、弹窗另测 600 px）；二是把构建 CSS 每条规则映射回源文件，在上述实时 DOM 与暗色阅读、资料编辑、列表各弹层中查找“顺序翻转的两文件、同特异性、同属性不同值且命中同一元素”的规则对。结果只发现 `reader-export-menu.css` 两条在基线中从未生效（被后加载的同特异性全局规则覆盖）的声明：`.reader-export-trigger{gap:5px}`（实际 `.btn{gap:8px}`）及 700 px 以下的 `font-size:0`（实际 `.reader-header-actions .btn{font-size:10px}`）。为保持现状删除这两条死声明；修正后计算样式全部一致，headless Chrome 截图（文献库、设置、阅读页 1280 px，文献库、阅读页 600 px）与基线构建 SHA-256 完全相同（`S3/visual/`）。这只是保持原显示；按钮间距/窄屏仅图标是否为原设计意图未判断，如需另提产品项。
+- 浏览器冒烟（内置浏览器 + headless Chrome，`uvicorn backend.app:app` 于 127.0.0.1:8446，临时 `PAPERDESK_DATA`，演示文献、合成 PDF、文件夹与三条笔记）：文献库列表、卡片视图、更多操作、新建/整理文件夹、编辑文献信息弹窗、作者/标签/要点就地编辑、笔记页与笔记编辑、发现文献、设置页、深链接打开论文并渲染 PDF 与高亮、导出菜单与带标注导出清单、阅读侧栏各标签与资料编辑，均正常。内置浏览器窗格隐藏时 PDF 渲染被节流（基线同样），PDF 渲染以 headless 截图确认。未触碰 8421 与正式 `app/data`。
+
+#### 限制与 S5 遗留
+
+- `app/style.css`、`app/reader.css` 仍是跨领域全局样式，未按规则拆入各功能目录（需逐规则核对级联，S5 或单列）；`library-sidebar.css` 仍由 `AppShell` 按原位置导入。
+- 未再拆 `AppShell`/`ReaderPage` 内部 hooks（当前入口没有独立 hook 定义；拆分会改动组件内部结构，留后续按职责另做）。`reader→library` 依赖保留。
+- 现行文档中指向旧前端路径的链接（`docs/architecture/02-module-boundaries.md`、`03-data-and-flows.md`、`docs/manual/library.md` 等）按计划在 S5 更新；工程/产品/QA 历史记录保留当时路径。
+- 未运行独立 QA、真实提供方、200% 缩放、触控板与完整多语言矩阵；中英文切换只覆盖 i18n 单测与字符串集合对比。
+- 恢复：`git revert c0c7058 afe888e a00d7f0 113d9b0` 回到 `c28bacb` 结构；无数据操作。
