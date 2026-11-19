@@ -66,3 +66,37 @@
 调整的既有断言：`test_mcp_access` 会话工具数改为 `len(TOOLS)`；`bridge.test` 由“恰好5个”改为精确列出 7 个已交付工具且均为只读；`mcp-settings.test` 改为 7。均因契约扩展，不放宽校验。
 
 **未做／限制**：未更新正式 8421（后端需重启才生效，本批未执行）；未做真实浏览器、真实 AI 宿主或独立 QA；页内坐标、图表/引文/附件/译文读取、写入与操作台账、reader 控制、任务和批准仍未交付。正式资料未读写，未外发。恢复：回退本批提交即可，无数据迁移。
+
+## 2026-11-19 第三批：写入、操作台账、权限分级与对象读取（Claude 子任务兼任开发）
+
+接续 HOF-20261118-002 的剩余范围，沿本编号追加。基线 `61f1c1d`，独立 git worktree 分支 `worktree-agent-a6610c45f539e7099`；未推送、未合并，正式 8421 与 `app/data` 未触碰。自测不是独立 QA。
+
+### 实际改动
+
+- **权限分级（PD-MCP-001）**：连接 `scopes` 为 `['read']`（“读取与阅读器控制”）或 `['read','organize']`（“读取、控制并整理资料”）。`POST /api/mcp/connections` 与编辑 `PATCH` 现必须带 `permission: read|organize`（编辑同时提交名称和权限，扩大权限只能经设置页显式保存，收窄对下一次调用立即生效）。会话/`tools/list`/`get_status` 按连接返回工具；工具参数不能扩大权限（未知字段 VALIDATION_ERROR）。“允许发起翻译任务”与导入目录选项未提供，因为对应工具未交付。设置页新增权限下拉、连接权限显示、“编辑”（名称+权限），工具清单分读取/写入两组；英文译文同步。
+- **操作台账（PD-MCP-002）**：`library.sqlite3` 新表 `mcp_operations`（`mcp_writes.migrate`，在 `initialize()` 中建表）。每次写入在同一 `BEGIN IMMEDIATE` 事务内执行网页既有业务函数并写入操作记录；同连接+`request_id`+工具+载荷重试返回同一 `operation_id` 与已存结果（`replayed:true`），同键不同载荷 `CONFLICT/REQUEST_ID_REUSED`；30 天后只保留键与请求摘要墓碑，重试返回 `OPERATION_EXPIRED` 且不再执行。业务失败整笔回滚、不写台账。`get_operation` 只查本连接记录（两种权限均可用），写入同步完成，`refresh` 只重读。
+- **写工具（organize 专用，全部带 request_id）**：`update_paper`（patch 白名单 = PD-LIB-004 资料字段，`expected_fields` 恰对应 patch 并交给 app.py `update_paper_transaction` 比较；`importance` 0–5 整数，无 `starred`；`authors` 只收字符串数组并原样传入同一路径，与 PD-LIB-016 的整合待集成者处理）、`create_folder`、`update_folder`（folder revision CAS）、`set_paper_folders`（add/remove/replace，1–100 篇，`expected_revisions` 对应每篇新字段 `folders_revision`，任一过期或目录缺失整批不写）、`create_note`、`update_note`、`delete_note`、`replay_note_change`。
+- **笔记（PD-MCP-005）**：`create_note` 的来源只接受 `read_pages/search_text` 的 `page-text:` 快照 ref 或 `get_note` 的 `note-source:` ref（字符串或 `{ref,start,end}`），服务器校验归属论文和快照哈希后切取真实原文、生成跨页 segments，过期快照 `CONFLICT/SOURCE_CHANGED`；摘录/生词/划线必须有来源，绘图/截图类拒绝；无来源自由总结未给页码时保存为页码未知（0），不借当前页；`translation_result_id` 与 `source_refs/page` 互斥，经原历史保存路径，重复保存返回原 note_id（`reused`）。`update_note/delete_note` 用 `expected_revision`，冲突时由共享笔记历史回溯基线给出 `conflict_fields`（找不到基线时为 null）；`replay_note_change` 用 `expected_history_revision`，与网页共用 60 步历史。
+- **读取补齐（PD-MCP-003/004/007/008 的读取部分）**：`list_folders`（直接计数、revision）、`list_figures/get_figure`（图号只取图注自身标签，无则 null；表格 cells；图像未发布，`image:null`）、`list_references`（PDF 文字与链接，不联网）、`list_attachments`（仅元数据）、`list_translations/get_translation`（已存结果，批次倒序，不调用服务）及资源模板 `paperdesk://papers/{paper_id}/translations/{result_id}`。
+- **协议身份变化**：笔记 revision 改为只覆盖笔记自身字段（去掉 `paper_title`，论文改名不再使笔记写入基线失效）；论文项新增 `folders_revision`；`get_status.limitations` 改为含 `permission/read_only/writes/unimplemented` 的当前结构。侧车目录按工具声明真实注解：读取 readOnly；create_* 非破坏、其余写入 destructive；写入均 idempotent（按 request_id）、openWorld=false；桥接调用名改为由固定目录判定。
+- **业务函数复用（同一执行路径）**：`reader_features.create_note/update_note/delete_note` 增加可选外部事务参数 `c`；撤销/重做抽为 `replay_history`，文件夹编辑抽为 `update_folder`，app.py 抽出 `add_folder_transaction`；网页路由改为调用同一函数。`create_note` 现允许无锚点总结使用页码 0（网页 REST 同样适用，原只限历史结果）。
+
+### 验证
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| 新增 `tests/test_mcp_writes.py` | 9 PASS：权限发现/调用/收窄放宽、真实 ref 摘录+网页可见+重试只一条+同键改载荷、跨页来源、伪造区间/他篇 ref/过期快照零写入、自由总结页码未知、网页编辑后旧 revision 冲突字段、删后撤销同 ID 与他入口操作后旧撤销拒绝、update_paper CAS/白名单/重要度/年份、文件夹 CAS 与整批零写、台账跨连接隔离与过期墓碑不重放、失败回滚无台账、图表/引文/附件/译文读取与译文资源、已存译文保存为笔记去重 | 随共同回归 |
+| 侧车 `npm test` | 24 PASS（新增 `writes.test.mjs` 2 项，`bridge.test` 新增写 schema 反例） | 随共同回归 |
+| 共同回归（最终候选）`20261119-025106-181399-full` | assets/build/python(677)/javascript(452)/mcp(24) 全 PASS；先前 `20261119-024812-081046-full` 同结果，其后仅加集成脚本与本记录 | worktree 内 `archive/qa/runs/20261119-025106-181399-full/` |
+| 隔离真实服务 8442 + 官方 SDK stdio + 真实侧车 | `mcp/tests/realWriteBackend.mjs`：协商 2026-07-28、23 工具；读第 2 页→按 ref 建摘录→网页 `/api/notes` 见同一原文→网页改正文→AI 旧 revision `CONFLICT[content]`→重读后改同 ID→删除再撤销同 ID→update_paper/建目录/加归属→get_operation→同键改载荷拒绝，全部通过；设置“测试连接”协议探针 23 工具 | `archive/engineering/ENG-20261118-002/batch3-claude/e2e-result.json`、`probe-result.txt`（worktree 内） |
+| 真实浏览器（应用内浏览器，8442 合成库） | 设置卡显示两组工具、权限下拉；把连接从“整理资料”编辑为“读取”后，同一配对写调用立即 `PERMISSION_DENIED`、会话工具数 15；360px 无横向溢出；控制台无 error | 本记录（未留截图文件） |
+
+调整的既有断言：`test_mcp_access` 配对与创建请求带 `permission`、只读会话工具清单按 `connection_tools`；`bridge.test` 目录清单改为 15 读 + 8 写并检查注解；`stdio.test` 伪造批准的 delete_note 现于 schema 层 `VALIDATION_ERROR`（仍不到后端）；`pageText.test` 模板按授权过滤；`mcp-settings.test` 改为新文案、权限下拉与编辑提交体。均因契约扩展，未放宽安全断言。
+
+### 未做／限制（HOF-20261118-002 剩余）
+
+- **阅读器控制（PD-MCP-006，M5）未交付**：`list_readers/get_reader/open_reader/navigate_reader/set_reader_layout` 需要浏览器标签注册、命令领取/回执/期限、草稿 waiting_user 与 execution_unknown 对账，以及阅读器前端接入；本批未做，工具不发布。建议设计：页面以同源会话向后端注册 reader_id 并长轮询领取命令，后端命令表与 `mcp_operations` 共用操作身份，回执由页面在应用后提交。
+- 未交付：`import_pdf`（含导入目录白名单与设置项）、`get/update_preferences`、`export` 产物（M6）、`prepare/execute/retry_translation`、`cancel_operation`、`prepare_change/commit_change`（M7）、图表图像资源、PD-MCP-010 在线页面变更推送（当前网页需重新载入才看到 MCP 写入）与“最近操作”视图、用户手册 MCP 子页、真实宿主客户端验收与独立 QA。
+- `update_paper` 的 `authors` 在本基线（作者为文本列）会因数组无法写入而回滚为 `INTERNAL_ERROR`；需与 PD-LIB-016 的有序姓名数组实现一起集成后再验。
+- `mcp_operations` 结果含所写内容（如笔记新正文），随 `library.sqlite3` 进入普通备份；恢复(`/api/restore`)不导入该表；不含配对秘密。
+- 正式 8421 未更新；未配置用户真实 AI 客户端；无外发。恢复：回退本批提交；新表为增量 `CREATE TABLE IF NOT EXISTS`，回退后残留空表无害。

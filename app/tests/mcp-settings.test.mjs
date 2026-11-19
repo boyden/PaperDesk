@@ -11,7 +11,7 @@ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getIte
 test.after(()=>{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;});
 const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/McpSettings.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 const load=(react=React)=>{const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?react:require(name),module,module.exports);return module.exports;};
-const {default:McpSettings,createMcpAdminClient,copyMcpConfiguration,MCP_READ_TOOLS}=load();
+const {default:McpSettings,createMcpAdminClient,copyMcpConfiguration,MCP_READ_TOOLS,MCP_WRITE_TOOLS}=load();
 const response=(body,status=200)=>({ok:status<400,status,json:async()=>body});
 
 test('fresh admin client only creates the browser session explicitly and sends its CSRF on every admin call',async()=>{
@@ -39,26 +39,26 @@ test('error responses never echo arbitrary secret-bearing server text and preser
   await client.initialize();fail=true;await assert.rejects(client.request('/mcp/connections/id',{method:'PATCH',body:{name:'Renamed',expected_revision:'seen'}}),/其他入口修改/);
   detail='Bearer THIS_IS_A_SYNTHETIC_SECRET';await assert.rejects(client.request('/mcp/admin'),error=>!error.message.includes('SYNTHETIC_SECRET'));
 });
-test('initial SSR neither enables nor creates anything and exposes only the five read tools with clear delivery boundaries',()=>{
+test('initial SSR neither enables nor creates anything and lists exactly the delivered read and write tools with clear delivery boundaries',()=>{
   const html=renderToStaticMarkup(React.createElement(McpSettings));
-  assert.match(html,/首批仅读取文献与笔记；阅读器控制\/整理\/任务未交付。/);
+  assert.match(html,/已交付读取与本地整理（资料、文件夹、笔记）；阅读器控制、导入、导出和翻译任务未交付。/);
   assert.match(html,/客户端可读取授权资料，其模型可能处理这些内容。/);
-  assert.equal(MCP_READ_TOOLS.length,7);for(const name of MCP_READ_TOOLS)assert.ok(html.includes(name));
+  assert.equal(MCP_READ_TOOLS.length,15);assert.equal(MCP_WRITE_TOOLS.length,8);for(const name of [...MCP_READ_TOOLS,...MCP_WRITE_TOOLS])assert.ok(html.includes(name));
   assert.doesNotMatch(html,/<select|type="checkbox"|PAPERDESK_MCP_TOKEN|<textarea|永久在线状态/);
 });
 test('loaded UI labels a past protocol test honestly, disables revoked configuration and shows last tool call separately',()=>{
-  const state={enabled:true,available:true,node_available:true,connections:[{id:'active',name:'Synthetic client',connected:true,scope_revision:'a',last_call:1730000000,last_error:''},{id:'revoked',name:'Revoked client',revoked:true,connected:false,scope_revision:'b'}]};
+  const state={enabled:true,available:true,node_available:true,connections:[{id:'active',name:'Synthetic client',connected:true,scope_revision:'a',scopes:['read','organize'],last_call:1730000000,last_error:''},{id:'revoked',scopes:['read'],name:'Revoked client',revoked:true,connected:false,scope_revision:'b'}]};
   let index=0;const component=load({...React,useEffect(){},useRef:value=>({current:value}),useState:value=>[index++===0?state:typeof value==='function'?value():value,()=>{}]}).default;
   const html=renderToStaticMarkup(React.createElement(component));
-  assert.match(html,/协议测试通过/);assert.match(html,/最近工具调用：/);assert.match(html,/已撤销/);assert.match(html,/当前权限固定为只读/);
-  assert.doesNotMatch(html,/>已连接<|权限.*<select|PAPERDESK_MCP_TOKEN/);
+  assert.match(html,/协议测试通过/);assert.match(html,/最近工具调用：/);assert.match(html,/已撤销/);assert.match(html,/权限：读取与阅读器控制/);assert.match(html,/权限：读取、控制并整理资料/);
+  assert.doesNotMatch(html,/>已连接<|PAPERDESK_MCP_TOKEN/);assert.equal((html.match(/<select/g)||[]).length,1);assert.match(html,/<option value="read" selected="">读取与阅读器控制<\/option><option value="organize">读取、控制并整理资料<\/option>/);
   assert.equal((html.match(/disabled=""/g)||[]).length,5); // empty create + 4 revoked actions
 });
 
-test('rename and revoke handlers submit their observed revision; a failed re-test clears the prior passed status',async()=>{
+test('edit and revoke handlers submit their observed revision and the chosen permission; a failed re-test clears the prior passed status',async()=>{
   const initial={id:'active',name:'Client',connected:true,scope_revision:'observed-revision',last_error:''};
   const make=(editing=null,failTest=false)=>{
-    const values=[{enabled:true,available:true,node_available:true,connections:[{...initial}]},false,'','','','',editing,null,null],calls=[];
+    const values=[{enabled:true,available:true,node_available:true,connections:[{...initial}]},false,'','','','','read',editing,null,null],calls=[];
     let stateIndex=0,refIndex=0,tree;
     const api={request:async(path,options)=>{calls.push([path,options]);if(path.endsWith('/test')&&failTest)throw Error('MCP protocol test failed');if(path==='/mcp/admin')return values[0];return {...initial,name:'Renamed',scope_revision:'new-revision',revoked:path.endsWith('/revoke')};}};
     const refs=[{current:api},{current:false},{current:true}];
@@ -67,10 +67,10 @@ test('rename and revoke handlers submit their observed revision; a failed re-tes
     const walk=(node,predicate)=>{if(!node||typeof node!=='object')return null;if(predicate(node))return node;for(const child of React.Children.toArray(node.props?.children)){const found=walk(child,predicate);if(found)return found;}return null;};
     render();return {calls,values,render,find:predicate=>walk(tree,predicate)};
   };
-  const rename=make({id:'active',name:'Renamed',revision:'observed-revision'});
+  const rename=make({id:'active',name:'Renamed',permission:'organize',revision:'observed-revision'});
   rename.find(node=>node.type==='form'&&!node.props.className).props.onSubmit({preventDefault(){}});
   for(let n=0;n<12;n++)await Promise.resolve();
-  assert.deepEqual(rename.calls[0],['/mcp/connections/active',{method:'PATCH',body:{name:'Renamed',expected_revision:'observed-revision'}}]);
+  assert.deepEqual(rename.calls[0],['/mcp/connections/active',{method:'PATCH',body:{name:'Renamed',permission:'organize',expected_revision:'observed-revision'}}]);
   const revoke=make();await revoke.find(node=>node.type==='button'&&React.Children.toArray(node.props.children).includes('撤销连接')).props.onClick();
   assert.deepEqual(revoke.calls[0],['/mcp/connections/active/revoke',{method:'POST',body:{expected_revision:'observed-revision'}}]);
   const failed=make(null,true);await failed.find(node=>node.type==='button'&&React.Children.toArray(node.props.children).some(child=>typeof child==='string'&&child.includes('测试连接'))).props.onClick();

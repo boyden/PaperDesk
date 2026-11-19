@@ -70,7 +70,7 @@ test('forged approval and undeclared write tools never reach the backend', async
   assert.equal(bad.structuredContent.error.code, 'VALIDATION_ERROR');
   const write = await client.callTool({name: 'paperdesk_delete_note', arguments: {note_id: 'note-a', confirmation: 'Send'}});
   assert.equal(write.isError, true);
-  assert.equal(write.structuredContent.error.code, 'UNSUPPORTED_CAPABILITY');
+  assert.equal(write.structuredContent.error.code, 'VALIDATION_ERROR');
   assert.equal(backend.state.calls.length, before);
 });
 

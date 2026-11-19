@@ -6,15 +6,17 @@ import math
 import re
 from urllib.parse import quote, unquote
 
-READ_TOOLS = ('get_status', 'list_papers', 'get_paper', 'list_notes', 'get_note', 'read_pages', 'search_text')
+READ_TOOLS = ('get_status', 'list_papers', 'get_paper', 'list_folders', 'list_notes', 'get_note', 'read_pages', 'search_text',
+              'list_figures', 'get_figure', 'list_references', 'list_attachments', 'list_translations', 'get_translation')
 PAGE_TEXT_DEFAULT, PAGE_TEXT_MAXIMUM, PAGE_RANGE_MAXIMUM = 20000, 50000, 5
 SEARCH_QUERY_MAXIMUM, SEARCH_CONTEXT, SEARCH_MATCH_MAXIMUM = 200, 80, 5000
 RESOURCE_TEMPLATES = (
     ('paperdesk://papers/{paper_id}/metadata', 'get_paper'),
     ('paperdesk://papers/{paper_id}/pages/{page}', 'read_pages'),
     ('paperdesk://papers/{paper_id}/notes/{note_id}', 'get_note'),
+    ('paperdesk://papers/{paper_id}/translations/{result_id}', 'get_translation'),
 )
-RESOURCE_URI = re.compile(r'paperdesk://papers/([^/?#]+)/(?:(metadata)|pages/([1-9][0-9]{0,5})|notes/([^/?#]+))(?:\?revision=([0-9a-f]{64}))?')
+RESOURCE_URI = re.compile(r'paperdesk://papers/([^/?#]+)/(?:(metadata)|pages/([1-9][0-9]{0,5})|notes/([^/?#]+)|translations/([^/?#]+))(?:\?revision=([0-9a-f]{64}))?')
 PAPER_SORTS = ('updated_desc', 'title_asc', 'year_desc', 'last_read_desc')
 NOTE_KINDS = {'summary', 'excerpt', 'vocabulary', 'highlight', 'screenshot', 'drawing', 'text'}
 NOTE_COLORS = {'yellow', 'blue', 'pink', 'purple', 'orange'}
@@ -24,11 +26,24 @@ NOTE_FIELDS = ('paper_id', 'page', 'kind', 'content', 'quote', 'rects', 'segment
 ARGUMENTS = {
     'get_status': set(), 'get_paper': {'paper_id'}, 'get_note': {'note_id'},
     'list_papers': {'query', 'folder_id', 'tags', 'importance_min', 'status', 'sort', 'cursor', 'limit'},
+    'list_folders': {'parent_id', 'cursor', 'limit'},
+    'list_figures': {'paper_id', 'kind', 'include_hidden', 'cursor', 'limit'}, 'get_figure': {'paper_id', 'figure_id'},
+    'list_references': {'paper_id', 'cursor', 'limit'}, 'list_attachments': {'paper_id', 'cursor', 'limit'},
+    'list_translations': {'paper_id', 'mode', 'cursor', 'limit'}, 'get_translation': {'paper_id', 'result_id'},
     'list_notes': {'paper_id', 'query', 'kinds', 'tags', 'color', 'cursor', 'limit'},
     'read_pages': {'paper_id', 'start_page', 'end_page', 'max_chars', 'cursor'},
     'search_text': {'paper_id', 'query', 'start_page', 'end_page', 'cursor', 'limit'},
 }
-REQUIRED = {'get_paper': ('paper_id',), 'get_note': ('note_id',), 'read_pages': ('paper_id', 'start_page'), 'search_text': ('paper_id', 'query')}
+REQUIRED = {'get_paper': ('paper_id',), 'get_note': ('note_id',), 'read_pages': ('paper_id', 'start_page'), 'search_text': ('paper_id', 'query'),
+            'list_figures': ('paper_id',), 'get_figure': ('paper_id', 'figure_id'), 'list_references': ('paper_id',),
+            'list_attachments': ('paper_id',), 'list_translations': ('paper_id',), 'get_translation': ('paper_id', 'result_id')}
+TRANSLATION_MODES = ('dictionary', 'translate_selection', 'translate_page', 'translate_full', 'unknown')
+NOTE_SQL = '''SELECT n.*,p.title paper_title,COALESCE(t.task_token,'') task_token,
+    COALESCE(t.provider,'') source_provider,COALESCE(t.target,'') translation_target,
+    COALESCE(t.model,'') translation_model FROM notes n JOIN papers p ON p.id=n.paper_id
+    LEFT JOIN translation_task_notes t ON t.note_id=n.id AND t.paper_id=n.paper_id'''
+HISTORY_SQL = 'SELECT seq,paper_id,before_json,after_json,undone FROM note_history'
+FIGURE_NUMBER = re.compile(r'^\s*(Fig(?:ure)?|Table|Tab)\.?\s*(S?[0-9]+[A-Za-z]?)\b', re.IGNORECASE)
 
 
 class ReadError(Exception):
@@ -63,7 +78,7 @@ def _arguments(name, args):
     for required in REQUIRED.get(name, ()):
         if required not in result:
             raise ReadError('VALIDATION_ERROR', f'{required} is required.', details={'field': required})
-    for field in ('paper_id', 'note_id', 'folder_id', 'cursor'):
+    for field in ('paper_id', 'note_id', 'folder_id', 'parent_id', 'figure_id', 'result_id', 'cursor'):
         if field in result:
             _string(result[field], field)
     if 'query' in result:
@@ -101,6 +116,12 @@ def _arguments(name, args):
         raise ReadError('VALIDATION_ERROR', 'Unsupported reading status.', details={'field': 'status'})
     if 'color' in result and (not isinstance(result['color'], str) or result['color'] not in NOTE_COLORS):
         raise ReadError('VALIDATION_ERROR', 'Unsupported note color.', details={'field': 'color'})
+    if 'include_hidden' in result and type(result['include_hidden']) is not bool:
+        raise ReadError('VALIDATION_ERROR', 'include_hidden must be a boolean.', details={'field': 'include_hidden'})
+    if 'kind' in result and result['kind'] not in ('image', 'table'):
+        raise ReadError('VALIDATION_ERROR', 'Unsupported figure kind.', details={'field': 'kind'})
+    if 'mode' in result and result['mode'] not in TRANSLATION_MODES:
+        raise ReadError('VALIDATION_ERROR', 'Unsupported translation mode.', details={'field': 'mode'})
     if name == 'list_papers':
         result['sort'] = result.get('sort', 'updated_desc')
         if result['sort'] not in PAPER_SORTS:
@@ -121,7 +142,27 @@ def _paper(row):
     item.update(paper_id=row['id'], short_id=row.get('short_id') or None, has_pdf=bool(row.get('filename')))
     item['folder_ids'] = list(row.get('folder_ids', []))
     item['reader_url'] = '/papers/' + quote(row.get('short_id') or row['id'], safe='')
+    item['folders_revision'] = folders_revision(row['id'], item['folder_ids'])
     return item
+
+
+def folders_revision(paper_id, folder_ids):
+    """Membership identity checked by set_paper_folders.expected_revisions."""
+    return revision({'paper_id': paper_id, 'folder_ids': sorted(folder_ids)})
+
+
+def folder_revision(row):
+    return revision({'folder_id': row['id'], 'name': row['name'], 'parent_id': row['parent_id'] or None})
+
+
+def note_revision(note):
+    """Note-owned identity: renaming the paper does not invalidate a note's write baseline."""
+    return revision({key: value for key, value in note.items() if key != 'paper_title'})
+
+
+def history_revision(rows, paper_id):
+    """Identity of one paper's shared web/MCP undo stack (rows: seq,paper_id,before_json,after_json,undone)."""
+    return revision({'paper_id': paper_id, 'history': [dict(row) for row in rows if row['paper_id'] == paper_id]})
 
 
 def _note(row):
@@ -176,8 +217,10 @@ def page_ref(paper_id, page, text):
 
 
 class ReadTools:
-    def __init__(self, *, connect, library_rows, memberships, unpack):
+    def __init__(self, *, connect, library_rows, memberships, unpack, figures=None, references=None, translations=None):
+        """figures(pid, include_hidden), references(pid) and translations(c, pid, pages) are the web's own readers."""
         self.connect, self.library_rows, self.memberships, self.unpack = connect, library_rows, memberships, unpack
+        self.figures, self.references, self.translations = figures, references, translations
 
     def call_read_tool(self, name, args, connection, runtime_info):
         """Return business results; authentication/revocation stays in the caller."""
@@ -189,16 +232,19 @@ class ReadTools:
             if name not in allowed:
                 raise ReadError('PERMISSION_DENIED', 'This tool is not enabled for this connection.')
             if name == 'get_status':
-                public_tools = ['paperdesk_' + tool for tool in allowed]
-                data = dict(connection_id=connection.get('id'), scope_revision=connection.get('scope_revision'), tools=public_tools, installation_id=runtime_info.get('installation_id'), server_version=runtime_info.get('server_version'), limitations={'read_only': True, 'implemented_tools': public_tools, 'default_limit': 20, 'maximum_limit': 100, 'paper_sorts': list(PAPER_SORTS), 'note_sort': 'created_desc', 'page_text': {'source': 'stored_extracted_text', 'maximum_pages': PAGE_RANGE_MAXIMUM, 'default_chars': PAGE_TEXT_DEFAULT, 'maximum_chars': PAGE_TEXT_MAXIMUM, 'offsets': 'unicode_code_points', 'geometry': 'not_returned', 'ocr': 'not_performed'}, 'resource_templates': [uri for uri, tool in RESOURCE_TEMPLATES if tool in allowed], 'source_refs': 'stored_note_provenance_and_page_text_snapshots', 'unimplemented': ['writes', 'reader_control', 'figures_references_attachments_translations', 'translation_execution', 'exports']})
+                from backend.mcp_writes import OPERATION_TOOLS, WRITE_TOOLS  # deferred: mcp_writes imports this module
+                delivered = READ_TOOLS + OPERATION_TOOLS + WRITE_TOOLS
+                public_tools = ['paperdesk_' + tool for tool in delivered if tool in runtime_info.get('tools', [])]
+                organize = 'organize' in connection['scopes']
+                data = dict(connection_id=connection.get('id'), scope_revision=connection.get('scope_revision'), tools=public_tools, installation_id=runtime_info.get('installation_id'), server_version=runtime_info.get('server_version'), limitations={'permission': 'organize' if organize else 'read', 'read_only': not organize, 'implemented_tools': public_tools, 'default_limit': 20, 'maximum_limit': 100, 'paper_sorts': list(PAPER_SORTS), 'note_sort': 'created_desc', 'translation_sort': 'created_desc', 'page_text': {'source': 'stored_extracted_text', 'maximum_pages': PAGE_RANGE_MAXIMUM, 'default_chars': PAGE_TEXT_DEFAULT, 'maximum_chars': PAGE_TEXT_MAXIMUM, 'offsets': 'unicode_code_points', 'geometry': 'not_returned', 'ocr': 'not_performed'}, 'resource_templates': [uri for uri, tool in RESOURCE_TEMPLATES if tool in allowed], 'source_refs': 'stored_note_provenance_and_page_text_snapshots', 'writes': {'request_id': '8-128 characters, never reused for another payload', 'operation_retention_days': 30, 'ui_refresh': 'not_pushed; open pages show the change after their next reload'} if organize else None, 'unimplemented': ['reader_control', 'import_pdf', 'preferences', 'figure_images', 'translation_execution', 'exports', 'approval_changes', 'activity_view']})
             else:
                 with self.connect() as c:
                     if not c.in_transaction:
                         c.execute('BEGIN')
-                    note_sql = '''SELECT n.*,p.title paper_title,COALESCE(t.task_token,'') task_token,
-                        COALESCE(t.provider,'') source_provider,COALESCE(t.target,'') translation_target,
-                        COALESCE(t.model,'') translation_model FROM notes n JOIN papers p ON p.id=n.paper_id
-                        LEFT JOIN translation_task_notes t ON t.note_id=n.id AND t.paper_id=n.paper_id'''
+                    note_sql = NOTE_SQL
+                    if name in ('list_folders', 'list_figures', 'get_figure', 'list_references', 'list_attachments', 'list_translations', 'get_translation'):
+                        data = self._objects(c, name, args, connection, runtime_info)
+                        return {'ok': True, 'status': 'succeeded', 'data': data, 'error': None}
                     if name in ('read_pages', 'search_text'):
                         papers = self.memberships(c, self.library_rows(c, args['paper_id']))
                         paper = next((row for row in papers if args['paper_id'] in (row['id'], row.get('short_id'))), None)
@@ -216,7 +262,7 @@ class ReadTools:
                     else:
                         papers = self.memberships(c, self.library_rows(c))
                         notes = [self.unpack(row) for row in c.execute(note_sql + ' ORDER BY n.id')]
-                    history_sql = 'SELECT seq,paper_id,before_json,after_json,undone FROM note_history'
+                    history_sql = HISTORY_SQL
                     if name in ('get_paper', 'get_note'):
                         history = [dict(row) for row in c.execute(history_sql + ' WHERE paper_id=? ORDER BY seq', (papers[0]['id'] if papers else '',))]
                         folders = []
@@ -241,20 +287,17 @@ class ReadTools:
                 raise ReadError('NOT_FOUND', 'Paper not found.', details={'object': 'paper'})
             return row
 
-        def history_revision(pid):
-            return revision({'paper_id': pid, 'history': [row for row in history if row['paper_id'] == pid]})
-
         if name == 'get_paper':
             paper = _paper(find_paper(args['paper_id']))
             rev = revision(paper)
-            return dict(paper=paper, revision=rev, history_revision=history_revision(paper['paper_id']), ref='paperdesk://papers/' + quote(paper['paper_id'], safe='') + '/metadata?revision=' + rev, reader_url=paper['reader_url'])
+            return dict(paper=paper, revision=rev, history_revision=history_revision(history, paper['paper_id']), ref='paperdesk://papers/' + quote(paper['paper_id'], safe='') + '/metadata?revision=' + rev, reader_url=paper['reader_url'])
         if name == 'get_note':
             row = next((note for note in notes if note['id'] == args['note_id']), None)
             if row is None:
                 raise ReadError('NOT_FOUND', 'Note not found.', details={'object': 'note'})
             note = _note(row)
-            rev = revision(note)
-            return dict(note=note, revision=rev, history_revision=history_revision(note['paper_id']), refs=note_source_refs(note, find_paper(note['paper_id']), rev))
+            rev = note_revision(note)
+            return dict(note=note, revision=rev, history_revision=history_revision(history, note['paper_id']), refs=note_source_refs(note, find_paper(note['paper_id']), rev))
 
         snapshot = revision({'papers': sorted((_paper(paper) for paper in papers), key=lambda row: row['paper_id']), 'notes': [_note(note) for note in notes], 'history': history, 'folders': folders, 'installation_id': runtime.get('installation_id')})
         filters = {key: value for key, value in args.items() if key not in {'limit', 'cursor', 'sort'}}
@@ -274,7 +317,7 @@ class ReadTools:
             for row in rows:
                 paper = _paper(row)
                 rev = revision(paper)
-                items.append({key: value for key, value in paper.items() if key in PAPER_LIST_FIELDS or key in {'paper_id', 'short_id', 'has_pdf', 'reader_url'}} | {'revision': rev, 'ref': 'paperdesk://papers/' + quote(paper['paper_id'], safe='') + '/metadata?revision=' + rev})
+                items.append({key: value for key, value in paper.items() if key in PAPER_LIST_FIELDS or key in {'paper_id', 'short_id', 'has_pdf', 'reader_url', 'folders_revision'}} | {'revision': rev, 'ref': 'paperdesk://papers/' + quote(paper['paper_id'], safe='') + '/metadata?revision=' + rev})
         else:
             if 'paper_id' in filters:
                 filters['paper_id'] = find_paper(filters['paper_id'])['id']
@@ -290,7 +333,7 @@ class ReadTools:
             items = []
             for row in rows:
                 note = _note(row)
-                rev = revision(note)
+                rev = note_revision(note)
                 text = str(note.get('content') or note.get('quote') or '')
                 refs = note_source_refs(note, find_paper(note['paper_id']), rev)
                 items.append({key: value for key, value in note.items() if key not in {'content', 'quote', 'rects', 'segments', 'geometry'}} | {'summary': text[:240], 'summary_truncated': len(text) > 240, 'revision': rev, 'source_summary': [{'ref': source['ref'], 'page': source['page'], 'segment_index': source['segment_index'], 'precision': source['precision']} for source in refs]})
@@ -301,6 +344,100 @@ class ReadTools:
         end = min(offset + args['limit'], len(items))
         cursor = self._encode_cursor({'offset': end, 'binding': binding, 'snapshot': snapshot}) if end < len(items) else None
         return dict(items=items[offset:end], next_cursor=cursor, total=len(items), filters=filters, sort=sort, snapshot_revision=snapshot)
+
+    def _paginate(self, name, args, connection, items, filters, sort, snapshot_source):
+        snapshot = revision(snapshot_source)
+        binding = revision({'tool': name, 'filters': filters, 'sort': sort, 'connection_id': connection.get('id'), 'scope_revision': connection.get('scope_revision')})
+        offset = self._cursor(args.get('cursor'), binding, snapshot)
+        if offset > len(items):
+            raise ReadError('CURSOR_EXPIRED', 'The list snapshot is no longer valid. Start the listing again.', retryable=True, details={'reason': 'CURSOR_EXPIRED', 'action': 'restart_listing'})
+        end = min(offset + args['limit'], len(items))
+        cursor = self._encode_cursor({'offset': end, 'binding': binding, 'snapshot': snapshot}) if end < len(items) else None
+        return dict(items=items[offset:end], next_cursor=cursor, total=len(items), filters=filters, sort=sort, snapshot_revision=snapshot)
+
+    def _objects(self, c, name, args, connection, runtime):
+        """Folders, figures, references, attachments and stored translations: the same stores the web reads."""
+        if name == 'list_folders':
+            rows = [dict(row) for row in c.execute('SELECT id,name,parent_id FROM folders ORDER BY id')]
+            counts = {}
+            for paper in self.memberships(c, self.library_rows(c)):
+                for fid in paper.get('folder_ids', []):
+                    counts[fid] = counts.get(fid, 0) + 1
+            filters = {key: args[key] for key in ('parent_id',) if key in args}
+            if 'parent_id' in filters and not any(row['id'] == filters['parent_id'] for row in rows):
+                raise ReadError('NOT_FOUND', 'Folder not found.', details={'object': 'folder'})
+            children = {}
+            for row in rows:
+                children[row['parent_id'] or None] = children.get(row['parent_id'] or None, 0) + 1
+            items = [dict(folder_id=row['id'], name=row['name'], parent_id=row['parent_id'] or None, paper_count=counts.get(row['id'], 0),
+                          child_count=children.get(row['id'], 0), revision=folder_revision(row))
+                     for row in rows if 'parent_id' not in filters or (row['parent_id'] or None) == filters['parent_id']]
+            items.sort(key=lambda item: (str(item['name']).casefold(), item['folder_id']))
+            return self._paginate(name, args, connection, items, filters, 'name_asc', {'folders': items, 'installation_id': runtime.get('installation_id')})
+        papers = self.memberships(c, self.library_rows(c, args['paper_id']))
+        row = next((paper for paper in papers if args['paper_id'] in (paper['id'], paper.get('short_id'))), None)
+        if row is None:
+            raise ReadError('NOT_FOUND', 'Paper not found.', details={'object': 'paper'})
+        pid, identity = row['id'], dict(paper_id=row['id'], short_id=row.get('short_id') or None, title=row.get('title', ''))
+        if name == 'list_attachments':
+            items = [dict(attachment_id=r['id'], name=r['name'], size=r['size'], created=r['created'])
+                     for r in c.execute('SELECT id,name,size,created FROM attachments WHERE paper_id=? ORDER BY created DESC,id ASC', (pid,))]
+            return identity | self._paginate(name, args, connection, items, {'paper_id': pid}, 'created_desc', {'paper_id': pid, 'items': items})
+        if name in ('list_translations', 'get_translation'):
+            results = self.translations(c, pid, int(_number(row.get('pages'))))
+            created = {}
+            for result in results:
+                created[result['batch']] = min(created.get(result['batch'], result['created']), result['created'])
+            items = []
+            for result in results:
+                item = dict(result_id=result['id'], batch=result['batch'], mode=result['mode'], page=result['page'], raw_page=result['raw_page'],
+                            source_pages=result['source_pages'], skipped_pages=result['skipped_pages'], missing_pages=result['missing_pages'],
+                            provider=result['source_provider'], provider_label=result['provider_label'], target=result['target'], model=result['model'],
+                            partial=result['partial'], completeness_known=result['completeness_known'], completed=result['completed'], total=result['total'],
+                            classification_basis=result['classification_basis'], note_id=result['note_id'], note_deleted=result['note_deleted'],
+                            created=result['created'], batch_created=created[result['batch']])
+                if name == 'get_translation':
+                    if result['id'] == args['result_id']:
+                        full = item | dict(original=result['original'], translated=result['translated'], source_segments=result['source_segments'])
+                        return identity | dict(translation=full, revision=revision(full))
+                    continue
+                original, translated = str(result['original'] or ''), str(result['translated'] or '')
+                items.append(item | dict(original_summary=original[:240], translated_summary=translated[:240], summary_truncated=len(original) > 240 or len(translated) > 240))
+            if name == 'get_translation':
+                raise ReadError('NOT_FOUND', 'Translation result not found in this paper.', details={'object': 'translation'})
+            if 'mode' in args:
+                items = [item for item in items if item['mode'] == args['mode']]
+            items.sort(key=lambda item: (item['batch_created'], item['created'], item['result_id']))
+            items.sort(key=lambda item: item['batch_created'], reverse=True)
+            filters = {key: args[key] for key in ('mode',) if key in args} | {'paper_id': pid}
+            return identity | self._paginate(name, args, connection, items, filters, 'batch_created_desc', {'paper_id': pid, 'items': items})
+        if not row.get('filename'):
+            raise ReadError('NOT_FOUND', 'This paper has no PDF.', details={'object': 'pdf', 'reason': 'no_pdf'})
+        if name == 'list_references':
+            catalog = self.references(pid)
+            items = [dict(reference_id=entry['id'], label=entry['label'], number=entry['number'], text=entry['text'], title=entry.get('title', ''),
+                          year=entry.get('year', ''), doi=entry['doi'], arxiv=entry['arxiv'], url=entry['url'], page=entry['page'], rect=entry['rect'],
+                          local_matches=[{'paper_id': match['id'], 'title': match['title'], 'match': match['match']} for match in entry['local_matches']],
+                          verified_online=False) for entry in catalog['items']]
+            filters = {'paper_id': pid}
+            return identity | {'style': catalog['style'], 'source': 'pdf_text_and_links'} | self._paginate(name, args, connection, items, filters, 'document_order', {'paper_id': pid, 'items': items})
+        figures = self.figures(pid, bool(args.get('include_hidden')) or name == 'get_figure')
+
+        def figure(entry, full=False):
+            number = FIGURE_NUMBER.match(entry.get('caption') or '')
+            value = dict(figure_id=entry['id'], page=entry['page'], kind=entry['kind'], figure_label=number[0].strip() if number else None,
+                         caption=entry.get('caption') or '', rect=entry['rect'], source=entry.get('source', ''), hidden=bool(entry.get('hidden')),
+                         manual=bool(entry.get('manual')), corrected=bool(entry.get('corrected')), has_cells=bool(entry.get('cells')))
+            return value | ({'cells': entry.get('cells') or [], 'image': None, 'image_note': 'Figure images are not published through MCP yet.'} if full else {})
+        if name == 'get_figure':
+            entry = next((entry for entry in figures if entry['id'] == args['figure_id']), None)
+            if entry is None:
+                raise ReadError('NOT_FOUND', 'Figure not found in this paper.', details={'object': 'figure'})
+            value = figure(entry, True)
+            return identity | dict(figure=value, revision=revision(value))
+        items = [figure(entry) for entry in figures if 'kind' not in args or entry['kind'] == args['kind']]
+        filters = {key: args[key] for key in ('kind', 'include_hidden') if key in args} | {'paper_id': pid}
+        return identity | self._paginate(name, args, connection, items, filters, 'page_position', {'paper_id': pid, 'items': items})
 
     def _page_text(self, name, args, connection, runtime, row, texts):
         paper = _paper(row)
@@ -371,7 +508,7 @@ class ReadTools:
         match = RESOURCE_URI.fullmatch(uri) if isinstance(uri, str) and len(uri) <= 1024 else None
         if not match:
             return failed('VALIDATION_ERROR', 'Unsupported PaperDesk resource URI.', {'field': 'uri'})
-        paper_id, metadata, page, note_id, wanted = unquote(match[1]), match[2], match[3], match[4] and unquote(match[4]), match[5]
+        paper_id, metadata, page, note_id, result_id, wanted = unquote(match[1]), match[2], match[3], match[4] and unquote(match[4]), match[5] and unquote(match[5]), match[6]
         if wanted and not metadata:
             return failed('VALIDATION_ERROR', 'Only metadata resources accept a revision.', {'field': 'uri'})
         if metadata:
@@ -380,6 +517,9 @@ class ReadTools:
                 return failed('CONFLICT', 'The paper changed since this resource reference was issued.', {'latest_revision': result['data']['revision']})
         elif page:
             result = self.call_read_tool('read_pages', {'paper_id': paper_id, 'start_page': int(page), 'max_chars': PAGE_TEXT_MAXIMUM}, connection, runtime_info)
+        elif result_id:
+            # get_translation itself checks that the result belongs to this paper.
+            result = self.call_read_tool('get_translation', {'paper_id': paper_id, 'result_id': result_id}, connection, runtime_info)
         else:
             result = self.call_read_tool('get_note', {'note_id': note_id}, connection, runtime_info)
             if result['ok']:

@@ -1,4 +1,4 @@
-import {SESSION_SCHEMA} from './catalog.mjs';
+import {CATALOG, SESSION_SCHEMA} from './catalog.mjs';
 import http from 'node:http';
 import https from 'node:https';
 import {Readable} from 'node:stream';
@@ -104,7 +104,7 @@ export function createBridge({origin, token, fetchImpl = fetchLoopback, timeoutM
     },
     async call(name, args, signal) {
       // Names come from the fixed local catalog, never from a URL supplied by the model.
-      if (!/^(get_status|list_papers|get_paper|list_notes|get_note|read_pages|search_text)$/.test(name)) throw new BridgeError('UNSUPPORTED_CAPABILITY', 'This tool is not implemented by this adapter.');
+      if (typeof name !== 'string' || !CATALOG.has(name)) throw new BridgeError('UNSUPPORTED_CAPABILITY', 'This tool is not implemented by this adapter.');
       return post('/api/mcp/tools/' + name, args, signal);
     },
     async readResource(uri, signal) {

@@ -1631,5 +1631,15 @@
   "{0} 条笔记": "{0} notes",
   "· 排队中": "· Queued",
   " · 已分析 {0}/{1} 页": " · {0}/{1} pages analysed",
-  "正在识别参考文献…": "Detecting references…"
+  "正在识别参考文献…": "Detecting references…",
+  "已交付读取与本地整理（资料、文件夹、笔记）；阅读器控制、导入、导出和翻译任务未交付。": "Reading and local organizing (metadata, folders, notes) are delivered. Reader control, import, export and translation tasks are not.",
+  "已交付的读取工具": "Delivered read tools",
+  "“整理资料”权限另含的写入工具": "Additional write tools with the “organize” permission",
+  "连接权限": "Connection permission",
+  "读取与阅读器控制": "Read and control reader",
+  "读取、控制并整理资料": "Read, control and organize materials",
+  "“读取”不改任何资料；“整理资料”允许该客户端直接修改资料字段、文件夹归属和笔记（可在笔记历史中撤销），不逐条确认。阅读器控制尚未交付。权限只能在此处修改，收窄后立即生效。": "“Read” never changes materials. “Organize” lets the client change metadata fields, folder membership and notes directly (notes can be undone from note history) without per-change confirmation. Reader control is not delivered yet. Permissions can only be changed here; narrowing takes effect immediately.",
+  "权限：": "Permission: ",
+  "连接设置已保存。": "Connection settings saved.",
+  "请选择连接权限": "Choose a connection permission."
 }

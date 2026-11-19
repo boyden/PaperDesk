@@ -51,6 +51,9 @@ export async function backendFixture() {
           next_cursor: null, total: 1, filters: args, sort: 'page_offset_asc', snapshot_revision: 'pages-1'};
       response.end(JSON.stringify(envelope(data))); return;
     }
+    if (name === 'create_note') {
+      response.end(JSON.stringify({ok: true, status: 'succeeded', operation_id: 'operation-1', data: {note_id: 'note-new', revision: 'note-new-1', replayed: state.calls.filter(call => call.path === request.url).length > 1}, error: null})); return;
+    }
     if (name === 'get_note') {
       response.end(JSON.stringify(envelope({note: {note_id: args.note_id, paper_id: 'paper-a', content: 'Personal explanation😀', page: 0, kind: 'summary'},
         revision: 'note-1', history_revision: 'history-1', refs: []}))); return;

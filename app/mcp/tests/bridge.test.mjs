@@ -61,11 +61,23 @@ test('invalid backend data, oversized results, truncated UTF8 and cancellation a
   await assert.rejects(factory(async () => { throw Error(); }).session(abort.signal), {code: 'CANCELLED'});
 });
 
-test('catalog only has the delivered read tools and actual authorized intersection, never future names', () => {
-  const tools = availableTools({...session, tools: ['paperdesk_get_paper', 'paperdesk_get_status', 'paperdesk_execute_translation', 'shell']});
+const READ_NAMES = ['get_figure', 'get_note', 'get_operation', 'get_paper', 'get_status', 'get_translation', 'list_attachments', 'list_figures', 'list_folders',
+  'list_notes', 'list_papers', 'list_references', 'list_translations', 'read_pages', 'search_text'];
+const WRITE_NAMES = ['create_folder', 'create_note', 'delete_note', 'replay_note_change', 'set_paper_folders', 'update_folder', 'update_note', 'update_paper'];
+
+test('catalog only has the delivered tools and actual authorized intersection, never future names', () => {
+  const tools = availableTools({...session, tools: ['paperdesk_get_paper', 'paperdesk_get_status', 'paperdesk_execute_translation', 'paperdesk_open_reader', 'shell']});
   assert.deepEqual(tools.map(tool => tool.name), ['paperdesk_get_paper', 'paperdesk_get_status']);
-  assert.deepEqual([...CATALOG.keys()].sort(), ['get_note', 'get_paper', 'get_status', 'list_notes', 'list_papers', 'read_pages', 'search_text']);
-  for (const entry of CATALOG.values()) assert.equal(entry.tool.annotations.readOnlyHint, true);
+  assert.deepEqual([...CATALOG.keys()].sort(), [...READ_NAMES, ...WRITE_NAMES].sort());
+  for (const name of READ_NAMES) assert.equal(CATALOG.get(name).tool.annotations.readOnlyHint, true, name);
+  for (const name of WRITE_NAMES) {
+    const {annotations, inputSchema} = CATALOG.get(name).tool;
+    assert.equal(annotations.readOnlyHint, false, name);
+    assert.equal(annotations.idempotentHint, true, name);
+    assert.equal(annotations.openWorldHint, false, name);
+    assert.equal(annotations.destructiveHint, !name.startsWith('create_'), name);
+    assert.ok(inputSchema.required.includes('request_id'), name);
+  }
   for (const tool of tools) {
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.equal(tool.annotations.openWorldHint, false);
@@ -82,4 +94,33 @@ test('read schema rejects forged approval, duplicate filters, implicit page zero
     ['list_papers', {starred: true}], ['list_papers', {importance_min: 6}], ['list_notes', {kinds: ['shell']}], ['list_notes', {color: 'none'}],
   ]) assert.equal(CATALOG.get(name).input.safeParse(args).success, false, name + JSON.stringify(args));
   assert.equal(CATALOG.get('list_papers').input.safeParse({query: '研究😀', limit: 20, sort: 'updated_desc'}).success, true);
+});
+
+test('write schemas need a request_id, reject forged approval, unknown patch fields, empty patches and mixed note sources', () => {
+  const rid = 'request-0001';
+  for (const [name, args] of [
+    ['create_note', {paper_id: 'p', kind: 'summary', content: 'x'}],
+    ['create_note', {request_id: 'short', paper_id: 'p', kind: 'summary', content: 'x'}],
+    ['create_note', {request_id: 'has space 01', paper_id: 'p', kind: 'summary', content: 'x'}],
+    ['create_note', {request_id: rid, paper_id: 'p', kind: 'drawing', content: 'x'}],
+    ['create_note', {request_id: rid, paper_id: 'p', kind: 'excerpt', content: 'x', source_refs: []}],
+    ['create_note', {request_id: rid, paper_id: 'p', kind: 'excerpt', content: 'x', source_refs: [{ref: 'r', start: 0, end: 1, quote: 'forged'}]}],
+    ['create_note', {request_id: rid, paper_id: 'p', kind: 'summary', content: 'x', approved: true}],
+    ['update_note', {request_id: rid, note_id: 'n', patch: {}, expected_revision: 'r'}],
+    ['update_note', {request_id: rid, note_id: 'n', patch: {quote: 'forged'}, expected_revision: 'r'}],
+    ['update_note', {request_id: rid, note_id: 'n', patch: {content: 'x'}}],
+    ['update_paper', {request_id: rid, paper_id: 'p', patch: {starred: true}, expected_fields: {starred: false}}],
+    ['update_paper', {request_id: rid, paper_id: 'p', patch: {page: 3}, expected_fields: {page: 1}}],
+    ['update_paper', {request_id: rid, paper_id: 'p', patch: {importance: 6}, expected_fields: {importance: 1}}],
+    ['update_paper', {request_id: rid, paper_id: 'p', patch: {authors: 'A; B'}, expected_fields: {authors: []}}],
+    ['set_paper_folders', {request_id: rid, paper_ids: [], folder_ids: [], mode: 'add', expected_revisions: {}}],
+    ['set_paper_folders', {request_id: rid, paper_ids: ['p', 'p'], folder_ids: [], mode: 'add', expected_revisions: {}}],
+    ['set_paper_folders', {request_id: rid, paper_ids: ['p'], folder_ids: [], mode: 'move', expected_revisions: {p: 'r'}}],
+    ['replay_note_change', {request_id: rid, paper_id: 'p', action: 'undo'}],
+    ['delete_note', {request_id: rid, note_id: 'n', expected_revision: 'r', confirmation: 'Send'}],
+  ]) assert.equal(CATALOG.get(name).input.safeParse(args).success, false, name + JSON.stringify(args));
+  assert.equal(CATALOG.get('create_note').input.safeParse({request_id: rid, paper_id: 'p', kind: 'excerpt', content: '',
+    source_refs: ['page-text:p:1:abc', {ref: 'page-text:p:2:def', start: 0, end: 4}]}).success, true);
+  assert.equal(CATALOG.get('update_paper').input.safeParse({request_id: rid, paper_id: 'p', patch: {authors: ['A', 'B'], importance: 3}, expected_fields: {authors: [], importance: 0}}).success, true);
+  assert.equal(CATALOG.get('update_folder').input.safeParse({request_id: rid, folder_id: 'f', patch: {parent_id: null}, expected_revision: 'r'}).success, true);
 });

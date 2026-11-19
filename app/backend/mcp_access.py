@@ -14,13 +14,23 @@ import uuid
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from backend.mcp_reads import READ_TOOLS as TOOLS
+from backend.mcp_reads import READ_TOOLS
+from backend.mcp_writes import OPERATION_TOOLS, WRITE_TOOLS
+
+TOOLS = READ_TOOLS + OPERATION_TOOLS + WRITE_TOOLS
+# Permission chosen by the user in settings: "read" (read and reader control) or "organize" (also local writes).
+PERMISSIONS = {'read': ['read'], 'organize': ['read', 'organize']}
+
+
+def connection_tools(connection):
+    """Delivered tools this connection may discover and call; writes only after the user granted organize."""
+    return READ_TOOLS + OPERATION_TOOLS + (WRITE_TOOLS if 'organize' in connection['scopes'] else ())
 
 
 class McpAccess:
-    def __init__(self, data, root, reads):
+    def __init__(self, data, root, reads, writes=None):
         self.path = Path(data) / 'mcp-connections.json'
-        self.root, self.reads = Path(root), reads
+        self.root, self.reads, self.writes = Path(root), reads, writes
         self.lock = threading.RLock()
         self.browser_sessions = {}
         self.runtime_id = uuid.uuid4().hex
@@ -45,7 +55,7 @@ class McpAccess:
             valid = all(isinstance(c, dict) and not (required - set(c))
                         and all(isinstance(c[k], str) for k in ('id', 'name', 'scope_revision', 'secret', 'last_error'))
                         and type(c['revoked']) is bool and type(c['connected']) is bool
-                        and c['scopes'] == ['read'] for c in state['connections'])
+                        and c['scopes'] in PERMISSIONS.values() for c in state['connections'])
         if not valid:
             raise HTTPException(503, 'MCP连接配置损坏，请保留文件并检查')
         return state
@@ -102,10 +112,9 @@ class McpAccess:
     def _public(connection):
         return {key: connection.get(key) for key in ('id', 'name', 'revoked', 'scope_revision', 'last_call', 'last_error', 'connected', 'scopes')}
 
-    def _runtime(self, state):
+    def _runtime(self, state, connection):
         return {'installation_id': state['installation_id'], 'server_version': self.server_version,
-                'runtime_id': self.runtime_id, 'tools': list(TOOLS),
-                'limitations': ['Read-only preview: page text, search and read resources only; no reader control, writes, translation or export.']}
+                'runtime_id': self.runtime_id, 'tools': list(connection_tools(connection))}
 
     def admin_state(self, request):
         self._admin(request)
@@ -151,15 +160,21 @@ class McpAccess:
             self._save(state)
         return {'enabled': state['enabled']}
 
+    @staticmethod
+    def _permission(body):
+        if body.get('permission') not in PERMISSIONS:
+            raise HTTPException(400, '请选择连接权限')
+        return list(PERMISSIONS[body['permission']])
+
     def create(self, request, body):
         self._admin(request)
-        self._strict(body, ['name'], ['name'])
+        self._strict(body, ['name', 'permission'], ['name', 'permission'])
         with self.lock:
             state = self._load()
             if not state['enabled']:
                 raise HTTPException(409, '请先启用MCP连接')
             connection = {'id': uuid.uuid4().hex, 'name': self._name(state, body), 'revoked': False,
-                          'scope_revision': uuid.uuid4().hex, 'scopes': ['read'], 'secret': secrets.token_urlsafe(40),
+                          'scope_revision': uuid.uuid4().hex, 'scopes': self._permission(body), 'secret': secrets.token_urlsafe(40),
                           'last_call': None, 'last_error': '', 'connected': False}
             state['connections'].append(connection)
             self._save(state)
@@ -167,8 +182,9 @@ class McpAccess:
 
     def modify(self, request, identifier, body, revoke=False):
         self._admin(request)
-        self._strict(body, ['expected_revision'] if revoke else ['expected_revision', 'name'],
-                     ['expected_revision'] if revoke else ['expected_revision', 'name'])
+        # Editing saves name and permission together: narrowing applies to the next call, widening only by this explicit save.
+        self._strict(body, ['expected_revision'] if revoke else ['expected_revision', 'name', 'permission'],
+                     ['expected_revision'] if revoke else ['expected_revision', 'name', 'permission'])
         with self.lock:
             state = self._load()
             c = self._find(state, identifier)
@@ -180,6 +196,7 @@ class McpAccess:
                 c.update(revoked=True, connected=False, secret='')
             else:
                 c['name'] = self._name(state, body, identifier)
+                c['scopes'] = self._permission(body)
             c['scope_revision'] = uuid.uuid4().hex
             self._save(state)
             return self._public(c)
@@ -217,7 +234,7 @@ class McpAccess:
             raise HTTPException(400, 'MCP客户端身份不正确')
         with self.lock:
             state, c = self.authenticate(request)
-            runtime = self._runtime(state)
+            runtime = self._runtime(state, c)
             return {key: runtime[key] for key in ('installation_id', 'server_version')} | {
                 'tools': ['paperdesk_' + name for name in runtime['tools']],
                 'connection_id': c['id'], 'scope_revision': c['scope_revision']}
@@ -228,7 +245,14 @@ class McpAccess:
             if name not in TOOLS:
                 return {'ok': False, 'status': 'failed', 'data': None,
                         'error': {'code': 'PERMISSION_DENIED', 'message': '此工具未交付或未获授权'}}
-            result = self.reads.call_read_tool(name, body, self._public(c), self._runtime(state))
+            runtime = self._runtime(state, c)
+            if name in READ_TOOLS:
+                result = self.reads.call_read_tool(name, body, self._public(c), runtime)
+            elif self.writes is None:
+                result = {'ok': False, 'status': 'failed', 'data': None,
+                          'error': {'code': 'PERMISSION_DENIED', 'message': '此工具未交付或未获授权'}}
+            else:
+                result = self.writes.call(name, body, self._public(c), runtime)
             c['last_call'] = time.time()
             c['last_error'] = (result.get('error') or {}).get('code', '')
             self._save(state)
@@ -238,7 +262,7 @@ class McpAccess:
         self._strict(body, ['uri'], ['uri'])
         with self.lock:
             state, c = self.authenticate(request)
-            result = self.reads.read_resource(body['uri'], self._public(c), self._runtime(state))
+            result = self.reads.read_resource(body['uri'], self._public(c), self._runtime(state, c))
             c['last_call'] = time.time()
             c['last_error'] = (result.get('error') or {}).get('code', '')
             self._save(state)
@@ -281,9 +305,17 @@ class McpAccess:
 
 def install(app, ctx):
     from backend.mcp_reads import ReadTools
+    from backend.mcp_writes import WriteTools
+    from backend import translation_history
     reads = ReadTools(connect=ctx['connect'], library_rows=ctx['library_rows'],
-                      memberships=ctx['library_folders'].memberships, unpack=ctx['unpack'])
-    access = McpAccess(ctx['DATA'], ctx['ROOT'], reads)
+                      memberships=ctx['library_folders'].memberships, unpack=ctx['unpack'],
+                      figures=ctx['figure_catalog'].get_figures, references=ctx['references'],
+                      translations=translation_history.history)
+    writes = WriteTools(connect=ctx['connect'], lock=ctx['LOCK'], features=ctx['features'],
+                        update_paper=ctx['update_paper_transaction'], add_folder=ctx['add_folder_transaction'],
+                        folders=ctx['library_folders'], library_rows=ctx['library_rows'],
+                        memberships=ctx['library_folders'].memberships, unpack=ctx['unpack'])
+    access = McpAccess(ctx['DATA'], ctx['ROOT'], reads, writes)
     app.state.mcp_access = access
 
     @app.middleware('http')

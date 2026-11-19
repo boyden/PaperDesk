@@ -42,6 +42,7 @@ from backend.pdf_coordinates import normalized_rect
 from backend import reading_exports
 from backend import translation_jobs
 from backend import mcp_access
+from backend import mcp_writes
 from backend import schema_upgrades
 from backend import figure_catalog
 from backend import analysis_jobs
@@ -110,6 +111,7 @@ def initialize():
         figure_catalog.migrate(c)
         paper_ids.migrate(c)
         library_folders.migrate(c)
+        mcp_writes.migrate(c)
         # Single-paper opening counts only that paper's notes (architecture 06, D2).
         c.execute('CREATE INDEX IF NOT EXISTS notes_paper ON notes(paper_id)')
     # One-time upgrades run after the schema exists, outside any open transaction.
@@ -468,15 +470,19 @@ def delete_paper(pid: str):
 
 @app.post('/api/folders')
 def add_folder(body: dict):
+    with connect() as c:
+        return add_folder_transaction(c, body)
+
+
+def add_folder_transaction(c, body):
     name = str(body.get('name', '')).strip()[:80]
     if not name:
         raise HTTPException(400, '请输入文件夹名称')
     fid = uuid.uuid4().hex
     parent = body.get('parent_id') or None
-    with connect() as c:
-        if parent and not c.execute('SELECT id FROM folders WHERE id=?', (parent,)).fetchone():
-            raise HTTPException(400, '父文件夹不存在')
-        c.execute('INSERT INTO folders VALUES(?,?,?)', (fid, name, parent))
+    if parent and not c.execute('SELECT id FROM folders WHERE id=?', (parent,)).fetchone():
+        raise HTTPException(400, '父文件夹不存在')
+    c.execute('INSERT INTO folders VALUES(?,?,?)', (fid, name, parent))
     return {'id': fid, 'name': name, 'parent_id': parent}
 
 

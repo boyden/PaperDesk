@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-from backend.mcp_access import McpAccess, TOOLS
+from backend.mcp_access import McpAccess, TOOLS, connection_tools
 
 
 class Reads:
@@ -75,18 +75,19 @@ def client(tmp_path):
         yield browser
 
 
-def pair(client):
-    headers = {'Origin': str(client.base_url).rstrip('/'), 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors'}
-    r = client.post('/api/mcp/browser-session', headers=headers)
-    assert r.status_code == 200
-    headers['X-PaperDesk-CSRF'] = r.json()['csrf']
-    client.admin_headers = headers
-    assert client.put('/api/mcp/admin', headers=headers, json={'enabled': True}).status_code == 200
-    r = client.post('/api/mcp/connections', headers=headers, json={'name': 'Fixture client'})
+def pair(client, permission='read', name='Fixture client', enable=True):
+    if enable:
+        headers = {'Origin': str(client.base_url).rstrip('/'), 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors'}
+        r = client.post('/api/mcp/browser-session', headers=headers)
+        assert r.status_code == 200
+        headers['X-PaperDesk-CSRF'] = r.json()['csrf']
+        client.admin_headers = headers
+        assert client.put('/api/mcp/admin', headers=headers, json={'enabled': True}).status_code == 200
+    r = client.post('/api/mcp/connections', headers=client.admin_headers, json={'name': name, 'permission': permission})
     assert r.status_code == 200
     c = r.json()
-    assert 'secret' not in c
-    raw = client.access._load()['connections'][0]
+    assert 'secret' not in c and c['scopes'] == (['read', 'organize'] if permission == 'organize' else ['read'])
+    raw = next(item for item in client.access._load()['connections'] if item['id'] == c['id'])
     return c, {'Authorization': 'Bearer ' + raw['secret']}
 
 
@@ -104,7 +105,7 @@ def test_token_cannot_manage_and_revocation_immediate(client):
     assert client.get('/api/mcp/admin', headers=headers).status_code == 403
     session = {'client': {'name': 'Fixture SDK', 'version': '1'}}
     r = client.post('/api/mcp/session', headers=headers, json=session)
-    assert r.status_code == 200 and len(r.json()['tools']) == len(TOOLS)
+    assert r.status_code == 200 and r.json()['tools'] == ['paperdesk_' + name for name in connection_tools({'scopes': ['read']})]
     assert 'secret' not in json.dumps(r.json())
     assert client.post('/api/mcp/tools/get_status', headers=headers, json={}).json()['ok']
     assert client.post('/api/mcp/tools/create_note', headers=headers, json={}).json()['error']['code'] == 'PERMISSION_DENIED'
@@ -120,7 +121,7 @@ def test_admin_csrf_strict_payload_conflicts_and_disabled_reject(client):
     bad = dict(client.admin_headers, **{'X-PaperDesk-CSRF': 'wrong'})
     assert client.put('/api/mcp/admin', headers=bad, json={'enabled': False}).status_code == 403
     assert client.put('/api/mcp/admin', headers=client.admin_headers, json={'enabled': 1}).status_code == 400
-    assert client.post('/api/mcp/connections', headers=client.admin_headers, json={'name': 'Fixture client'}).status_code == 409
+    assert client.post('/api/mcp/connections', headers=client.admin_headers, json={'name': 'Fixture client', 'permission': 'read'}).status_code == 409
     assert client.post('/api/mcp/connections', headers=client.admin_headers, json={'name': 'Other', 'scopes': ['write']}).status_code == 400
     assert client.post(f"/api/mcp/connections/{c['id']}/revoke", headers=client.admin_headers, json={'expected_revision': 'old'}).status_code == 409
     assert client.put('/api/mcp/admin', headers=client.admin_headers, json={'enabled': False}).status_code == 200
@@ -193,7 +194,7 @@ def test_corrupt_connection_file_is_503_and_is_not_overwritten(client):
 
 
 def create_another(client, name='Second client'):
-    response = client.post('/api/mcp/connections', headers=client.admin_headers, json={'name': name})
+    response = client.post('/api/mcp/connections', headers=client.admin_headers, json={'name': name, 'permission': 'read'})
     assert response.status_code == 200, response.text
     public = response.json()
     record = next(c for c in client.access._load()['connections'] if c['id'] == public['id'])
@@ -209,8 +210,8 @@ def probe_success():
 @pytest.mark.parametrize('method,target,body', [
     ('POST', '/api/mcp/browser-session', {}), ('GET', '/api/mcp/admin', None),
     ('PUT', '/api/mcp/admin', {'enabled': False}),
-    ('POST', '/api/mcp/connections', {'name': 'Unauthorized'}),
-    ('PATCH', '/api/mcp/connections/{id}', {'name': 'Unauthorized', 'expected_revision': '{revision}'}),
+    ('POST', '/api/mcp/connections', {'name': 'Unauthorized', 'permission': 'organize'}),
+    ('PATCH', '/api/mcp/connections/{id}', {'name': 'Unauthorized', 'permission': 'organize', 'expected_revision': '{revision}'}),
     ('POST', '/api/mcp/connections/{id}/revoke', {'expected_revision': '{revision}'}),
     ('POST', '/api/mcp/connections/{id}/configuration', {}),
     ('POST', '/api/mcp/connections/{id}/test', {}),

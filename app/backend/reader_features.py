@@ -259,15 +259,21 @@ def history_note_source(c, p, body):
     return {**body, **source, 'content': content}, meta
 
 
-def create_note(body):
+def create_note(body, c=None):
+    """Create one note. With c, run inside the caller's open write transaction (MCP ledger)."""
     p = C['paper'](str(body.get('paper_id', '')))
     historical = 'history_result_id' in body
     provenance = None
     if historical:
-        with C['connect']() as c:
+        if c is None:
+            with C['connect']() as reader:
+                body, provenance = history_note_source(reader, p, body)
+        else:
             body, provenance = history_note_source(c, p, body)
     page = body.get('page', 1)
-    if type(page) != int or not (1 <= page <= max(1, p['pages']) or historical and page == 0 and body['kind'] == 'summary'):
+    # Page 0 means "source page unknown": only an unanchored summary may carry it; it never becomes a PDF anchor.
+    unanchored = not body.get('quote') and not body.get('rects') and not body.get('segments') and not body.get('geometry')
+    if type(page) != int or not (1 <= page <= max(1, p['pages']) or page == 0 and body.get('kind') == 'summary' and (historical or unanchored)):
         raise HTTPException(400, '笔记页码无效')
     kind = body.get('kind', 'excerpt')
     if kind not in KINDS:
@@ -302,49 +308,55 @@ def create_note(body):
         raise HTTPException(400, '新笔记需要有效的创建编号；重试请保留原草稿编号')
     payload_hash = hashlib.sha256(json.dumps({k: v for k, v in values.items()
         if k not in {'id', 'created', 'updated', 'sort_order'}}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    with C['LOCK'], C['connect']() as c:
-        c.execute('BEGIN IMMEDIATE')
-        if creation_token:
-            receipt = c.execute('SELECT * FROM note_creation_receipts WHERE token=?', (creation_token,)).fetchone()
-            if receipt:
-                if receipt['paper_id'] != p['id'] or receipt['payload_hash'] != payload_hash:
-                    raise HTTPException(409, '该创建编号已保存其他内容，请保留草稿并核对原笔记')
-                if not c.execute('SELECT 1 FROM notes WHERE id=? AND paper_id=?', (receipt['note_id'], p['id'])).fetchone():
-                    raise HTTPException(409, '该草稿保存的笔记已删除，不会重复创建')
-                return {'id': receipt['note_id'], 'reused': True}
-        if tokens:
-            # Keep identities independent of notes: deletion must not make a
-            # repeated or delayed save recreate this logical translation task.
-            placeholders = ','.join('?' for _ in tokens)
-            prior = c.execute('SELECT * FROM translation_task_note_members WHERE task_token IN (' + placeholders + ') AND result_id=?', tokens + [result_id]).fetchall()
-            if historical and not prior:
-                # The live selection card may already have saved this task as
-                # one note. History must reopen that identity, not duplicate it.
-                prior = c.execute("SELECT * FROM translation_task_note_members WHERE task_token=? AND result_id=''", (tokens[0],)).fetchall()
-            if prior:
-                if any(row['paper_id'] != p['id'] for row in prior):
-                    raise HTTPException(400, '翻译任务不属于这篇论文')
-                note_ids = {row['note_id'] for row in prior}
-                if len(note_ids) != 1:
-                    raise HTTPException(409, '这些翻译任务已经分别保存为笔记，不能重新合并')
-                note_id = next(iter(note_ids))
-                if not c.execute('SELECT 1 FROM notes WHERE id=? AND paper_id=?', (note_id, p['id'])).fetchone():
-                    raise HTTPException(409, '该任务保存的笔记已删除，不会重复创建；可重新翻译后保存')
-                bound = {row[0] for row in c.execute('SELECT task_token FROM translation_task_note_members WHERE note_id=?', (note_id,))}
-                if not set(tokens).issubset(bound):
-                    raise HTTPException(409, '该任务已保存，新增任务不能覆盖原笔记')
-                return {'id': note_id, 'reused': True}
-            if not historical:
-                provenance = completed_translation_chain(c, p, values, tokens)
-        c.execute('INSERT INTO notes(' + ','.join(values) + ') VALUES(' + ','.join('?' for _ in values) + ')', list(values.values()))
-        if creation_token:
-            c.execute('INSERT INTO note_creation_receipts VALUES(?,?,?,?,?)',
-                      (creation_token, p['id'], values['id'], payload_hash, values['created']))
-        if provenance:
-            c.execute('INSERT INTO translation_task_notes(task_token,paper_id,note_id,provider,target,model,created,result_id) VALUES(?,?,?,?,?,?,?,?)',
-                      (tokens[0], p['id'], values['id'], provenance.get('source_provider', provenance.get('provider', '')) if historical else provenance['provider'], provenance['target'], provenance['model'], time.time(), result_id))
-            c.executemany('INSERT INTO translation_task_note_members(task_token,paper_id,note_id,result_id) VALUES(?,?,?,?)', [(token, p['id'], values['id'], result_id) for token in tokens])
-        record(c, p['id'], [], snapshot(c, [values['id']]))
+    if c is None:
+        with C['LOCK'], C['connect']() as c:
+            c.execute('BEGIN IMMEDIATE')
+            return store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id)
+    return store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id)
+
+
+def store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id):
+    if creation_token:
+        receipt = c.execute('SELECT * FROM note_creation_receipts WHERE token=?', (creation_token,)).fetchone()
+        if receipt:
+            if receipt['paper_id'] != p['id'] or receipt['payload_hash'] != payload_hash:
+                raise HTTPException(409, '该创建编号已保存其他内容，请保留草稿并核对原笔记')
+            if not c.execute('SELECT 1 FROM notes WHERE id=? AND paper_id=?', (receipt['note_id'], p['id'])).fetchone():
+                raise HTTPException(409, '该草稿保存的笔记已删除，不会重复创建')
+            return {'id': receipt['note_id'], 'reused': True}
+    if tokens:
+        # Keep identities independent of notes: deletion must not make a
+        # repeated or delayed save recreate this logical translation task.
+        placeholders = ','.join('?' for _ in tokens)
+        prior = c.execute('SELECT * FROM translation_task_note_members WHERE task_token IN (' + placeholders + ') AND result_id=?', tokens + [result_id]).fetchall()
+        if historical and not prior:
+            # The live selection card may already have saved this task as
+            # one note. History must reopen that identity, not duplicate it.
+            prior = c.execute("SELECT * FROM translation_task_note_members WHERE task_token=? AND result_id=''", (tokens[0],)).fetchall()
+        if prior:
+            if any(row['paper_id'] != p['id'] for row in prior):
+                raise HTTPException(400, '翻译任务不属于这篇论文')
+            note_ids = {row['note_id'] for row in prior}
+            if len(note_ids) != 1:
+                raise HTTPException(409, '这些翻译任务已经分别保存为笔记，不能重新合并')
+            note_id = next(iter(note_ids))
+            if not c.execute('SELECT 1 FROM notes WHERE id=? AND paper_id=?', (note_id, p['id'])).fetchone():
+                raise HTTPException(409, '该任务保存的笔记已删除，不会重复创建；可重新翻译后保存')
+            bound = {row[0] for row in c.execute('SELECT task_token FROM translation_task_note_members WHERE note_id=?', (note_id,))}
+            if not set(tokens).issubset(bound):
+                raise HTTPException(409, '该任务已保存，新增任务不能覆盖原笔记')
+            return {'id': note_id, 'reused': True}
+        if not historical:
+            provenance = completed_translation_chain(c, p, values, tokens)
+    c.execute('INSERT INTO notes(' + ','.join(values) + ') VALUES(' + ','.join('?' for _ in values) + ')', list(values.values()))
+    if creation_token:
+        c.execute('INSERT INTO note_creation_receipts VALUES(?,?,?,?,?)',
+                  (creation_token, p['id'], values['id'], payload_hash, values['created']))
+    if provenance:
+        c.execute('INSERT INTO translation_task_notes(task_token,paper_id,note_id,provider,target,model,created,result_id) VALUES(?,?,?,?,?,?,?,?)',
+                  (tokens[0], p['id'], values['id'], provenance.get('source_provider', provenance.get('provider', '')) if historical else provenance['provider'], provenance['target'], provenance['model'], time.time(), result_id))
+        c.executemany('INSERT INTO translation_task_note_members(task_token,paper_id,note_id,result_id) VALUES(?,?,?,?)', [(token, p['id'], values['id'], result_id) for token in tokens])
+    record(c, p['id'], [], snapshot(c, [values['id']]))
     return {'id': values['id']}
 
 
@@ -360,68 +372,113 @@ def tags(value):
     return result[:30]
 
 
-def update_note(nid, body):
-    with C['LOCK'], C['connect']() as c:
-        c.execute('BEGIN IMMEDIATE')
-        before = snapshot(c, [nid])
-        if not before:
-            raise HTTPException(404, '笔记不存在')
-        n = before[0]
-        editable = {'content', 'tags', 'color', 'page'}
-        if set(body) - editable - {'expected_fields'}:
-            raise HTTPException(400, '只能修改笔记正文、标签、颜色或自由笔记页码')
-        changed = set(body) & editable
-        if not changed:
-            return {'ok': True}
-        if ('content' in body and not isinstance(body['content'], str)) or ('color' in body and not isinstance(body['color'], str)):
-            raise HTTPException(400, '只能修改笔记正文、标签、颜色或自由笔记页码')
-        expected = body.get('expected_fields')
-        if not isinstance(expected, dict) or set(expected) != changed:
-            raise HTTPException(400, '请为实际修改的笔记字段提供编辑基线')
-        if any((key == 'page' and type(value) is not int) or (key == 'tags' and not isinstance(value, list)) or
-               (key in {'content', 'color'} and not isinstance(value, str)) for key, value in expected.items()):
-            raise HTTPException(400, '请为实际修改的笔记字段提供编辑基线')
-        conflicts = [key for key in sorted(changed) if expected[key] != (json.loads(n[key]) if key == 'tags' else n[key])]
-        if conflicts:
-            raise HTTPException(409, '笔记已被其他入口修改，请保留草稿并重新核对：' + '、'.join(conflicts))
-        values = {}
-        if 'content' in body:
-            values['content'] = note_content(body['content'])
-        if 'tags' in body:
-            values['tags'] = json.dumps(tags(body['tags']), ensure_ascii=False)
-        if 'color' in body:
-            if not isinstance(body['color'], str) or body['color'] not in COLORS:
-                raise HTTPException(400, '标注颜色无效')
-            values['color'] = body['color']
-        if 'page' in body:
-            p = C['paper'](n['paper_id'])
-            requested = body['page']
-            if type(requested) != int or not (1 <= requested <= max(1, p['pages']) or requested == 0 and n['page'] == 0):
-                raise HTTPException(400, '页码无效')
-            # Editors may resend the current value while changing content.
-            # Only a different value is a move; preserving unknown (0) must
-            # never manufacture a PDF anchor, even when the original is empty.
-            if requested != n['page']:
-                if n['page'] == 0:
-                    raise HTTPException(400, '来源页码未知的笔记不能补配 PDF 页码')
-                if n['quote'] or json.loads(n['rects']) or json.loads(n['segments']) or json.loads(n['geometry']):
-                    raise HTTPException(400, '锚定原文的笔记不能移动到其他页')
-                values['page'] = requested
-        values['updated'] = time.time()
-        c.execute('UPDATE notes SET ' + ','.join(k + '=?' for k in values) + ' WHERE id=?', list(values.values()) + [nid])
-        record(c, n['paper_id'], before, snapshot(c, [nid]))
+def update_note(nid, body, c=None):
+    """Edit one note in place. With c, run inside the caller's open write transaction (MCP ledger)."""
+    if c is None:
+        with C['LOCK'], C['connect']() as c:
+            c.execute('BEGIN IMMEDIATE')
+            return update_note(nid, body, c)
+    before = snapshot(c, [nid])
+    if not before:
+        raise HTTPException(404, '笔记不存在')
+    n = before[0]
+    editable = {'content', 'tags', 'color', 'page'}
+    if set(body) - editable - {'expected_fields'}:
+        raise HTTPException(400, '只能修改笔记正文、标签、颜色或自由笔记页码')
+    changed = set(body) & editable
+    if not changed:
+        return {'ok': True}
+    if ('content' in body and not isinstance(body['content'], str)) or ('color' in body and not isinstance(body['color'], str)):
+        raise HTTPException(400, '只能修改笔记正文、标签、颜色或自由笔记页码')
+    expected = body.get('expected_fields')
+    if not isinstance(expected, dict) or set(expected) != changed:
+        raise HTTPException(400, '请为实际修改的笔记字段提供编辑基线')
+    if any((key == 'page' and type(value) is not int) or (key == 'tags' and not isinstance(value, list)) or
+           (key in {'content', 'color'} and not isinstance(value, str)) for key, value in expected.items()):
+        raise HTTPException(400, '请为实际修改的笔记字段提供编辑基线')
+    conflicts = [key for key in sorted(changed) if expected[key] != (json.loads(n[key]) if key == 'tags' else n[key])]
+    if conflicts:
+        raise HTTPException(409, '笔记已被其他入口修改，请保留草稿并重新核对：' + '、'.join(conflicts))
+    values = {}
+    if 'content' in body:
+        values['content'] = note_content(body['content'])
+    if 'tags' in body:
+        values['tags'] = json.dumps(tags(body['tags']), ensure_ascii=False)
+    if 'color' in body:
+        if not isinstance(body['color'], str) or body['color'] not in COLORS:
+            raise HTTPException(400, '标注颜色无效')
+        values['color'] = body['color']
+    if 'page' in body:
+        p = C['paper'](n['paper_id'])
+        requested = body['page']
+        if type(requested) != int or not (1 <= requested <= max(1, p['pages']) or requested == 0 and n['page'] == 0):
+            raise HTTPException(400, '页码无效')
+        # Editors may resend the current value while changing content.
+        # Only a different value is a move; preserving unknown (0) must
+        # never manufacture a PDF anchor, even when the original is empty.
+        if requested != n['page']:
+            if n['page'] == 0:
+                raise HTTPException(400, '来源页码未知的笔记不能补配 PDF 页码')
+            if n['quote'] or json.loads(n['rects']) or json.loads(n['segments']) or json.loads(n['geometry']):
+                raise HTTPException(400, '锚定原文的笔记不能移动到其他页')
+            values['page'] = requested
+    values['updated'] = time.time()
+    c.execute('UPDATE notes SET ' + ','.join(k + '=?' for k in values) + ' WHERE id=?', list(values.values()) + [nid])
+    record(c, n['paper_id'], before, snapshot(c, [nid]))
     return {'ok': True}
 
 
-def delete_note(nid):
-    with C['LOCK'], C['connect']() as c:
-        c.execute('BEGIN IMMEDIATE')
-        before = snapshot(c, [nid])
-        if not before:
-            raise HTTPException(404, '笔记不存在')
-        c.execute('DELETE FROM notes WHERE id=?', (nid,))
-        seq = record(c, before[0]['paper_id'], before, [])
+def delete_note(nid, c=None):
+    """Delete one note into the paper's undo history. With c, use the caller's open write transaction."""
+    if c is None:
+        with C['LOCK'], C['connect']() as c:
+            c.execute('BEGIN IMMEDIATE')
+            return delete_note(nid, c)
+    before = snapshot(c, [nid])
+    if not before:
+        raise HTTPException(404, '笔记不存在')
+    c.execute('DELETE FROM notes WHERE id=?', (nid,))
+    seq = record(c, before[0]['paper_id'], before, [])
     return {'ok': True, 'history_seq': seq, 'note_id': nid, 'paper_id': before[0]['paper_id']}
+
+
+def replay_history(c, pid, action, expected_seq=None):
+    """Undo/redo the newest applicable step of one paper's shared 60-step note history inside c.
+
+    Returns the affected note IDs. Web and MCP share this one stack."""
+    h = c.execute('SELECT * FROM note_history WHERE paper_id=? AND undone=? ORDER BY seq ' + ('DESC' if action == 'undo' else 'ASC') + ' LIMIT 1', (pid, int(action == 'redo'))).fetchone()
+    if not h:
+        raise HTTPException(409, '没有可' + ('撤销' if action == 'undo' else '重做') + '的操作')
+    if expected_seq is not None and h['seq'] != expected_seq:
+        raise HTTPException(409, '之后已有其他笔记操作，不能撤销另一项修改')
+    before, after = json.loads(h['before_json']), json.loads(h['after_json'])
+    affected = sorted({n['id'] for n in before + after})
+    for nid in affected:
+        c.execute('DELETE FROM notes WHERE id=? AND paper_id=?', (nid, pid))
+    for n in before if action == 'undo' else after:
+        c.execute('INSERT INTO notes(' + ','.join(n) + ') VALUES(' + ','.join('?' for _ in n) + ')', list(n.values()))
+    c.execute('UPDATE note_history SET undone=? WHERE seq=?', (int(action == 'undo'), h['seq']))
+    return affected
+
+
+def update_folder(c, fid, body):
+    """Rename/move one folder inside c (same rules as the web folder editor)."""
+    row = c.execute('SELECT * FROM folders WHERE id=?', (fid,)).fetchone()
+    if not row:
+        raise HTTPException(404, '文件夹不存在')
+    name, parent = str(body.get('name', row['name'])).strip()[:80], body.get('parent_id', row['parent_id']) or None
+    if not name:
+        raise HTTPException(400, '请输入文件夹名称')
+    cursor, visited = parent, {fid}
+    while cursor:
+        if cursor in visited:
+            raise HTTPException(400, '不能移动到自身或子文件夹中')
+        visited.add(cursor)
+        ancestor = c.execute('SELECT parent_id FROM folders WHERE id=?', (cursor,)).fetchone()
+        if not ancestor:
+            raise HTTPException(400, '父文件夹不存在')
+        cursor = ancestor['parent_id']
+    c.execute('UPDATE folders SET name=?,parent_id=? WHERE id=?', (name, parent, fid))
 
 
 def annotate(doc, n):
@@ -498,17 +555,7 @@ def install(app, context):
             raise HTTPException(400, '撤销操作编号无效')
         with C['LOCK'], C['connect']() as c:
             c.execute('BEGIN IMMEDIATE')
-            h = c.execute('SELECT * FROM note_history WHERE paper_id=? AND undone=? ORDER BY seq ' + ('DESC' if action == 'undo' else 'ASC') + ' LIMIT 1', (pid, int(action == 'redo'))).fetchone()
-            if not h:
-                raise HTTPException(409, '没有可' + ('撤销' if action == 'undo' else '重做') + '的操作')
-            if 'expected_seq' in body and h['seq'] != body['expected_seq']:
-                raise HTTPException(409, '之后已有其他笔记操作，不能撤销另一项修改')
-            before, after = json.loads(h['before_json']), json.loads(h['after_json'])
-            for nid in {n['id'] for n in before + after}:
-                c.execute('DELETE FROM notes WHERE id=? AND paper_id=?', (nid, pid))
-            for n in before if action == 'undo' else after:
-                c.execute('INSERT INTO notes(' + ','.join(n) + ') VALUES(' + ','.join('?' for _ in n) + ')', list(n.values()))
-            c.execute('UPDATE note_history SET undone=? WHERE seq=?', (int(action == 'undo'), h['seq']))
+            replay_history(c, pid, action, body.get('expected_seq'))
         return history(pid)
 
     @app.post('/api/papers/{pid}/reorder')
@@ -607,22 +654,7 @@ def install(app, context):
     @app.patch('/api/folders/{fid}')
     def folder_update(fid: str, body: dict):
         with C['LOCK'], C['connect']() as c:
-            row = c.execute('SELECT * FROM folders WHERE id=?', (fid,)).fetchone()
-            if not row:
-                raise HTTPException(404, '文件夹不存在')
-            name, parent = str(body.get('name', row['name'])).strip()[:80], body.get('parent_id', row['parent_id']) or None
-            if not name:
-                raise HTTPException(400, '请输入文件夹名称')
-            cursor, visited = parent, {fid}
-            while cursor:
-                if cursor in visited:
-                    raise HTTPException(400, '不能移动到自身或子文件夹中')
-                visited.add(cursor)
-                ancestor = c.execute('SELECT parent_id FROM folders WHERE id=?', (cursor,)).fetchone()
-                if not ancestor:
-                    raise HTTPException(400, '父文件夹不存在')
-                cursor = ancestor['parent_id']
-            c.execute('UPDATE folders SET name=?,parent_id=? WHERE id=?', (name, parent, fid))
+            update_folder(c, fid, body)
         return {'ok': True}
 
     @app.post('/api/papers/bulk-update')

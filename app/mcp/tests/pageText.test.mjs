@@ -49,7 +49,7 @@ test('page text inputs over published limits are rejected before reaching PaperD
 test('resource templates follow granted tools and resources/read returns the backend content', async t => {
   const {client, stderr} = await connect(t, [...INITIAL_TOOLS, ...PAGE_TOOLS]);
   const templates = (await client.listResourceTemplates()).resourceTemplates;
-  assert.deepEqual(templates.map(item => item.uriTemplate), RESOURCE_TEMPLATES.map(item => item.uriTemplate));
+  assert.deepEqual(templates.map(item => item.uriTemplate), RESOURCE_TEMPLATES.filter(item => [...INITIAL_TOOLS, ...PAGE_TOOLS].includes(item.tool)).map(item => item.uriTemplate));
   assert.ok(templates.every(item => item.mimeType === 'application/json' && !('tool' in item)));
   assert.deepEqual((await client.listResources()).resources, []);
   const uri = 'paperdesk://papers/paper-a/pages/2';
