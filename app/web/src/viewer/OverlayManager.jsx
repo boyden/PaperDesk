@@ -1,11 +1,11 @@
-import {tr} from '../i18n';
+import {tr} from '../shared/i18n';
 import React,{useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Image as ImageIcon} from 'lucide-react';
 import {CoordinateAdapter,clientPointToNormalized,normalizedRectStyle,notesForPage} from './CoordinateAdapter.js';
 import './overlay.css';
+import {markColors} from '../shared/annotationColors.js';
 
-export const markColors={yellow:'#facc15',blue:'#60a5fa',pink:'#f472b6',purple:'#a78bfa',orange:'#fb923c'};
 export function Drawing({geometry:g,color='blue',content='',id='preview'}) {
   if(!g?.points?.length)return null;
   const points=g.points.map(([x,y])=>[x*1000,y*1000]),a=points[0],b=points.at(-1),stroke=markColors[color]||markColors.blue;

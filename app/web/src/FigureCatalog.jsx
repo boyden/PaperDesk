@@ -1,7 +1,7 @@
-import {tr,localizeLabels} from './i18n';
+import {tr,localizeLabels} from './shared/i18n';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowUpRight,Copy,Download,EyeOff,Maximize2,MoreHorizontal,Pin,Plus,ScanLine,Trash2} from 'lucide-react';
-import {api,json,cropURL,Empty,Modal} from './ui';
+import {api,json,cropURL,Empty,Modal} from './shared/ui';
 import {AnalysisStatus} from './AnalysisStatus';
 import {createFigureDraft,figureLabel,splitFigureCaption,figureDraftDirty,figureDraftError,figureSavePayload,rectFromPoints,figureCloseAction,createFigureSaveSession} from './figureEditing';
 import './figure-catalog.css';

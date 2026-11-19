@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {referenceAtDestination} from '../web/src/referenceLinks.js';
+import {referenceAtDestination} from '../web/src/shared/referenceLinks.js';
 import {destinationFromHref,resolveDestination} from '../web/src/viewer/InternalLinks.js';
 
 // Two-column bibliography on page 17 (rects are [x, y, w, h] from the top-left).

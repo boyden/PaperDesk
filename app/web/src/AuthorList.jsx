@@ -4,7 +4,7 @@
 import React,{forwardRef,useEffect,useId,useImperativeHandle,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {GripVertical,Pencil,Plus,X} from 'lucide-react';
-import {tr} from './i18n';
+import {tr} from './shared/i18n';
 import {ConflictPanel,useAnchoredPopover,popoverStyle} from './InlineEdit.jsx';
 import {addAuthor,authorNames,authorSummary,moveAuthor,removeAuthor,renameAuthor} from './authorListModel.js';
 import './author-list.css';

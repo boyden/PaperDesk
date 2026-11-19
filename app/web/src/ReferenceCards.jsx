@@ -1,9 +1,9 @@
-import {paperPath} from './paperRoutes';
-import {tr} from './i18n';
+import {paperPath} from './shared/paperRoutes';
+import {tr} from './shared/i18n';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowUpRight,BookOpen,Copy,ExternalLink,Search,X} from 'lucide-react';
-import {Modal} from './ui';
+import {Modal} from './shared/ui';
 import './reference-cards.css';
 
 export function ReferenceCard({item,onLocate,notify=()=>{},onExpand,compact=false}){

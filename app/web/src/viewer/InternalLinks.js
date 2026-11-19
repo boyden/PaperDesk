@@ -1,6 +1,6 @@
 // Intercepts PDF.js internal links whose destination is a bibliography entry,
 // so an in-text citation opens the reference card instead of jumping pages.
-import {referenceAtDestination} from '../referenceLinks.js';
+import {referenceAtDestination} from '../shared/referenceLinks.js';
 
 export function destinationFromHref(href){
   if(!href||!href.startsWith('#')||href.length<2)return null;

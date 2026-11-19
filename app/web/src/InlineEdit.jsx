@@ -5,8 +5,8 @@
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Pencil,Plus,X,Columns3} from 'lucide-react';
-import {tr} from './i18n';
-import {PAPER_EDIT_LABELS} from './paperEditModel';
+import {tr} from './shared/i18n';
+import {PAPER_EDIT_LABELS} from './shared/paperEditModel';
 import {paperTagsPosition} from './PaperTags';
 import './inline-edit.css';
 

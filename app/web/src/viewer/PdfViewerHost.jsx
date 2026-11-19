@@ -1,4 +1,4 @@
-import {tr} from '../i18n';
+import {tr} from '../shared/i18n';
 import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} from 'react';
 import {GlobalWorkerOptions} from 'pdfjs-dist/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';

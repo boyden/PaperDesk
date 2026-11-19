@@ -1,4 +1,4 @@
-import {referenceLinkForWord} from '../referenceLinks.js';
+import {referenceLinkForWord} from '../shared/referenceLinks.js';
 
 // Never synthesize page 1 / offset 0 while the viewer is still restoring.
 export function progressPatch(position) {

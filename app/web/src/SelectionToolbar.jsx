@@ -1,4 +1,4 @@
-import {tr} from './i18n';
+import {tr} from './shared/i18n';
 import React,{useLayoutEffect,useRef,useState} from 'react';
 import {pageContentBounds} from './viewer/CoordinateAdapter';
 import {placeSelectionToolbar} from './selectionToolbarGeometry';

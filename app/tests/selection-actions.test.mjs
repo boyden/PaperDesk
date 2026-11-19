@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {isLongSelection,mergeSelection} from '../web/src/selectionActions.js';
+import {isLongSelection,mergeSelection} from '../web/src/shared/selectionActions.js';
 
 test('short words and phrases stay on the dictionary path; sentence and CJK passages translate',()=>{
   for(const text of ['', 'aligns', 'contextual learning', 'one two three four five six seven eight'])assert.equal(isLongSelection(text),false);

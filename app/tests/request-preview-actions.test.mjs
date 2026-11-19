@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dictionarySections,hasReadableReview,runReviewedRequest,runDictionaryLookup} from '../web/src/requestPreviewActions.js';
+import {dictionarySections,hasReadableReview,runReviewedRequest,runDictionaryLookup} from '../web/src/shared/requestPreviewActions.js';
 
 const preview=(remote=true)=>({token:'single-use-token',engine:'translation',remote,review:{complete:true,sections:[{label:'查询的文字',text:'evidence',images:[]}]}});
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {TAKEAWAY_LIMIT,takeawayLength,takeawayValid,takeawayFirstLine} from '../web/src/takeaway.js';
+import {TAKEAWAY_LIMIT,takeawayLength,takeawayValid,takeawayFirstLine} from '../web/src/shared/takeaway.js';
 
 test('reading takeaway counts Unicode code points without cutting pasted content', () => {
   const limit='🧬'.repeat(TAKEAWAY_LIMIT),over=limit+'多';

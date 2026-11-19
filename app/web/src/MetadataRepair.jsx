@@ -1,6 +1,6 @@
 import React,{useState} from 'react';
-import {api,json,Modal} from './ui';
-import {tr} from './i18n';
+import {api,json,Modal} from './shared/ui';
+import {tr} from './shared/i18n';
 
 export function MetadataRepair({papers,onClose,reload,notify}){
   const [preview,setPreview]=useState(null),[results,setResults]=useState(null),[selected,setSelected]=useState([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[batch,setBatch]=useState(0);

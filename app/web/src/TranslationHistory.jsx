@@ -1,7 +1,7 @@
 import {DictionaryResult} from './DictionaryResult';
 import React,{useEffect,useRef,useState} from 'react';
-import {tr,getLanguage} from './i18n';
-import {api,json,Markdown,Modal,Empty} from './ui';
+import {tr,getLanguage} from './shared/i18n';
+import {api,json,Markdown,Modal,Empty} from './shared/ui';
 import {historyBatches,historyMode,historyPages,historyResultPages,historySelectedPage,historyCompleteness,historyNoteKinds,historyDefaultNoteKind} from './translationHistoryModel';
 
 const labels={dictionary:'查词',translate_selection:'选区翻译',translate_page:'本页翻译',translate_full:'全文翻译',unknown:'任务类型未确认'};

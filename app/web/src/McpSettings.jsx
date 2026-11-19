@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Plug,Copy,LoaderCircle,Check,Pencil,ShieldOff} from 'lucide-react';
-import {tr} from './i18n';
+import {tr} from './shared/i18n';
 import './mcp-settings.css';
 
 export const MCP_READ_TOOLS=['paperdesk_get_status','paperdesk_list_papers','paperdesk_get_paper','paperdesk_list_folders','paperdesk_list_notes','paperdesk_get_note','paperdesk_read_pages','paperdesk_search_text','paperdesk_list_figures','paperdesk_get_figure','paperdesk_list_references','paperdesk_list_attachments','paperdesk_list_translations','paperdesk_get_translation','paperdesk_get_preferences','paperdesk_get_operation'];

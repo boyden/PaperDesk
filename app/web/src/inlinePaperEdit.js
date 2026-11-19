@@ -1,6 +1,6 @@
 // In-place paper edits (PD-LIB-004/006, PD-RDR-002). Same validation, CAS and conflict rules as the full form;
 // I/O is injected so the rules are testable without a server.
-import {planPaperEdit,paperEditSubmission,paperEditSnapshot} from './paperEditModel.js';
+import {planPaperEdit,paperEditSubmission,paperEditSnapshot} from './shared/paperEditModel.js';
 
 export const TAG_LIMIT=30;
 

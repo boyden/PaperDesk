@@ -1,10 +1,10 @@
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Library,Clock3,NotebookPen,Settings,Compass} from 'lucide-react';
-import {ActionHint} from './ActionHint';
-import {tr} from './i18n';
+import {ActionHint} from './shared/ActionHint';
+import {tr} from './shared/i18n';
 import {libraryWorkspace} from './librarySidebarModel';
-import {LanguageMenu} from './LanguageMenu.jsx';
+import {LanguageMenu} from './shared/LanguageMenu.jsx';
 
 export function LibraryNavigation({view,onNavigate,active=true}){
   const [menu,setMenu]=useState(false),[position,setPosition]=useState(null),[brandFailed,setBrandFailed]=useState(false);

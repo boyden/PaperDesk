@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {paperPath,readPaperRoute,resolvePaperRoute,canonicalPaperPath} from '../web/src/paperRoutes.js';
+import {paperPath,readPaperRoute,resolvePaperRoute,canonicalPaperPath} from '../web/src/shared/paperRoutes.js';
 
 const first = '0123456789abcdef0123456789abcdef';
 const second = 'fedcba9876543210fedcba9876543210';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {paperEditSnapshot,paperEditForm,paperEditPatch,planPaperEdit,resolvePaperEdit,paperEditSubmission} from '../web/src/paperEditModel.js';
+import {paperEditSnapshot,paperEditForm,paperEditPatch,planPaperEdit,resolvePaperEdit,paperEditSubmission} from '../web/src/shared/paperEditModel.js';
 
 const paper={id:'paper-a',title:'Original',authors:['Author'],remarks:'Old note',tags:['method','review'],folder_ids:['a'],status:'reading',importance:2,note_count:0,page:3,read_offset:.5};
 

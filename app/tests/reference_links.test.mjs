@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {parseReferenceLabels,referenceLinkForWord} from '../web/src/referenceLinks.js';
+import {parseReferenceLabels,referenceLinkForWord} from '../web/src/shared/referenceLinks.js';
 const words=t=>t.map(text=>({text}));
 test('number lists and ranges preserve exact labels',()=>{
   assert.deepEqual(parseReferenceLabels('[1, 2; 3–5]'),['1','2','3','4','5']);

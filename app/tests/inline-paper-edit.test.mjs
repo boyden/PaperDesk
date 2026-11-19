@@ -6,7 +6,7 @@ import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {saveInlineFields,saveTagChange,nextTags} from '../web/src/inlinePaperEdit.js';
-import {planPaperEdit,normalizeDoi,PaperEditValidationError} from '../web/src/paperEditModel.js';
+import {planPaperEdit,normalizeDoi,PaperEditValidationError} from '../web/src/shared/paperEditModel.js';
 
 const require=createRequire(new URL('../package.json',import.meta.url));
 const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/InlineEdit.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});

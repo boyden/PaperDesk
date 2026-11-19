@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 const require=createRequire(new URL('../package.json',import.meta.url));
-const output=await build({stdin:{contents:"export {apiErrorMessage} from './apiErrorMessage.js';export {setLanguage} from './i18n.js';",resolveDir:fileURLToPath(new URL('../web/src/',import.meta.url))},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',logLevel:'silent'});
+const output=await build({stdin:{contents:"export {apiErrorMessage} from './shared/apiErrorMessage.js';export {setLanguage} from './shared/i18n.js';",resolveDir:fileURLToPath(new URL('../web/src/',import.meta.url))},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',logLevel:'silent'});
 const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,module,module.exports);
 const {apiErrorMessage,setLanguage}=module.exports;
 const messages={

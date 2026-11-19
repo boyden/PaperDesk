@@ -12,7 +12,7 @@ const descriptor=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
 let store={},blocked=false;
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:key=>store[key]??null,setItem:(key,value)=>{if(blocked)throw new Error('denied');store[key]=String(value);}}});
 test.after(()=>{if(descriptor)Object.defineProperty(globalThis,'localStorage',descriptor);else delete globalThis.localStorage;});
-const bundled=await build({entryPoints:[fileURLToPath(new URL('../web/src/i18n.js',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',logLevel:'silent'});
+const bundled=await build({entryPoints:[fileURLToPath(new URL('../web/src/shared/i18n.js',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',logLevel:'silent'});
 const i18n=(()=>{const module={exports:{}};Function('require','module','exports',bundled.outputFiles[0].text)(require,module,module.exports);return module.exports;})();
 
 test('choosing a language switches and reports whether the browser kept it', () => {
@@ -33,8 +33,8 @@ test('another tab saving a language is picked up; invalid saved values are ignor
 });
 
 test('settings has the single language control; no top bar keeps one', async () => {
-  const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/LanguageSettings.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',external:['./i18n'],loader:{'.css':'empty'},logLevel:'silent'});
-  const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?React:name==='./i18n'?i18n:require(name),module,module.exports);
+  const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/LanguageSettings.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',external:['./shared/i18n'],loader:{'.css':'empty'},logLevel:'silent'});
+  const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?React:name==='./shared/i18n'?i18n:require(name),module,module.exports);
   const html=renderToStaticMarkup(React.createElement(module.exports.GeneralSettings));
   assert.equal((html.match(/<select/g)||[]).length,1);
   assert.match(html,/通用/);assert.match(html,/界面语言/);assert.match(html,/<option value="en">English<\/option><option value="zh" selected="">简体中文<\/option>/);

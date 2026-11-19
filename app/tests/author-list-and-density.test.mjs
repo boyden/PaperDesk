@@ -119,7 +119,7 @@ test('reading status is its own column after importance; the title cell no longe
 });
 
 test('the left bar has one interface-language entry with the two languages as radio items', async () => {
-  const menu=await load('LanguageMenu.jsx');
+  const menu=await load('shared/LanguageMenu.jsx');
   assert.deepEqual(menu.LANGUAGES,[['en','English'],['zh','简体中文']]);
   const html=renderToStaticMarkup(React.createElement(menu.LanguageMenu));
   assert.match(html,/aria-label="界面语言" aria-haspopup="menu" aria-expanded="false"/);

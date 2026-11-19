@@ -1,24 +1,24 @@
 import {AuthorFormField} from './AuthorList.jsx';
-import {apiErrorMessage} from './apiErrorMessage';
+import {apiErrorMessage} from './shared/apiErrorMessage';
 import {VocabularyEntry} from './VocabularyEntry.jsx';
 import {noteEditSubmission} from './noteEditSubmission';
 import {TranslationHistory} from './TranslationHistory';
-import {paperPath} from './paperRoutes';
+import {paperPath} from './shared/paperRoutes';
 import {noteBelongsToSection,noteMatchesKind,hasNoteSource,noteColor,noteTags,uniqueNotes,noteCategory} from './noteReviewModel';
-import {paperEditSnapshot,paperEditForm,paperEditPatch,planPaperEdit,resolvePaperEdit,paperEditSubmission,PAPER_EDIT_LABELS} from './paperEditModel';
-import {PaperConflictChoices} from './PaperConflictChoices';
-import {TakeawayField} from './TakeawayField';
+import {paperEditSnapshot,paperEditForm,paperEditPatch,planPaperEdit,resolvePaperEdit,paperEditSubmission,PAPER_EDIT_LABELS} from './shared/paperEditModel';
+import {PaperConflictChoices} from './shared/PaperConflictChoices';
+import {TakeawayField} from './shared/TakeawayField';
 import {AttachmentManager} from './AttachmentManager';
 import {NoteControls} from './NoteControls';
 import {NoteCardMenu} from './NoteCardMenu';
 import {canMoveNotePage} from './noteEditorModel';
 import {FolderMemberships} from './FolderTree';
-import {tr} from './i18n';
+import {tr} from './shared/i18n';
 import React,{useEffect,useRef,useState} from 'react';
 import {Plus,Pencil,Trash2,ArrowUpRight,Maximize2,NotebookPen,Move,Download,Upload,Copy} from 'lucide-react';
-import {api,json,Markdown,Empty,Modal,kindNames,statusNames,cropURL} from './ui';
-import {copyPaperLink} from './paperRoutes';
-import {markColors} from './viewer/OverlayManager';
+import {api,json,Markdown,Empty,Modal,kindNames,statusNames,cropURL} from './shared/ui';
+import {copyPaperLink} from './shared/paperRoutes';
+import {markColors} from './shared/annotationColors.js';
 import './translation-jobs.css';
 export function ColorChoices({value,onChange}){return <div className="mark-colors" role="group" aria-label={tr("标注颜色")}>{Object.entries(markColors).map(([key,color])=><button key={key} type="button" className={value===key?'active':''} style={{background:color}} aria-label={{yellow:tr("黄色"),blue:tr("蓝色"),pink:tr("粉色"),purple:tr("紫色"),orange:tr("橙色")}[key]} aria-pressed={value===key} onClick={()=>onChange(key)}/>)}</div>;}
 export function NotesPanel({pid,notes,page,pages=1,compose,onLocate,onFigure,notify,reload,activeId,filter,setFilter}){

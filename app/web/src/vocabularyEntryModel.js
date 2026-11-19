@@ -1,7 +1,7 @@
 // Display-only reading of a saved vocabulary note (PD-NTE-012). Nothing is rewritten or generated:
 // phonetics and meanings come only from the stored content; anything not safely recognised is
 // shown as the original text.
-import {dictionarySections} from './requestPreviewActions.js';
+import {dictionarySections} from './shared/requestPreviewActions.js';
 import {vocabularyContext} from './noteReviewModel.js';
 
 const PHONETIC=/^(英|美|音标)\s*(\/[^\n]+\/)$/;

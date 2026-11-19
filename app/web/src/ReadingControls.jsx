@@ -1,4 +1,4 @@
-import {tr} from './i18n';
+import {tr} from './shared/i18n';
 import React,{useEffect,useState} from 'react';
 import {ChevronUp,ChevronDown,Minus,Plus,ArrowLeft,ArrowRight,Hand,MousePointer2,Search,Maximize} from 'lucide-react';
 import './reader-navigation-controls.css';

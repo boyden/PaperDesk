@@ -1,7 +1,7 @@
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {X} from 'lucide-react';
-import {tr} from './i18n';
+import {tr} from './shared/i18n';
 import './paper-tags.css';
 
 export function paperTagsPosition(anchor,bounds,size={}){

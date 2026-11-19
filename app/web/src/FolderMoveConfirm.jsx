@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {tr} from './i18n';
-import {Modal,api,json} from './ui';
+import {tr} from './shared/i18n';
+import {Modal,api,json} from './shared/ui';
 import {folderMovePlan,createFolderMutation} from './libraryFolderActions';
 import {folderDropState,folderPath} from './folderDragModel.js';
 import './folder-actions.css';

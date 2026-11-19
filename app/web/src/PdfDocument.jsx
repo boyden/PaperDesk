@@ -1,11 +1,11 @@
-import {tr} from './i18n';
+import {tr} from './shared/i18n';
 import React,{forwardRef,useCallback,useEffect,useImperativeHandle,useRef,useState} from 'react';
 import {PdfViewerHost} from './viewer/PdfViewerHost';
 import {OverlayManager} from './viewer/OverlayManager';
 import {SelectionAdapter} from './viewer/SelectionAdapter';
 import {ReaderBridge} from './viewer/ReaderBridge';
 import {installReferenceLinks} from './viewer/InternalLinks';
-export {Drawing,markColors} from './viewer/OverlayManager';
+export {Drawing} from './viewer/OverlayManager';
 
 /** Compatibility boundary: existing reader business props never enter PDF.js. */
 export const PdfDocument=forwardRef(function PdfDocument(props,ref){

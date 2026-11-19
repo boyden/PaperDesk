@@ -1,14 +1,14 @@
 import {noteEditSubmission} from './noteEditSubmission';
 import {VocabularyEntry} from './VocabularyEntry.jsx';
-import {paperPath} from './paperRoutes';
+import {paperPath} from './shared/paperRoutes';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ArrowUpRight,FileText,NotebookPen,Pencil,Search} from 'lucide-react';
-import {api,json,Markdown,Empty,kindNames,cropURL} from './ui';
+import {api,json,Markdown,Empty,kindNames,cropURL} from './shared/ui';
 import {NoteControls} from './NoteControls';
 import {NoteEditor} from './NoteEditor';
 import {NoteCardMenu} from './NoteCardMenu';
 import {createNoteDeleteRunner,deletionReceipt,removeDeletedNote,restoreDeletedNote,undoNoteDeletion} from './noteDeletion';
-import {tr,getLanguage} from './i18n';
+import {tr,getLanguage} from './shared/i18n';
 import {loadReviewPreferences,saveReviewPreferences,noteTags,hasPersonalThought,hasNoteSource,noteCategory,noteCategoryValue,
   filterReviewNotes,reviewPage,groupReviewNotes,createVocabularyReview,vocabularyReviewAction,
   vocabularyReviewCard,vocabularyKeyAction,REVIEW_PAGE_SIZES} from './noteReviewModel';
