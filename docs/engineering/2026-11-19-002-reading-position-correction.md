@@ -102,3 +102,12 @@ cd /Users/boyden/Documents/PaperDesk/app
 - 交产品经理：上述“已读+0%”显示是否调整（不影响本次数据纠正）。
 - 交测试工程师：应用后可复核7篇打开为第1页顶部、无续读提示、无待核对警告；后续真实阅读正常保存并参与30天判定。
 - 交付状态：已实现、已自测、副本演练通过；正式应用及独立 QA 未执行。未外发、未推送或合并。
+
+## 2026-11-19 正式库执行（集成开发执行，用户授权“Authorize the 7”及“继续做 都做完”）
+
+- 集成提交：脚本与计划随 cherry-pick 进入 `codex/paperdesk-layout-structure`；8421 服务运行中执行（脚本自身持写锁并先备份），未重启服务。
+- 干运行：`archive/engineering/ENG-20261119-002/formal/dry-run.json`，`would_apply` 7。
+- 执行：`archive/engineering/ENG-20261119-002/formal/apply.json`，`applied` 7；执行前备份 `formal/before-apply.sqlite3`，回退计划 `formal/apply.revert-plan.json`。
+- 执行后只读核对：7 篇均为 `page=1, read_offset=0, reading_progress=0, read_position_known=0, read_position_evidence='legacy_derived_corrected'`，status 仍为 done、last_read_at 未改；服务健康检查 200。
+- 显示：新版状态控件（ENG-20261118-005 r9）对 `read_position_known=0` 显示“阅读位置未知”，不显示“0% · 第1页”。
+- 未做：真实浏览器打开这 7 篇、独立 QA。
