@@ -57,12 +57,13 @@ function useInlineSave(onSave,onDone){
 
 const TITLE_LINES=3;
 // reveal: 'row' (title: shown while the row is hovered or focused), 'cell' (only this cell), 'always' (reader top bar).
-export function InlineField({value,display,label,editLabel,onSave,onLatest,multiline=false,inputMode,reveal='cell',className='',emptyLabel,readerTitle=false}){
-  const [editing,setEditing]=useState(false),[draft,setDraft]=useState(''),trigger=useRef(null),input=useRef(null),composing=useRef(false),finished=useRef(false);
+export function InlineField({value,display,label,editLabel,onSave,onLatest,multiline=false,inputMode,reveal='cell',className='',emptyLabel,readerTitle=false,startEditing=false,onFinish}){
+  // startEditing/onFinish: an editor opened from a menu (sidebar rename) instead of the pencil.
+  const [editing,setEditing]=useState(startEditing),[draft,setDraft]=useState(startEditing?String(value??''):''),trigger=useRef(null),input=useRef(null),composing=useRef(false),finished=useRef(false);
   const state=useInlineSave(values=>onSave(values),()=>finish());
   const original=String(value??''),empty=!original.trim();
   function open(event){event.preventDefault();event.stopPropagation();finished.current=false;setDraft(original);state.setError('');state.setConflict(null);setEditing(true);}
-  function finish(){finished.current=true;setEditing(false);}
+  function finish(){finished.current=true;setEditing(false);onFinish?.();}
   function cancel(){finish();state.setError('');state.setConflict(null);requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}
   // after: 'focus' returns to the pencil, 'next'/'prev' move on, 'stay' leaves focus where the user put it.
   async function commit(after){

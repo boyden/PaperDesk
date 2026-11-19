@@ -59,9 +59,10 @@ function dragBadge(text){
   return badge;
 }
 
-export function beginPaperDrag(event,paperId,selected,label){
+// sourceOrder: ids of the list the drag starts from, in shown order; it fixes the dragged papers' relative order (PD-FLD-007).
+export function beginPaperDrag(event,paperId,selected,label,sourceOrder=[]){
   const ids=draggedPaperIds(paperId,selected);
-  session=Object.freeze({kind:'papers',ids:Object.freeze(ids),count:ids.length});
+  session=Object.freeze({kind:'papers',ids:Object.freeze(ids),count:ids.length,sourceOrder:Object.freeze([...sourceOrder])});
   event.dataTransfer.effectAllowed='move';
   event.dataTransfer.setData(PAPER_TYPE,paperId);
   const badge=dragBadge(label(ids.length));

@@ -9,3 +9,22 @@
 .drop-hint.invalid{background:#991b1b}
 .folder-drop-zone{position:relative;display:flex;align-items:center;gap:6px;margin:4px 4px;padding:8px 10px;border:1px dashed #94a3b8;border-radius:8px;color:#475569;font-size:12px;background:#f8fafc}
 .folder-tree.dragging .folder-drop-zone.root{position:sticky;top:0;z-index:7}
+
+/* PD-FLD-007: one green insertion line with a small plus at its end. Drawn with pseudo-elements over the row edge,
+   so it takes no height and never shifts rows; no row highlight box. The medium green reads on light and dark. */
+:root{--insert-line:#2f9d62}
+@media (prefers-color-scheme:dark){:root{--insert-line:#4bbf80}}
+.folder-paper-row.insert-before::before,.folder-paper-row.insert-after::before,.folder-paper-zone.insert-here::before{content:"";position:absolute;left:6px;right:22px;height:2px;border-radius:1px;background:var(--insert-line);pointer-events:none;z-index:5}
+.folder-paper-row.insert-before::before{top:-1px}.folder-paper-row.insert-after::before{bottom:-1px}.folder-paper-zone.insert-here::before{top:-1px}
+.folder-paper-row.insert-before::after,.folder-paper-row.insert-after::after,.folder-paper-zone.insert-here::after{content:"+";position:absolute;right:6px;width:14px;height:14px;border-radius:50%;background:var(--insert-line);color:#fff;font:700 12px/14px system-ui,sans-serif;text-align:center;pointer-events:none;z-index:5}
+.folder-paper-row.insert-before::after,.folder-paper-zone.insert-here::after{top:-7px}.folder-paper-row.insert-after::after{bottom:-7px}
+.folder-paper-row.insert-invalid,.folder-paper-zone.insert-invalid{cursor:no-drop}
+.folder-paper-row.insert-invalid .folder-paper-link{opacity:.55}
+/* Zero-height zones before the first and after the last paper; their hit area overlaps the neighbouring row edge. */
+.folder-paper-zone{position:relative;height:0}.folder-paper-zone .zone-hit{position:absolute;left:0;right:0;top:-6px;height:12px}
+.folder-paper-zone.empty{height:auto}.folder-paper-zone.empty .zone-hit{top:0;bottom:0;height:auto}
+.folder-paper-empty{display:block;margin:2px 8px 2px 25px;padding:6px 8px;border:1px dashed #94a3b8;border-radius:6px;color:#64748b;font-size:11px}
+.folder-paper-zone.empty.insert-here::before{top:0}.folder-paper-zone.empty.insert-here::after{top:-7px}
+.folder-paper-more.icon-btn{width:22px;height:25px;flex:0 0 22px;opacity:0}.folder-paper-row:hover .folder-paper-more,.folder-paper-more:focus-visible{opacity:1}
+@media (hover:none){.folder-paper-more.icon-btn{opacity:1}}
+.folder-paper-row.editing{gap:7px;padding-right:6px;min-height:34px}.folder-paper-row.editing .inline-edit{flex:1;min-width:0}.folder-paper-row.editing .inline-edit-input{width:100%;font-size:12px}

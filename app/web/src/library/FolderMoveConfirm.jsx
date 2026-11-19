@@ -8,9 +8,10 @@ import './folder-actions.css';
 
 export function useFolderMove({folders,papers,reload,notify}){
   const [plan,setPlan]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[committed,setCommitted]=useState(false),session=useRef(null);
-  function requestMove(ids,targetId){
+  // placement {beforeId,expected}: commit the insertion position with the move in one request (PD-FLD-007).
+  function requestMove(ids,targetId,placement=null){
     if(plan||session.current?.busy)return;
-    try{const next=folderMovePlan({folders,papers,ids,targetId});session.current=createFolderMutation({write:body=>api('/papers/bulk-update',json(body)),onWritten:()=>setCommitted(true),refresh:reload});setError('');setCommitted(false);setPlan(next);}
+    try{const next=folderMovePlan({folders,papers,ids,targetId});session.current=createFolderMutation({write:body=>placement?api('/sidebar-order',json({scope:targetId||'',paper_ids:body.ids,before_id:placement.beforeId,expected_order:placement.expected,move:true})):api('/papers/bulk-update',json(body)),onWritten:()=>setCommitted(true),refresh:reload});setError('');setCommitted(false);setPlan(next);}
     catch(error){notify(tr(error.message));}
   }
   function cancel(){if(session.current?.busy)return;session.current?.cancel();setPlan(null);}
@@ -18,7 +19,10 @@ export function useFolderMove({folders,papers,reload,notify}){
     if(!plan||session.current?.busy)return;
     setBusy(true);setError('');
     try{if(!session.current.written)folderMovePlan({folders,papers,ids:plan.ids,targetId:plan.targetId});await session.current.run({ids:[...plan.ids],values:{folder_ids:plan.targetId?[plan.targetId]:[]}});setPlan(null);notify(tr`已移动 ${plan.count} 篇文献`);}
-    catch(error){setError(session.current.written?tr('文献已移动，但列表暂未刷新。请重试刷新。'):tr(error.message));}
+    catch(error){
+      if(!session.current.written&&error?.status===409){setPlan(null);notify(tr(error.message));try{await reload();}catch{}return;}
+      setError(session.current.written?tr('文献已移动，但列表暂未刷新。请重试刷新。'):tr(error.message));
+    }
     finally{setBusy(false);}
   }
   return {requestMove,dialog:plan&&createPortal(<FolderMoveConfirm plan={plan} busy={busy} error={error} committed={committed} onConfirm={confirm} onCancel={cancel}/>,document.body)};

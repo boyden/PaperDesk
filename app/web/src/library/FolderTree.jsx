@@ -1,7 +1,12 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Folder,FileText,ChevronRight,ChevronDown,MoreHorizontal,Ban,CornerLeftUp,Inbox} from 'lucide-react';
 import {tr} from '../shared/i18n';
-import {paperPath} from '../shared/paperRoutes';
+import {api,json} from '../shared/ui';
+import {copyPaperLink,paperPath} from '../shared/paperRoutes';
+import {InlineField} from './InlineEdit';
+import {PaperContextMenu} from './PaperContextMenu';
+import {foldersAfterRemoval} from './paperMenuModel.js';
+import {dropHalf,insertionLine,insertionPlan,orderedMovedIds} from './sidebarOrderModel.js';
 import {folderIds} from './libraryFolderActions';
 import {useFolderMove,useFolderReparent} from './FolderMoveConfirm';
 import {HOVER_EXPAND_MS,EDGE_DELAY_MS,beginFolderDrag,beginPaperDrag,currentDrag,dragKind,edgeScrollStep,endDrag,folderDropState,folderPath,subscribeDrag} from './folderDragModel.js';
@@ -10,18 +15,22 @@ export {folderIds} from './libraryFolderActions';
 export const paperDragLabel=count=>tr`移动 ${count} 篇`;
 const folderDragLabel=name=>tr('移动文件夹 ')+name;
 
-export function FolderTree({folders,papers,view,selected,onNavigate,onPaperOpen,onEdit,reload,notify,emptyAction,onImportFiles}){
+export function FolderTree({folders,papers,order={},view,selected,onNavigate,onPaperOpen,onEdit,reload,notify,emptyAction,onImportFiles,onSaveFields,onDelete,onCreateFolder}){
   const [expanded,setExpanded]=useState(new Set());
-  const [drag,setDrag]=useState(null),[hover,setHover]=useState(null);
+  const [drag,setDrag]=useState(null),[hover,setHover]=useState(null),[slot,setSlot]=useState(null),[menu,setMenu]=useState(null),[renaming,setRenaming]=useState(null);
+  const arranging=useRef(false);
   const moving=useFolderMove({folders,papers,reload,notify});
   const reparent=useFolderReparent({folders,reload,notify,onMoved:plan=>{if(plan.targetId)keepOpen(plan.targetId);}});
   const tree=useRef(null),autoOpened=useRef(new Set()),hoverTimer=useRef(null),hoverTarget=useRef(null),edge=useRef({step:0,timer:null,frame:null});
-  const byFolder=new Map(),unfiled=[];
+  const byFolder=new Map(),unfiled=[],byId=new Map(papers.map(paper=>[paper.id,paper]));
   for(const paper of papers){
     const ids=folderIds(paper);
     if(!ids.length)unfiled.push(paper);
     for(const id of ids){if(!byFolder.has(id))byFolder.set(id,[]);byFolder.get(id).push(paper);}
   }
+  // Each list shows its saved manual order (PD-FLD-007); a list without one keeps the library order.
+  const scopeIds=scope=>(Array.isArray(order[scope])?order[scope].filter(id=>byId.has(id)):(scope===''?unfiled:byFolder.get(scope)||[]).map(paper=>paper.id));
+  const membersOf=scope=>scopeIds(scope).map(id=>byId.get(id));
 
   function keepOpen(id){autoOpened.current.delete(id);setExpanded(prev=>new Set(prev).add(id));}
   function stopEdge(){clearTimeout(edge.current.timer);cancelAnimationFrame(edge.current.frame);edge.current={step:0,timer:null,frame:null};}
@@ -30,7 +39,7 @@ export function FolderTree({folders,papers,view,selected,onNavigate,onPaperOpen,
   function finishDrag(){
     clearTimeout(hoverTimer.current);hoverTarget.current=null;stopEdge();
     if(autoOpened.current.size){const opened=new Set(autoOpened.current);setExpanded(prev=>new Set([...prev].filter(id=>!opened.has(id))));}
-    autoOpened.current=new Set();setHover(null);setDrag(null);
+    autoOpened.current=new Set();setHover(null);setSlot(null);setDrag(null);
   }
   useEffect(()=>subscribeDrag(value=>{if(value)setDrag(value);else finishDrag();}),[]);
   useEffect(()=>{const end=()=>endDrag();document.addEventListener('dragend',end);document.addEventListener('drop',end);return()=>{document.removeEventListener('dragend',end);document.removeEventListener('drop',end);};},[]);
@@ -60,7 +69,7 @@ export function FolderTree({folders,papers,view,selected,onNavigate,onPaperOpen,
     setHover(current=>current?.key===key&&current.valid===state.valid?current:{key,valid:state.valid,label:state.valid?(state.label||tr('移至 ')+state.to):state.reason==='unchanged'?tr('已在该位置'):tr('不能放到这里')});
     if(hoverTarget.current!==key){
       hoverTarget.current=key;clearTimeout(hoverTimer.current);
-      if(typeof target==='object'&&!expanded.has(target.id)&&(folders.some(f=>f.parent_id===target.id)||byFolder.has(target.id)))
+      if(typeof target==='object'&&!expanded.has(target.id)&&(folders.some(f=>f.parent_id===target.id)||byFolder.has(target.id)||active.kind==='papers'))
         hoverTimer.current=setTimeout(()=>{autoOpened.current.add(target.id);setExpanded(prev=>new Set(prev).add(target.id));},HOVER_EXPAND_MS);
     }
   }
@@ -89,8 +98,111 @@ export function FolderTree({folders,papers,view,selected,onNavigate,onPaperOpen,
   const hoverClass=key=>hover?.key===key?(hover.valid?' drop-target':' drop-invalid'):'';
   const hint=key=>hover?.key===key&&<span className={'drop-hint'+(hover.valid?'':' invalid')} role="status">{!hover.valid&&<Ban size={12}/>}{hover.label}</span>;
 
-  function paperRows(items,depth){
-    return items.map(paper=><a key={paper.id} className="folder-paper-link" style={{paddingLeft:25+depth*12}} href={paperPath(paper)} target="_blank" rel="noopener noreferrer" title={paper.title} draggable onDragStart={event=>beginPaperDrag(event,paper.id,selected,paperDragLabel)} onClick={e=>{if(!e.defaultPrevented)onPaperOpen?.(paper);}} onAuxClick={e=>{if(e.button===1&&!e.defaultPrevented)onPaperOpen?.(paper);}}><FileText size={15}/><span>{paper.title}</span></a>);
+  // ---- PD-FLD-007: insertion between papers of one list ----
+  function planFor(event,scope,where){
+    const active=sessionFor(event);
+    if(!active||active.kind!=='papers'||!active.ids?.length)return null;
+    const ids=scopeIds(scope),moved=orderedMovedIds(active.ids,active.sourceOrder?.length?active.sourceOrder:papers.map(paper=>paper.id));
+    const gone=scope!==''&&!folders.some(folder=>folder.id===scope);
+    return {ids,moved,plan:gone?{valid:false,reason:'missing'}:insertionPlan({order:ids,moved,where})};
+  }
+  function slotLabel(scope,found){
+    const name=scope?folderPath(folders,scope):tr('未分类'),count=found.moved.length;
+    return found.plan.reorder?tr`调整 ${count} 篇的顺序`:tr`移动 ${count} 篇到 ${name}，插在此处`;
+  }
+  function slotOver(event,scope,where,key){
+    const found=planFor(event,scope,where);
+    if(!found)return;
+    const {plan}=found,valid=plan.valid&&!plan.noop,line=valid?insertionLine(found.ids,plan):null;
+    if(valid){event.preventDefault();event.dataTransfer.dropEffect='move';}else event.dataTransfer.dropEffect='none';
+    const label=valid?slotLabel(scope,found):plan.noop?tr('已在该位置'):tr('不能放到这里');
+    setHover(null);
+    setSlot(current=>current&&current.key===key&&current.valid===valid&&current.scope===scope&&current.line?.rowId===line?.rowId&&current.line?.side===line?.side&&current.label===label?current:{key,scope,valid,line,label});
+  }
+  function slotDrop(event,scope,where){
+    const found=planFor(event,scope,where);
+    if(!found)return;
+    event.preventDefault();
+    const {plan}=found;
+    endDrag();
+    if(!plan.valid||plan.noop)return;
+    for(let id=scope;id;id=folders.find(f=>f.id===id)?.parent_id)keepOpen(id);
+    if(plan.reorder)arrange(scope,found.moved,plan.beforeId,found.ids);
+    else moving.requestMove(found.moved,scope,{beforeId:plan.beforeId,expected:found.ids});
+  }
+  // One write; a changed list is reloaded rather than mis-inserted into.
+  async function arrange(scope,ids,beforeId,expected){
+    if(arranging.current)return;
+    arranging.current=true;
+    try{await api('/sidebar-order',json({scope,paper_ids:ids,before_id:beforeId,expected_order:expected}));await reload();}
+    catch(error){
+      if(error?.status===409){notify(tr('列表已变化，已重新加载'));try{await reload();}catch{}}
+      else notify(error.message);
+    }
+    finally{arranging.current=false;}
+  }
+  // where may depend on the pointer (upper/lower half of a row), so it can be a function of the event.
+  const slotProps=(scope,where,key)=>{
+    const at=event=>typeof where==='function'?where(event):where,over=event=>slotOver(event,scope,at(event),key);
+    return {onDragOver:over,onDragEnter:over,onDragLeave:event=>{if(!event.currentTarget.contains(event.relatedTarget))setSlot(current=>current?.key===key?null:current);},onDrop:event=>slotDrop(event,scope,at(event))};
+  };
+  const slotHint=key=>slot?.key===key&&<span className={'drop-hint'+(slot.valid?'':' invalid')} role="status">{!slot.valid&&<Ban size={12}/>}{slot.label}</span>;
+
+  // ---- PD-FLD-008: menu for one paper ----
+  const rowKey=(scope,id)=>scope+'|'+id;
+  const rowLink=(scope,id)=>tree.current?.querySelector('[data-paper-row="'+rowKey(scope,id)+'"] .folder-paper-link');
+  function focusRow(scope,id){requestAnimationFrame(()=>rowLink(scope,id)?.focus({preventScroll:true}));}
+  function openMenu(paper,scope,anchor){setMenu({id:paper.id,scope,anchor});}
+  function closeMenu(restoreFocus){const current=menu;setMenu(null);if(restoreFocus&&current)focusRow(current.scope,current.id);}
+  useEffect(()=>{
+    if(!menu)return;
+    if(!byId.has(menu.id)||menu.scope&&!folders.some(folder=>folder.id===menu.scope)){setMenu(null);notify(tr('这篇文献或文件夹已变化，菜单已关闭'));}
+  },[menu,papers,folders]);
+  async function runAction(action,extra={}){
+    const current=menu,paper=current&&byId.get(current.id);
+    setMenu(null);
+    if(!paper){notify(tr('这篇文献已不存在，列表已刷新'));reload().catch(()=>{});return;}
+    const scope=current.scope;
+    if(action==='open'){const link=document.createElement('a');link.href=paperPath(paper);link.target='_blank';link.rel='noopener noreferrer';document.body.appendChild(link);link.click();link.remove();onPaperOpen?.(paper);focusRow(scope,paper.id);}
+    else if(action==='copy'){copyPaperLink(paper).then(()=>notify(tr('文献链接已复制'))).catch(()=>notify(tr('复制失败，可从新标签页的地址栏复制链接')));focusRow(scope,paper.id);}
+    else if(action==='rename')setRenaming({id:paper.id,scope});
+    else if(action==='move'){
+      if(extra.targetId&&!folders.some(folder=>folder.id===extra.targetId)){notify(tr('目标文件夹已不存在，请刷新后重试'));return;}
+      // The confirmation returns focus to whatever was focused when it opened: the row.
+      rowLink(scope,paper.id)?.focus({preventScroll:true});
+      moving.requestMove([paper.id],extra.targetId||'');
+    }else if(action==='remove'){
+      const held=folderIds(paper);
+      if(!held.includes(scope)){notify(tr('文献归属已变化，已刷新'));reload().catch(()=>{});return;}
+      try{
+        await api('/papers/'+paper.id,json({folder_ids:foldersAfterRemoval(paper,scope),expected_fields:{folder_ids:held}},'PATCH'));
+        await reload();
+        const name=folders.find(folder=>folder.id===scope)?.name||'';
+        notify(held.length>1?tr`已从“${name}”移出，其他文件夹保留`:tr('已移出，文献现在在未分类'));
+      }catch(error){
+        notify(error?.status===409?tr('文献归属已变化，已刷新，请重试'):error.message);
+        if(error?.status===409)reload().catch(()=>{});
+      }
+    }else if(action==='delete')onDelete?.(paper);
+  }
+  const menuPaper=menu&&byId.get(menu.id);
+
+  function paperRow(paper,scope,depth){
+    const key=rowKey(scope,paper.id),line=slot?.valid&&slot.scope===scope&&slot.line?.rowId===paper.id?' insert-'+slot.line.side:'',bad=slot&&!slot.valid&&slot.key===key?' insert-invalid':'';
+    if(renaming?.id===paper.id&&renaming.scope===scope&&onSaveFields)return <div key={key} className="folder-paper-row editing" data-paper-row={key} style={{paddingLeft:25+depth*12}}><FileText size={15}/><InlineField startEditing value={paper.title} display={null} editLabel="重命名" onSave={(title,{keepMine}={})=>onSaveFields(paper,{title},{keepMine})} onLatest={()=>reload().catch(error=>notify(error.message))} onFinish={()=>{setRenaming(null);focusRow(scope,paper.id);}}/></div>;
+    const show=(event,anchor)=>{event.preventDefault();event.stopPropagation();openMenu(paper,scope,anchor);};
+    return <div key={key} className={'folder-paper-row'+line+bad} data-paper-row={key} {...slotProps(scope,event=>({rowId:paper.id,half:dropHalf(event.currentTarget.getBoundingClientRect(),event.clientY)}),key)}>
+      <a className="folder-paper-link" style={{paddingLeft:25+depth*12}} href={paperPath(paper)} target="_blank" rel="noopener noreferrer" title={paper.title} draggable aria-haspopup="menu" onDragStart={event=>beginPaperDrag(event,paper.id,selected,paperDragLabel,scopeIds(scope))} onClick={e=>{if(!e.defaultPrevented)onPaperOpen?.(paper);}} onAuxClick={e=>{if(e.button===1&&!e.defaultPrevented)onPaperOpen?.(paper);}}
+        onContextMenu={event=>show(event,{x:event.clientX,y:event.clientY})}
+        onKeyDown={event=>{if(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey){const box=event.currentTarget.getBoundingClientRect();show(event,{x:box.left+28,y:box.bottom});}}}><FileText size={15}/><span>{paper.title}</span></a>
+      <button type="button" className="folder-paper-more icon-btn" aria-haspopup="menu" aria-label={tr('更多')+' '+paper.title} title={tr('更多')} onClick={event=>{const box=event.currentTarget.getBoundingClientRect();show(event,{x:box.left,y:box.bottom});}}><MoreHorizontal size={14}/></button>
+      {slotHint(key)}
+    </div>;
+  }
+  function paperRows(scope,depth){
+    const members=membersOf(scope),dragging=drag?.kind==='papers';
+    const zone=(where,name)=>{const key=rowKey(scope,name),active=slot?.key===key;return <div key={key} className={'folder-paper-zone '+name+(active&&slot.valid?' insert-here':'')+(active&&!slot.valid?' insert-invalid':'')} {...slotProps(scope,where,key)}>{name==='empty'&&<span className="folder-paper-empty">{tr('拖到此处，放为第一篇')}</span>}<span className="zone-hit"/>{slotHint(key)}</div>;};
+    return <>{dragging&&members.length>0&&zone({edge:'start'},'start')}{members.map(paper=>paperRow(paper,scope,depth))}{dragging&&(members.length?zone({edge:'end'},'end'):zone({edge:'empty'},'empty'))}</>;
   }
   function children(parent=null,ancestors=[]){
     return folders.filter(f=>(f.parent_id||null)===parent&&!ancestors.includes(f.id)).map(folder=>{
@@ -101,16 +213,16 @@ export function FolderTree({folders,papers,view,selected,onNavigate,onPaperOpen,
         <button className="folder-link" draggable onDragStart={event=>beginFolderDrag(event,folder,folderDragLabel)} onContextMenu={e=>{e.preventDefault();onEdit(folder);}} onClick={()=>onNavigate('folder:'+folder.id)} title={folder.name}><Folder size={16}/><span>{folder.name}</span><small>{members.length}</small></button>
         <button className="folder-edit icon-btn" aria-label={tr('整理文件夹')+' '+folder.name} onClick={()=>onEdit(folder)}><MoreHorizontal size={14}/></button>
         {hint(folder.id)}
-      </div>{open&&<>{children(folder.id,[...ancestors,folder.id])}{paperRows(members,ancestors.length+1)}</>}</React.Fragment>;
+      </div>{open&&<>{children(folder.id,[...ancestors,folder.id])}{paperRows(folder.id,ancestors.length+1)}</>}</React.Fragment>;
     });
   }
   // Root and unfiled targets exist only while a matching drag is in progress; they add no permanent rows.
   return <><nav ref={tree} className={'folder-tree'+(drag?' dragging':'')} aria-label={tr('文献文件夹')} onDragOver={treeOver} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget))stopEdge();}}>
     {drag?.kind==='folder'&&<div className={'folder-drop-zone root'+hoverClass('root')} {...dropProps('root')}><CornerLeftUp size={14}/>{tr('移到顶层')}{hint('root')}</div>}
     {children()}{emptyAction}
-    {unfiled.length>0&&<><div className="unfiled-caption">{tr('未分类文献')}<small>{unfiled.length}</small></div>{paperRows(unfiled,0)}</>}
+    {unfiled.length>0&&<><div className="unfiled-caption">{tr('未分类文献')}<small>{unfiled.length}</small></div>{paperRows('',0)}</>}
     {drag?.kind==='papers'&&<div className={'folder-drop-zone unfiled'+hoverClass('unfiled')} {...dropProps('unfiled')}><Inbox size={14}/>{tr('未分类（清除全部文件夹归属）')}{hint('unfiled')}</div>}
-  </nav>{moving.dialog}{reparent.dialog}</>;
+  </nav>{menuPaper&&<PaperContextMenu paper={menuPaper} scopeId={menu.scope} folders={folders} anchor={menu.anchor} onClose={closeMenu} onAction={runAction} onCreateFolder={onCreateFolder&&(()=>{setMenu(null);onCreateFolder();})}/>}{moving.dialog}{reparent.dialog}</>;
 }
 
 export function FolderMemberships({folders,value,onChange}){

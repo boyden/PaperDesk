@@ -1,0 +1,18 @@
+/* PD-FLD-008: menu for one sidebar paper. Fixed to the viewport, flipped and constrained by paperMenuModel. */
+.paper-menu-layer{position:fixed;inset:0;z-index:400;pointer-events:none}
+.paper-menu{position:fixed;pointer-events:auto;box-sizing:border-box;min-width:200px;max-width:min(340px,calc(100vw - 16px));overflow:auto;padding:4px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--ink);box-shadow:0 10px 30px #1e293b33;font-size:12px}
+.paper-menu-title{padding:6px 10px 7px;margin-bottom:3px;border-bottom:1px solid var(--border);color:var(--muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere;word-break:break-word}
+.paper-menu-item{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:7px 10px;border-radius:5px;text-align:left;font-size:12px;line-height:1.4}
+.paper-menu-item:hover,.paper-menu-item:focus-visible,.paper-menu-item[aria-expanded=true]{background:var(--brand-soft);color:var(--brand-ink);outline:none}
+.paper-menu-item.danger{color:#b4413d}.paper-menu-item.danger:hover,.paper-menu-item.danger:focus-visible{background:#fef2f2;color:#991b1b}
+.paper-menu-separator{height:1px;margin:4px 6px;background:var(--border)}
+.paper-menu-sub{width:260px;display:flex;flex-direction:column}
+.paper-menu-search{display:flex;align-items:center;gap:6px;margin:2px 2px 4px;padding:0 8px;border:1px solid var(--border);border-radius:6px;color:var(--muted)}
+.paper-menu-search input{flex:1;min-width:0;height:28px;border:0;background:transparent;font-size:12px;box-shadow:none!important}
+.paper-menu-tree{overflow:auto;min-height:0;max-height:min(320px,60vh)}
+.paper-menu-row{display:flex;align-items:center;gap:2px}
+.paper-menu-arrow{flex:0 0 18px;width:18px;height:26px;display:grid;place-items:center;padding:0;color:var(--muted)}
+.paper-menu-name{display:flex;align-items:center;gap:6px;flex:1;min-width:0;padding:6px 8px;border-radius:5px;text-align:left;font-size:12px}
+.paper-menu-name>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.paper-menu-name>small{flex-shrink:0;color:var(--muted);font-size:10px}
+.paper-menu-name:hover:not(:disabled),.paper-menu-name:focus-visible{background:var(--brand-soft);color:var(--brand-ink);outline:none}
+.paper-menu-empty{padding:8px 10px;color:var(--muted);font-size:11px;line-height:1.6}.paper-menu-create{display:block;margin-top:4px;padding:0;color:var(--brand)}
