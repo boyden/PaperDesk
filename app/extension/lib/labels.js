@@ -3,8 +3,8 @@ import {t} from './i18n.js';
 import {hostOf} from './tasks.js';
 
 export const STATUS_LABEL = {
-  discovered: '发现', queued: '排队', fetching: '获取中', importing: '导入中',
-  imported: '成功', existing: '已存在', failed: '失败', cancelled: '已取消',
+  discovered: '待导入', queued: '等待中', fetching: '导入中', importing: '导入中',
+  imported: '成功', existing: '已在文献库', failed: '失败', cancelled: '已取消',
 };
 
 export const SOURCE_LABEL = {response: '已打开的PDF', download: '下载', page: '论文页链接'};

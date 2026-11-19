@@ -294,9 +294,10 @@ async function checkTab(tabId, url) {
   const candidates = opened
     ? [{url: normalizeUrl(page.url), source: 'response', filename: displayFilename(urlFilename(page.url))}]
     : candidatesFromPage(page, own());
-  // The tab itself showing a PDF is an opened PDF; links a paper page declares wait for the user's "导入".
-  const added = await addCandidates(candidates, {activeTab: true, autoImport: opened ? undefined : false});
-  return {found: candidates.length, added: added.length, reason: candidates.length ? '' : 'none'};
+  // Checking only lists: the tab's own PDF and the links a paper page declares all wait for the user's "导入".
+  // A candidate already in the task list is not added again; the popup finds it by URL and shows its state.
+  const added = await addCandidates(candidates, {activeTab: true, autoImport: false});
+  return {found: candidates.length, added: added.length, urls: candidates.map(candidate => candidate.url), reason: candidates.length ? '' : 'none'};
 }
 
 const handlers = {

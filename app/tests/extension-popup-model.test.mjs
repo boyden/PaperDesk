@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  allTasks, connectionActions, connectionView, currentPattern, extensionSettingsUrl, SETTINGS_SECTIONS, currentSite, hasFinished, hiddenCount, opensPaper, pendingCandidates, permissionTarget, recentTasks, taskActions,
+  allTasks, connectionActions, connectionView, currentPattern, extensionSettingsUrl, SETTINGS_SECTIONS, currentSite, canAddFolders, checkOutcome, displayName, hasFinished, hiddenCount, opensPaper, permissionTarget, recentTasks, resultRows, taskActions,
 } from '../extension/lib/popup-model.js';
 import {reasonText} from '../extension/lib/labels.js';
 
@@ -13,7 +13,7 @@ test('home shows the newest three tasks; the rest wait behind "查看全部"; pa
   assert.deepEqual(recentTasks(tasks).map(item => item.id), ['t5', 't4', 't3']);
   assert.equal(hiddenCount(tasks), 2);
   assert.deepEqual(allTasks(tasks).map(item => item.id), ['t5', 't4', 't3', 't2', 't1']);
-  assert.deepEqual(pendingCandidates(tasks).map(item => item.id), ['t9']);
+  assert.deepEqual(resultRows(tasks).map(item => item.id), ['t9']);
   assert.deepEqual(recentTasks([]), []);
   assert.equal(hiddenCount(tasks.slice(0, 2)), 0);
   assert.equal(hasFinished([task('t1', 'queued')]), false);
@@ -32,6 +32,31 @@ test('row actions: retry on failed, cancel on queued/fetching, import on candida
   assert.equal(opensPaper(task('a', 'existing', {paper: {short_id: 'abc'}})), true);
   assert.equal(opensPaper(task('a', 'failed', {paper: {short_id: 'abc'}})), false);
   assert.equal(opensPaper(task('a', 'imported')), false);
+});
+
+test('check this page: found PDFs are rows (waiting, or already in the library by URL) with no notice; otherwise one short line', () => {
+  const tasks = [task('t1', 'imported', {paper: {id: 1, short_id: 'a', title: 'Deep Paper'}}), task('t2', 'discovered', {title: 'Declared Title'}), task('t3', 'failed')];
+  const found = checkOutcome({found: 2, added: 1, urls: ['https://allowed.example/t1.pdf', 'https://allowed.example/t2.pdf'], reason: ''});
+  assert.deepEqual([found.status, found.message], ['found', '']);
+  assert.deepEqual(resultRows(tasks, found.urls).map(item => item.id), ['t2', 't1']);
+  assert.deepEqual(resultRows(tasks, found.urls).map(displayName), ['Declared Title', 'Deep Paper']);
+  assert.equal(displayName(task('x', 'discovered', {filename: 'document.pdf'})), 'PDF');
+  assert.equal(displayName(task('x', 'discovered')), 'x.pdf');
+  assert.deepEqual([checkOutcome({found: 0, reason: 'none'}).message, checkOutcome({found: 0, reason: 'none'}).urls], ['未发现 PDF', []]);
+  assert.deepEqual(checkOutcome({found: 0, reason: 'restricted'}), {status: 'failed', urls: [], message: '此页面无法检查', detail: 'restricted'});
+  for (const result of [{found: 0, reason: 'unreadable'}, undefined, {reason: 'error', detail: 'Receiving end does not exist'}]) {
+    const outcome = checkOutcome(result);
+    assert.equal(outcome.message, '无法读取此页，请刷新后重试。');
+    assert.doesNotMatch(outcome.message, /unreadable|error|Receiving/);
+  }
+  assert.equal(checkOutcome({reason: 'error', detail: 'Receiving end does not exist'}).detail, 'Receiving end does not exist');
+});
+
+test('every finished paper with a paper_id has a folder button, on the home rows as in the full list', () => {
+  const recent = recentTasks([task('t1', 'imported', {paper: {id: 1}}), task('t2', 'existing', {paper: {id: 2}}), task('t3', 'imported', {paper: {id: 3}})]);
+  assert.deepEqual(recent.map(canAddFolders), [true, true, true]);
+  assert.equal(canAddFolders(task('a', 'imported')), false, 'no paper_id, no button');
+  for (const status of ['discovered', 'queued', 'fetching', 'importing', 'failed', 'cancelled']) assert.equal(canAddFolders(task('a', status, {paper: {id: 1}})), false);
 });
 
 test('a PDF on an unauthorized host names that host, offers authorizing exactly it, then retry', () => {

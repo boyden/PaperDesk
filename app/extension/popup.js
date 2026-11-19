@@ -9,20 +9,27 @@ import {reasonText, SOURCE_LABEL, statusText} from './lib/labels.js';
 
 const app = document.getElementById('app');
 const top = document.getElementById('top');
+const bar = document.getElementById('bar');
 const send = message => chrome.runtime.sendMessage(message);
 
 let screen = 'home', pairFrom = 'home', pairMode = 'connect', pairServer = null;
 // Disclosures ("更多", "高级") stay as the user left them when a refresh redraws the page.
 const openDetails = new Set();
 let view = {connection: null, tasks: []}, tab = null, sitePerm = 'denied';
-let notice = '', busy = false;
-// Folder pickers by task id (one per task, bound to that task's paper_id) and the last fresh membership read per task.
-const pickers = new Map(), known = new Map();
+let notice = '', busy = false, probeFailed = false;
+// The last "检查此页" on the home page: its state, the URLs it found and its one-line message (PD-EXT-002).
+const NOT_CHECKED = {status: 'idle', urls: [], message: '', detail: ''};
+let check = NOT_CHECKED;
+// Folder pickers by task id (one per task, bound to that task's paper_id), the last fresh membership read per task,
+// and the tasks whose membership this popup has already asked PaperDesk for.
+const pickers = new Map(), known = new Map(), asked = new Set();
 let userSites = [], perms = {}, sites = [], extra = [], query = '', confirming = null, siteOff = new Set();
 const openGroups = new Set([S.USER_GROUP.id]);
 
 const ICONS = {
   gear: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  folder: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  folderPlus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10.5v5M9.5 13h5"/></svg>',
   back: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
 };
 
@@ -78,6 +85,8 @@ async function refresh() {
   sitePerm = tab?.url && M.currentPattern(tab) ? await S.permissionOf(chrome.permissions, {match: M.currentPattern(tab)}) : 'denied';
   if (screen === 'settings' || screen === 'home') await readSitePermissions();
   render();
+  // Tasks that finished since the last read get their folder mark from PaperDesk too.
+  if (screen === 'home' || screen === 'tasks') loadKnown(false);
 }
 
 async function act(message, after) {
@@ -100,6 +109,8 @@ async function go(next, from = screen, mode = 'connect') {
   openDetails.clear();
   screen = next;
   notice = '';
+  probeFailed = false;
+  check = NOT_CHECKED;
   confirming = null;
   pickers.clear();
   if (next === 'tasks') loadKnown();
@@ -152,10 +163,13 @@ function renderTop() {
 
 // Folder picker (PD-EXT-002): every open and every row mark comes from a fresh PaperDesk read, never a local copy.
 
-/** Reads the real membership of each finished paper for the single ✓ on its row. */
-async function loadKnown() {
+/** Reads the real membership of each finished paper for the single ✓ on its row; `all` false reads only new ones. */
+async function loadKnown(all = true) {
   if (!view.connection?.paired) return;
-  await Promise.all(view.tasks.filter(task => task.paper?.id).map(async task => {
+  const todo = view.tasks.filter(task => M.canAddFolders(task) && (all || !asked.has(task.id)));
+  if (!todo.length) return;
+  todo.forEach(task => asked.add(task.id));
+  await Promise.all(todo.map(async task => {
     const read = await send({type: 'membership', id: task.id});
     if (read?.ok && read.paper?.id === task.paper.id) known.set(task.id, {paperId: read.paper.id, count: read.folder_ids.length});
     else if (read?.error === 'rejected') known.delete(task.id);
@@ -236,9 +250,8 @@ function pickerNode(task) {
   return box;
 }
 
-function taskRow(task, {withFolders = false} = {}) {
-  const title = task.paper?.title || task.filename;
-  const reason = reasonText(task);
+/** Buttons a task offers (import, allow the PDF's host, retry, cancel); success rows open by their title instead. */
+function actionButtons(task, {compact = false} = {}) {
   const target = M.permissionTarget(task);
   const buttons = {
     start: () => el('button', {class: 'primary', disabled: busy, onclick: () => act({type: 'start', id: task.id})}, t('导入')),
@@ -249,23 +262,57 @@ function taskRow(task, {withFolders = false} = {}) {
       }, refresh);
     }}, t('允许 {0} 并重试', target?.host)),
     retry: () => el('button', {disabled: busy, onclick: () => act({type: 'retry', id: task.id})}, t('重试')),
-    cancel: () => el('button', {disabled: busy, onclick: () => act({type: 'cancel', id: task.id})}, t('取消')),
+    cancel: () => compact
+      ? el('button', {class: 'icon', title: t('取消'), 'aria-label': t('取消'), disabled: busy, onclick: () => act({type: 'cancel', id: task.id})}, '✕')
+      : el('button', {disabled: busy, onclick: () => act({type: 'cancel', id: task.id})}, t('取消')),
   };
-  const actions = M.taskActions(task).filter(name => name !== 'retry' || !target);
-  const name = M.opensPaper(task)
+  return M.taskActions(task).filter(name => name !== 'retry' || !target).map(name => buttons[name]());
+}
+
+function nameNode(task) {
+  const title = M.displayName(task);
+  return M.opensPaper(task)
     ? el('button', {class: 'name', title: title + ' · ' + t('打开论文'), onclick: () => send({type: 'open', id: task.id})}, title)
     : el('span', {class: 'name', title: task.url}, title);
+}
+
+/** The compact folder button of a finished paper: folder-plus without folders, folder with one ✓ when it has some. */
+function folderButton(task) {
+  const mark = known.get(task.id);
+  const has = mark?.count > 0 && mark.paperId === task.paper.id;
+  return el('button', {class: 'icon folder', title: t('加入文件夹'), 'aria-label': has ? t('加入文件夹') + ' · ' + t('已加入') : t('加入文件夹'), 'aria-expanded': String(pickers.has(task.id)), disabled: busy,
+    onclick: () => openPicker(task)}, icon(has ? 'folder' : 'folderPlus'), has && doneMark());
+}
+
+/** No per-task notice when an unreachable PaperDesk is already shown once above the tasks. */
+function taskReason(task) {
+  if (task.reason === 'offline' && M.connectionView(view.connection).key === 'offline') return '';
+  return reasonText(task);
+}
+
+function taskRow(task) {
+  const reason = taskReason(task);
+  const actions = actionButtons(task);
   return el('li', {class: 'task ' + task.status, 'data-status': task.status},
-    el('div', {class: 'task-head'}, name, withFolders && known.get(task.id)?.count > 0 && known.get(task.id).paperId === task.paper?.id
-      && el('button', {class: 'ok-mark', 'aria-label': t('已加入'), title: t('已加入'), onclick: () => openPicker(task)}, '✓'),
-    el('span', {class: 'badge ' + task.status}, statusText(task))),
+    el('div', {class: 'task-head'}, nameNode(task), M.canAddFolders(task) && folderButton(task),
+      el('span', {class: 'badge ' + task.status, title: task.status === 'importing' ? t('已提交，无法撤回') : null}, statusText(task))),
     el('div', {class: 'fine ellipsis', title: task.url}, [task.host, t(SOURCE_LABEL[task.source] || '')].filter(Boolean).join(' · ')),
     ['fetching', 'importing'].includes(task.status) && el('progress', {'aria-label': statusText(task)}),
     reason && el('p', {class: 'reason'}, reason),
-    task.status === 'importing' && el('p', {class: 'fine'}, t('已提交，无法撤回')),
-    (actions.length || (withFolders && task.paper?.id)) && el('div', {class: 'row'},
-      actions.map(action => buttons[action]()), withFolders && task.paper?.id && el('button', {'aria-expanded': String(pickers.has(task.id)), disabled: busy, onclick: () => openPicker(task)}, t('加入文件夹'))),
-    withFolders && pickers.has(task.id) && pickerNode(task));
+    actions.length > 0 && el('div', {class: 'row'}, actions),
+    pickers.has(task.id) && pickerNode(task));
+}
+
+/** One check result: the name and its Import button, or where that PDF already is. */
+function resultRow(task) {
+  const inLibrary = ['imported', 'existing'].includes(task.status);
+  const reason = task.status === 'failed' && taskReason(task);
+  return el('li', {class: 'task result ' + task.status, 'data-status': task.status},
+    el('div', {class: 'task-head'}, nameNode(task),
+      el('div', {class: 'row'},
+        task.status !== 'discovered' && el('span', {class: 'badge ' + task.status}, inLibrary ? t('已在文献库') : statusText(task)),
+        actionButtons(task, {compact: true}))),
+    reason && el('p', {class: 'reason'}, reason));
 }
 
 function clearButton() {
@@ -286,26 +333,44 @@ function siteCard() {
     el('div', {class: 'grow site-name ellipsis', title: site.kind === 'restricted' ? t('浏览器受限页面，扩展无法读取；请下载后在PaperDesk手动导入。') : site.host}, label), right));
 }
 
-function checkPage() {
-  const site = M.currentSite(tab, view.connection, sitePerm);
-  const ready = ['allowed', 'denied'].includes(site.kind);
-  return el('button', {class: 'wide', disabled: busy || !ready, title: ready ? '' : t('此页面无法检查'), onclick: () => act({type: 'checkTab', tabId: tab.id, url: tab.url}, result => {
-    notice = result?.found ? t('在此页找到 {0} 个PDF，点“导入”获取。', result.found) : result?.reason === 'none' ? t('此页没有发现明确的PDF。') : t('无法读取此页。');
-  })}, t('检查此页'));
+/** "检查此页" reads the current tab once and lists what it declares; it never imports. */
+async function runCheck() {
+  if (check.status === 'checking') return;
+  check = {...NOT_CHECKED, status: 'checking'};
+  render();
+  let result = null;
+  try { result = await send({type: 'checkTab', tabId: tab.id, url: tab.url}); } catch (error) { result = {reason: 'error', detail: String(error?.message || error)}; }
+  check = M.checkOutcome(result);
+  await refresh();
 }
 
-function candidatesCard() {
-  const found = M.pendingCandidates(view.tasks);
-  if (!found.length) return null;
-  return el('section', {class: 'card'}, el('div', {class: 'head'}, el('h2', {}, t('此页发现的PDF'))),
-    el('ul', {class: 'tasks'}, found.map(task => taskRow(task))));
+function resultsCard() {
+  const rows = M.resultRows(view.tasks, check.urls);
+  return rows.length > 0 && el('section', {class: 'card'}, el('ul', {class: 'tasks'}, rows.map(resultRow)));
+}
+
+/** Home bottom bar: the check's one-line answer, then "检查此页" and "打开文献库" side by side. */
+function homeBar() {
+  const connected = ['ok', 'offline'].includes(M.connectionView(view.connection).key);
+  const site = M.currentSite(tab, view.connection, sitePerm);
+  const ready = ['allowed', 'denied'].includes(site.kind);
+  const checking = check.status === 'checking';
+  const buttons = [
+    connected && el('button', {disabled: checking || !ready, title: ready ? null : t('此页面无法检查'), onclick: runCheck}, t(checking ? '检查中…' : '检查此页')),
+    view.connection?.server && el('button', {onclick: () => send({type: 'open'})}, t('打开文献库')),
+  ].filter(Boolean);
+  if (!buttons.length) return [];
+  return [
+    check.message && el('p', {class: 'check-msg ' + check.status, role: 'status', title: check.detail || null}, t(check.message)),
+    el('div', {class: 'actions'}, buttons),
+  ];
 }
 
 function recentCard() {
   const recent = M.recentTasks(view.tasks), more = M.hiddenCount(view.tasks);
   return el('section', {class: 'card'},
     el('div', {class: 'head'}, el('h2', {}, t('最近任务')), clearButton()),
-    recent.length ? el('ul', {class: 'tasks'}, recent.map(task => taskRow(task))) : el('p', {class: 'empty'}, t('打开或下载PDF后，导入记录会出现在这里')),
+    recent.length ? el('ul', {class: 'tasks'}, recent.map(taskRow)) : el('p', {class: 'empty'}, t('打开或下载PDF后，导入记录会出现在这里')),
     more > 0 && el('div', {class: 'foot'}, el('button', {class: 'link', onclick: () => go('tasks')}, t('查看全部（{0}）', M.allTasks(view.tasks).length))));
 }
 
@@ -329,14 +394,14 @@ function home() {
   return [
     notice && el('p', {class: 'notice', role: 'status'}, notice),
     !connected && connectCard(cv.key === 'lost'),
-    cv.key === 'offline' && el('div', {class: 'notice'}, el('div', {class: 'line'}, el('span', {class: 'grow'}, t('PaperDesk未响应，恢复后自动重试。')),
-      el('button', {disabled: busy, onclick: () => act({type: 'probe'}, result => { if (!result?.ok) notice = t('无法连接PaperDesk，请确认它正在运行且地址正确。'); })}, t('重试')))),
+    // One line for an unreachable PaperDesk: a failed retry replaces it instead of adding a second notice.
+    cv.key === 'offline' && el('div', {class: 'notice'}, el('div', {class: 'line'},
+      el('span', {class: 'grow'}, t(probeFailed ? '无法连接PaperDesk，请确认它正在运行且地址正确。' : 'PaperDesk未响应，恢复后自动重试。')),
+      el('button', {disabled: busy, onclick: () => act({type: 'probe'}, result => { probeFailed = !result?.ok; })}, t('重试')))),
     connected && commonSitesPrompt(),
     connected && siteCard(),
-    connected && checkPage(),
-    connected && candidatesCard(),
+    connected && resultsCard(),
     connected && recentCard(),
-    view.connection?.server && el('button', {class: 'wide', onclick: () => send({type: 'open'})}, t('打开文献库')),
   ];
 }
 
@@ -345,7 +410,7 @@ function tasksScreen() {
   return [
     notice && el('p', {class: 'notice', role: 'status'}, notice),
     el('section', {class: 'card'}, el('div', {class: 'head'}, el('h2', {}, t('最近任务')), clearButton()),
-      all.length ? el('ul', {class: 'tasks'}, all.map(task => taskRow(task, {withFolders: true}))) : el('p', {class: 'empty'}, t('打开或下载PDF后，导入记录会出现在这里'))),
+      all.length ? el('ul', {class: 'tasks'}, all.map(taskRow)) : el('p', {class: 'empty'}, t('打开或下载PDF后，导入记录会出现在这里'))),
   ];
 }
 
@@ -497,6 +562,11 @@ function render() {
   // Keep what the user is typing when something refreshes the page.
   const active = document.activeElement, typed = ['code', 'server'].includes(active?.id) ? [active.id, active.value] : null;
   app.replaceChildren(...body.filter(Boolean));
+  // Only the home page has the bottom bar; the task list scrolls above it (popup.css body.home).
+  const actions = screen === 'home' ? homeBar().filter(Boolean) : [];
+  document.body.classList.toggle('home', screen === 'home');
+  bar.hidden = !actions.length;
+  bar.replaceChildren(...actions);
   if (typed) { const field = document.getElementById(typed[0]); if (field) { field.value = typed[1]; field.focus(); } }
 }
 

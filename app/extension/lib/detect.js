@@ -121,19 +121,21 @@ export function candidateFromDownload(item, own) {
 /**
  * Explicit paper PDF links declared by a paper page: Highwire `citation_pdf_url` meta tags and
  * `<link rel="alternate" type="application/pdf">`. Other links (supplements, references) are never guessed.
- * page = {url, citation: [string], alternates: [string]} as read from the DOM.
+ * page = {url, title, citation: [string], alternates: [string]} as read from the DOM.
  */
 export function candidatesFromPage(page, own, limit = 3) {
   if (!page || !isWebUrl(page.url) || isOwnUrl(page.url, own)) return [];
   const seen = new Set(), found = [];
   // citation_pdf_url is the publisher's statement of the article PDF; alternates are used only without it.
   const declared = page.citation?.length ? page.citation : page.alternates || [];
+  // The page's declared article title names its candidates; a bare file name like 9.pdf is not readable.
+  const title = String(page.title || '').replace(/\s+/g, ' ').trim().slice(0, 300);
   for (const raw of declared) {
     let url;
     try { url = normalizeUrl(new URL(String(raw).trim(), page.url).href); } catch { continue; }
     if (!url || !isWebUrl(url) || isOwnUrl(url, own) || seen.has(url)) continue;
     seen.add(url);
-    found.push({url, source: 'page', filename: displayFilename(urlFilename(url)), pageUrl: normalizeUrl(page.url)});
+    found.push({url, source: 'page', filename: displayFilename(urlFilename(url)), title, pageUrl: normalizeUrl(page.url)});
     if (found.length >= limit) break;
   }
   return found;
@@ -169,6 +171,7 @@ export function readDeclaredPdfLinks() {
   return {
     url: location.href,
     contentType: document.contentType || '',
+    title: values('meta[name="citation_title" i]')[0] || '',
     citation: values('meta[name="citation_pdf_url" i]'),
     alternates: values('link[rel~="alternate" i][type="application/pdf" i]'),
   };

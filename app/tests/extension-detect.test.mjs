@@ -60,6 +60,7 @@ test('paper pages contribute only declared PDF links, resolved and de-duplicated
     ['https://journal.example/article/42.pdf', 'page', 'https://journal.example/article/42'],
   ]);
   assert.deepEqual(candidatesFromPage({url: page.url, citation: [], alternates: ['/a.pdf']}, own).map(c => c.url), ['https://journal.example/a.pdf']);
+  assert.equal(candidatesFromPage({...page, title: '  Deep\n learning  '}, own)[0].title, 'Deep learning');
   assert.deepEqual(candidatesFromPage({url: 'https://journal.example/a', citation: [], alternates: []}, own), []);
   assert.equal(candidatesFromPage({url: 'https://j.example/a', citation: ['1.pdf', '2.pdf', '3.pdf', '4.pdf']}, own).length, 3);
 });

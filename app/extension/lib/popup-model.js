@@ -9,7 +9,31 @@ const newest = (a, b) => (b.created || 0) - (a.created || 0);
 /** Home list: the newest tasks first, at most `limit`. Page candidates still waiting for "导入" are listed apart. */
 export const recentTasks = (tasks, limit = HOME_TASKS) => tasks.filter(task => task.status !== 'discovered').sort(newest).slice(0, limit);
 export const allTasks = tasks => tasks.filter(task => task.status !== 'discovered').sort(newest);
-export const pendingCandidates = tasks => tasks.filter(task => task.status === 'discovered').sort(newest);
+
+/**
+ * Check result rows shown between the site and the recent tasks: every candidate still waiting for "导入", plus the
+ * tasks behind the URLs the last "检查此页" found (already imported, importing or failed), so a found PDF is never
+ * shown as waiting when it is in the library.
+ */
+export function resultRows(tasks, urls = []) {
+  const checked = new Set(urls);
+  return tasks.filter(task => task.status === 'discovered' || checked.has(task.url)).sort(newest);
+}
+
+/** What one "检查此页" answer shows: rows when something was found, otherwise one short line; the code is kept as detail. */
+export function checkOutcome(result) {
+  if (result?.found > 0) return {status: 'found', urls: result.urls || [], message: '', detail: ''};
+  if (result?.reason === 'none') return {status: 'none', urls: [], message: '未发现 PDF', detail: ''};
+  if (['restricted', 'own'].includes(result?.reason)) return {status: 'failed', urls: [], message: '此页面无法检查', detail: result.reason};
+  if (result?.reason === 'unpaired') return {status: 'failed', urls: [], message: '尚未连接PaperDesk。', detail: result.reason};
+  return {status: 'failed', urls: [], message: '无法读取此页，请刷新后重试。', detail: result?.detail || result?.reason || ''};
+}
+
+/** Readable name for a row: the paper's title, the page's declared title, the file name, or just "PDF". */
+export const displayName = task => task.paper?.title || task.title || (task.filename && task.filename !== 'document.pdf' ? task.filename : 'PDF');
+
+/** A finished import with a real paper_id offers the folder button, on the home page as in the full list. */
+export const canAddFolders = task => ['imported', 'existing'].includes(task.status) && Boolean(task.paper?.id);
 export const hasFinished = tasks => tasks.some(task => FINAL.has(task.status));
 export const hiddenCount = (tasks, limit = HOME_TASKS) => Math.max(0, allTasks(tasks).length - limit);
 

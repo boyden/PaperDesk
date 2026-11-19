@@ -212,9 +212,15 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     chrome.scripting.pages[8] = {url: 'https://allowed.example/article/10', contentType: 'text/html', citation: ['/article/10.pdf'], alternates: []};
     const result = await send({type: 'checkTab', tabId: 8, url: 'https://allowed.example/article/10'});
     assert.equal(result.found, 1);
+    assert.deepEqual(result.urls, ['https://allowed.example/article/10.pdf']);
     await until(() => task('https://allowed.example/article/10.pdf'), 'listed');
     assert.equal(task('https://allowed.example/article/10.pdf').status, 'discovered');
     assert.equal(paperdesk.fetched.includes('https://allowed.example/article/10.pdf'), false);
+    // Checking a tab that shows a PDF lists it too; only an explicit Import fetches it.
+    chrome.scripting.pages[11] = {url: 'https://allowed.example/opened/11.pdf', contentType: 'application/pdf', citation: [], alternates: []};
+    assert.equal((await send({type: 'checkTab', tabId: 11, url: 'https://allowed.example/opened/11.pdf'})).found, 1);
+    assert.equal(task('https://allowed.example/opened/11.pdf').status, 'discovered');
+    assert.equal(paperdesk.fetched.includes('https://allowed.example/opened/11.pdf'), false);
   });
 
   await t.test('allowing the PDF host then retrying imports it; probe revives an unreachable PaperDesk; user sites are untouched by worker writes', async () => {
