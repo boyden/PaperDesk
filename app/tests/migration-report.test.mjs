@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {migrationSources,migrationNotes} from '../web/src/migrationReportModel.js';
+import {migrationSources,migrationNotes} from '../web/src/app/migrationReportModel.js';
 test('unknown payload counts remain inspectable without masquerading as zero confirmed conversions',()=>{
   const sources=[{source_id:'unknown',counts:null},{source_id:'parsed',counts:{anchored:2,pending:1}}];
   assert.equal(migrationSources(sources).length,2);

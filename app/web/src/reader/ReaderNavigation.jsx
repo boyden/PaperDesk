@@ -1,7 +1,7 @@
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {List,LayoutGrid,Search,ChevronUp,ChevronDown} from 'lucide-react';
-import {ActionHint} from './shared/ActionHint';
+import {ActionHint} from '../shared/ActionHint';
 
 export function ReaderNavigation({pid,info,page,pages,mode,onMode,search,onSearch,results,searchState,onFindAgain,onSearchResult,onPage,toggle,layout='docked',hidden=false}){
   const toc=info?.toc||[];

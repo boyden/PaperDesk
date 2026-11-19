@@ -52,7 +52,7 @@ test('drag kinds distinguish folders, papers and external files', () => {
 
 test('all drag sources use the shared session and folder moves are confirmed, not written on drop', () => {
   const read=name=>readFileSync(new URL('../web/src/'+name,import.meta.url),'utf8');
-  for(const name of ['main.jsx','library/PaperTable.jsx'])assert.doesNotMatch(read(name),/setData\('application\/paperdesk-paper'/);
+  for(const name of ['main.jsx','app/AppShell.jsx','reader/ReaderPage.jsx','library/PaperTable.jsx'])assert.doesNotMatch(read(name),/setData\('application\/paperdesk-paper'/);
   const tree=read('library/FolderTree.jsx');
   assert.doesNotMatch(tree,/api\('\/folders\//,'the tree never writes a folder move directly');
   assert.match(tree,/reparent\.request\(/);assert.match(read('library/FolderMoveConfirm.jsx'),/原位置：/);

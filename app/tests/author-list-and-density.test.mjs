@@ -90,8 +90,8 @@ test('top tag filter is a compact button; choices are sorted, searchable and nev
   assert.doesNotMatch(idle,/<select|清除标签筛选/,'no native select, no clear button without a filter');
   const active=renderToStaticMarkup(React.createElement(tagFilter.TagFilterButton,{tags:['x'],value:'x',onChange(){}}));
   assert.match(active,/class="tag-filter-label">x</);assert.match(active,/aria-label="清除标签筛选"/);
-  const main=readFileSync(new URL('../web/src/main.jsx',import.meta.url),'utf8');
-  assert.doesNotMatch(main,/文献标签筛选|全部标签"\)/);assert.match(main,/<TagFilterButton /);
+  const shell=readFileSync(new URL('../web/src/app/AppShell.jsx',import.meta.url),'utf8');
+  assert.doesNotMatch(shell,/文献标签筛选|全部标签"\)/);assert.match(shell,/<TagFilterButton /);
 });
 
 test('card: checkbox, cover, then title and authors beside it; status and More share the footer row', () => {
@@ -104,8 +104,8 @@ test('card: checkbox, cover, then title and authors beside it; status and More s
 });
 
 test('capturing a figure region pauses the text selection like the crop shortcut; it never clears it silently (PM-009 A08)', () => {
-  const main=readFileSync(new URL('../web/src/main.jsx',import.meta.url),'utf8');
-  const body=main.match(/function captureFigure\(figure\)\{[^\n]*?\}\n/)[0];
+  const reader=readFileSync(new URL('../web/src/reader/ReaderPage.jsx',import.meta.url),'utf8');
+  const body=reader.match(/function captureFigure\(figure\)\{[^\n]*?\}\n/)[0];
   assert.match(body,/setCropMode\(true\)/);assert.doesNotMatch(body,/setSelection\(/);
 });
 

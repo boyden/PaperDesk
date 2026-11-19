@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {Download} from 'lucide-react';
-import {tr} from './shared/i18n';
-import {api,kindNames,Modal} from './shared/ui';
+import {tr} from '../shared/i18n';
+import {api,kindNames,Modal} from '../shared/ui';
 
 // PD-EXP-001: before the annotated PDF is downloaded, list every note that is
 // written only in simplified form or not written at all, and offer the full

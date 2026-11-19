@@ -1,4 +1,4 @@
-import {progressPatch} from './viewer/ReaderBridge.js';
+import {progressPatch} from '../viewer/ReaderBridge.js';
 const interactions=new Set(['scroll','navigate','selection','annotation','resume']);
 export function createReadingProgressSession({position,write,onSaved=()=>{},onError=()=>{},schedule=setTimeout,cancelSchedule=clearTimeout,delay=500,maxWait=5000}){
   let revision=0,confirmed=0,failedRevision=0,lastType=null,timer=null,deadline=null,pending=null,waiting=null,active=true;

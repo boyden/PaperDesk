@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {contextMatches,createMcpReaderLink,layoutNeedsGuard,takeLaunchToken} from '../web/src/mcpReaderLink.js';
+import {contextMatches,createMcpReaderLink,layoutNeedsGuard,takeLaunchToken} from '../web/src/reader/mcpReaderLink.js';
 
 const settle=()=>new Promise(resolve=>setTimeout(resolve,5));
 const state={paper_id:'p1',page:1,page_count:9,zoom:100,left_open:false,right_open:true,left_width:204,right_width:360,left_tab:'outline',right_tab:'notes',left_mode:'closed',right_mode:'docked',visible:true,focused:true};

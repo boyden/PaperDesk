@@ -1,6 +1,6 @@
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import React,{useLayoutEffect,useRef,useState} from 'react';
-import {pageContentBounds} from './viewer/CoordinateAdapter';
+import {pageContentBounds} from '../viewer/CoordinateAdapter';
 import {placeSelectionToolbar} from './selectionToolbarGeometry';
 import './reader-navigation-controls.css';
 

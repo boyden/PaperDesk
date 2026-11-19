@@ -33,12 +33,12 @@ test('another tab saving a language is picked up; invalid saved values are ignor
 });
 
 test('settings has the single language control; no top bar keeps one', async () => {
-  const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/LanguageSettings.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',external:['./shared/i18n'],loader:{'.css':'empty'},logLevel:'silent'});
-  const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?React:name==='./shared/i18n'?i18n:require(name),module,module.exports);
+  const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/app/LanguageSettings.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',external:['../shared/i18n'],loader:{'.css':'empty'},logLevel:'silent'});
+  const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?React:name==='../shared/i18n'?i18n:require(name),module,module.exports);
   const html=renderToStaticMarkup(React.createElement(module.exports.GeneralSettings));
   assert.equal((html.match(/<select/g)||[]).length,1);
   assert.match(html,/通用/);assert.match(html,/界面语言/);assert.match(html,/<option value="en">English<\/option><option value="zh" selected="">简体中文<\/option>/);
-  const main=readFileSync(new URL('../web/src/main.jsx',import.meta.url),'utf8');
-  assert.doesNotMatch(main,/language-picker|Interface language"|onChange=\{e=>setLanguage/);
-  assert.match(main,/<GeneralSettings\/>/);
+  const read=name=>readFileSync(new URL('../web/src/'+name,import.meta.url),'utf8');
+  for(const name of ['main.jsx','app/AppShell.jsx','reader/ReaderPage.jsx','app/SettingsPanel.jsx'])assert.doesNotMatch(read(name),/language-picker|Interface language"|onChange=\{e=>setLanguage/,name);
+  assert.match(read('app/SettingsPanel.jsx'),/<GeneralSettings\/>/);
 });

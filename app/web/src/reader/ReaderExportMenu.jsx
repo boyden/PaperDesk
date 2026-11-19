@@ -1,7 +1,7 @@
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ChevronDown,Download} from 'lucide-react';
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import {AnnotatedPdfExport} from './AnnotatedPdfExport';
 import './reader-export-menu.css';
 

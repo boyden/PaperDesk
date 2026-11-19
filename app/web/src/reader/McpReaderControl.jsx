@@ -1,5 +1,5 @@
 import React,{useEffect,useRef} from 'react';
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import {consumeLaunchToken,createMcpReaderLink} from './mcpReaderLink';
 
 // Timers, not animation frames: a reader in a background tab must still finish and answer its command.

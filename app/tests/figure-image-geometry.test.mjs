@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {clampFigureImage,clampFigureScale,stepFigureScale,zoomFigureImage,resizeFigureImage,figureViewerKeyAction} from '../web/src/figureImageGeometry.js';
+import {clampFigureImage,clampFigureScale,stepFigureScale,zoomFigureImage,resizeFigureImage,figureViewerKeyAction} from '../web/src/reader/figureImageGeometry.js';
 const stage={width:400,height:300},image={width:360,height:240};
 test('buttons add exactly 25 percentage points and every zoom path clamps to 25–800 percent',()=>{
   assert.equal(stepFigureScale(1,1),1.25);assert.equal(stepFigureScale(1,-1),.75);assert.equal(stepFigureScale(1.17,1),1.42);

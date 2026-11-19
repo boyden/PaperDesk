@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useState} from 'react';
-import {paperPath, readPaperRoute} from './shared/paperRoutes';
+import {paperPath, readPaperRoute} from '../shared/paperRoutes';
 
 export function usePaperRoute() {
   const [route, setRoute] = useState(() => readPaperRoute(window.location));

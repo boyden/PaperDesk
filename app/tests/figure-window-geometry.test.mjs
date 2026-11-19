@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {initialFigureFrame,clampFigureFrame,moveFigureFrame,resizeFigureFrame} from '../web/src/figureWindowGeometry.js';
+import {initialFigureFrame,clampFigureFrame,moveFigureFrame,resizeFigureFrame} from '../web/src/reader/figureWindowGeometry.js';
 
 const viewport=Object.freeze({width:1200,height:900});
 const frame=Object.freeze({x:200,y:150,width:600,height:450});

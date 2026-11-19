@@ -2,7 +2,7 @@
 // independently; it never submits other unsaved settings or changes the translation target.
 import React,{useId,useState} from 'react';
 import {Globe} from 'lucide-react';
-import {tr,setLanguage,useLanguage} from './shared/i18n';
+import {tr,setLanguage,useLanguage} from '../shared/i18n';
 
 export function GeneralSettings(){
   const language=useLanguage(),id=useId(),[notice,setNotice]=useState('');

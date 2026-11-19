@@ -1,8 +1,8 @@
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Download,MoreHorizontal,Pencil,Trash2,Upload} from 'lucide-react';
-import {api,json,Modal} from './shared/ui';
-import {tr,useLanguage} from './shared/i18n';
+import {api,json,Modal} from '../shared/ui';
+import {tr,useLanguage} from '../shared/i18n';
 import {attachmentName,attachmentFileError,attachmentDraftDirty,createAttachmentRenameSaver,sortAttachments,upsertAttachment} from './attachmentModel';
 import './attachment-manager.css';
 

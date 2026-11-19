@@ -1,16 +1,16 @@
-import {AuthorFormField} from './library/AuthorList.jsx';
-import {apiErrorMessage} from './shared/apiErrorMessage';
-import {paperPath} from './shared/paperRoutes';
-import {paperEditSnapshot,paperEditForm,paperEditPatch,planPaperEdit,resolvePaperEdit,paperEditSubmission,PAPER_EDIT_LABELS} from './shared/paperEditModel';
-import {PaperConflictChoices} from './shared/PaperConflictChoices';
-import {TakeawayField} from './shared/TakeawayField';
+import {AuthorFormField} from '../library/AuthorList.jsx';
+import {apiErrorMessage} from '../shared/apiErrorMessage';
+import {paperPath} from '../shared/paperRoutes';
+import {paperEditSnapshot,paperEditForm,paperEditPatch,planPaperEdit,resolvePaperEdit,paperEditSubmission,PAPER_EDIT_LABELS} from '../shared/paperEditModel';
+import {PaperConflictChoices} from '../shared/PaperConflictChoices';
+import {TakeawayField} from '../shared/TakeawayField';
 import {AttachmentManager} from './AttachmentManager';
-import {FolderMemberships} from './library/FolderTree';
-import {tr} from './shared/i18n';
+import {FolderMemberships} from '../library/FolderTree';
+import {tr} from '../shared/i18n';
 import React,{useEffect,useRef,useState} from 'react';
 import {Pencil,Copy} from 'lucide-react';
-import {api,json,Modal,statusNames} from './shared/ui';
-import {copyPaperLink} from './shared/paperRoutes';
+import {api,json,Modal,statusNames} from '../shared/ui';
+import {copyPaperLink} from '../shared/paperRoutes';
 export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard}){
   const [viewPaper,setViewPaper]=useState(p),[form,setForm]=useState(()=>paperEditForm(p)),[editing,setEditing]=useState(false),[error,setError]=useState(''),[leaving,setLeaving]=useState(false),[conflictState,setConflictState]=useState(null),[choices,setChoices]=useState({});
   const [versions,setVersions]=useState([]),[library,setLibrary]=useState([]),[other,setOther]=useState(''),[citation,setCitation]=useState(''),[busy,setBusy]=useState(false),[unlink,setUnlink]=useState(null);

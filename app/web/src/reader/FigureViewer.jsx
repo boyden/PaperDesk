@@ -1,4 +1,4 @@
-import {tr,localizeLabels} from './shared/i18n';
+import {tr,localizeLabels} from '../shared/i18n';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X, ZoomIn, ZoomOut, RotateCcw, Move, Pin, ArrowUpRight, LoaderCircle, Minus, Maximize2, Minimize2, PanelsTopLeft } from 'lucide-react';
 import {initialFigureFrame,clampFigureFrame,moveFigureFrame,resizeFigureFrame} from './figureWindowGeometry';

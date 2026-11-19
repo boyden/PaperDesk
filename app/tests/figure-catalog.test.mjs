@@ -6,7 +6,7 @@ import {build} from 'esbuild';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 const require=createRequire(new URL('../package.json',import.meta.url));
-const output=await build({entryPoints:[fileURLToPath(new URL('../web/src/FigureCatalog.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
+const output=await build({entryPoints:[fileURLToPath(new URL('../web/src/reader/FigureCatalog.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,module,module.exports);
 const {FigureCatalog,FigureRegionEditor}=module.exports;
 const figure={id:'stable-figure',page:2,rect:[.1,.2,.5,.3],caption:'Table 2. Synthetic table',kind:'table',source:'grid',cells:[['Name','Value'],['=A1','5']]};

@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 
 const require=createRequire(new URL('../../package.json',import.meta.url));
 export async function figureViewerHarness(){
-  const built=await build({entryPoints:[fileURLToPath(new URL('../../web/src/FigureViewer.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
+  const built=await build({entryPoints:[fileURLToPath(new URL('../../web/src/reader/FigureViewer.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
   let cursor=0,tree,closed=0;
   const slots=[],effects=[],listeners=new Map(),stageListeners=new Map(),writes=[];
   const hookState=value=>{const index=cursor++;if(!slots[index])slots[index]={value:typeof value==='function'?value():value};return [slots[index].value,next=>{slots[index].value=typeof next==='function'?next(slots[index].value):next;}];};

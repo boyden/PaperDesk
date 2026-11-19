@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createAnalysisLoader, immediateAnalysisKinds, scheduleWhenIdle, analysisData, pollAnalysis, pause, ANALYSIS_KINDS, POLL_DELAYS} from '../web/src/analysisLoader.js';
+import {createAnalysisLoader, immediateAnalysisKinds, scheduleWhenIdle, analysisData, pollAnalysis, pause, ANALYSIS_KINDS, POLL_DELAYS} from '../web/src/reader/analysisLoader.js';
 
 function manualSchedule() {
   const queue = [];
@@ -165,7 +165,7 @@ test('leaving the paper aborts the signal given to loaders without reporting an 
 });
 
 test('the reader no longer requests figures or references when it mounts', () => {
-  const source = readFileSync(new URL('../web/src/main.jsx', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../web/src/reader/ReaderPage.jsx', import.meta.url), 'utf8');
   const mount = source.split('\n').find(line => line.includes('loadNotes().catch') && line.includes('/chats'));
   assert.ok(mount, 'mount effect found');
   assert.ok(!/loadFigures|references/.test(mount), mount);

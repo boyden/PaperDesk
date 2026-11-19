@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {settingsEditSubmission} from '../web/src/shared/settingsEditModel.js';
-import {figureContext,resolveFigureContext} from '../web/src/figureContext.js';
-import {validatePageInput} from '../web/src/readingControlModel.js';
+import {figureContext,resolveFigureContext} from '../web/src/reader/figureContext.js';
+import {validatePageInput} from '../web/src/reader/readingControlModel.js';
 import {planPaperEdit,paperEditSubmission} from '../web/src/shared/paperEditModel.js';
 import {noteEditSubmission} from '../web/src/notes/noteEditSubmission.js';
 

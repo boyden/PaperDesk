@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {routeMetadata} from '../web/src/routeMetadata.js';
+import {routeMetadata} from '../web/src/app/routeMetadata.js';
 
 test('a warm open refreshes one paper from the server without waiting for the library',async()=>{
   const cached={id:'a'.repeat(32),short_id:'abcdef',page:8},calls=[];

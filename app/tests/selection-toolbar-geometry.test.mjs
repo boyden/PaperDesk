@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {placeSelectionToolbar} from '../web/src/selectionToolbarGeometry.js';
+import {placeSelectionToolbar} from '../web/src/reader/selectionToolbarGeometry.js';
 const bounds={left:200,top:100,right:800,bottom:700},size={width:300,height:40};
 test('toolbar appears centered above an in-view selection',()=>assert.deepEqual(placeSelectionToolbar({left:400,top:300,right:500,bottom:320},bounds,size),{x:300,y:252,placement:'above',maxWidth:584}));
 test('selection at the top places the toolbar below instead of outside the reading region',()=>assert.deepEqual(placeSelectionToolbar({left:400,top:105,right:500,bottom:125},bounds,size),{x:300,y:133,placement:'below',maxWidth:584}));

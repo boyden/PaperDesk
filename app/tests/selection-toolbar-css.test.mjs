@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import postcss from 'postcss';
-const files=['reader-navigation-controls.css','style.css','reader.css'];
+const files=['reader/reader-navigation-controls.css','app/style.css','app/reader.css'];
 const styles=Object.fromEntries(await Promise.all(files.map(async file=>[file,postcss.parse(await readFile(new URL('../web/src/'+file,import.meta.url),'utf8'))])));
-const rules=[];styles['reader-navigation-controls.css'].walkRules(rule=>rules.push(rule));
+const rules=[];styles['reader/reader-navigation-controls.css'].walkRules(rule=>rules.push(rule));
 const declarations=rule=>Object.fromEntries(rule.nodes.filter(n=>n.type==='decl').map(n=>[n.prop,n.value]));
 const find=selector=>rules.find(rule=>rule.selectors.includes(selector));
 const toolbar=declarations(find('.selection-toolbar.selection-context-toolbar'));
@@ -39,7 +39,7 @@ test('geometry sizing selectors target only the eight toolbar controls, excludin
   assert.equal(declarations(find('.selection-context-toolbar>.selection-settings')).display,'contents');
 });
 test('old stylesheet and breakpoint overrides cannot restore 265px minimum, large padding or translated positioning',()=>{
-  for(const file of ['style.css','reader.css'])styles[file].walkRules(rule=>assert.doesNotMatch(rule.selector,/\.selection-toolbar\b/,file+': '+rule.selector));
+  for(const file of ['app/style.css','app/reader.css'])styles[file].walkRules(rule=>assert.doesNotMatch(rule.selector,/\.selection-toolbar\b/,file+': '+rule.selector));
   for(const rule of rules.filter(rule=>rule.selector.includes('.selection-context-toolbar'))){
     const css=declarations(rule);assert.notEqual(css['min-width'],'265px');assert.doesNotMatch(css.transform||'',/scale|translate/);
   }

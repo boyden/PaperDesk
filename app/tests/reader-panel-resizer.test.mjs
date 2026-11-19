@@ -12,7 +12,7 @@ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getIte
 const listeners=new Map(),fakeWindow={addEventListener(type,handler){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(handler);},removeEventListener(type,handler){listeners.get(type)?.delete(handler);}};
 Object.defineProperty(globalThis,'window',{configurable:true,value:fakeWindow});
 test.after(()=>{for(const [key,descriptor] of [['localStorage',storageDescriptor],['window',windowDescriptor]])if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];});
-const output=await build({entryPoints:[fileURLToPath(new URL('../web/src/ReaderPanelResizer.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',logLevel:'silent'});
+const output=await build({entryPoints:[fileURLToPath(new URL('../web/src/reader/ReaderPanelResizer.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',logLevel:'silent'});
 function load(react){const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(name=>name==='react'?react:require(name),module,module.exports);return module.exports.ReaderPanelResizer;}
 const Resizer=load(React);
 

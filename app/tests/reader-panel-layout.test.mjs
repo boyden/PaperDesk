@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readerPanelLayout,readerPanelResizeBounds,readerPanelDefaultWidth,readReaderLayout,actionableResume} from '../web/src/readerPanelLayout.js';
+import {readerPanelLayout,readerPanelResizeBounds,readerPanelDefaultWidth,readReaderLayout,actionableResume} from '../web/src/reader/readerPanelLayout.js';
 
 test('first opening is focused and paper preference is scoped and validated',()=>{
   assert.equal(readReaderLayout({getItem:()=>null},'a').leftOpen,false);

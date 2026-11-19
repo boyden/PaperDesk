@@ -5,14 +5,14 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {attachmentName,attachmentFileError,sortAttachments,upsertAttachment,attachmentDraftDirty,createAttachmentRenameSaver,ATTACHMENT_MAX_BYTES} from '../web/src/attachmentModel.js';
+import {attachmentName,attachmentFileError,sortAttachments,upsertAttachment,attachmentDraftDirty,createAttachmentRenameSaver,ATTACHMENT_MAX_BYTES} from '../web/src/reader/attachmentModel.js';
 
 const require=createRequire(new URL('../package.json',import.meta.url)),savedGlobals=new Map(['localStorage','window','document','__attachmentTestApi'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
 const listeners=new Map(),documentStub={documentElement:{},body:{},activeElement:null,addEventListener(){},removeEventListener(){}};
 const windowStub={innerWidth:320,innerHeight:560,addEventListener(type,fn){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(fn);},removeEventListener(type,fn){listeners.get(type)?.delete(fn);}};
 for(const [key,value] of Object.entries({localStorage:{getItem(){return null;}},window:windowStub,document:documentStub}))Object.defineProperty(globalThis,key,{configurable:true,value});
 test.after(()=>{for(const [key,descriptor] of savedGlobals)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];});
-const output=await build({entryPoints:[fileURLToPath(new URL('../web/src/AttachmentManager.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'controlled-api-and-shared-modal-boundary',setup(builder){builder.onResolve({filter:/^(?:\.\.?\/)+shared\/ui$/},()=>({path:'ui',namespace:'attachment-test'}));builder.onLoad({filter:/.*/,namespace:'attachment-test'},()=>({loader:'jsx',contents:"export const api=(...args)=>globalThis.__attachmentTestApi(...args);export const json=(body,method='POST')=>({method,body:JSON.stringify(body)});export function Modal(){return null;}"}));}}]});
+const output=await build({entryPoints:[fileURLToPath(new URL('../web/src/reader/AttachmentManager.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'controlled-api-and-shared-modal-boundary',setup(builder){builder.onResolve({filter:/^(?:\.\.?\/)+shared\/ui$/},()=>({path:'ui',namespace:'attachment-test'}));builder.onLoad({filter:/.*/,namespace:'attachment-test'},()=>({loader:'jsx',contents:"export const api=(...args)=>globalThis.__attachmentTestApi(...args);export const json=(body,method='POST')=>({method,body:JSON.stringify(body)});export function Modal(){return null;}"}));}}]});
 function load(react=React){const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(name=>name==='react'?react:name==='react-dom'?{createPortal:value=>value}:require(name),module,module.exports);return module.exports.AttachmentManager;}
 const AttachmentManager=load();
 const base=Object.freeze({id:'aa',paper_id:'paper',name:'old.txt',size:4,created:100});

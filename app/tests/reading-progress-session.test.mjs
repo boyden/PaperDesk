@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createReadingProgressSession} from '../web/src/readingProgressSession.js';
+import {createReadingProgressSession} from '../web/src/reader/readingProgressSession.js';
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 function fakeClock(){
  let now=0,next=0;const jobs=new Map();

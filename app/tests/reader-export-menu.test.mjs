@@ -15,7 +15,7 @@ const windowStub={...events(windowListeners),innerWidth:320,innerHeight:240,open
 for(const [key,value] of Object.entries({localStorage:{getItem(){return null;}},window:windowStub,document:documentStub,fetch(){network.push('fetch');assert.fail('menu requested a download itself');}}))Object.defineProperty(globalThis,key,{configurable:true,value});
 documentStub.documentElement={};
 test.after(()=>{for(const [key,descriptor] of saved)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];});
-const output=await build({entryPoints:[fileURLToPath(new URL('../web/src/ReaderExportMenu.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
+const output=await build({entryPoints:[fileURLToPath(new URL('../web/src/reader/ReaderExportMenu.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 function load(react=React,portal){const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(name=>name==='react'?react:name==='react-dom'&&portal?{createPortal:portal}:require(name),module,module.exports);return module.exports;}
 const {ReaderExportMenu,readerExportMenuPosition}=load();
 

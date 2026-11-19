@@ -1,5 +1,5 @@
 import React,{useLayoutEffect,useRef,useState} from 'react';
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 

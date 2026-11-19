@@ -1,4 +1,4 @@
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import React from 'react';
 
 // Architecture 06 D4: queued/running progress from the analysis process, or a failure the reader may retry.

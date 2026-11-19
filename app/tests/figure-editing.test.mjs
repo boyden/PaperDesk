@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createFigureDraft,splitFigureCaption,figureLabel,figureDraftDirty,figureDraftError,figureSavePayload,rectFromPoints,figureCloseAction,createFigureSaveSession} from '../web/src/figureEditing.js';
+import {createFigureDraft,splitFigureCaption,figureLabel,figureDraftDirty,figureDraftError,figureSavePayload,rectFromPoints,figureCloseAction,createFigureSaveSession} from '../web/src/reader/figureEditing.js';
 const original=Object.freeze({id:'figure-fixed',page:2,rect:Object.freeze([.1,.2,.5,.3]),kind:'image',caption:'Fig. 3: Source caption with punctuation.'});
 
 test('figure labels come only from a source caption, including supplementary numbers',()=>{
