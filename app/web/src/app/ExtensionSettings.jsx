@@ -8,7 +8,7 @@ export const PERMISSION_PURPOSES={
   storage:'保存连接、自动导入开关和最近任务（仅在此浏览器）',
   webRequest:'读取已允许网站上页面加载的响应类型，识别浏览器打开的PDF；不拦截、不修改请求',
   downloads:'识别你发起的PDF下载；不改变下载本身',
-  scripting:'在已允许网站的论文页读取写明的PDF地址（citation_pdf_url）',
+  scripting:'你点“检查此页”时读取该页写明的PDF地址（citation_pdf_url），列出后由你逐条导入',
   alarms:'PaperDesk暂时未运行时稍后自动重试',
   activeTab:'你点扩展图标后，可对当前标签页执行一次“检查此页”',
 };

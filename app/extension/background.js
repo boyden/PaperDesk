@@ -65,13 +65,14 @@ function publicConnection(connection) {
 // Detection -----------------------------------------------------------------------------------------------------
 
 // activeTab: found by the user's "check this page" in the popup, which grants access to that tab's site once.
-async function addCandidates(candidates, {activeTab = false} = {}) {
+// autoImport: false lists the candidate for an explicit "导入" whatever the auto-import switch says.
+async function addCandidates(candidates, {activeTab = false, autoImport} = {}) {
   if (!candidates.length) return [];
   const added = await mutate(current => {
     if (!current.connection?.secret) return [];
     const result = [];
     for (const candidate of candidates) {
-      const {tasks, added} = T.addCandidate(current.tasks, candidate, {id: crypto.randomUUID(), autoImport: activeTab || current.connection.autoImport});
+      const {tasks, added} = T.addCandidate(current.tasks, candidate, {id: crypto.randomUUID(), autoImport: autoImport ?? (activeTab || current.connection.autoImport)});
       current.tasks = tasks;
       if (!added) continue;
       const task = activeTab ? {...added, activeTab: true} : added;
@@ -103,16 +104,8 @@ async function readPage(tabId) {
   return frame?.result || null;
 }
 
-chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
-  if (info.status !== 'complete' || !tab.url || !isWebUrl(tab.url)) return;
-  load().then(async () => {
-    if (!state.connection?.secret || isOwnUrl(tab.url, own())) return;
-    // Only sites the user allowed (plus loopback) are read; nothing is injected anywhere else.
-    if (!await chrome.permissions.contains({origins: [sitePattern(tab.url)]})) return;
-    const page = await readPage(tabId).catch(() => null);
-    if (page && page.contentType !== 'application/pdf') addCandidates(candidatesFromPage(page, own()));
-  });
-});
+// Paper pages are never scanned on load: automatic import is limited to PDFs the user actually opens or downloads.
+// A PDF address declared by a page is only read on the user's "check this page" and listed for an explicit import.
 
 // Processing ----------------------------------------------------------------------------------------------------
 
@@ -253,10 +246,12 @@ async function checkTab(tabId, url) {
   // Opening the popup grants activeTab for this tab only; the page is read once, on this explicit request.
   const page = await readPage(tabId).catch(() => null);
   if (!page) return {found: 0, reason: 'unreadable'};
-  const candidates = page.contentType === 'application/pdf'
+  const opened = page.contentType === 'application/pdf';
+  const candidates = opened
     ? [{url: normalizeUrl(page.url), source: 'response', filename: displayFilename(urlFilename(page.url))}]
     : candidatesFromPage(page, own());
-  const added = await addCandidates(candidates, {activeTab: true});
+  // The tab itself showing a PDF is an opened PDF; links a paper page declares wait for the user's "导入".
+  const added = await addCandidates(candidates, {activeTab: true, autoImport: opened ? undefined : false});
   return {found: candidates.length, added: added.length, reason: candidates.length ? '' : 'none'};
 }
 

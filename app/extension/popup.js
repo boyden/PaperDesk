@@ -67,7 +67,7 @@ function pairingForm() {
   el('label', {class: 'field'}, t('PaperDesk地址'), server),
   el('label', {class: 'field'}, t('配对码'), code),
   el('label', {class: 'toggle'}, auto, el('span', {}, t('发现PDF后自动导入'))),
-  el('p', {class: 'fine'}, t('开启后，在你允许的网站上打开或下载PDF、或打开写明论文PDF地址的论文页时，扩展用浏览器自己的访问权限获取文件，确认是PDF后导入PaperDesk的“全部文献”，不放入任何文件夹。不会发送你的网站登录信息给PaperDesk。')),
+  el('p', {class: 'fine'}, t('开启后，在你允许的网站上实际打开或下载PDF时，扩展用浏览器自己的访问权限获取文件，确认是PDF后导入PaperDesk的“全部文献”，不放入任何文件夹。只浏览论文页不会导入；点“检查此页”可列出页面写明的PDF，再逐条点“导入”。不会发送你的网站登录信息给PaperDesk。')),
   el('p', {class: 'fine'}, t('关闭后只列出发现的PDF，由你逐条点“导入”。')),
   el('button', {class: 'primary', disabled: busy}, t(busy ? '正在连接…' : '连接')));
 }
@@ -80,7 +80,7 @@ function connectionCard() {
     el('p', {class: 'connected'}, el('strong', {}, connection.name || 'PaperDesk'), ' · ', connection.server),
     el('label', {class: 'toggle'}, auto, el('span', {}, t('发现PDF后自动导入'))),
     el('p', {class: 'fine'}, t(connection.autoImport !== false
-      ? '开启后，在你允许的网站上打开或下载PDF、或打开写明论文PDF地址的论文页时，扩展用浏览器自己的访问权限获取文件，确认是PDF后导入PaperDesk的“全部文献”，不放入任何文件夹。不会发送你的网站登录信息给PaperDesk。'
+      ? '开启后，在你允许的网站上实际打开或下载PDF时，扩展用浏览器自己的访问权限获取文件，确认是PDF后导入PaperDesk的“全部文献”，不放入任何文件夹。只浏览论文页不会导入；点“检查此页”可列出页面写明的PDF，再逐条点“导入”。不会发送你的网站登录信息给PaperDesk。'
       : '关闭后只列出发现的PDF，由你逐条点“导入”。')),
     el('div', {class: 'row'},
       el('button', {onclick: () => send({type: 'open'})}, t('打开文献库')),

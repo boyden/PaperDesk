@@ -191,7 +191,7 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     await send({type: 'setAutoImport', value: false});
     pdfLoaded('https://allowed.example/d.pdf');
     chrome.scripting.pages[7] = {url: 'https://allowed.example/article/9', contentType: 'text/html', citation: ['/article/9.pdf'], alternates: []};
-    chrome.tabs.onUpdated.fire(7, {status: 'complete'}, {url: 'https://allowed.example/article/9'});
+    await send({type: 'checkTab', tabId: 7, url: 'https://allowed.example/article/9'});
     await until(() => task('https://allowed.example/d.pdf') && task('https://allowed.example/article/9.pdf'), 'discovered');
     assert.equal(task('https://allowed.example/d.pdf').status, 'discovered');
     assert.equal(task('https://allowed.example/article/9.pdf').source, 'page');
@@ -205,6 +205,16 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     await send({type: 'open', id: task('https://allowed.example/d.pdf').id});
     assert.equal(chrome.created.at(-1), SERVER + '/papers/' + task('https://allowed.example/d.pdf').paper.short_id);
     await send({type: 'setAutoImport', value: true});
+  });
+
+  await t.test('loading a paper page imports nothing; check this page only lists its declared PDF, even with auto-import on', async () => {
+    assert.equal(chrome.tabs.onUpdated.listeners?.length ?? 0, 0, 'no page-load listener');
+    chrome.scripting.pages[8] = {url: 'https://allowed.example/article/10', contentType: 'text/html', citation: ['/article/10.pdf'], alternates: []};
+    const result = await send({type: 'checkTab', tabId: 8, url: 'https://allowed.example/article/10'});
+    assert.equal(result.found, 1);
+    await until(() => task('https://allowed.example/article/10.pdf'), 'listed');
+    assert.equal(task('https://allowed.example/article/10.pdf').status, 'discovered');
+    assert.equal(paperdesk.fetched.includes('https://allowed.example/article/10.pdf'), false);
   });
 
   await t.test('revocation stops submissions and keeps the task waiting for a new pairing', async () => {

@@ -7,8 +7,8 @@ const EN = {
   '在下方填入PaperDesk地址和配对码，点“连接”。': 'Enter the PaperDesk address and the pairing code below, then click “Connect”.',
   'PaperDesk地址': 'PaperDesk address', '配对码': 'Pairing code', '连接': 'Connect', '正在连接…': 'Connecting…',
   '发现PDF后自动导入': 'Import PDFs automatically when found',
-  '开启后，在你允许的网站上打开或下载PDF、或打开写明论文PDF地址的论文页时，扩展用浏览器自己的访问权限获取文件，确认是PDF后导入PaperDesk的“全部文献”，不放入任何文件夹。不会发送你的网站登录信息给PaperDesk。':
-    'When on, opening or downloading a PDF, or opening a paper page that declares its PDF, on a site you allowed makes the extension fetch the file with the browser’s own access, check that it is a PDF and import it into “All papers” in PaperDesk, without any folder. Your site sign-in is never sent to PaperDesk.',
+  '开启后，在你允许的网站上实际打开或下载PDF时，扩展用浏览器自己的访问权限获取文件，确认是PDF后导入PaperDesk的“全部文献”，不放入任何文件夹。只浏览论文页不会导入；点“检查此页”可列出页面写明的PDF，再逐条点“导入”。不会发送你的网站登录信息给PaperDesk。':
+    'When on, actually opening or downloading a PDF on a site you allowed makes the extension fetch the file with the browser’s own access, check that it is a PDF and import it into “All papers” in PaperDesk, without any folder. Just visiting a paper page imports nothing; “Check this page” lists the PDF the page declares, and you click “Import” on each. Your site sign-in is never sent to PaperDesk.',
   '关闭后只列出发现的PDF，由你逐条点“导入”。': 'When off, found PDFs are only listed; click “Import” on each.',
   '打开文献库': 'Open library', '断开': 'Disconnect', '重新配对': 'Pair again',
   '此扩展在本机忘记连接；如需阻止旧连接，请在PaperDesk设置中撤销。': 'The extension forgets the connection here; revoke it in PaperDesk settings to block the old one.',
