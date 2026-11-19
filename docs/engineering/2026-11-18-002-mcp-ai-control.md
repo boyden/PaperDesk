@@ -245,3 +245,5 @@ MSG-20261119-ENG-008 回复 MSG-20261119-PM-005：ENG 接收 HOF-20261118-002 �
 - 任务与导入/导出共用进程内 2 个工作线程；长翻译占用其一。MCP 翻译与网页一样写 chats 记录。
 - 设置页复选框只做了 SSR 与处理函数单测，按用户指示未做浏览器测试；用户手册 MCP 页、FEATURE_STATUS、PRD、工程索引与角色通信入口未改（交集成方）。
 - 未部署 8421、未配置真实 AI 客户端、未独立 QA。仍未交付：`prepare_change/commit_change`、图表图片资源、PD-MCP-010 推送与最近操作视图。
+
+- 部署（2026-11-19，集成者 Claude）：与浏览器扩展第一批一并合并到 `codex/paperdesk-layout-structure`，全量回归 `20261119-134636-031600-full` PASS；构建并重启 8421，JS `index-BVvwYA-S.js` 与磁盘一致。部署前后原 28 表指纹与设置文件不变，新增空表 `extension_imports`、`mcp_translation_tasks`、`mcp_translation_units`；正式库无 MCP/扩展连接文件，未发生连接文件升级。备份与指纹在 `archive/engineering/ENG-20261119-006/deploy-20261119/`。

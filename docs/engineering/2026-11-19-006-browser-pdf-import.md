@@ -49,3 +49,9 @@
 - 本次接收：HOF-20261119-001 / r1。回执 MSG-20261119-ENG-007（回复 MSG-20261119-PM-007）：已按首批范围实现并开发自测，待 QA；未发送，仅共享文件落盘。
 - 交产品经理：上节论文页自动导入范围；“加入文件夹”为只增。
 - 交测试工程师：入口为设置“浏览器扩展”卡片、`app/extension/` 未打包安装、`/api/extension/*`；固定身份为上列提交及 QA 运行 ID。
+
+## 集成与部署
+
+- 合并提交 `eab1fbf`、`e59624b`、`36215e7`、`7e20969`（en.json 冲突按键并集解决，无重复键）。
+- 部署（2026-11-19，集成者 Claude）：与浏览器扩展第一批一并合并到 `codex/paperdesk-layout-structure`，全量回归 `20261119-134636-031600-full` PASS；构建并重启 8421，JS `index-BVvwYA-S.js` 与磁盘一致。部署前后原 28 表指纹与设置文件不变，新增空表 `extension_imports`、`mcp_translation_tasks`、`mcp_translation_units`；正式库无 MCP/扩展连接文件，未发生连接文件升级。备份与指纹在 `archive/engineering/ENG-20261119-006/deploy-20261119/`。
+- 待决：PM 确认“允许所有网站”时论文页 citation_pdf_url 是否自动导入；架构师确认设置管理会话统一到 `settings_admin.py`（MCP 设置仍用 `mcp_access` 内检查）。
