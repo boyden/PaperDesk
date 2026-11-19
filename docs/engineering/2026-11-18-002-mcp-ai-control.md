@@ -195,3 +195,53 @@
 - 隔离浏览器自测（S3 后源码临时工作树 + 空 `PAPERDESK_DATA`，127.0.0.1:8436）：启用 MCP、新建整理连接后卡片显示“未设置”；填相对路径保存得到“导入目录必须是本机绝对路径”且表单保留；改为隔离目录后保存，卡片显示该目录，协议测试通过并列出 33 个工具含 `paperdesk_import_pdf`；改为“读取”保存后再测，`paperdesk_import_pdf` 与写入工具消失、`paperdesk_export` 仍在，目录行隐藏；再编辑切回整理时框内回显原目录。证据（服务日志、去密钥的连接文件、回归日志）在 `archive/engineering/ENG-20261118-002/settings-ui-20261119/`。未经该界面在隔离库实际导入 PDF（导入流程已由第五批集成脚本覆盖）。
 - 回归 `20261119-130832-810367-full` PASS（747 Python／481 JS／MCP）；随 S3 一并部署 8421，部署证据见 ENG-20261117-018“S3 集成与部署”。正式库仍无 MCP 连接，未在正式设置中创建或修改连接。
 - 仍未做：翻译任务、批准变更（prepare/commit）、图表图片资源、页面推送与最近操作视图、MCP 手册页；未在真实 AI 客户端验收，未独立 QA。
+
+## 2026-11-19 第六批：AI发起翻译任务（prepare/execute/retry_translation）（Claude 子任务兼任开发）
+
+接续 HOF-20261118-002 及其 2026-11-19 补充（PD-MCP-008/009 按 PM 当日纠正：用户已向 AI 明确要求翻译且连接允许翻译任务时，本机与远程服务均在 prepare 后直接 execute，不需 PaperDesk 预览/Send，不依赖阅读器页面在线）。基线 `118c6f4`，独立 worktree 分支 `worktree-agent-aa399d1cd25590f7c`，源码指纹见本节提交；未推送、未合并；正式 8421 与 `app/data` 未触碰；未改 `SettingsPanel.jsx`、扩展目录与共享文档（角色通信入口、功能状态、工程索引、PRD、手册）。自测不是独立 QA。
+
+### 回执 MSG-20261119-ENG-008（回复 MSG-20261119-PM-005）
+
+MSG-20261119-ENG-008 回复 MSG-20261119-PM-005：ENG 接收 HOF-20261118-002 补充“翻译工具不再等待 PaperDesk Send”，第五批记录中“翻译任务未交付”的阻塞原因已由该纠正解除，本批按修正后的 PD-MCP-008/009 交付 prepare/execute/retry_translation 及连接的“允许AI发起翻译任务”开关；自测结果见下。状态：**未发送，仅共享文件落盘**；未登记到角色通信入口（本子任务不改共享文档，由集成方登记）。
+
+### 实际改动
+
+- **网页翻译执行抽为单一路径（`api/translation.py`，提交 `2396415`）**：原先写在路由闭包里的预览与执行拆成模块函数：`effective_settings`（本次请求的服务/目标语言覆盖与设置指纹）、`translation_plan`（词典/选区/本页/全文的审阅快照，含文字清理、分块、20 万字符等限制）、`plan_units`（快照的每个提供方请求即一个单元）、`send_unit`（唯一的发送/解析，凭据只在此注入）、`save_result`（按快照写入翻译历史）、`record_coverage`、`record_chat`、`remember`。网页 `/api/translation/preview|run`、`/api/ai/preview|run` 改为调用它们，提示文案、HTTP 状态和保存的来源字段不变（既有网页翻译测试全部通过）。`reader_features.save_translation` 新增 `result_id`、`c`（可在调用方事务内以给定结果 ID 写入）。
+- **新模块 `backend/mcp_translations.py`（提交 `826cd22`、`e42e25f`）**：
+  - `prepare_translation`：mode 仅 dictionary/translate_selection/translate_page/translate_full。dictionary 与 translate_selection 只收 `source_refs`（经 MCP 写入同一 `_sources` 校验快照，过期 ref 为 CONFLICT）；dictionary 须恰一个 ref、≤8 词且 ≤200 字符；translate_page 只收 `page_range` 且 start=end、在页数内；translate_full 不收任何客户端范围，由服务端展开并回 `source_pages/skipped_pages`。可选 `service`（词典限 microsoft/youdao_dict，其它限翻译服务）与 `target_language`（同设置页格式）。所选服务按本机设置不可用时 `SERVICE_UNAVAILABLE`，不换服务。调用网页同一 `translation_plan` 生成快照，返回实际服务（id/名称/host/本机或远程/模型）、目标语言、来源页、每个请求的完整待发文字（模型另回固定指令）与 15 分钟 `snapshot_token`；不调用任何服务、不写台账。快照只在内存（含密钥，同网页预览），绑定连接。
+  - `execute_translation(request_id, snapshot_token)`：同 request_id 重放只读该操作；快照未知/过期/他连接 `SNAPSHOT_EXPIRED`；同一快照仅可执行一次（再用新 request_id 为 CONFLICT `SNAPSHOT_ALREADY_EXECUTED`）；设置在 prepare 后变化为 CONFLICT `SERVICE_CHANGED` 且零外发。通过后建任务（`mcp_operations` status=task + `mcp_tasks` kind=translation + 新表），后台按单元顺序调用网页 `send_unit`，每个单元的结果行（确定性 result_id）与单元状态、批次完成度在同一事务提交；结束时写与网页相同的 chats 记录。本机与远程服务都直接执行，无 Send、不需要阅读器页面。
+  - 单元状态 pending→running→succeeded|failed|unknown，另有 reused、not_started。错误分类：401/403 `AUTH_FAILED`、429 `RATE_LIMITED`（可重试）、其它 HTTP `PROVIDER_ERROR`、连接被拒/连接超时 `PROVIDER_UNREACHABLE`（未送达，含本机模型未开）、空/不兼容回包 `INVALID_RESPONSE`、模型截断 `TRUNCATED`（本页/全文的截断段不保存；选区截断沿网页保留不完整译文并标 partial，单元仍记失败）；读超时、写超时、连接中断等可能已送达的情形记 unknown。与网页一致，首个失败即停止，其余单元 not_started。
+  - 任务终态：全部成功 succeeded；有失败 failed（error 带首个失败单元，details 含部分结果与 revision）；取消/权限收窄 cancelled；任一单元 unknown 则 `execution_unknown`（ok=true，data.unknown 说明原因，error.details.unknown_units/cause），不自动补发。
+  - `retry_translation(request_id, operation_id, expected_revision, scope)`：只对本连接已结束的翻译操作；进行中 CONFLICT `OPERATION_ACTIVE`；revision 不符 CONFLICT 并回 latest_revision。服务/语言/来源继承旧快照（参数不能改），重试时按当前设置重新解析且 endpoint/模型/服务/目标语言须与快照一致，否则 CONFLICT `SERVICE_CHANGED`，不可用则 `SERVICE_UNAVAILABLE`。`failed_units` 只发送 failed/not_started 单元，成功单元以 reused 复用原 result_id 并写入同一批次（批次完成度随之补全）；仅剩 unknown 时 `EXECUTION_UNKNOWN`，全成功时 CONFLICT `NOTHING_TO_RETRY`；已被重试过的操作再 failed_units 为 CONFLICT `ALREADY_RETRIED`（指向较新操作）。`whole_request` 整批重译到新批次；旧操作存在 unknown 单元时拒绝 `CONFIRMATION_REQUIRED`（PRD 要求用户在本机确认可能重复，现无该界面）。返回新 operation_id，结果含 `retry_of`；旧操作结果记 `retried_by`。
+  - 取消（沿用 `cancel_operation`）：未开始的任务直接 cancelled 且单元全为 not_started；运行中标 cancelling/cancel_requested，在途单元结束并保留后转 cancelled；在途单元无确认回执则为 execution_unknown。每个单元开始前复核：取消、连接撤销、MCP 关闭、权限降为读取或取消勾选翻译许可，均停止其余单元。PaperDesk 重启时在途单元记 unknown（任务 execution_unknown，reason=INTERRUPTED），未开始单元 not_started。客户端断开不取消任务，重连后按 operation_id 查询。
+- **任务通用（`mcp_tasks.py`）**：`TASK_TOOLS` 加三工具、`translation_allowed`；终态加 `execution_unknown`；任务结果与 `get_operation` 增加 `revision`（任务状态内容的哈希，retry 的 expected_revision）；`_stop_reason` 改为按谓词判断连接权限（导入/导出行为不变）。`get_status.limitations` 增 `translation` 段，tasks.statuses 补 cancelling/execution_unknown，`unimplemented` 去掉 translation_execution。
+- **连接设置（`mcp_access.py`）**：连接新增布尔 `allow_translation`；POST 可带（默认 false），PATCH 可带（不带=不变，与名称/权限/导入目录同一次 expected_revision 保存），非布尔 400“允许翻译任务的设置不正确”。翻译三工具只对“整理资料”且 `allow_translation=true` 的连接列出与可调用。
+- **侧车（`mcp/catalog.mjs`）**：三工具 schema 在调用前拒绝非法组合（dictionary/selection 须 source_refs 且无 page_range、dictionary 恰一 ref、translate_page start=end、translate_full 无范围、retry scope 枚举、伪造 approved/confirmation 字段）；注解 prepare 只读不外联，execute/retry 非只读、幂等、`openWorldHint=true`；task schema kind 加 translation 与 revision；get_operation 输出加 revision；README 更新。新增 `mcp/tests/translations.test.mjs`（npm test）与显式集成脚本 `mcp/tests/realTranslationBackend.mjs`（提交 `3ea6021`，不在 npm test）。`bridge.test`/`stdio.test` 原把 execute_translation 当“未交付名称”示例，改为仍未交付的 commit_change。
+- **设置页（`McpSettings.jsx`，提交 `f128927`）**：“编辑”在整理权限下加复选框“允许AI发起翻译任务（…远程服务会收到原文）”，默认不勾，随同一 PATCH 发送 `allow_translation`；选“读取”时不显示也不发送。连接卡在整理权限下显示“翻译任务：已允许AI发起/未允许”；工具清单加“翻译任务工具”；顶部交付说明与权限说明改为当前状态；`en.json`、`mcp-settings.css`、`tests/mcp-settings.test.mjs` 同步。
+
+### 数据与恢复
+
+- 新表 `mcp_translation_tasks`（操作↔批次、无密钥的计划 JSON、retry_of/retried_by）与 `mcp_translation_units`（每单元原文、请求 JSON、状态、result_id、错误），均 `CREATE TABLE IF NOT EXISTS`，外键随论文删除级联；未改任何既有表结构。单元原文与网页翻译记录同类，随 `library.sqlite3` 进入普通备份；对应操作过期（30 天）后在启动时删除。
+- `mcp-connections.json` 一次性升级：缺 `allow_translation`（或旧缺 `import_roots`）的连接补 false/[]，写回前先把原文件逐字节保存为 `mcp-connections.before-upgrade-<时间>.json`（0600，与原文件一样含配对密钥）。恢复：停止 PaperDesk，用该副本覆盖 `mcp-connections.json`。旧版本读取新文件时多出的键被忽略（旧校验只查缺失字段）。回退代码：撤销本批提交；新表为增量，残留无害。
+- 本批未执行正式数据操作、未部署 8421、未调用任何真实翻译服务。
+
+### 验证
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| 新增 `tests/test_mcp_translations.py`（provider 全为 httpx.MockTransport 进程内替身，计数每次请求；按用户要求测试保持适度） | 19 PASS：权限关闭/读取连接/非布尔设置拒绝且零调用，PATCH 不带保持；旧连接文件一次升级并留 0600 副本；prepare 回完整文字、本机/远程与跳页且零调用、零台账；9 种非法 mode/范围/服务/语言参数；dictionary 短语边界；选区换行清理后经本机模型发送；全文执行一次、无阅读器/Send、写入网页历史；同 request_id、二次执行同快照、list/get_translation 均不增调用；prepare 后设置变化零外发；部分失败（HTTP 500）后 failed_units 只发未成功单元并补全同批次、whole_request 新批次；读超时→execution_unknown 且不补发；在途取消保留已完成结果；取消勾选许可停止其余单元 | 随共同回归 |
+| 侧车 `npm test` | 32 PASS（新增 `translations.test.mjs` 3 项：按授权发现、schema 层拒绝 14 种非法参数且不到后端、execution_unknown 作为正常协议结果、重启侧车按 operation_id 轮询） | 随共同回归 |
+| `tests/mcp-settings.test.mjs` | 7 PASS（工具清单与说明、卡片翻译状态、复选框默认不勾并随 PATCH 发送、读取权限不显示不发送） | 随共同回归 |
+| 共同回归 `20261119-134348-856923-full` | assets/build/python(766)/javascript(481)/mcp(32) 全 PASS，快照一致 | `archive/engineering/ENG-20261118-002/batch6/20261119-134348-856923-full/`（worktree 内 archive） |
+| 隔离真实服务 127.0.0.1:8466 + 设置“测试连接”探针 + 官方 SDK stdio + 真实侧车（合成 demo 库；本机模型与 LibreTranslate 兼容服务均为回环替身） | 新建整理连接默认未允许，PATCH 勾选后探针协商 2026-07-28、35 工具含三翻译工具；无阅读器页面（list_readers=0）：选区经本机模型 prepare 零调用、execute 1 次、重放不增；全文经 LibreTranslate 替身第 2 单元 500 → failed [succeeded,failed,not_started] → failed_units → [reused,succeeded,succeeded] 同批次；本机模型全文首单元慢 3 秒时取消 → cancelled [succeeded,not_started,not_started]；关闭并重启侧车后三操作按 ID 查得 succeeded/succeeded/cancelled 且不增调用；网页 `/api/papers/{id}/translations` 列出三批结果；替身共收到 6 次请求；输出不含配对密钥；服务日志无错误 | `batch6/e2e-result.json`、`server.log`、`mcp-connections.redacted.json`、`e2e_harness.py` |
+
+### 未做／限制
+
+- `whole_request` 遇 unknown 单元需“用户在本机确认可能重复”，PaperDesk 尚无该确认界面（属 PD-MCP-010 操作视图范围），目前一律 `CONFIRMATION_REQUIRED`；用户可在网页自行翻译。`get_operation refresh=true` 只重读：结果与单元状态同事务提交，unknown 单元在本地没有可对账的迟到结果。
+- 翻译任务不产生 `waiting_user`（按纠正后需求无 Send）；无进度推送，轮询为唯一途径。
+- 超时沿用网页的 90 秒（翻译服务）/180 秒（模型）。按用户缩小测试范围的指示，401/429/连接拒绝/截断/重启中断/未开始即取消的分类与处理已实现但未逐项写自动化测试（仅超时与 HTTP 500 有测试）；未真实等待 60 秒超时。
+- 远程服务只在 pytest 进程内替身中验证（含 https 固定地址的微软/有道词典）；集成脚本只用回环替身（本机模型与 LibreTranslate 兼容接口）。未调用任何真实提供方。
+- execute/retry 若在调用内（1.5 秒）即以 failed/cancelled 结束，按既有侧车约定返回 ok=false，operation_id 在 `error.details.operation_id`。
+- 任务与导入/导出共用进程内 2 个工作线程；长翻译占用其一。MCP 翻译与网页一样写 chats 记录。
+- 设置页复选框只做了 SSR 与处理函数单测，按用户指示未做浏览器测试；用户手册 MCP 页、FEATURE_STATUS、PRD、工程索引与角色通信入口未改（交集成方）。
+- 未部署 8421、未配置真实 AI 客户端、未独立 QA。仍未交付：`prepare_change/commit_change`、图表图片资源、PD-MCP-010 推送与最近操作视图。
