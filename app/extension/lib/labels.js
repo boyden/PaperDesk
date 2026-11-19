@@ -16,6 +16,7 @@ export const REASONS = {
   no_receipt: '未收到PaperDesk回执，将先核对是否已导入再重试。',
   revoked: '连接已在PaperDesk中撤销，请重新配对。',
   unpaired: '尚未连接PaperDesk。',
+  site_off: '已在扩展设置中关闭此站点的自动处理。',
   no_permission: '文件位于 {0}，尚未允许访问该站点。授权后可重试。',
   login: '网站要求登录或拒绝访问（HTTP {0}）。请在浏览器中登录后重试，或下载后在PaperDesk手动导入。',
   not_found: '网站上找不到该文件（HTTP {0}）。',

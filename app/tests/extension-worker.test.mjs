@@ -243,6 +243,30 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     await until(() => task('https://allowed.example/e.pdf')?.status === 'imported', 're-paired');
   });
 
+  await t.test('changing the connection keeps the old one until a new pairing succeeds', async () => {
+    const before = structuredClone(storage.connection);
+    assert.equal((await send({type: 'pair', server: SERVER, code: 'WRONG', autoImport: true})).error, 'rejected');
+    paperdesk.offline = true;
+    assert.equal((await send({type: 'pair', server: SERVER, code: 'GOOD-CODE', autoImport: false})).error, 'offline');
+    paperdesk.offline = false;
+    assert.deepEqual(storage.connection, before);
+    assert.equal((await send({type: 'state'})).connection.paired, true);
+  });
+
+  await t.test('a common site turned off gets no automatic handling; turning it back on resumes', async () => {
+    site['https://arxiv.org/pdf/1.pdf'] = '%PDF-1.4\narxiv one\n';
+    chrome.permissions.granted.add('https://arxiv.org/*');
+    storage.siteOff = ['arxiv'];
+    pdfLoaded('https://arxiv.org/pdf/1.pdf');
+    chrome.downloads.onCreated.fire({id: 9, url: 'https://arxiv.org/pdf/1.pdf', mime: 'application/pdf', filename: '/Downloads/1.pdf'});
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(task('https://arxiv.org/pdf/1.pdf'), undefined);
+    assert.equal(paperdesk.fetched.includes('https://arxiv.org/pdf/1.pdf'), false);
+    storage.siteOff = [];
+    pdfLoaded('https://arxiv.org/pdf/1.pdf');
+    await until(() => task('https://arxiv.org/pdf/1.pdf')?.status === 'imported', 'site back on');
+  });
+
   await t.test('messages from other senders are ignored', () => {
     assert.equal(chrome.runtime.onMessage.listeners[0]({type: 'state'}, {id: 'another-extension'}, () => assert.fail('replied')), false);
   });

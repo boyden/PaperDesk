@@ -1,7 +1,7 @@
 // Extension panel (PD-EXT-002): a compact home, the full task list, and the extension's own settings page.
 // What to show is decided in lib/popup-model.js and lib/sites.js; this file draws it and talks to the worker.
 import {t} from './lib/i18n.js';
-import {DEFAULT_SERVER} from './lib/paperdesk.js';
+import {DEFAULT_SERVER, normalizeServer} from './lib/paperdesk.js';
 import * as M from './lib/popup-model.js';
 import * as S from './lib/sites.js';
 import * as F from './lib/folder-picker.js';
@@ -11,12 +11,14 @@ const app = document.getElementById('app');
 const top = document.getElementById('top');
 const send = message => chrome.runtime.sendMessage(message);
 
-let screen = 'home', pairFrom = 'home';
+let screen = 'home', pairFrom = 'home', pairMode = 'connect', pairServer = null;
+// Disclosures ("更多", "高级") stay as the user left them when a refresh redraws the page.
+const openDetails = new Set();
 let view = {connection: null, tasks: []}, tab = null, sitePerm = 'denied';
 let notice = '', busy = false;
 // Folder pickers by task id (one per task, bound to that task's paper_id) and the last fresh membership read per task.
 const pickers = new Map(), known = new Map();
-let userSites = [], perms = {}, sites = [], extra = [], query = '', confirming = null;
+let userSites = [], perms = {}, sites = [], extra = [], query = '', confirming = null, siteOff = new Set();
 const openGroups = new Set([S.USER_GROUP.id]);
 
 const ICONS = {
@@ -44,6 +46,11 @@ async function readUserSites() {
   return Array.isArray(stored.userSites) ? stored.userSites : [];
 }
 
+async function readSiteOff() {
+  const stored = await chrome.storage.local.get([S.OFF_KEY]).catch(() => ({}));
+  return S.offSet(stored[S.OFF_KEY]);
+}
+
 /** Remembers a site the user allowed that the built-in table does not list. Only HTTPS sites are kept. */
 async function rememberUserSite(url) {
   const site = S.userSiteFor(url);
@@ -67,8 +74,9 @@ async function readSitePermissions() {
 async function refresh() {
   view = await send({type: 'state'});
   userSites = await readUserSites();
+  siteOff = await readSiteOff();
   sitePerm = tab?.url && M.currentPattern(tab) ? await S.permissionOf(chrome.permissions, {match: M.currentPattern(tab)}) : 'denied';
-  if (screen === 'settings') await readSitePermissions();
+  if (screen === 'settings' || screen === 'home') await readSitePermissions();
   render();
 }
 
@@ -85,8 +93,11 @@ async function act(message, after) {
   }
 }
 
-async function go(next, from = screen) {
+async function go(next, from = screen, mode = 'connect') {
   pairFrom = from;
+  pairMode = mode;
+  pairServer = null;
+  openDetails.clear();
   screen = next;
   notice = '';
   confirming = null;
@@ -103,6 +114,25 @@ function requestOrigins(origins, remember) {
   }, refresh);
 }
 
+/** "允许常用站点": one browser request for every enabled built-in site not granted yet (exact hosts only). */
+function allowCommonSites() {
+  const origins = S.pendingOrigins(perms, siteOff);
+  if (!origins.length) return;
+  chrome.permissions.request({origins}).then(granted => {
+    notice = granted ? '' : t('浏览器未授权常用站点，可再次点“允许常用站点”重试。');
+    return refresh();
+  }, refresh);
+}
+
+/** Turns one built-in site's automatic handling on or off; turning it off never revokes the browser grant. */
+function setSiteEnabled(site, on) {
+  // Re-enabling a site the browser no longer grants asks the browser first, still inside the click.
+  if (on && perms[site.id] === 'denied') chrome.permissions.request({origins: [site.match]}).then(refresh, refresh);
+  chrome.storage.local.set({[S.OFF_KEY]: S.withSiteOff([...siteOff], site.id, !on)}).then(refresh, refresh);
+}
+
+const keepOpen = (name, event) => { event.target.open ? openDetails.add(name) : openDetails.delete(name); };
+
 // Pieces --------------------------------------------------------------------------------------------------------
 
 function renderTop() {
@@ -114,7 +144,7 @@ function renderTop() {
       el('button', {class: 'icon', title: t('设置'), 'aria-label': t('设置'), onclick: () => go('settings')}, icon('gear')));
     return;
   }
-  const title = {tasks: '全部任务', settings: '设置', pair: '连接本机PaperDesk'}[screen];
+  const title = {tasks: '全部任务', settings: '设置', pair: pairMode === 'change' ? '更换连接' : '连接 PaperDesk'}[screen];
   top.replaceChildren(
     el('button', {class: 'icon', title: t('返回'), 'aria-label': t('返回'), onclick: () => go(screen === 'pair' ? pairFrom : 'home')}, icon('back')),
     el('div', {class: 'brand'}, el('h1', {}, t(title))));
@@ -247,7 +277,9 @@ function clearButton() {
 function siteCard() {
   const site = M.currentSite(tab, view.connection, sitePerm);
   const label = site.kind === 'restricted' ? t('浏览器受限页面，扩展无法读取') : site.host;
-  const right = site.action === 'allow' ? el('button', {class: 'primary', onclick: () => requestOrigins([M.currentPattern(tab)], tab.url)}, t('允许此站点'))
+  const turnedOff = site.kind !== 'restricted' && S.siteTurnedOff(tab.url, siteOff);
+  const right = turnedOff ? el('span', {class: 'site-state'}, t('已关闭'))
+    : site.action === 'allow' ? el('button', {class: 'primary', onclick: () => requestOrigins([M.currentPattern(tab)], tab.url)}, t('允许此站点'))
     : site.action === 'allowed' ? el('button', {disabled: true}, t('已允许'))
     : site.kind === 'own' ? el('span', {class: 'site-state'}, t('PaperDesk本身')) : null;
   return el('section', {class: 'card'}, el('div', {class: 'line'},
@@ -278,9 +310,17 @@ function recentCard() {
 }
 
 function connectCard(lost) {
-  return el('section', {class: 'card'}, el('h2', {}, t('连接本机PaperDesk')),
+  return el('section', {class: 'card'},
     el('p', {class: 'fine'}, lost ? t('连接已在PaperDesk中撤销，请重新配对。') : t('连接后，打开或下载的PDF会导入你的文献库。')),
-    el('button', {class: 'primary wide', onclick: () => go('pair', 'home')}, t('连接')));
+    el('button', {class: 'primary wide', onclick: () => go('pair', 'home')}, t('连接 PaperDesk')));
+}
+
+/** Compact prompt while enabled common sites still lack the browser grant. */
+function commonSitesPrompt() {
+  const count = S.pendingOrigins(perms, siteOff).length;
+  if (!count) return null;
+  return el('div', {class: 'notice'}, el('div', {class: 'line'}, el('span', {class: 'grow'}, t('{0} 个常用站点尚未授权，暂不自动处理。', count)),
+    el('button', {class: 'primary', onclick: allowCommonSites}, t('允许常用站点'))));
 }
 
 function home() {
@@ -291,6 +331,7 @@ function home() {
     !connected && connectCard(cv.key === 'lost'),
     cv.key === 'offline' && el('div', {class: 'notice'}, el('div', {class: 'line'}, el('span', {class: 'grow'}, t('PaperDesk未响应，恢复后自动重试。')),
       el('button', {disabled: busy, onclick: () => act({type: 'probe'}, result => { if (!result?.ok) notice = t('无法连接PaperDesk，请确认它正在运行且地址正确。'); })}, t('重试')))),
+    connected && commonSitesPrompt(),
     connected && siteCard(),
     connected && checkPage(),
     connected && candidatesCard(),
@@ -310,10 +351,12 @@ function tasksScreen() {
 
 // Settings ------------------------------------------------------------------------------------------------------
 
-const PERM_LABEL = {allowed: '已允许', denied: '未允许', restricted: '受浏览器限制'};
+const STATE_LABEL = {allowed: '已允许', off: '已关闭', pending: '未授权', restricted: '受浏览器限制'};
+const isBuiltIn = site => !site.userAdded && site.group !== S.OTHER_GROUP.id;
 
 function siteRow(site) {
-  const state = perms[site.id] || 'denied';
+  const perm = perms[site.id] || 'denied';
+  const state = S.siteState(site, perm, siteOff);
   const tip = [site.publisher, site.maintained && t('维护日期 {0}', site.maintained), t(S.STATUS_LABEL[site.status])].filter(Boolean).join(' · ');
   if (confirming === 'site:' + site.id) {
     return el('li', {class: 'site-row confirm'}, el('span', {}, t('移除对 {0} 的授权？', site.host)),
@@ -321,13 +364,16 @@ function siteRow(site) {
         el('button', {class: 'danger', onclick: () => { confirming = null; chrome.permissions.remove({origins: [site.match]}).then(refresh, refresh); }}, t('确认移除')),
         el('button', {onclick: () => { confirming = null; renderSiteList(); }}, t('取消'))));
   }
+  const toggle = isBuiltIn(site) && el('input', {type: 'checkbox', checked: state !== 'off', 'aria-label': t('自动处理 {0}', site.name), title: t('自动处理'),
+    onchange: event => setSiteEnabled(site, event.target.checked)});
   return el('li', {class: 'site-row', title: tip},
     el('div', {class: 'line'},
       el('span', {class: 'grow site-name ellipsis'}, t(site.name)),
-      el('span', {class: 'perm ' + state}, t(PERM_LABEL[state])),
-      state === 'denied' && site.group !== S.OTHER_GROUP.id && el('button', {onclick: () => requestOrigins([site.match], null)}, t('允许')),
-      state === 'allowed' && el('button', {onclick: () => { confirming = 'site:' + site.id; renderSiteList(); }}, t('移除授权')),
-      state === 'denied' && site.userAdded && el('button', {class: 'link', title: t('从列表删除'), onclick: () => forgetUserSite(site.host).then(refresh)}, t('删除'))),
+      el('span', {class: 'perm ' + state}, t(STATE_LABEL[state])),
+      state === 'pending' && site.userAdded && el('button', {onclick: () => requestOrigins([site.match], null)}, t('允许')),
+      perm === 'allowed' && el('button', {class: isBuiltIn(site) ? 'link' : '', onclick: () => { confirming = 'site:' + site.id; renderSiteList(); }}, t('移除授权')),
+      state === 'pending' && site.userAdded && el('button', {class: 'link', title: t('从列表删除'), onclick: () => forgetUserSite(site.host).then(refresh)}, t('删除')),
+      toggle),
     el('div', {class: 'meta ellipsis'}, site.host, ' · ', t(S.STATUS_LABEL[site.status]), site.userAdded ? ' · ' + t('我添加') : '',
       site.evidence && [' · ', el('a', {href: site.evidence, target: '_blank', rel: 'noopener noreferrer'}, t('官网'))]));
 }
@@ -337,7 +383,7 @@ function siteListNodes() {
   const groups = S.groupSites(matched);
   if (!groups.length) return [el('p', {class: 'empty'}, t('没有匹配的站点。'))];
   return groups.map(({group, sites: list}) => {
-    const allowed = list.filter(site => perms[site.id] === 'allowed').length;
+    const allowed = list.filter(site => S.siteState(site, perms[site.id], siteOff) === 'allowed').length;
     const details = el('details', {class: 'group', open: Boolean(query) || openGroups.has(group.id) || group.id === S.OTHER_GROUP.id,
       ontoggle: event => { if (!query) event.target.open ? openGroups.add(group.id) : openGroups.delete(group.id); }},
     el('summary', {}, t(group.name), ' ', el('small', {}, `${allowed}/${list.length}`)),
@@ -357,8 +403,11 @@ function sitesCard() {
   const search = el('input', {type: 'search', value: query, placeholder: t('搜索名称、出版商、会议简称或域名'), 'aria-label': t('搜索站点'), autocomplete: 'off', spellcheck: 'false',
     oninput: event => { query = event.target.value; renderSiteList(); }});
   const addable = current && !isOwn(tab.url);
-  return el('section', {class: 'card'}, el('h2', {}, t('站点')),
-    el('p', {class: 'fine'}, t('推荐站点仅是候选，均未验证；点“允许”后由浏览器逐个站点确认。')),
+  const pending = S.pendingOrigins(perms, siteOff).length;
+  return el('section', {class: 'card'}, el('h2', {}, t(SECTION.sites)),
+    el('p', {class: 'fine'}, t('常用站点默认开启，均未验证；浏览器授权后才自动处理。关闭开关不撤销浏览器授权。')),
+    pending > 0 && el('div', {class: 'line'}, el('span', {class: 'grow fine'}, t('{0} 个常用站点尚未授权', pending)),
+      el('button', {class: 'primary', onclick: allowCommonSites}, t('允许常用站点'))),
     el('div', {class: 'sites-tools'}, search,
       el('button', {disabled: !addable || listed, title: addable ? current.host : t('仅可添加当前的HTTPS网页'), onclick: () => requestOrigins([current.match], tab.url)}, t('添加当前站点'))),
     el('div', {id: 'site-list'}, siteListNodes()),
@@ -373,38 +422,49 @@ function importCard() {
   const connection = view.connection;
   const auto = el('input', {type: 'checkbox', id: 'auto-import', disabled: busy || !connection?.paired, onchange: event => act({type: 'setAutoImport', value: event.target.checked})});
   auto.checked = Boolean(connection?.paired) && connection.autoImport !== false;
-  return el('section', {class: 'card'}, el('h2', {}, t('导入')),
+  return el('section', {class: 'card'}, el('h2', {}, t(SECTION.import)),
     el('label', {class: 'toggle'}, auto, el('span', {}, t('发现PDF后自动导入'))),
     el('p', {class: 'fine'}, t('自动导入实际打开或下载的PDF')));
 }
 
-function aboutCard() {
-  const connection = view.connection, cv = M.connectionView(connection);
+function connectionCard() {
+  const connection = view.connection, {view: cv, primary, more} = M.connectionActions(connection);
   const server = connection?.server || DEFAULT_SERVER;
   const confirmBlock = confirming === 'disconnect' && el('div', {class: 'confirm'},
-    el('span', {}, t('断开后此扩展不再向PaperDesk提交PDF；已导入的论文保留。如需阻止旧连接，请在PaperDesk设置中撤销。')),
+    el('span', {}, t('断开后此扩展停止向PaperDesk提交PDF，已导入的论文保留。这只停止此扩展；PaperDesk中的这条连接仍然有效，需在PaperDesk设置中撤销。')),
     el('div', {class: 'row'}, el('button', {class: 'danger', onclick: () => { confirming = null; act({type: 'disconnect'}); }}, t('确认断开')),
       el('button', {onclick: () => { confirming = null; render(); }}, t('取消'))));
-  return el('section', {class: 'card'}, el('h2', {}, t('连接与关于')),
-    el('dl', {class: 'about'},
-      el('dt', {}, t('状态')), el('dd', {}, el('span', {class: 'chip ' + cv.kind}, t(cv.text))),
-      el('dt', {}, t('本机地址')), el('dd', {}, connection?.paired ? server : '—'),
-      el('dt', {}, t('版本')), el('dd', {}, chrome.runtime.getManifest().version)),
+  const moreBlock = more.length > 0 && el('details', {class: 'more', open: confirming === 'disconnect' || openDetails.has('more'), ontoggle: event => keepOpen('more', event)},
+    el('summary', {}, t('更多')),
     el('div', {class: 'row'},
-      el('button', {onclick: () => chrome.tabs.create({url: server + '/?view=settings'})}, t('打开PaperDesk配对')),
-      el('button', {onclick: () => go('pair', 'settings')}, t(connection?.paired ? '重新配对' : '连接')),
-      connection?.paired && confirming !== 'disconnect' && el('button', {class: 'danger', onclick: () => { confirming = 'disconnect'; render(); }}, t('断开'))),
+      el('button', {onclick: () => go('pair', 'settings', 'change')}, t('更换连接')),
+      confirming !== 'disconnect' && el('button', {class: 'danger', onclick: () => { confirming = 'disconnect'; render(); }}, t('断开连接'))),
     confirmBlock);
+  return el('section', {class: 'card'}, el('h2', {}, t(SECTION.connection)),
+    el('div', {class: 'line'}, el('span', {class: 'chip ' + cv.kind}, t(cv.text)),
+      primary === 'manage'
+        ? el('button', {onclick: () => chrome.tabs.create({url: M.extensionSettingsUrl(server)})}, t('管理连接'))
+        : el('button', {class: 'primary', onclick: () => go('pair', 'settings')}, t('连接 PaperDesk'))),
+    moreBlock);
 }
 
+function aboutCard() {
+  return el('section', {class: 'card'}, el('h2', {}, t(SECTION.about)),
+    el('dl', {class: 'about'}, el('dt', {}, t('版本')), el('dd', {}, chrome.runtime.getManifest().version)));
+}
+
+const SECTION = Object.fromEntries(M.SETTINGS_SECTIONS.map(section => [section.id, section.title]));
+
 function settings() {
-  return [notice && el('p', {class: 'notice', role: 'status'}, notice), importCard(), sitesCard(), aboutCard()];
+  return [notice && el('p', {class: 'notice', role: 'status'}, notice), importCard(), sitesCard(), connectionCard(), aboutCard()];
 }
 
 // Pairing -------------------------------------------------------------------------------------------------------
 
+// Connecting or changing the connection: nothing is cleared until a new pairing succeeds; cancel keeps the current one.
 function pairing() {
-  const server = el('input', {id: 'server', value: view.connection?.server || DEFAULT_SERVER, autocomplete: 'off', spellcheck: 'false'});
+  const server = el('input', {id: 'server', value: pairServer ?? (view.connection?.server || DEFAULT_SERVER), autocomplete: 'off', spellcheck: 'false',
+    oninput: event => { pairServer = event.target.value; }});
   const code = el('input', {id: 'code', autocomplete: 'off', spellcheck: 'false', placeholder: 'XXXX-XXXX', maxlength: '12'});
   const auto = el('input', {type: 'checkbox', id: 'auto'});
   auto.checked = view.connection ? view.connection.autoImport !== false : true;
@@ -418,12 +478,14 @@ function pairing() {
         if (result?.ok) { screen = 'home'; }
       });
     }},
-    el('p', {class: 'fine'}, t('在PaperDesk“设置 → 浏览器扩展”中点“生成配对码”，填入下方后点“连接”。')),
-    el('label', {class: 'field'}, t('PaperDesk地址'), server),
+    el('p', {class: 'fine'}, t('点“获取配对码”打开PaperDesk的浏览器扩展设置，生成配对码后填入下方并点“连接”。')),
+    el('button', {type: 'button', class: 'wide', onclick: () => chrome.tabs.create({url: M.extensionSettingsUrl(normalizeServer(server.value) || DEFAULT_SERVER)})}, t('获取配对码')),
     el('label', {class: 'field'}, t('配对码'), code),
     el('label', {class: 'toggle'}, auto, el('span', {}, t('发现PDF后自动导入'))),
-    el('p', {class: 'fine'}, t('自动导入实际打开或下载的PDF')),
-    el('button', {class: 'primary wide', disabled: busy}, t(busy ? '正在连接…' : '连接'))),
+    el('details', {class: 'more', open: openDetails.has('advanced'), ontoggle: event => keepOpen('advanced', event)}, el('summary', {}, t('高级')), el('label', {class: 'field'}, t('本机地址'), server)),
+    el('div', {class: 'row end'},
+      el('button', {type: 'button', onclick: () => go(pairFrom)}, t('取消')),
+      el('button', {class: 'primary', disabled: busy}, t(busy ? '正在连接…' : '连接')))),
   ];
 }
 
@@ -433,9 +495,9 @@ function render() {
   renderTop();
   const body = {home, tasks: tasksScreen, settings, pair: pairing}[screen]();
   // Keep what the user is typing when something refreshes the page.
-  const typed = document.activeElement?.id === 'code' ? document.activeElement.value : null;
+  const active = document.activeElement, typed = ['code', 'server'].includes(active?.id) ? [active.id, active.value] : null;
   app.replaceChildren(...body.filter(Boolean));
-  if (typed !== null) { const code = document.getElementById('code'); if (code) { code.value = typed; code.focus(); } }
+  if (typed) { const field = document.getElementById(typed[0]); if (field) { field.value = typed[1]; field.focus(); } }
 }
 
 chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && !busy) refresh(); });

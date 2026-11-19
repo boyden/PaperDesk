@@ -17,8 +17,29 @@ export const hiddenCount = (tasks, limit = HOME_TASKS) => Math.max(0, allTasks(t
 export function connectionView(connection) {
   if (!connection?.paired) return {key: 'unpaired', text: '未连接', kind: 'off'};
   if (['revoked', 'unpaired'].includes(connection.status)) return {key: 'lost', text: '连接已撤销', kind: 'bad'};
-  if (connection.status === 'offline') return {key: 'offline', text: 'PaperDesk未响应', kind: 'warn'};
+  if (connection.status === 'offline') return {key: 'offline', text: '暂时无法连接', kind: 'warn'};
   return {key: 'ok', text: '已连接', kind: 'ok'};
+}
+
+/** Settings page sections, in order (PD-EXT-002). */
+export const SETTINGS_SECTIONS = [
+  {id: 'import', title: '导入'},
+  {id: 'sites', title: '站点'},
+  {id: 'connection', title: 'PaperDesk 连接'},
+  {id: 'about', title: '关于'},
+];
+
+/** PaperDesk's own extension settings page: lists connections, revokes them and issues pairing codes. */
+export const extensionSettingsUrl = server => server + '/?view=settings&section=extension';
+
+/**
+ * What the connection section offers. A paired extension (connected or only unreachable for now) shows
+ * "管理连接" with "更换连接" and "断开连接" under "更多"; unpaired or revoked shows "连接 PaperDesk".
+ */
+export function connectionActions(connection) {
+  const view = connectionView(connection);
+  if (view.key === 'ok' || view.key === 'offline') return {view, primary: 'manage', more: ['change', 'disconnect']};
+  return {view, primary: 'connect', more: []};
 }
 
 /**

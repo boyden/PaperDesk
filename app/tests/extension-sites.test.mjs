@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  GROUPS, SITES, allSites, groupSites, originPattern, permissionOf, readPermissions, searchSites, siteForHost, unlistedGrants, userSiteFor,
+  GROUPS, SITES, allSites, groupSites, offSet, originPattern, pendingOrigins, permissionOf, readPermissions, searchSites, siteForHost, siteState, siteTurnedOff,
+  unlistedGrants, userSiteFor, withSiteOff,
 } from '../extension/lib/sites.js';
 
 const names = list => list.map(site => site.id);
@@ -92,4 +93,41 @@ test('grants that the table and user list do not cover are listed so they can be
   assert.deepEqual(extra.map(site => site.match), ['https://old.example.net/*', 'https://*/*', 'http://*/*']);
   assert.deepEqual(extra.map(site => site.name), ['old.example.net', '所有 HTTPS 站点', '所有 HTTP 站点']);
   assert.ok(extra.every(site => site.group === 'other'));
+});
+
+test('built-in sites are on by default; off is a stored preference apart from the browser grant', () => {
+  const off = offSet(withSiteOff(withSiteOff([], 'nature', true), 'arxiv', true));
+  assert.deepEqual([...off].sort(), ['arxiv', 'nature']);
+  assert.deepEqual(withSiteOff([...off], 'arxiv', false), ['nature']);
+  assert.equal(offSet('garbage').size, 0);
+  const nature = siteForHost('www.nature.com'), pmc = siteForHost('pmc.ncbi.nlm.nih.gov');
+  assert.equal(siteState(nature, 'allowed', off), 'off', 'turned off even though the browser still grants it');
+  assert.equal(siteState(pmc, 'allowed', off), 'allowed');
+  assert.equal(siteState(pmc, 'denied', off), 'pending');
+  assert.equal(siteState(pmc, 'restricted', off), 'restricted');
+  const mine = userSiteFor('https://papers.example.org/');
+  assert.equal(siteState(mine, 'denied', offSet([mine.id])), 'pending', 'user-added sites have no switch');
+  assert.equal(siteTurnedOff('https://www.nature.com/articles/x.pdf', off), true);
+  assert.equal(siteTurnedOff('https://pmc.ncbi.nlm.nih.gov/x.pdf', off), false);
+  assert.equal(siteTurnedOff('https://papers.example.org/x.pdf', off), false);
+  assert.equal(siteTurnedOff('not a url', off), false);
+});
+
+test('"允许常用站点" asks once for exactly the enabled built-in hosts not yet granted, never a wildcard', () => {
+  const perms = Object.fromEntries(SITES.map(site => [site.id, 'denied']));
+  perms.arxiv = 'allowed';
+  perms.pmc = 'restricted';
+  perms['user:papers.example.org'] = 'denied';
+  perms['other:https://*/*'] = 'denied';
+  const origins = pendingOrigins(perms, offSet(['nature']));
+  assert.equal(origins.length, SITES.length - 3);
+  assert.ok(!origins.includes('https://www.nature.com/*'), 'turned off');
+  assert.ok(!origins.includes('https://arxiv.org/*'), 'already granted');
+  assert.ok(!origins.includes('https://pmc.ncbi.nlm.nih.gov/*'), 'browser cannot answer');
+  assert.ok(!origins.includes('https://papers.example.org/*'), 'user-added sites keep their own flow');
+  for (const origin of origins) assert.match(origin, /^https:\/\/[a-z0-9.-]+\/\*$/);
+  assert.ok(origins.every(origin => !origin.includes('*.') && origin !== 'https://*/*' && origin !== 'http://*/*'));
+  assert.deepEqual(pendingOrigins(Object.fromEntries(SITES.map(site => [site.id, 'allowed'])), offSet([])), [], 'nothing to ask once all are granted');
+  // A site a later table version adds has no stored choice, so it starts enabled and pending.
+  assert.ok(pendingOrigins({ijcai: 'denied'}, offSet(['nature'])).includes('https://ijcai.org/*'));
 });

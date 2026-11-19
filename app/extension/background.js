@@ -8,6 +8,7 @@ import * as T from './lib/tasks.js';
 import {t} from './lib/i18n.js';
 import {fetchPdf, FetchError} from './lib/fetch-pdf.js';
 import {createClient, normalizeServer, PaperDeskError} from './lib/paperdesk.js';
+import {OFF_KEY, offSet, siteTurnedOff} from './lib/sites.js';
 
 const RETRY_ALARM = 'paperdesk-retry';
 const OFFLINE_DELAY = 60 * 1000;
@@ -95,7 +96,17 @@ function publicConnection(connection) {
 
 // activeTab: found by the user's "check this page" in the popup, which grants access to that tab's site once.
 // autoImport: false lists the candidate for an explicit "导入" whatever the auto-import switch says.
+// A built-in site the user turned off in the extension settings gets no automatic handling (PD-EXT-004).
+async function siteOff() {
+  const stored = await chrome.storage.local.get([OFF_KEY]).catch(() => ({}));
+  return offSet(stored[OFF_KEY]);
+}
+
 async function addCandidates(candidates, {activeTab = false, autoImport} = {}) {
+  if (!activeTab && candidates.length) {
+    const off = await siteOff();
+    candidates = candidates.filter(candidate => !siteTurnedOff(candidate.url, off));
+  }
   if (!candidates.length) return [];
   const added = await mutate(current => {
     if (!current.connection?.secret) return [];
@@ -203,6 +214,10 @@ async function runTask(task) {
     throw error;
   }
   if (state.connection.status !== 'ok') await mutate(current => { current.connection = {...current.connection, status: 'ok'}; });
+  if (!task.activeTab && siteTurnedOff(task.url, await siteOff())) {
+    await setTask(task.id, 'failed', {reason: 'site_off', reconcile: false});
+    return true;
+  }
   if (!task.activeTab && !await chrome.permissions.contains({origins: [sitePattern(task.url)]}).catch(() => false)) {
     await setTask(task.id, 'failed', {reason: 'no_permission', reconcile: false});
     return true;

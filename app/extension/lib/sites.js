@@ -4,8 +4,11 @@
 // browser. `status` is the test status recorded by the maintainers; nothing here has been exercised in a real
 // browser yet, so every entry stays 'unverified' until a dated test record says otherwise. A site being listed
 // never implies a PDF can be imported from it, and the table never asks the browser for any permission by itself.
-// Updating the table must not touch what the user keeps in chrome.storage (grants live in the browser, added sites
-// in `userSites`, connection/tasks/auto switch elsewhere).
+// Every built-in site is enabled by default: that is the extension's own preference, kept apart from the browser
+// grant. Only the user's "off" choices are stored (by stable id in `siteOff`), so a site a later table version adds
+// starts enabled and waits for the browser grant. Updating the table must not touch what the user keeps in
+// chrome.storage (grants live in the browser, added sites in `userSites`, off choices in `siteOff`,
+// connection/tasks/auto switch elsewhere).
 
 export const SITES_VERSION = '2026-11-19.1';
 export const MAINTAINED = '2026-11-19';
@@ -145,4 +148,51 @@ export function unlistedGrants(origins, sites) {
                 aliases: [], maintained: '', evidence: '', status: 'unverified', userAdded: false});
   }
   return found;
+}
+
+// Per-site preference (PD-EXT-004) ------------------------------------------------------------------------------
+
+/** chrome.storage.local key holding the ids of built-in sites the user turned off. */
+export const OFF_KEY = 'siteOff';
+
+/** The stored off list as a Set of ids; anything malformed is ignored. */
+export const offSet = stored => new Set(Array.isArray(stored) ? stored.filter(id => typeof id === 'string') : []);
+
+/** Stored list after turning one built-in site on or off. */
+export function withSiteOff(stored, id, off) {
+  const ids = offSet(stored);
+  off ? ids.add(id) : ids.delete(id);
+  return [...ids];
+}
+
+const builtIn = site => SITES.some(entry => entry.id === site.id);
+
+/**
+ * What a site row shows: 'allowed' (on and granted) | 'off' (turned off here; the browser grant is untouched) |
+ * 'pending' (on but the browser has not granted it) | 'restricted' (the browser cannot answer). Only built-in sites
+ * have the switch; user-added and other granted sites follow the browser alone.
+ */
+export function siteState(site, permission, off) {
+  if (builtIn(site) && off.has(site.id)) return 'off';
+  if (permission === 'restricted') return 'restricted';
+  return permission === 'allowed' ? 'allowed' : 'pending';
+}
+
+/** Exactly one HTTPS hostname; never a wildcard host. */
+const exactOrigin = origin => /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\/\*$/.test(origin);
+
+/**
+ * Origins for the one "允许常用站点" request: every enabled built-in site the browser has not granted yet.
+ * `perms` is the fresh {id: state} read from chrome.permissions.
+ */
+export const pendingOrigins = (perms, off) => SITES
+  .filter(site => !off.has(site.id) && perms[site.id] === 'denied')
+  .map(site => site.match).filter(exactOrigin);
+
+/** Automatic handling skips a PDF whose host is a built-in site the user turned off. */
+export function siteTurnedOff(url, off) {
+  let host = '';
+  try { host = new URL(url).hostname; } catch { return false; }
+  const site = siteForHost(host);
+  return Boolean(site && off.has(site.id));
 }

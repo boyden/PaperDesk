@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  allTasks, connectionView, currentPattern, currentSite, hasFinished, hiddenCount, opensPaper, pendingCandidates, permissionTarget, recentTasks, taskActions,
+  allTasks, connectionActions, connectionView, currentPattern, extensionSettingsUrl, SETTINGS_SECTIONS, currentSite, hasFinished, hiddenCount, opensPaper, pendingCandidates, permissionTarget, recentTasks, taskActions,
 } from '../extension/lib/popup-model.js';
 import {reasonText} from '../extension/lib/labels.js';
 
@@ -43,13 +43,26 @@ test('a PDF on an unauthorized host names that host, offers authorizing exactly 
   assert.equal(permissionTarget(task('x', 'queued', {reason: 'no_permission'})), null);
 });
 
-test('connection view: unpaired, lost, offline, ok', () => {
-  assert.equal(connectionView(null).key, 'unpaired');
-  assert.equal(connectionView({paired: false}).key, 'unpaired');
-  assert.equal(connectionView({paired: true, status: 'revoked'}).key, 'lost');
-  assert.equal(connectionView({paired: true, status: 'unpaired'}).key, 'lost');
-  assert.equal(connectionView({paired: true, status: 'offline'}).key, 'offline');
+test('connection view: four states named 已连接 / 未连接 / 暂时无法连接 / 连接已撤销', () => {
+  assert.deepEqual([connectionView(null), connectionView({paired: false})].map(v => [v.key, v.text]), [['unpaired', '未连接'], ['unpaired', '未连接']]);
+  assert.deepEqual([connectionView({paired: true, status: 'revoked'}), connectionView({paired: true, status: 'unpaired'})].map(v => [v.key, v.text]),
+    [['lost', '连接已撤销'], ['lost', '连接已撤销']]);
+  assert.deepEqual(connectionView({paired: true, status: 'offline'}), {key: 'offline', text: '暂时无法连接', kind: 'warn'});
   assert.deepEqual(connectionView({paired: true, status: 'ok'}), {key: 'ok', text: '已连接', kind: 'ok'});
+});
+
+test('settings sections and connection actions: manage when paired (even unreachable), connect when not', () => {
+  assert.deepEqual(SETTINGS_SECTIONS.map(section => section.title), ['导入', '站点', 'PaperDesk 连接', '关于']);
+  for (const status of ['ok', 'offline']) {
+    const actions = connectionActions({paired: true, status});
+    assert.equal(actions.primary, 'manage', status + ' is not treated as disconnected');
+    assert.deepEqual(actions.more, ['change', 'disconnect']);
+  }
+  for (const connection of [null, {paired: false}, {paired: true, status: 'revoked'}]) {
+    assert.deepEqual(connectionActions(connection).primary, 'connect');
+    assert.deepEqual(connectionActions(connection).more, []);
+  }
+  assert.equal(extensionSettingsUrl('http://127.0.0.1:8421'), 'http://127.0.0.1:8421/?view=settings&section=extension');
 });
 
 test('current site: one action that depends on the browser permission; restricted and own pages have none', () => {
