@@ -67,8 +67,13 @@ details.group{border-top:1px solid var(--line)}
 details.group>summary{cursor:pointer;padding:6px 0;font-weight:600;font-size:12.5px;list-style-position:inside}
 details.group>summary small{font-weight:400;color:var(--muted)}
 .site-row{padding:5px 0 5px 12px;border-top:1px dashed var(--line)}
-.site-row .meta{font-size:11.5px;color:var(--muted)}
-.site-row .meta a{color:var(--brand)}
+button.site-name{border:0;background:none;padding:0;text-align:left;color:var(--ink);font-size:13px;display:block}
+button.site-name:hover:not(:disabled){text-decoration:underline}
+.site-facts{margin:4px 0 2px;font-size:11.5px;color:var(--muted)}
+.site-facts dl{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;margin:0 0 4px}
+.site-facts dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
+.site-facts a{color:var(--brand)}
+.tested{font-size:11px;white-space:nowrap}.tested.verified{color:var(--ok)}.tested.failed{color:var(--bad)}
 .perm{font-size:11px;white-space:nowrap}.perm.allowed{color:var(--ok)}.perm.off{color:var(--muted)}.perm.pending,.perm.restricted{color:var(--warn)}
 .site-row input[type=checkbox]{margin:0;flex:none}
 details.more>summary{cursor:pointer;color:var(--muted);font-size:12px;margin:6px 0 4px}

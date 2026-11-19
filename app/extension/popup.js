@@ -25,6 +25,8 @@ let check = NOT_CHECKED;
 const pickers = new Map(), known = new Map(), asked = new Set();
 let userSites = [], perms = {}, sites = [], extra = [], query = '', confirming = null, siteOff = new Set();
 const openGroups = new Set([S.USER_GROUP.id]);
+// Site rows whose details the user opened; kept across re-renders of the list.
+const openSites = new Set();
 
 const ICONS = {
   gear: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
@@ -419,28 +421,45 @@ function tasksScreen() {
 const STATE_LABEL = {allowed: '已允许', off: '已关闭', pending: '未授权', restricted: '受浏览器限制'};
 const isBuiltIn = site => !site.userAdded && site.group !== S.OTHER_GROUP.id;
 
+/**
+ * One site: by default only its name, authorization state and switch (plus "允许" for a site the user added). The
+ * domain, publisher, test status, maintenance date, evidence link and the remove/delete actions open on demand from
+ * the name; a test result other than the default "未验证" also shows on the row.
+ */
 function siteRow(site) {
   const perm = perms[site.id] || 'denied';
   const state = S.siteState(site, perm, siteOff);
-  const tip = [site.publisher, site.maintained && t('维护日期 {0}', site.maintained), t(S.STATUS_LABEL[site.status])].filter(Boolean).join(' · ');
   if (confirming === 'site:' + site.id) {
     return el('li', {class: 'site-row confirm'}, el('span', {}, t('移除对 {0} 的授权？', site.host)),
       el('div', {class: 'row'},
         el('button', {class: 'danger', onclick: () => { confirming = null; chrome.permissions.remove({origins: [site.match]}).then(refresh, refresh); }}, t('确认移除')),
         el('button', {onclick: () => { confirming = null; renderSiteList(); }}, t('取消'))));
   }
+  const factsId = 'site-facts-' + site.id.replace(/[^a-z0-9-]/gi, '-');
+  const open = openSites.has(site.id);
+  const tested = S.rowTestStatus(site);
   const toggle = isBuiltIn(site) && el('input', {type: 'checkbox', checked: state !== 'off', 'aria-label': t('自动处理 {0}', site.name), title: t('自动处理'),
     onchange: event => setSiteEnabled(site, event.target.checked)});
-  return el('li', {class: 'site-row', title: tip},
-    el('div', {class: 'line'},
-      el('span', {class: 'grow site-name ellipsis'}, t(site.name)),
+  const facts = el('div', {class: 'site-facts', id: factsId, hidden: !open},
+    el('dl', {}, S.siteFacts(site).map(([label, value]) => [el('dt', {}, t(label)), el('dd', {}, label === '域名' ? value : t(value))])),
+    el('div', {class: 'row'},
+      site.evidence && el('a', {href: site.evidence, target: '_blank', rel: 'noopener noreferrer'}, t('官网')),
+      perm === 'allowed' && el('button', {onclick: () => { confirming = 'site:' + site.id; renderSiteList(); }}, t('移除授权')),
+      state === 'pending' && site.userAdded && el('button', {title: t('从列表删除'), onclick: () => forgetUserSite(site.host).then(refresh)}, t('删除'))));
+  const name = el('button', {class: 'grow site-name ellipsis', 'aria-expanded': String(open), 'aria-controls': factsId, title: t('{0} 的详情', site.host),
+    onclick: event => {
+      const show = !openSites.has(site.id);
+      show ? openSites.add(site.id) : openSites.delete(site.id);
+      event.currentTarget.setAttribute('aria-expanded', String(show));
+      facts.hidden = !show;
+    }}, t(site.name));
+  return el('li', {class: 'site-row'},
+    el('div', {class: 'line'}, name,
+      tested && el('span', {class: 'tested ' + tested}, t(S.STATUS_LABEL[tested])),
       el('span', {class: 'perm ' + state}, t(STATE_LABEL[state])),
       state === 'pending' && site.userAdded && el('button', {onclick: () => requestOrigins([site.match], null)}, t('允许')),
-      perm === 'allowed' && el('button', {class: isBuiltIn(site) ? 'link' : '', onclick: () => { confirming = 'site:' + site.id; renderSiteList(); }}, t('移除授权')),
-      state === 'pending' && site.userAdded && el('button', {class: 'link', title: t('从列表删除'), onclick: () => forgetUserSite(site.host).then(refresh)}, t('删除')),
       toggle),
-    el('div', {class: 'meta ellipsis'}, site.host, ' · ', t(S.STATUS_LABEL[site.status]), site.userAdded ? ' · ' + t('我添加') : '',
-      site.evidence && [' · ', el('a', {href: site.evidence, target: '_blank', rel: 'noopener noreferrer'}, t('官网'))]));
+    facts);
 }
 
 function siteListNodes() {
@@ -470,7 +489,7 @@ function sitesCard() {
   const addable = current && !isOwn(tab.url);
   const pending = S.pendingOrigins(perms, siteOff).length;
   return el('section', {class: 'card'}, el('h2', {}, t(SECTION.sites)),
-    el('p', {class: 'fine'}, t('常用站点默认开启，均未验证；浏览器授权后才自动处理。关闭开关不撤销浏览器授权。')),
+    el('p', {class: 'fine'}, t('常用站点默认开启，均未验证；浏览器授权后才自动处理。关闭开关不撤销浏览器授权。点站点名称查看域名和验证情况。')),
     pending > 0 && el('div', {class: 'line'}, el('span', {class: 'grow fine'}, t('{0} 个常用站点尚未授权', pending)),
       el('button', {class: 'primary', onclick: allowCommonSites}, t('允许常用站点'))),
     el('div', {class: 'sites-tools'}, search,

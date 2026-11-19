@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  GROUPS, SITES, allSites, groupSites, offSet, originPattern, pendingOrigins, permissionOf, readPermissions, searchSites, siteForHost, siteState, siteTurnedOff,
+  GROUPS, SITES, STATUS_LABEL, allSites, groupSites, offSet, originPattern, pendingOrigins, permissionOf, readPermissions, searchSites, rowTestStatus, siteFacts, siteForHost, siteState, siteTurnedOff,
   unlistedGrants, userSiteFor, withSiteOff,
 } from '../extension/lib/sites.js';
 
@@ -130,4 +130,21 @@ test('"允许常用站点" asks once for exactly the enabled built-in hosts not 
   assert.deepEqual(pendingOrigins(Object.fromEntries(SITES.map(site => [site.id, 'allowed'])), offSet([])), [], 'nothing to ask once all are granted');
   // A site a later table version adds has no stored choice, so it starts enabled and pending.
   assert.ok(pendingOrigins({ijcai: 'denied'}, offSet(['nature'])).includes('https://ijcai.org/*'));
+});
+
+test('a row shows only name, authorization and switch by default; domain and test status are in its details', () => {
+  const nature = siteForHost('www.nature.com');
+  assert.equal(rowTestStatus(nature), null, 'the default "未验证" is not repeated on every row');
+  assert.deepEqual(siteFacts(nature), [['域名', 'www.nature.com'], ['出版商/平台', 'Springer Nature'], ['测试状态', '未验证'],
+    ['维护日期', nature.maintained], ['来源', '内置常用站点']], 'verification and domain facts stay available on demand');
+  assert.equal(rowTestStatus({...nature, status: 'verified'}), 'verified', 'a verified site is marked on the row');
+  assert.equal(rowTestStatus({...nature, status: 'failed'}), 'failed');
+  assert.deepEqual(new Set(Object.values(STATUS_LABEL)).size, 3, 'unverified, verified and failed read differently');
+  // Authorization stays a separate fact from the test status: a denied unverified site is "pending", not "unverified".
+  assert.equal(siteState(nature, 'denied', offSet([])), 'pending');
+  assert.equal(siteState(nature, 'allowed', offSet([])), 'allowed');
+  const mine = userSiteFor('https://example.org/paper');
+  assert.deepEqual(siteFacts(mine), [['域名', 'example.org'], ['测试状态', '未验证'], ['来源', '我添加']]);
+  const [other] = unlistedGrants(['https://other.example.com/*'], allSites());
+  assert.deepEqual(siteFacts(other).map(([label]) => label), ['域名', '测试状态'], 'other granted sites still show their domain');
 });

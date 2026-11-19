@@ -67,7 +67,24 @@ export const SITES = Object.freeze(ROWS.map(([id, name, publisher, group, host, 
   maintained: MAINTAINED, evidence: `https://${host}/`, status: 'unverified', userAdded: false,
 })));
 
-export const STATUS_LABEL = {unverified: '未验证'};
+/** Maintainer test status of a site: 'unverified' (default for every row today) | 'verified' | 'failed' (待核验). */
+export const STATUS_LABEL = {unverified: '未验证', verified: '已验证', failed: '待核验'};
+
+/**
+ * Test status the row itself shows. The default "未验证" is stated once for the whole list and kept in each site's
+ * details, so it is not repeated on every row; any other result (verified, failed) is shown on the row.
+ */
+export const rowTestStatus = site => site.status && site.status !== 'unverified' ? site.status : null;
+
+/**
+ * Facts a site row shows on demand, as [label, value] pairs in display order: domain, publisher/platform, test status,
+ * maintenance date and where the entry comes from. Empty facts are left out; the evidence link is drawn separately.
+ */
+export function siteFacts(site) {
+  const source = site.userAdded ? '我添加' : builtIn(site) ? '内置常用站点' : '';
+  return [['域名', site.host], ['出版商/平台', site.publisher], ['测试状态', STATUS_LABEL[site.status] || site.status],
+    ['维护日期', site.maintained], ['来源', source]].filter(([, value]) => value);
+}
 
 const norm = text => String(text || '').toLowerCase().replace(/\s+/g, ' ').trim();
 
