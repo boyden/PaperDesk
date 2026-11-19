@@ -50,3 +50,16 @@
 .note-page-drop-targets{display:grid;grid-template-columns:repeat(auto-fit,minmax(75px,1fr));gap:4px;padding:8px;margin:8px 0;border:1px dashed var(--border);font-size:11px}.note-page-drop-targets>p{grid-column:1/-1}.note-page-drop-targets>[data-note-drop-page]{padding:8px;border:1px dashed var(--border);border-radius:4px}.note-page-drop-targets>.active{background:var(--brand-soft);border-color:var(--brand)}.reading-page-error{font-size:11px;color:#b42318;max-width:180px;white-space:normal}
 /* PD-MCP-006: an AI command waiting for the user stays reachable above the floating note editor. */
 .mcp-command-notice{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:140;display:flex;align-items:center;gap:6px;flex-wrap:wrap;box-sizing:border-box;max-width:calc(100vw - 32px);padding:6px 8px;border:1px solid #d9e4f4;border-radius:6px;background:var(--brand-soft);color:var(--brand-ink);font-size:12px;line-height:1.5;box-shadow:0 3px 12px #0f172a12}.mcp-command-notice>span{overflow-wrap:anywhere}
+.primary-reader-toolbar>.toolbar-resume{flex:1 1 0;min-width:0;height:28px;display:flex;align-items:center;justify-content:flex-start;gap:4px;margin-left:4px;container-type:inline-size;container-name:resume;font-size:12px;line-height:1.2;color:var(--brand-ink);overflow:hidden}
+.toolbar-resume>.toolbar-resume-note{flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap;color:#526681}
+.toolbar-resume>.action-hint-anchor{flex:0 1 auto;min-width:0;height:24px}
+.toolbar-resume .toolbar-resume-action,.toolbar-resume .toolbar-resume-close{display:inline-flex;align-items:center;justify-content:center;gap:4px;box-sizing:border-box;height:24px;min-height:24px;padding:0 8px;border:1px solid #d9e4f4;border-radius:6px;background:var(--brand-soft);color:var(--brand-ink);font:inherit;white-space:nowrap;cursor:pointer}
+.toolbar-resume .toolbar-resume-close{flex:0 0 24px;width:24px;min-width:24px;padding:0;border-color:transparent;background:transparent}
+.toolbar-resume .toolbar-resume-action:hover,.toolbar-resume .toolbar-resume-close:hover{background:#edf3ff;color:#315fb8}
+.toolbar-resume .toolbar-resume-action:focus-visible,.toolbar-resume .toolbar-resume-close:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.toolbar-resume .toolbar-resume-action svg{display:none;flex:0 0 14px}
+.toolbar-resume .toolbar-resume-short{display:none}
+@container resume (max-width:26em){.toolbar-resume-note{display:none}}
+@container resume (max-width:15em){.toolbar-resume-full{display:none}.toolbar-resume-short{display:inline}}
+@container resume (max-width:8em){.toolbar-resume-short{display:none}.toolbar-resume .toolbar-resume-action svg{display:block}.toolbar-resume .toolbar-resume-action{padding:0;width:24px}}
+.reader-dark .toolbar-resume{color:#d9e2ef}.reader-dark .toolbar-resume-note{color:#a9b8cf}.reader-dark .toolbar-resume .toolbar-resume-action{background:#263248;border-color:#405069;color:#d9e2ef}.reader-dark .toolbar-resume .toolbar-resume-close{color:#c0d0e6}

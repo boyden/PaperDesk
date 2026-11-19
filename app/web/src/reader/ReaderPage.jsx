@@ -18,6 +18,7 @@ import {createReadingProgressSession} from './readingProgressSession';
 import {FigureViewer} from './FigureViewer';
 import {ReaderNavigation} from './ReaderNavigation';
 import {ReadingControls} from './ReadingControls';
+import {ResumePrompt} from './ResumePrompt';
 import {SelectionToolbar} from './SelectionToolbar';
 import {SelectionTranslation} from '../translation/SelectionTranslation.jsx';
 import {DictionaryLookupButton} from '../translation/DictionaryLookupButton';
@@ -280,6 +281,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate }) {
       <ActionHint label={folded?tr("展开标注工具"):tr("收起标注工具")}><button className={'tool-btn '+(!folded?'pressed':'')} aria-label={folded?tr("展开标注工具"):tr("收起标注工具")} aria-expanded={!folded} onClick={()=>setFolded(!folded)}><Pencil size={16}/></button></ActionHint>
       <ActionHint label={tr("截图")}><button aria-label={tr("截图")} className={'tool-btn '+(cropMode?'pressed':'')} onClick={()=>{setFigureCapture(undefined);setPanMode(false);setDrawTool('');setCropMode(!cropMode);}}><ScanLine size={16}/></button></ActionHint>
       <ActionHint label={tr("记笔记")}><button aria-label={tr("记笔记")} className="tool-btn" onClick={()=>compose(null,'summary')}><NotebookPen size={16}/></button></ActionHint>
+      {!resumeDismissed&&<ResumePrompt resume={resume} onResume={()=>{go(resume.page,resume.offset,'resume');setResumeDismissed(true);}} onDismiss={()=>setResumeDismissed(true)}/>}
     </div>
     <div className="reader-pdf-overlays">
     {!folded&&<div className="reader-detail-tools">
@@ -291,7 +293,6 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate }) {
       <button className="tool-btn" onClick={()=>{if(document.fullscreenElement)document.exitFullscreen();else readerRef.current.requestFullscreen?.().catch(()=>notify(tr("浏览器未允许全屏")));}}>{tr("全屏")}</button>
       <button className="tool-btn" aria-label={tr("快捷键帮助")} onClick={()=>setHelp(true)}>?</button>
     </div>}
-    {!resumeDismissed&&resume&&<div className="reading-resume-prompt" role="status"><span>{tr("已从头打开")}</span><button className="btn small" onClick={()=>{go(resume.page,resume.offset,'resume');setResumeDismissed(true);}}>{tr`继续上次阅读 · 第${resume.page}页`}</button><button className="icon-btn" aria-label={tr("收起续读提示")} onClick={()=>setResumeDismissed(true)}><X size={14}/></button></div>}
     {closePositionError&&<div className="reading-resume-prompt reading-position-error" role="alert"><span>{tr('阅读位置保存失败，仍保留上次已保存的位置。')} {closePositionError}</span><button className="btn small" disabled={closingReader} onClick={performCloseReader}>{tr('重试并离开')}</button><button className="btn small" disabled={closingReader} onClick={()=>{leaveWithoutPosition.current=true;readingSession.current?.destroy();onClose();}}>{tr('仍然离开')}</button><button className="btn small" onClick={()=>setClosePositionError('')}>{tr('继续阅读')}</button></div>}
       {drawTool&&<div className="crop-hint">{drawTool==='text'?tr("点击页面放置文字"):tr("在页面拖动绘制")} <button onClick={()=>setDrawTool('')}>{tr("取消")}</button></div>}
       {cropMode && <div className="crop-hint"><ScanLine size={16} />{figureCapture!==undefined?tr("拖动框选需要保存的图表区域"):tr("在任意页面拖动框选截图")} <button onClick={() => {setCropMode(false);setFigureCapture(undefined);}}>{tr("取消")}</button></div>}
