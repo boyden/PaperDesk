@@ -307,9 +307,32 @@ def install(app, ctx):
     from backend.mcp_reads import ReadTools
     from backend.mcp_writes import WriteTools
     from backend import translation_history
+    from backend.mcp_reads import ReadError
+
+    # Figures/references come from the background analysis (architecture 06 D4). An AI asking counts as an
+    # explicit request; until the result exists the read says so instead of blocking or computing inline.
+    def analysis(kind, pid):
+        paper = ctx['paper'](pid)
+        state = ctx['ANALYSIS'].request(kind, paper['sha256'], ctx['pdf_path'](paper), 'explicit')
+        if state['status'] != 'complete':
+            failed = state['status'] == 'failed'
+            raise ReadError('APP_UNAVAILABLE', 'PDF analysis failed; it can be retried.' if failed else 'PDF analysis is still running; retry shortly.',
+                            retryable=bool(state.get('retryable', True)) if failed else True,
+                            details={'object': kind, 'status': state['status'], 'done': state.get('done'), 'total': state.get('total')})
+        return state['result']
+
+    def figures(pid, include_hidden):
+        return ctx['figure_catalog'].overlay(pid, analysis('figures', pid), include_hidden)
+
+    def references(pid):
+        parsed = analysis('references', pid)
+        with ctx['connect']() as c:
+            library = [dict(row) for row in c.execute('SELECT id,title,doi FROM papers')]
+        return ctx['reference_catalog'].with_local_matches(parsed, library, pid)
+
     reads = ReadTools(connect=ctx['connect'], library_rows=ctx['library_rows'],
                       memberships=ctx['library_folders'].memberships, unpack=ctx['unpack'],
-                      figures=ctx['figure_catalog'].get_figures, references=ctx['references'],
+                      figures=figures, references=references,
                       translations=translation_history.history)
     writes = WriteTools(connect=ctx['connect'], lock=ctx['LOCK'], features=ctx['features'],
                         update_paper=ctx['update_paper_transaction'], add_folder=ctx['add_folder_transaction'],

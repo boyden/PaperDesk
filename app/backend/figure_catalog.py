@@ -216,15 +216,16 @@ def _sorted(items):
     return sorted(items, key=lambda v: (v['page'], v['rect'][1], v['rect'][0]))
 
 
-def _overlay(pid, automatic):
-    """Visible list: automatic results with manual corrections, hidden flags and manual regions applied."""
+def overlay(pid, automatic, include_hidden=False):
+    """Visible list: automatic results with manual corrections, hidden flags and manual regions applied.
+    include_hidden keeps hidden entries (MCP get_figure / include_hidden reads)."""
     result = [{**item, 'id': _automatic_id(pid, item), 'hidden': 0, 'manual': False, 'corrected': False} for item in automatic]
     with C['connect']() as c:
         stored = {r['id']: _stored(r) for r in c.execute('SELECT * FROM figure_regions WHERE paper_id=?', (pid,))}
     automatic_ids = {v['id'] for v in result}
     result = [stored.get(item['id'], item) for item in result]
     result.extend(item for fid, item in stored.items() if fid not in automatic_ids and item['manual'])
-    return _sorted(v for v in result if not v['hidden'])
+    return _sorted(v for v in result if include_hidden or not v['hidden'])
 
 
 def _visible_figure(pid, fid):
@@ -237,7 +238,7 @@ def _visible_figure(pid, fid):
     if state['status'] != 'complete':
         # Automatic figures are edited from a loaded list; this only happens after cache loss.
         raise HTTPException(409, '图表识别尚未完成，请稍后重试')
-    return next((v for v in _overlay(pid, state['result']) if v['id'] == fid), None)
+    return next((v for v in overlay(pid, state['result']) if v['id'] == fid), None)
 
 
 def _region(body, paper):
@@ -302,7 +303,7 @@ def install(app, context):
         state = automatic_state(pid)
         if state['status'] != 'complete':
             return pending_response(state)
-        return {'status': 'complete', 'items': _overlay(pid, state['result'])}
+        return {'status': 'complete', 'items': overlay(pid, state['result'])}
 
     @app.post('/api/papers/{pid}/figures')
     def save_figure(pid: str, body: dict):

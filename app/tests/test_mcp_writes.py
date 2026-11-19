@@ -237,13 +237,24 @@ def test_object_reads_figures_references_attachments_translations_and_translatio
     assert again['note_id'] == saved['note_id'] and again['reused'] is True
     attachments = ok(mcp.call('list_attachments', {'paper_id': mcp.pid}))
     assert attachments['items'] == [] and attachments['paper_id'] == mcp.pid
-    figures = ok(mcp.call('list_figures', {'paper_id': mcp.pid}))
+    # Figures/references come from the background analysis (06 D4): until ready the read says so, retryable.
+    def ready(name):
+        import time
+        for _ in range(300):
+            result = mcp.call(name, {'paper_id': mcp.pid})
+            if result['ok']:
+                return result
+            assert result['error']['code'] == 'APP_UNAVAILABLE' and result['error']['retryable'] is True, result
+            assert result['error']['details']['object'] in ('figures', 'references')
+            time.sleep(.1)
+        raise AssertionError('analysis did not finish')
+    figures = ok(ready('list_figures'))
     assert all(item['figure_id'] and item['page'] >= 1 and item['kind'] in ('image', 'table') for item in figures['items'])
     if figures['items']:
         one = ok(mcp.call('get_figure', {'paper_id': mcp.pid, 'figure_id': figures['items'][0]['figure_id']}))['figure']
         assert one['image'] is None and 'cells' in one
     failed(mcp.call('get_figure', {'paper_id': mcp.pid, 'figure_id': 'missing'}), 'NOT_FOUND')
-    references = ok(mcp.call('list_references', {'paper_id': mcp.pid}))
+    references = ok(ready('list_references'))
     assert isinstance(references['items'], list) and references['style']
     metadata = mcp.client.post('/api/metadata', json={'title': 'No PDF'}).json()['paper']
     assert failed(mcp.call('list_figures', {'paper_id': metadata['id']}), 'NOT_FOUND')['details']['reason'] == 'no_pdf'
