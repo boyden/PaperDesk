@@ -161,7 +161,7 @@ function render() {
   ].filter(Boolean));
 }
 
-document.getElementById('title').textContent = t('PaperDesk 导入助手');
+document.getElementById('title').textContent = 'PaperDesk Importer';
 chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local') refresh(); });
 (async () => {
   [tab] = await chrome.tabs.query({active: true, currentWindow: true}).catch(() => []);

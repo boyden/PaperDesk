@@ -48,7 +48,7 @@ export default function ExtensionSettings(){
   const date=value=>typeof value==='number'&&value>0?new Date(value*1000).toLocaleString():'—';
   const manifest=state?.extension?.manifest;
   return <section className="settings-card extension-settings" aria-label={tr('浏览器扩展')}>
-    <div className="section-heading"><Puzzle size={20}/><div><h3>{tr('浏览器扩展')}</h3><p>{tr('Chrome桌面版“PaperDesk 导入助手”：在你允许的网站上发现打开或下载的PDF，确认是PDF后自动导入“全部文献”，不放入文件夹；已有相同文件时复用原论文。')}</p></div></div>
+    <div className="section-heading"><Puzzle size={20}/><div><h3>{tr('浏览器扩展')}</h3><p>{tr('Chrome桌面版“PaperDesk Importer”：在你允许的网站上发现打开或下载的PDF，确认是PDF后自动导入“全部文献”，不放入文件夹；已有相同文件时复用原论文。')}</p></div></div>
     {loading&&<p role="status"><LoaderCircle className="spin" size={14}/>{tr('正在读取扩展设置…')}</p>}
     {error&&<p role="alert" className="extension-error">{error}</p>}{message&&<p role="status">{message}</p>}
     {state&&<>

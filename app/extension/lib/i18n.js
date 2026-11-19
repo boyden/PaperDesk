@@ -1,6 +1,5 @@
 // Popup copy is written in Chinese; English is used when the browser UI language is not Chinese.
 const EN = {
-  'PaperDesk 导入助手': 'PaperDesk Importer',
   '已连接': 'Connected', '未连接': 'Not connected', '连接已撤销': 'Connection revoked', 'PaperDesk未响应': 'PaperDesk not reachable',
   '连接本机PaperDesk': 'Connect to PaperDesk on this computer',
   '在PaperDesk“设置 → 浏览器扩展”中点“生成配对码”。': 'In PaperDesk, open Settings → Browser extension and click “Generate pairing code”.',

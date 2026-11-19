@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "PaperDesk 导入助手",
+  "name": "PaperDesk Importer",
   "short_name": "PaperDesk Importer",
   "description": "PaperDesk Importer: detects PDFs you open or download in Chrome and imports them into your local PaperDesk library.",
   "version": "0.1.0",
   "minimum_chrome_version": "120",
   "background": {"service_worker": "background.js", "type": "module"},
   "action": {
-    "default_title": "PaperDesk 导入助手",
+    "default_title": "PaperDesk Importer",
     "default_popup": "popup.html",
     "default_icon": {"16": "icons/paperdesk-16.png", "32": "icons/paperdesk-32.png"}
   },

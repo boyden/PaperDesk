@@ -1689,7 +1689,7 @@
   "允许AI发起翻译任务（按你的明确翻译请求，把所选原文直接发给所选翻译服务；远程服务会收到原文）": "Allow the AI to start translation tasks (when you explicitly ask, it sends the chosen source text directly to the chosen translation service; a remote service receives the text)",
   "允许翻译任务的设置不正确": "The translation task setting is invalid.",
   "浏览器扩展": "Browser extension",
-  "Chrome桌面版“PaperDesk 导入助手”：在你允许的网站上发现打开或下载的PDF，确认是PDF后自动导入“全部文献”，不放入文件夹；已有相同文件时复用原论文。": "“PaperDesk Importer” for desktop Chrome: on sites you allow, it finds PDFs you open or download, checks that they are PDFs and imports them into “All papers” without a folder; a file already in the library reuses the existing paper.",
+  "Chrome桌面版“PaperDesk Importer”：在你允许的网站上发现打开或下载的PDF，确认是PDF后自动导入“全部文献”，不放入文件夹；已有相同文件时复用原论文。": "“PaperDesk Importer” for desktop Chrome: on sites you allow, it finds PDFs you open or download, checks that they are PDFs and imports them into “All papers” without a folder; a file already in the library reuses the existing paper.",
   "PaperDesk暂时未运行时稍后自动重试": "Retry automatically later while PaperDesk is not running",
   "作废配对码": "Discard pairing code",
   "你点扩展图标后，可对当前标签页执行一次“检查此页”": "After you click the extension icon, run “Check this page” once on the current tab",
