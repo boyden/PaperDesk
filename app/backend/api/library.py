@@ -1,21 +1,18 @@
 """Library routes: import, paper records, folders, global search, BibTeX, discovery, metadata and demo."""
-import hashlib
-import re
 import secrets
 import time
 import uuid
 from datetime import datetime, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 import pymupdf as fitz
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from fastapi.responses import Response
 
 from backend import library_folders
 from backend import paper_authors
 from backend import paper_ids
+from backend import paper_import
 from backend import reading_exports
 from backend import readpaper_report
 from backend.paper_records import library_rows, unpack, update_paper_transaction
@@ -25,68 +22,7 @@ def router(ctx):
     api = APIRouter()
 
     def ingest(raw, name, folder='', attach_to=None, demo=False):
-        if len(raw) > 80 * 1024 * 1024:
-            raise HTTPException(413, '单个 PDF 最大 80 MB')
-        digest = hashlib.sha256(raw).hexdigest()
-        with ctx.connect() as c:
-            if folder:
-                library_folders.validate(c, [folder])
-            same = c.execute('SELECT * FROM papers WHERE sha256=?', (digest,)).fetchone()
-        if same:
-            with ctx.lock, ctx.connect() as c:
-                if folder:
-                    library_folders.validate(c, [folder])
-                    c.execute('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', (same['id'],folder))
-                result = library_folders.memberships(c, [unpack(same)])[0]
-            return {'paper': result, 'duplicate': True}
-        try:
-            doc = fitz.open(stream=raw, filetype='pdf')
-        except Exception:
-            raise HTTPException(400, '无法读取 PDF 文件')
-        if doc.is_encrypted or not len(doc):
-            doc.close()
-            raise HTTPException(400, '请先解密 PDF；空白文档无法导入')
-        if len(doc) > 1500:
-            doc.close()
-            raise HTTPException(400, '单份文档最多 1500 页')
-        texts = [page.get_text(sort=True) for page in doc]
-        full = '\n'.join(texts)
-        meta = doc.metadata or {}
-        first = texts[0]
-        doi = re.search(r'10\.\d{4,9}/[^\s<>"\]]+', full[:18000])
-        year = re.search(r'\b(19\d{2}|20\d{2})\b', first)
-        title = meta.get('title', '').strip()
-        if not title or title.lower().endswith(('.docx', '.pdf')):
-            candidates = [(s.get('size', 0), s['text']) for b in doc[0].get_text('dict')['blocks'] if 'lines' in b for line in b['lines'] for s in line['spans'] if len(s['text'].strip()) > 8]
-            title = max(candidates, default=(0, Path(name).stem))[1]
-        pid = attach_to or uuid.uuid4().hex
-        filename = pid + '.pdf'
-        now = time.time()
-        if attach_to:
-            existing = ctx.paper(attach_to)
-            if existing['filename']:
-                doc.close()
-                raise HTTPException(409, '此文献已有关联 PDF')
-        else:
-            existing = None
-        with ctx.lock:
-            if folder:
-                with ctx.connect() as c:
-                    library_folders.validate(c, [folder])
-            (ctx.files / filename).write_bytes(raw)
-            with ctx.connect() as c:
-                if existing:
-                    c.execute('UPDATE papers SET filename=?,sha256=?,pages=?,fulltext=?,updated=? WHERE id=?', (filename, digest, len(doc), full, now, pid))
-                else:
-                    c.execute('INSERT INTO papers(id,title,authors,year,doi,filename,sha256,pages,created,updated,fulltext,demo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-                              (pid, title[:600], paper_authors.encode([meta['author'].strip()] if (meta.get('author') or '').strip() else []), year.group(0) if year else '', doi.group(0).rstrip('.,;') if doi else '', filename, digest, len(doc), now, now, full, int(demo)))
-                    if folder:
-                        c.execute('INSERT INTO paper_folders(paper_id,folder_id) VALUES(?,?)', (pid, folder))
-                paper_ids.assign(c, pid)
-                c.executemany('INSERT INTO page_text VALUES(?,?,?)', [(pid, n + 1, t) for n, t in enumerate(texts)])
-        doc.close()
-        with ctx.connect() as c:
-            return {'paper': library_folders.memberships(c, [unpack(ctx.paper(pid))])[0], 'duplicate': False}
+        return paper_import.ingest(ctx, raw, name, [folder] if folder else [], attach_to, demo)
 
     @api.get('/api/library')
     def library():
@@ -163,8 +99,7 @@ def router(ctx):
         with ctx.connect() as c:
             rows = c.execute('SELECT * FROM papers').fetchall()
         selected = set(ids.split(',')) if ids else None
-        content = '\n'.join(reading_exports.bibtex(dict(p)) for p in rows if selected is None or p['id'] in selected)
-        return Response(content, media_type='text/plain; charset=utf-8', headers={'Content-Disposition': 'attachment; filename="references.bib"'})
+        return reading_exports.bibtex_export([dict(p) for p in rows if selected is None or p['id'] in selected]).response()
 
     @api.get('/api/discover')
     async def discover(q: str):

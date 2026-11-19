@@ -1,6 +1,4 @@
 """Reading routes: opening details and position, PDF pages/images/search/crops, analysis, notes and exports."""
-import base64
-import html
 import math
 import time
 from typing import Optional
@@ -11,13 +9,12 @@ from fastapi.responses import FileResponse, Response
 
 from backend import analysis_jobs
 from backend import library_folders
-from backend import paper_authors
 from backend import reader_features as features
-from backend import reading_exports
+from backend import paper_exports
 from backend import reading_positions
 from backend import reference_catalog
 from backend.opening_position import opening_position
-from backend.paper_records import library_rows, unpack
+from backend.paper_records import library_rows
 from backend.pdf_coordinates import normalized_rect
 from backend.pdf_pages import check_page, crop_png
 
@@ -143,13 +140,7 @@ def router(ctx):
 
     @api.get('/api/notes')
     def list_notes(paper_id: str = ''):
-        with ctx.connect() as c:
-            query = '''SELECT n.*,p.title paper_title,COALESCE(t.task_token,'') task_token,
-                COALESCE(t.provider,'') source_provider,COALESCE(t.target,'') translation_target,
-                COALESCE(t.model,'') translation_model FROM notes n JOIN papers p ON p.id=n.paper_id
-                LEFT JOIN translation_task_notes t ON t.note_id=n.id AND t.paper_id=n.paper_id'''
-            rows = c.execute(query + (' WHERE n.paper_id=?' if paper_id else '') + ' ORDER BY n.created DESC', (paper_id,) if paper_id else ()).fetchall()
-        return [unpack(r) for r in rows]
+        return paper_exports.paper_notes(ctx, paper_id)
 
     @api.post('/api/notes')
     def create_note(body: dict):
@@ -166,65 +157,10 @@ def router(ctx):
     @api.get('/api/papers/{pid}/export/pdf/report')
     def export_pdf_report(pid: str):
         """The exact simplified/not-written list of the annotated PDF export, before downloading (PD-EXP-001)."""
-        ctx.paper(pid)
-        notes = list_notes(pid)
-        with ctx.pdf(pid) as doc:
-            return features.annotation_export(doc, notes)
+        return paper_exports.annotation_report(ctx, pid)
 
     @api.get('/api/papers/{pid}/export/{kind}')
     def export_paper(pid: str, kind: str):
-        p = ctx.paper(pid)
-        notes = list_notes(pid)
-        if kind == 'pdf':
-            with ctx.pdf(pid) as doc:
-                report = features.annotation_export(doc, notes)
-                summary = 'exported=%d; simplified=%d; skipped=%d' % (report['exported'], len(report['simplified']), len(report['skipped']))
-                return Response(doc.tobytes(), media_type='application/pdf', headers={'Content-Disposition': 'attachment; filename="annotated.pdf"',
-                                                                                      'X-PaperDesk-Annotation-Report': summary})
-        if kind == 'original':
-            return FileResponse(ctx.files / p['filename'], media_type='application/pdf', filename='original.pdf')
-        if kind == 'bib':
-            return Response(reading_exports.bibtex(p), media_type='text/plain', headers={'Content-Disposition': 'attachment; filename="reference.bib"'})
-        byline = paper_authors.joined(paper_authors.names(p['authors'])) + ' · ' + p['year']
-        text = '# ' + p['title'] + '\n\n' + byline + '\n\n'
-        html_parts = ['<h1>' + html.escape(p['title']) + '</h1><p>' + html.escape(byline) + '</p>']
-        if p.get('takeaway'):
-            text += '## 阅读要点\n\n' + p['takeaway'] + '\n\n'
-            html_parts.append('<section><h2>阅读要点</h2><p>' + html.escape(p['takeaway']).replace('\n', '<br>') + '</p></section>')
-        for n in sorted(notes, key=lambda n: (n['page'], n['sort_order'], n['created'])):
-            if not features.organized_note(n['kind'], n['content'], n['quote']):
-                continue
-            heading = {'summary': '总结', 'excerpt': '摘录', 'vocabulary': '单词与短语', 'highlight': '高亮', 'screenshot': '截图'}[n['kind']] + (' · 第 ' + str(n['page']) + ' 页' if n['page'] else ' · 未关联页码')
-            text += '## ' + heading + '\n\n'
-            html_parts.append('<section><h2>' + heading + '</h2>')
-            if n['tags']:
-                tag_line = '标签：' + '、'.join(n['tags'])
-                text += tag_line + '\n\n'
-                html_parts.append('<p class="note-tags">' + html.escape(tag_line) + '</p>')
-            if n.get('task_token'):
-                provenance = '翻译来源：' + n['source_provider'] + ' · 目标语言：' + (n['translation_target'] or '未知')
-                if n.get('translation_model'):
-                    provenance += ' · 模型：' + n['translation_model']
-                text += provenance + '\n\n'
-                html_parts.append('<p class="translation-source">' + html.escape(provenance) + '</p>')
-            quoted = '\n\n'.join('[第 %d 页] %s' % (seg['page'], seg['quote']) for seg in n['segments']) if n.get('segments') else n['quote']
-            if quoted:
-                text += '> ' + quoted.replace('\n', '\n> ') + '\n\n'
-                html_parts.append('<blockquote>' + html.escape(quoted) + '</blockquote>')
-            if n['kind'] == 'screenshot' and n['rects']:
-                r = n['rects'][0]
-                png = crop_png(ctx.pdf, pid, n['page'], *r)
-                data_url = 'data:image/png;base64,' + base64.b64encode(png).decode()
-                text += '![截图](' + data_url + ')\n\n'
-                html_parts.append('<img alt="截图" src="' + data_url + '">')
-            text += n['content'] + '\n\n'
-            safe_content = reading_exports.markdown_html(n['content'])
-            html_parts.append('<div class="note-text">' + safe_content + '</div></section>')
-        if kind == 'html':
-            content = reading_exports.note_document(p['title'], ''.join(html_parts))
-            return Response(content, media_type='text/html', headers={'Content-Disposition': 'attachment; filename="reading-notes.html"'})
-        if kind != 'md':
-            raise HTTPException(400, '不支持此导出格式')
-        return Response(text, media_type='text/markdown', headers={'Content-Disposition': 'attachment; filename="notes.md"'})
+        return paper_exports.paper_export(ctx, pid, kind).response()
 
     return api

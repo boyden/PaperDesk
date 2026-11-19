@@ -23,6 +23,11 @@ export function createPaperDeskServer(bridge) {
     catch (error) { throw protocolError(error); }
     if (!response?.ok) throw new Error(`${response?.error?.code || 'INTERNAL_ERROR'}: ${response?.error?.message || 'PaperDesk could not read this resource.'}`);
     if (response.data?.uri !== request.params.uri) throw protocolError(new BridgeError('INVALID_BACKEND_RESPONSE', 'PaperDesk returned a different resource.'));
+    // Export artifacts are bytes (base64 blob with their own MIME type); everything else is JSON text.
+    if (typeof response.data.blob === 'string') {
+      if (typeof response.data.mime_type !== 'string' || !/^[A-Za-z0-9+/=]*$/.test(response.data.blob)) throw protocolError(new BridgeError('INVALID_BACKEND_RESPONSE', 'PaperDesk returned an invalid artifact.'));
+      return {contents: [{uri: response.data.uri, mimeType: response.data.mime_type, blob: response.data.blob}]};
+    }
     return {contents: [{uri: response.data.uri, mimeType: 'application/json', text: JSON.stringify(response.data.content)}]};
   });
   server.setRequestHandler('tools/list', async (_request, context) => {

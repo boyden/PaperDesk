@@ -108,7 +108,7 @@ export function createBridge({origin, token, fetchImpl = fetchLoopback, timeoutM
       return post('/api/mcp/tools/' + name, args, signal);
     },
     async readResource(uri, signal) {
-      if (typeof uri !== 'string' || !uri.startsWith('paperdesk://papers/') || uri.length > 1024) throw new BridgeError('VALIDATION_ERROR', 'Unsupported PaperDesk resource URI.');
+      if (typeof uri !== 'string' || !/^paperdesk:\/\/(?:papers|artifacts)\//.test(uri) || uri.length > 1024) throw new BridgeError('VALIDATION_ERROR', 'Unsupported PaperDesk resource URI.');
       return post('/api/mcp/resources/read', {uri}, signal);
     },
     scrub,

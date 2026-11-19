@@ -66,11 +66,18 @@ const READ_NAMES = ['get_figure', 'get_note', 'get_operation', 'get_paper', 'get
 const WRITE_NAMES = ['create_folder', 'create_note', 'delete_note', 'replay_note_change', 'set_paper_folders', 'update_folder', 'update_note', 'update_paper', 'update_preferences'];
 const READER_READ_NAMES = ['get_reader', 'list_readers'];
 const READER_COMMAND_NAMES = ['navigate_reader', 'open_reader', 'set_reader_layout'];
+const TASK_NAMES = ['cancel_operation', 'export', 'import_pdf'];
 
 test('catalog only has the delivered tools and actual authorized intersection, never future names', () => {
-  const tools = availableTools({...session, tools: ['paperdesk_get_paper', 'paperdesk_get_status', 'paperdesk_execute_translation', 'paperdesk_import_pdf', 'shell']});
+  const tools = availableTools({...session, tools: ['paperdesk_get_paper', 'paperdesk_get_status', 'paperdesk_execute_translation', 'paperdesk_prepare_change', 'shell']});
   assert.deepEqual(tools.map(tool => tool.name), ['paperdesk_get_paper', 'paperdesk_get_status']);
-  assert.deepEqual([...CATALOG.keys()].sort(), [...READ_NAMES, ...READER_READ_NAMES, ...READER_COMMAND_NAMES, ...WRITE_NAMES].sort());
+  assert.deepEqual([...CATALOG.keys()].sort(), [...READ_NAMES, ...READER_READ_NAMES, ...READER_COMMAND_NAMES, ...WRITE_NAMES, ...TASK_NAMES].sort());
+  for (const name of TASK_NAMES) {
+    const {annotations, inputSchema} = CATALOG.get(name).tool;
+    // Tasks never delete or reach other hosts; import/export are keyed by request_id, cancel is naturally repeatable.
+    assert.deepEqual(annotations, {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false}, name);
+    assert.equal(inputSchema.required.includes('request_id'), name !== 'cancel_operation', name);
+  }
   for (const name of [...READ_NAMES, ...READER_READ_NAMES]) assert.equal(CATALOG.get(name).tool.annotations.readOnlyHint, true, name);
   for (const name of READER_COMMAND_NAMES) {
     const {annotations, inputSchema} = CATALOG.get(name).tool;

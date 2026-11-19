@@ -2,6 +2,8 @@ import http from 'node:http';
 
 export const TOKEN = 'synthetic-pairing-token-never-log';
 export const PAGE_TEXT = '研究😀Alpha 方法';
+export const ARTIFACT_BYTES = Buffer.from('%PDF-1.7 synthetic artifact 😀');
+export const ARTIFACT_ID = 'c'.repeat(32);
 export const PAGE_TOOLS = ['read_pages', 'search_text'].map(name => 'paperdesk_' + name);
 export const INITIAL_TOOLS = ['get_status', 'list_papers', 'get_paper', 'list_notes', 'get_note'].map(name => 'paperdesk_' + name);
 export async function backendFixture() {
@@ -19,6 +21,9 @@ export async function backendFixture() {
     const args = JSON.parse(text || '{}');
     state.calls.push({path: request.url, args});
     if (request.url === '/api/mcp/session') { response.end(JSON.stringify(session())); return; }
+    if (request.url === '/api/mcp/resources/read' && args.uri === 'paperdesk://artifacts/' + ARTIFACT_ID) {
+      response.end(JSON.stringify(envelope({uri: args.uri, mime_type: 'application/pdf', blob: ARTIFACT_BYTES.toString('base64'), bytes: ARTIFACT_BYTES.length, part: 1, parts: 1}))); return;
+    }
     if (request.url === '/api/mcp/resources/read') {
       const page = /^paperdesk:\/\/papers\/paper-a\/pages\/(\d+)$/.exec(args.uri);
       if (!page) { response.end(JSON.stringify({ok: false, status: 'failed', data: null, error: {code: 'NOT_FOUND', message: 'Resource not found.'}})); return; }
@@ -53,6 +58,15 @@ export async function backendFixture() {
     }
     if (name === 'create_note') {
       response.end(JSON.stringify({ok: true, status: 'succeeded', operation_id: 'operation-1', data: {note_id: 'note-new', revision: 'note-new-1', replayed: state.calls.filter(call => call.path === request.url).length > 1}, error: null})); return;
+    }
+    if (name === 'export' || name === 'import_pdf') {
+      const artifact = {artifact_id: ARTIFACT_ID, uri: 'paperdesk://artifacts/' + ARTIFACT_ID, part_uris: [], filename: 'original.pdf', mime_type: 'application/pdf', bytes: ARTIFACT_BYTES.length, sha256: 'x', scope: {}, expires_at: 1};
+      response.end(JSON.stringify({ok: true, status: name === 'export' ? 'succeeded' : 'running', operation_id: 'operation-task-1', error: null,
+        data: name === 'export' ? {kind: 'export', export_kind: args.kind, paper_ids: args.paper_ids, artifact, progress: {done: 1, total: 1, cancel_requested: false}, task_status: 'succeeded', replayed: false}
+          : {kind: 'import', items: [{index: 0, name: 'a.pdf', status: 'pending'}], progress: {done: 0, total: 1, cancel_requested: false}, task_status: 'running', replayed: false}})); return;
+    }
+    if (name === 'cancel_operation') {
+      response.end(JSON.stringify(envelope({operation_id: args.operation_id, operation_kind: 'import', operation_status: 'cancelling', cancelled: false, stopping: true, message: 'Stopping.'}))); return;
     }
     if (name === 'navigate_reader') {
       response.end(JSON.stringify({ok: true, status: 'pending', operation_id: 'operation-reader-1', error: null, data: {kind: 'navigate', reader_id: args.reader_id,

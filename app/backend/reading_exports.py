@@ -1,16 +1,38 @@
-"""Offline note formatting and page-aware, reflowing bilingual PDF export."""
+"""Offline note formatting, page-aware reflowing bilingual PDF export and the export result shared by web and MCP."""
 import html
 import re
+from dataclasses import dataclass, field
+from pathlib import Path
 
 import pymupdf as fitz
 from fastapi import HTTPException
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from markdown_it import MarkdownIt
 from latex2mathml.converter import convert as mathml
 from backend import paper_authors
 from backend import translation_history
 
 C = {}
+
+
+@dataclass
+class Export:
+    """One generated download. The web route answers it as a response; MCP stores the same bytes as an artifact."""
+    filename: str
+    media_type: str
+    content: bytes = None
+    path: Path = None  # an existing file served unchanged (original PDF)
+    details: dict = field(default_factory=dict)  # actual scope and completeness of this export
+    headers: dict = field(default_factory=dict)
+
+    def response(self):
+        if self.path is not None:
+            return FileResponse(self.path, media_type=self.media_type, filename=self.filename)
+        return Response(self.content, media_type=self.media_type,
+                        headers={'Content-Disposition': 'attachment; filename="' + self.filename + '"'} | self.headers)
+
+    def data(self):
+        return self.path.read_bytes() if self.path is not None else self.content
 
 
 def markdown_html(value, for_pdf=False):
@@ -113,6 +135,11 @@ a{color:#365d9b}math{max-width:100%;overflow:auto}.image-placeholder{color:#6874
 
 
 def bilingual_pdf(pid, batch):
+    return bilingual_export(pid, batch).response()
+
+
+def bilingual_export(pid, batch):
+    """Bilingual PDF of one stored task of this paper (PD-EXP-004), or the TXT of all results without source pages."""
     p = C['paper'](pid)
     with C['connect']() as c:
         rows, meta = translation_history.task(c, p['id'], batch, p['pages'])
@@ -125,11 +152,13 @@ def bilingual_pdf(pid, batch):
     short = re.sub(r'[^A-Za-z0-9_-]', '', str(p.get('short_id') or p['id']))[:16]
     batch_name = re.sub(r'[^A-Za-z0-9_-]', '', batch)[:12]
     stem = 'paperdesk-%s-%s-%s%s' % (short, mode, batch_name, '-partial' if meta['partial'] else '')
+    details = {'batch': batch, 'mode': mode, 'partial': meta['partial'], 'completeness_known': meta['completeness_known'],
+               'source_pages': source_pages, 'skipped_pages': meta['skipped_pages'], 'missing_pages': meta['missing_pages'],
+               'results': len(rows), 'format': 'pdf' if source_pages else 'txt_without_source_pages'}
     if not source_pages:
         content = '%s\n%s\n%s\n未关联页码\n\n' % (p['title'], identity, label)
         content += '\n\n'.join('结果 %s\n原文\n%s\n\n结果\n%s' % (r['id'], r['original'], r['translated']) for r in rows)
-        return Response(content.encode('utf-8'), media_type='text/plain; charset=utf-8',
-                        headers={'Content-Disposition': 'attachment; filename="' + stem + '.txt"'})
+        return Export(stem + '.txt', 'text/plain; charset=utf-8', content.encode('utf-8'), details=details)
     snippets = mode in {'dictionary', 'translate_selection'}
     # Selection and dictionary tasks never embed an entire source PDF page.
     groups = [(None, rows)] if snippets else [(n, [r for r in rows if r['page'] == n]) for n in source_pages]
@@ -195,7 +224,7 @@ def bilingual_pdf(pid, batch):
         output.set_metadata({'title':p['title']+' - '+label,'author':'PaperDesk','subject':identity+'; '+status+'; 来源页：'+','.join(map(str,source_pages))})
         raw = output.tobytes(garbage=4, deflate=True)
     output.close()
-    return Response(raw, media_type='application/pdf', headers={'Content-Disposition':'attachment; filename="'+stem+'.pdf"'})
+    return Export(stem + '.pdf', 'application/pdf', raw, details=details)
 
 
 def bibtex(p):
@@ -204,6 +233,13 @@ def bibtex(p):
     key = re.sub(r'[^A-Za-z0-9]', '', (authors[0] if authors else '').split(' ')[0]) or 'paper'
     fields = {'title': p['title'], 'author': ' and '.join(authors), 'year': p['year'], 'journal': p['journal'], 'doi': p['doi']}
     return '@article{' + key + p['year'] + p['id'][:6] + ',\n' + ',\n'.join('  ' + k + ' = {' + clean(v) + '}' for k, v in fields.items() if v) + '\n}\n'
+
+
+def bibtex_export(papers, filename='references.bib', media_type='text/plain; charset=utf-8'):
+    """BibTeX of the given paper rows in order; missing authors/year/DOI are counted, never invented (PD-EXP-003)."""
+    incomplete = sum(1 for p in papers if not paper_authors.names(p['authors']) or not p['year'] or not p['doi'])
+    return Export(filename, media_type, '\n'.join(bibtex(p) for p in papers).encode('utf-8'),
+                  details={'papers': len(papers), 'incomplete_entries': incomplete})
 
 
 

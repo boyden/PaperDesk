@@ -471,6 +471,24 @@ class ReaderHub:
                 'command': command or {'kind': row['kind'], 'reader_id': row['reader_id'], 'paper_id': row['paper_id'], 'status': row['status'],
                                        'claimed_at': row['claimed_at'], 'started_at': row['started_at'], 'finished_at': row['finished_at']}}
 
+    def cancel(self, operation_id):
+        """cancel_operation: a command not yet approved to start is cancelled; a started one cannot be recalled."""
+        with self.lock:
+            c = self.connect()
+            try:
+                c.execute('BEGIN IMMEDIATE')
+                row = self._settled(c, operation_id)
+                if row['status'] in ('pending', 'waiting_user'):
+                    self._finish(c, row, 'cancelled', error=ReadError('CANCELLED', 'Cancelled by the MCP client before the reader applied it.'))
+                    row = c.execute('SELECT * FROM mcp_reader_commands WHERE operation_id=?', (operation_id,)).fetchone()
+                c.commit()
+            except BaseException:
+                c.rollback()
+                raise
+            finally:
+                c.close()
+        return row['status']
+
     @staticmethod
     def _achieved(row, state):
         payload = json.loads(row['payload_json'])
@@ -584,11 +602,8 @@ class ReaderHub:
         return None
 
     def _command(self, name, args, connection, origin):
-        request_id = args['request_id']
-        if not isinstance(request_id, str) or not 8 <= len(request_id) <= 128 or any(ord(char) < 33 or ord(char) == 127 for char in request_id):
-            raise _invalid('request_id', 'request_id must be 8 to 128 visible characters, unique per intended command.')
-        payload = {key: value for key, value in args.items() if key != 'request_id'}
-        digest = revision({'tool': name, 'arguments': payload})
+        from backend.mcp_writes import prior_operation, request_identity
+        request_id, payload, digest = request_identity(name, args)
         launch, opened = None, None
         with self.lock:
             c = self.connect()
@@ -596,14 +611,13 @@ class ReaderHub:
                 c.execute('BEGIN IMMEDIATE')
                 now = time.time()
                 c.execute('DELETE FROM mcp_reader_commands WHERE created<?', (now - RETENTION_SECONDS,))
-                prior = c.execute('SELECT * FROM mcp_operations WHERE connection_id=? AND request_id=?', (connection['id'], request_id)).fetchone()
+                try:
+                    prior = prior_operation(c, connection['id'], request_id, name, digest, now)
+                except ReadError:
+                    c.commit()
+                    raise
                 if prior:
                     c.commit()
-                    if prior['tool'] != name or prior['payload_hash'] != digest:
-                        raise ReadError('CONFLICT', 'This request_id was already used for a different call. Use a new request_id for a new command.',
-                                        details={'reason': 'REQUEST_ID_REUSED', 'operation_id': prior['operation_id']})
-                    if prior['status'] == 'expired' or prior['expires'] <= now:
-                        raise ReadError('OPERATION_EXPIRED', 'The operation for this request_id has expired; it is not executed again.', details={'operation_id': prior['operation_id']})
                     return self._replay(prior['operation_id'])
                 if name == 'open_reader':
                     command, launch = self._open_command(c, payload, origin)

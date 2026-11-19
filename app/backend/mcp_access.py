@@ -16,16 +16,21 @@ from fastapi.responses import JSONResponse
 
 from backend.mcp_reads import READ_TOOLS
 from backend.mcp_readers import READER_TOOLS
+from backend.mcp_tasks import IMPORT_TOOLS, TASK_TOOLS, normalize_roots
 from backend.mcp_writes import OPERATION_TOOLS, WRITE_TOOLS
 
-TOOLS = READ_TOOLS + READER_TOOLS + OPERATION_TOOLS + WRITE_TOOLS
+TOOLS = READ_TOOLS + READER_TOOLS + OPERATION_TOOLS + WRITE_TOOLS + TASK_TOOLS
+SHARED_TASK_TOOLS = tuple(tool for tool in TASK_TOOLS if tool not in IMPORT_TOOLS)  # export, cancel_operation
 # Permission chosen by the user in settings: "read" (read and reader control) or "organize" (also local writes).
 PERMISSIONS = {'read': ['read'], 'organize': ['read', 'organize']}
 
 
 def connection_tools(connection):
-    """Delivered tools this connection may discover and call; reader control comes with read, writes only with organize."""
-    return READ_TOOLS + READER_TOOLS + OPERATION_TOOLS + (WRITE_TOOLS if 'organize' in connection['scopes'] else ())
+    """Delivered tools this connection may discover and call; reader control, exports and cancel come with read,
+    writes only with organize, and import_pdf only with organize plus at least one import directory."""
+    organize = 'organize' in connection['scopes']
+    return (READ_TOOLS + READER_TOOLS + OPERATION_TOOLS + SHARED_TASK_TOOLS + (WRITE_TOOLS if organize else ())
+            + (IMPORT_TOOLS if organize and connection.get('import_roots') else ()))
 
 
 class McpAccess:
@@ -33,6 +38,7 @@ class McpAccess:
         self.path = Path(data) / 'mcp-connections.json'
         self.root, self.reads, self.writes = Path(root), reads, writes
         self.readers = None  # mcp_readers.ReaderHub, attached by install()
+        self.tasks = None  # mcp_tasks.TaskTools, attached by install()
         self.lock = threading.RLock()
         self.browser_sessions = {}
         self.runtime_id = uuid.uuid4().hex
@@ -49,7 +55,14 @@ class McpAccess:
             state = json.loads(self.path.read_text())
         except (ValueError, OSError):
             raise HTTPException(503, 'MCP连接配置损坏，请保留文件并检查')
-        required = {'id', 'name', 'revoked', 'scope_revision', 'scopes', 'secret', 'last_call', 'last_error', 'connected'}
+        # One-time upgrade: connections saved before import directories existed have none.
+        upgrade = isinstance(state, dict) and isinstance(state.get('connections'), list) and any(
+            isinstance(c, dict) and 'import_roots' not in c for c in state['connections'])
+        if upgrade:
+            for c in state['connections']:
+                if isinstance(c, dict):
+                    c.setdefault('import_roots', [])
+        required = {'id', 'name', 'revoked', 'scope_revision', 'scopes', 'secret', 'last_call', 'last_error', 'connected', 'import_roots'}
         valid = (isinstance(state, dict) and type(state.get('enabled')) is bool
                  and isinstance(state.get('installation_id'), str) and bool(state['installation_id'])
                  and isinstance(state.get('connections'), list))
@@ -57,9 +70,13 @@ class McpAccess:
             valid = all(isinstance(c, dict) and not (required - set(c))
                         and all(isinstance(c[k], str) for k in ('id', 'name', 'scope_revision', 'secret', 'last_error'))
                         and type(c['revoked']) is bool and type(c['connected']) is bool
-                        and c['scopes'] in PERMISSIONS.values() for c in state['connections'])
+                        and c['scopes'] in PERMISSIONS.values()
+                        and isinstance(c['import_roots'], list) and all(isinstance(r, str) for r in c['import_roots'])
+                        for c in state['connections'])
         if not valid:
             raise HTTPException(503, 'MCP连接配置损坏，请保留文件并检查')
+        if upgrade:
+            self._save(state)
         return state
 
     def _save(self, state):
@@ -112,7 +129,7 @@ class McpAccess:
 
     @staticmethod
     def _public(connection):
-        return {key: connection.get(key) for key in ('id', 'name', 'revoked', 'scope_revision', 'last_call', 'last_error', 'connected', 'scopes')}
+        return {key: connection.get(key) for key in ('id', 'name', 'revoked', 'scope_revision', 'last_call', 'last_error', 'connected', 'scopes', 'import_roots')}
 
     def _runtime(self, state, connection):
         return {'installation_id': state['installation_id'], 'server_version': self.server_version,
@@ -170,22 +187,23 @@ class McpAccess:
 
     def create(self, request, body):
         self._admin(request)
-        self._strict(body, ['name', 'permission'], ['name', 'permission'])
+        self._strict(body, ['name', 'permission', 'import_roots'], ['name', 'permission'])
         with self.lock:
             state = self._load()
             if not state['enabled']:
                 raise HTTPException(409, '请先启用MCP连接')
             connection = {'id': uuid.uuid4().hex, 'name': self._name(state, body), 'revoked': False,
                           'scope_revision': uuid.uuid4().hex, 'scopes': self._permission(body), 'secret': secrets.token_urlsafe(40),
-                          'last_call': None, 'last_error': '', 'connected': False}
+                          'last_call': None, 'last_error': '', 'connected': False, 'import_roots': normalize_roots(body.get('import_roots', []))}
             state['connections'].append(connection)
             self._save(state)
             return self._public(connection)
 
     def modify(self, request, identifier, body, revoke=False):
         self._admin(request)
-        # Editing saves name and permission together: narrowing applies to the next call, widening only by this explicit save.
-        self._strict(body, ['expected_revision'] if revoke else ['expected_revision', 'name', 'permission'],
+        # Editing saves name, permission and (when sent) import directories together: narrowing applies to the next
+        # call and to files a running import has not read yet; widening only by this explicit save.
+        self._strict(body, ['expected_revision'] if revoke else ['expected_revision', 'name', 'permission', 'import_roots'],
                      ['expected_revision'] if revoke else ['expected_revision', 'name', 'permission'])
         with self.lock:
             state = self._load()
@@ -199,6 +217,8 @@ class McpAccess:
             else:
                 c['name'] = self._name(state, body, identifier)
                 c['scopes'] = self._permission(body)
+                if 'import_roots' in body:
+                    c['import_roots'] = normalize_roots(body['import_roots'])
             c['scope_revision'] = uuid.uuid4().hex
             self._save(state)
             return self._public(c)
@@ -252,6 +272,8 @@ class McpAccess:
                 result = self.reads.call_read_tool(name, body, self._public(c), runtime)
             elif name in READER_TOOLS and self.readers is not None:
                 result = self.readers.call(name, body, self._public(c), runtime, str(request.base_url).rstrip('/'))
+            elif name in TASK_TOOLS and self.tasks is not None:
+                result = self.tasks.call(name, body, self._public(c), runtime)
             elif self.writes is None:
                 result = {'ok': False, 'status': 'failed', 'data': None,
                           'error': {'code': 'PERMISSION_DENIED', 'message': '此工具未交付或未获授权'}}
@@ -260,13 +282,17 @@ class McpAccess:
             c['last_call'] = time.time()
             c['last_error'] = (result.get('error') or {}).get('code', '')
             self._save(state)
-            return result
+        # A just-started import/export may finish within a moment; wait for it without holding the MCP lock.
+        return self.tasks.wait(result) if name in TASK_TOOLS and self.tasks is not None else result
 
     def resource(self, request, body):
         self._strict(body, ['uri'], ['uri'])
         with self.lock:
             state, c = self.authenticate(request)
-            result = self.reads.read_resource(body['uri'], self._public(c), self._runtime(state, c))
+            if isinstance(body['uri'], str) and body['uri'].startswith('paperdesk://artifacts/') and self.tasks is not None:
+                result = self.tasks.read_artifact(body['uri'], self._public(c), self._runtime(state, c))
+            else:
+                result = self.reads.read_resource(body['uri'], self._public(c), self._runtime(state, c))
             c['last_call'] = time.time()
             c['last_error'] = (result.get('error') or {}).get('code', '')
             self._save(state)
@@ -311,6 +337,7 @@ def install(app, ctx):
     from backend.mcp_reads import ReadTools
     from backend.mcp_writes import WriteTools
     from backend.mcp_readers import ReaderHub, install as install_readers
+    from backend.mcp_tasks import TaskTools
     from backend.mcp_preferences import Preferences
     from backend.translations import DICTIONARY_PROVIDERS, ENGINES, service_availability
     from backend import translation_history
@@ -350,6 +377,32 @@ def install(app, ctx):
     access = McpAccess(ctx['DATA'], ctx['ROOT'], reads, writes)
     access.readers = writes.commands = ReaderHub(connect=ctx['connect'], lock=ctx['LOCK'], access=access,
                                                  sources=lambda c, pid, refs: writes._sources(c, {'id': pid}, refs))
+
+    def papers(c, identifiers):
+        rows = []
+        for identifier in identifiers:
+            row = c.execute('SELECT id,short_id,title,filename,authors,year,journal,doi FROM papers WHERE id=? OR short_id=?', (identifier, identifier)).fetchone()
+            if row is None:
+                raise ReadError('NOT_FOUND', 'Paper not found; nothing was started.', details={'object': 'paper', 'paper_id': identifier})
+            rows.append(dict(row))
+        return rows
+
+    def folders_exist(ids):
+        with ctx['connect']() as c:
+            return [fid for fid in ids if not c.execute('SELECT 1 FROM folders WHERE id=?', (fid,)).fetchone()]
+
+    def current_connection(identifier):
+        try:
+            state = access._load()
+        except HTTPException:
+            return None
+        found = next((c for c in state['connections'] if c['id'] == identifier and not c['revoked']), None)
+        return access._public(found) if state['enabled'] and found else None
+
+    access.tasks = writes.tasks = TaskTools(connect=ctx['connect'], lock=ctx['LOCK'], ingest=ctx['ingest'], export=ctx['export'],
+                                            papers=papers, folders_exist=folders_exist, connection=current_connection,
+                                            exports_dir=Path(ctx['DATA']) / 'mcp-exports')
+    access.tasks.readers = access.readers
     install_readers(app, access, access.readers)
     app.state.mcp_access = access
 

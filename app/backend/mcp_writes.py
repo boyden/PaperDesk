@@ -46,8 +46,37 @@ HTTP_CODES = {400: 'VALIDATION_ERROR', 404: 'NOT_FOUND', 409: 'CONFLICT', 413: '
 def migrate(c):
     """Operation identities live in the library database so they commit with the business write."""
     from backend.mcp_readers import migrate as reader_commands
+    from backend.mcp_tasks import migrate as tasks
     c.execute(LEDGER)
     reader_commands(c)
+    tasks(c)
+
+
+def request_identity(name, args):
+    """request_id and payload digest of one write/command/task call (PD-MCP-002)."""
+    request_id = args['request_id']
+    if not isinstance(request_id, str) or not 8 <= len(request_id) <= 128 or any(ord(char) < 33 or ord(char) == 127 for char in request_id):
+        raise _invalid('request_id', 'request_id must be 8 to 128 visible characters, unique per intended write.')
+    payload = {key: value for key, value in args.items() if key != 'request_id'}
+    return request_id, payload, revision({'tool': name, 'arguments': payload})
+
+
+def prior_operation(c, connection_id, request_id, name, digest, now):
+    """The stored operation of this request_id inside the caller's write transaction, or None.
+
+    Expired operations are reduced to tombstones first; a reused key with another payload is rejected and an
+    expired key is never executed again."""
+    c.execute("UPDATE mcp_operations SET status='expired',result_json=NULL WHERE expires<=? AND status!='expired'", (now,))
+    prior = c.execute('SELECT * FROM mcp_operations WHERE connection_id=? AND request_id=?', (connection_id, request_id)).fetchone()
+    if prior is None:
+        return None
+    if prior['tool'] != name or prior['payload_hash'] != digest:
+        raise ReadError('CONFLICT', 'This request_id was already used for a different call. Use a new request_id for a new write.',
+                        details={'reason': 'REQUEST_ID_REUSED', 'operation_id': prior['operation_id']})
+    if prior['status'] == 'expired':
+        raise ReadError('OPERATION_EXPIRED', 'The operation for this request_id has expired. It is not executed again; use a new request_id after re-reading.',
+                        details={'operation_id': prior['operation_id']})
+    return prior
 
 
 def _failed(error):
@@ -108,6 +137,7 @@ class WriteTools:
         self.library_rows, self.memberships, self.unpack = library_rows, memberships, unpack
         self.preferences = preferences  # mcp_preferences.Preferences (settings.json; the ledger row commits right after)
         self.commands = None  # reader command lifecycle (mcp_readers.ReaderHub), attached by mcp_access.install
+        self.tasks = None  # background imports/exports (mcp_tasks.TaskTools), attached by mcp_access.install
 
     # ------------------------------------------------------------------ dispatch and operation ledger
     def call(self, name, args, connection, runtime_info):
@@ -124,27 +154,19 @@ class WriteTools:
             for field in ('request_id',) + required:
                 if field not in args:
                     raise _invalid(field, f'{field} is required.')
-            request_id = args['request_id']
-            if not isinstance(request_id, str) or not 8 <= len(request_id) <= 128 or any(ord(char) < 33 or ord(char) == 127 for char in request_id):
-                raise _invalid('request_id', 'request_id must be 8 to 128 visible characters, unique per intended write.')
-            payload = {key: value for key, value in args.items() if key != 'request_id'}
-            digest = revision({'tool': name, 'arguments': payload})
+            request_id, payload, digest = request_identity(name, args)
             with self.lock:
                 c = self.connect()
                 try:
                     c.execute('BEGIN IMMEDIATE')
                     now = time.time()
-                    # Expired operations keep only their key and request digest (a tombstone).
-                    c.execute("UPDATE mcp_operations SET status='expired',result_json=NULL WHERE expires<=? AND status!='expired'", (now,))
-                    prior = c.execute('SELECT * FROM mcp_operations WHERE connection_id=? AND request_id=?', (connection['id'], request_id)).fetchone()
-                    if prior:
+                    try:
+                        prior = prior_operation(c, connection['id'], request_id, name, digest, now)
+                    except ReadError:
                         c.commit()  # keep the tombstoning; a replay never executes business code
-                        if prior['tool'] != name or prior['payload_hash'] != digest:
-                            raise ReadError('CONFLICT', 'This request_id was already used for a different call. Use a new request_id for a new write.',
-                                            details={'reason': 'REQUEST_ID_REUSED', 'operation_id': prior['operation_id']})
-                        if prior['status'] == 'expired':
-                            raise ReadError('OPERATION_EXPIRED', 'The operation for this request_id has expired. It is not executed again; use a new request_id after re-reading.',
-                                            details={'operation_id': prior['operation_id']})
+                        raise
+                    if prior:
+                        c.commit()
                         return {'ok': True, 'status': 'succeeded', 'operation_id': prior['operation_id'],
                                 'data': json.loads(prior['result_json']) | {'replayed': True}, 'error': None}
                     data = getattr(self, '_' + name)(c, payload, connection, request_id)
@@ -180,6 +202,9 @@ class WriteTools:
         identity = dict(operation_id=row['operation_id'], tool='paperdesk_' + row['tool'], request_id=row['request_id'], created=row['created'], expires_at=row['expires'])
         if row['status'] == 'expired' or row['expires'] <= time.time():
             raise ReadError('OPERATION_EXPIRED', 'This operation record has expired; its result is no longer kept.', details=identity)
+        if row['status'] == 'task':
+            # Imports and exports run in the background; the task row holds their live progress and result.
+            return {'ok': True, 'status': 'succeeded', 'data': identity | self.tasks.operation(row['operation_id']), 'error': None}
         if row['status'] == 'command':
             # Reader commands finish only on the page's receipt; refresh reconciles with the reader, never re-applies.
             return {'ok': True, 'status': 'succeeded', 'data': identity | self.commands.operation(row['operation_id'], args.get('refresh', False)), 'error': None}

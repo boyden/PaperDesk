@@ -10,8 +10,8 @@ import uuid
 
 import pymupdf as fitz
 from fastapi import HTTPException
-from fastapi.responses import Response
 from backend.analysis_jobs import pending_response
+from backend.reading_exports import Export
 from backend.pdf_coordinates import extracted_bounds, extracted_rect, normalized_rect
 
 C = {}
@@ -347,11 +347,17 @@ def install(app, context):
 
     @app.get('/api/papers/{pid}/figures/{fid}/table.csv')
     def table_csv(pid: str, fid: str):
-        figure = _visible_figure(pid, fid)
-        if not figure or not figure['cells']:
-            raise HTTPException(404, '没有可导出的表格单元格，请先核对或框选表格范围')
-        out = io.StringIO(newline='')
-        writer = csv.writer(out)
-        writer.writerows([_spreadsheet_value(v) for v in row] for row in figure['cells'])
-        return Response('\ufeff'+out.getvalue(), media_type='text/csv; charset=utf-8',
-                        headers={'Content-Disposition': 'attachment; filename="table-page-%d.csv"' % figure['page']})
+        return table_csv_export(pid, fid).response()
+
+
+def table_csv_export(pid, fid):
+    """All cells of one visible table as CSV (shared by the figure panel and MCP export)."""
+    figure = _visible_figure(pid, fid)
+    if not figure or not figure['cells']:
+        raise HTTPException(404, '没有可导出的表格单元格，请先核对或框选表格范围')
+    out = io.StringIO(newline='')
+    writer = csv.writer(out)
+    writer.writerows([_spreadsheet_value(v) for v in row] for row in figure['cells'])
+    return Export('table-page-%d.csv' % figure['page'], 'text/csv; charset=utf-8', ('\ufeff' + out.getvalue()).encode('utf-8'),
+                  details={'figure_id': fid, 'page': figure['page'], 'rows': len(figure['cells']),
+                           'columns': max(map(len, figure['cells'])), 'complete': True})

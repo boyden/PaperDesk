@@ -48,6 +48,11 @@ const command = z.object({kind: z.enum(['open', 'navigate', 'layout']), reader_i
 const UI = {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false};
 const COMMAND_NOTE = ' Returns operation_id with status pending and expires_at: the reader page must take it within 30 seconds, and it only succeeds after the page applied it and sent its receipt, so poll paperdesk_get_operation. If the user has an unsaved draft the status becomes waiting_user (up to 10 minutes) and the user decides; a started command with no receipt after 60 seconds becomes execution_unknown. Send a new request_id (8-128 visible characters) per intended command; retrying the same request_id returns the same operation and never applies twice. MCP navigation does not count as the user\'s reading time or position.';
 const target = {page: pageNumber.optional(), source_ref: sourceRef.optional()};
+// Background tasks (import/export) answer with their current state; short ones usually finish within the call.
+const TASK = {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false};
+const TASK_NOTE = ' Runs as a local task: the result is the task state (pending, running, succeeded; failed/cancelled carry an error with the partial result in details). Poll paperdesk_get_operation until it ends; paperdesk_cancel_operation stops it before the next unit. Send a new request_id (8-128 visible characters) per intended task; retrying the same request_id returns the same operation and never runs it twice.';
+const progress = z.object({done: z.number().int().nonnegative(), total: z.number().int().nonnegative(), cancel_requested: z.boolean()}).strict();
+const task = z.object({kind: z.enum(['import', 'export']), progress, task_status: z.string(), replayed: z.boolean().optional()}).passthrough();
 
 export const SESSION_SCHEMA = z.object({
   connection_id: id, scope_revision: z.string(), tools: z.array(z.string().regex(/^paperdesk_[a-z][a-z0-9_]*$/)),
@@ -94,10 +99,10 @@ const definitions = [
     list(z.object({result_id: id, batch: z.string(), mode: z.string(), completeness_known: z.boolean()}).passthrough(), owner)],
   ['get_translation', 'Read one stored translation result of this paper with complete original and translated text, sources, provider and completeness. Never calls a provider.',
     z.object({paper_id: id, result_id: id}).strict(), z.object({...owner, translation: z.object({result_id: id, original: z.string(), translated: z.string()}).passthrough(), revision: z.string()}).strict()],
-  ['get_operation', 'Read one of this connection\'s operations by operation_id. Writes are committed synchronously, so a found write is final. Reader commands report pending, waiting_user, running, succeeded, failed, cancelled or execution_unknown, with the reader receipt as result once succeeded. refresh=true only re-reads the reader to reconcile execution_unknown; it never re-executes or re-applies anything.',
+  ['get_operation', 'Read one of this connection\'s operations by operation_id. Writes are committed synchronously, so a found write is final. Imports and exports report pending, running, cancelling, succeeded, failed or cancelled with progress and their (partial) result. Reader commands report pending, waiting_user, running, succeeded, failed, cancelled or execution_unknown, with the reader receipt as result once succeeded. refresh=true only re-reads the reader to reconcile execution_unknown; it never re-executes or re-applies anything.',
     z.object({operation_id: id, refresh: z.boolean().optional()}).strict(),
     z.object({operation_id: id, tool: z.string(), request_id: z.string(), status: z.string(), committed: z.boolean(), created: z.number(), expires_at: z.number(),
-      result: object.nullable(), error: error.nullable().optional(), command: object.optional()}).strict(), READ],
+      result: object.nullable(), error: error.nullable().optional(), command: object.optional(), progress: progress.optional()}).strict(), READ],
   ['get_preferences', 'Read the default translation source, target language, dictionary source and the action after selecting text, with the available choices and a revision for update_preferences. Service addresses, keys and model settings are never returned.',
     z.object({}).strict(), z.object({translation_provider: z.string(), translation_target: z.string(), dictionary_provider: z.string(), selection_action: z.string(),
       revision: z.string(), translation_providers: z.array(object), dictionary_providers: z.array(object), selection_actions: z.array(z.string())}).strict()],
@@ -148,6 +153,21 @@ const definitions = [
   ['update_preferences', 'Change only translation_provider, translation_target, dictionary_provider or selection_action (translate or toolbar), with the same rules as PaperDesk settings. expected_revision is the revision from get_preferences; if settings changed, CONFLICT and nothing is saved. Saving never runs a lookup or translation.' + WRITE_NOTE,
     z.object({request_id: requestId, patch: nonEmpty(z.object({translation_provider: z.string().min(1).optional(), translation_target: z.string().min(1).optional(),
       dictionary_provider: z.string().min(1).optional(), selection_action: z.enum(['translate', 'toolbar']).optional()}).strict()), expected_revision: z.string().min(1)}).strict(), written, CHANGE],
+  ['import_pdf', 'Import 1-100 PDF files from the import directories the user allowed for this connection in PaperDesk settings (absolute local paths; no URLs, no other folders; symbolic links that leave an allowed directory are refused). Uses PaperDesk\'s own import: same bytes return the existing paper as duplicate, optional folder_ids are added, and attach_to (single path only) fills an existing record that has no PDF. Each file is reported in order as imported, attached, duplicate, needs_user (same bytes already belong to another paper; nothing was attached), failed with an error code, or not_started after a cancel. Needs the "read, control and organize" permission and at least one import directory.' + TASK_NOTE,
+    z.object({request_id: requestId, paths: z.array(z.string().min(1).max(4096)).min(1).max(100).refine(values => new Set(values).size === values.length, 'Values must be unique'),
+      folder_ids: uniqueIds.max(100).optional(), attach_to: id.optional()}).strict()
+      .refine(value => value.attach_to === undefined || value.paths.length === 1, 'attach_to takes exactly one path'),
+    task, TASK],
+  ['export', 'Export into a PaperDesk-managed artifact (never a caller-chosen path) that this connection reads back through the returned paperdesk://artifacts/ URI (or its part_uris, in order, when larger than one read). kind: original_pdf (imported bytes), annotated_pdf, notes_markdown, notes_html, bilingual_pdf (needs batch of this paper from list_translations), table_csv (needs figure_id of a table), bibtex (1-100 papers in the given order); every other kind takes exactly one paper. ris is not available yet and returns UNSUPPORTED_CAPABILITY. The result carries artifact_id, uri, filename, mime_type, bytes, sha256, the actual scope/completeness and expires_at (24 hours). Nothing is sent anywhere and the library is not changed.' + TASK_NOTE,
+    z.object({request_id: requestId, kind: z.enum(['original_pdf', 'annotated_pdf', 'notes_markdown', 'notes_html', 'bibtex', 'ris', 'bilingual_pdf', 'table_csv']),
+      paper_ids: uniqueIds.min(1).max(100), batch: id.optional(), figure_id: id.optional()}).strict()
+      .refine(value => (value.kind === 'bilingual_pdf') === (value.batch !== undefined), 'batch is required for bilingual_pdf and not accepted otherwise')
+      .refine(value => (value.kind === 'table_csv') === (value.figure_id !== undefined), 'figure_id is required for table_csv and not accepted otherwise'),
+    task, TASK],
+  ['cancel_operation', 'Ask PaperDesk to cancel one of this connection\'s operations and report its true state: a task not yet started is cancelled; a running import or export stops before the next unit and keeps finished items (operation_status cancelling, then cancelled via get_operation); a reader command is cancelled only before the reader starts applying it; completed writes are already committed and cannot be undone by cancelling.',
+    z.object({operation_id: id}).strict(),
+    z.object({operation_id: id, operation_kind: z.string(), operation_status: z.string(), cancelled: z.boolean(), stopping: z.boolean(), message: z.string()}).strict(),
+    {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false}],
 ];
 
 export const RESOURCE_TEMPLATES = [
@@ -155,7 +175,10 @@ export const RESOURCE_TEMPLATES = [
   ['paperdesk://papers/{paper_id}/pages/{page}', 'paper_page_text', 'Stored extracted text of one 1-based page, up to 50000 code points, with its snapshot ref.', 'paperdesk_read_pages'],
   ['paperdesk://papers/{paper_id}/notes/{note_id}', 'paper_note', 'One note of this paper with complete content and source refs (same as paperdesk_get_note).', 'paperdesk_get_note'],
   ['paperdesk://papers/{paper_id}/translations/{result_id}', 'paper_translation', 'One stored translation result of this paper (same as paperdesk_get_translation).', 'paperdesk_get_translation'],
-].map(([uriTemplate, name, description, tool]) => ({uriTemplate, name, description, mimeType: 'application/json', tool}));
+].map(([uriTemplate, name, description, tool]) => ({uriTemplate, name, description, mimeType: 'application/json', tool})).concat([
+  ['paperdesk://artifacts/{artifact_id}', 'export_artifact', 'The bytes of one export artifact of this connection (from paperdesk_export), up to 8 MiB; larger artifacts are read through their part URIs.'],
+  ['paperdesk://artifacts/{artifact_id}/parts/{part}', 'export_artifact_part', 'One 8 MiB part (1-based) of a larger export artifact of this connection; concatenate the parts in order and compare sha256.'],
+].map(([uriTemplate, name, description]) => ({uriTemplate, name, description, tool: 'paperdesk_export'})));
 
 export function availableResourceTemplates(session) {
   const permitted = new Set(session.tools);

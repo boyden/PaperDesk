@@ -19,6 +19,8 @@ from backend import figure_catalog
 from backend import library_folders
 from backend import mcp_access
 from backend import metadata_repair
+from backend import paper_exports
+from backend import paper_import
 from backend import reader_features as features
 from backend import reading_exports
 from backend import readpaper_report
@@ -81,7 +83,9 @@ def create_app(ctx):
                              'library_rows': library_rows, 'update_paper_transaction': update_paper_transaction,
                              'add_folder_transaction': library_folders.create, 'features': features,
                              'library_folders': library_folders, 'figure_catalog': figure_catalog,
-                             'reference_catalog': reference_catalog, 'get_settings': ctx.get_settings, 'save_settings': lambda body: settings.save_settings(ctx, body)})
+                             'reference_catalog': reference_catalog, 'get_settings': ctx.get_settings, 'save_settings': lambda body: settings.save_settings(ctx, body),
+                             'ingest': lambda raw, name, folders, attach_to, record: paper_import.ingest(ctx, raw, name, folders, attach_to, record=record),
+                             'export': lambda kind, paper_ids, batch, figure_id: paper_exports.mcp_export(ctx, kind, paper_ids, batch, figure_id)})
 
     dist = ctx.root / 'dist'
     if dist.exists():
