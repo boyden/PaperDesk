@@ -17,6 +17,8 @@
 
 ## 2. 核心数据表
 
+作者列表的当前产品目标（PM-004/r8，未实施）：按[PD-LIB-016](../PRODUCT_PROMPT.md#pd-lib-016)统一authors有序姓名数组。现库authors仍为文本；可在原列存JSON数组，正式REST/MCP只读写数组，旧文本仅在DAT-009的一次升级/旧包暂存中处理，不能另建authors_text双写。局部作者操作与整份资料表单共用字段校验、expected_fields及写事务；表单中只改草稿，局部列表逐项提交。导入、全作者搜索、首位作者排序及各格式导出同批更新，保留全部作者和署名顺序，不把显示摘要当存储值。本段未执行升级或修改正式库。
+
 下表以早期隔离初始化 [schema](../../archive/architecture/20261117-160232/probe-output/schema.json) 为基础；当前 `papers` 另有 `read_position_known`（可空）和 `read_position_evidence`，用于区别默认字段、迁入近似位置和实际 PDF 保存。早期 schema 不包含这次新增列；这里不是正式库内容清单。
 
 | 领域 | 表 | 主要含义 |
@@ -92,7 +94,7 @@ sequenceDiagram
     A->>API: POST /reading-position，仅有待保存活动时
 ```
 
-`routeMetadata` 每次打开都查询单篇，不等全库 `reload()`，也不以本地缓存替代新的服务端时间决策。文件入口使用真实 `target="_blank"` 链接，保留浏览器原生修饰点击行为；各标签固定自己的打开决策、视口和续读快照。Reader 挂载仍并行请求图表和参考文献，这些请求不是 PDF 控制器显式的前置等待。
+`routeMetadata` 每次打开都查询单篇，不等全库 `reload()`，也不以本地缓存替代新的服务端时间决策。文件入口使用真实 `target="_blank"` 链接，保留浏览器原生修饰点击行为；各标签固定自己的打开决策、视口和续读快照。Reader 挂载仍并行请求图表和参考文献，这些请求不是 PDF 控制器显式的前置等待，但 2026-11-18 实测表明它们在后端占用 GIL，会拖慢元数据和 PDF 传输；已决定改为目标页显示后或用户点击时再请求，见 [06 · D1](06-pdf-opening-performance.md#2-决定)（未实施）。
 
 `GET /api/papers/{identifier}?page=N` 返回 `opening_position`：`initial_page/initial_offset`、`resume:{page,offset}|null`、`reason`、`server_now`、`position_known`、`warnings` 和证据说明。`opening_position.py` 接受调用方传入的单一 Unix 秒时钟和明确可信性：有效保存位置且间隔 ≤30×86400 秒恢复，恰好30天仍恢复；超过、时间未知或未来异常从 `1/0` 打开，保留有效旧位置供同标签主动续读。未知/非法位置从头，不能由“已读”或数据库默认 `page=1/read_offset=0` 推断已知位置。显式页码优先；纯策略也支持调用方验证可靠的来源锚点。非数字目标忽略并提示，已知总页数下越界目标夹取；当前 URL 参数解析仅转发有效正整数，不能把服务端对非法参数的测试当成浏览器提示已验。
 
@@ -104,9 +106,9 @@ Reader 用 ref 固定本次 `opening_position`，提示的×仅收起；同标�
 
 控制器恢复第 2 页及以后时仍等待 `viewer.pagesPromise`，目的是在前面页面尺寸确定后恢复位置。它涉及全篇页面对象初始化，不能等同于全篇光栅渲染。实际阅读时间独立于资料更新时间。
 
-依据：[app.py](../../app/backend/app.py)、[opening_position.py](../../app/backend/opening_position.py)、[reading_positions.py](../../app/backend/reading_positions.py)、[main.jsx](../../app/web/src/main.jsx)、[readingProgressSession.js](../../app/web/src/readingProgressSession.js)。保存调度和原生输入效果以该候选源码及工程测试为准，本页源码核对不替代 `PD-RDR-007` 的调度/失败/浏览器验收。
+依据：[api/reading.py](../../app/backend/api/reading.py)、[opening_position.py](../../app/backend/opening_position.py)、[reading_positions.py](../../app/backend/reading_positions.py)、[ReaderPage.jsx](../../app/web/src/reader/ReaderPage.jsx)、[readingProgressSession.js](../../app/web/src/reader/readingProgressSession.js)。保存调度和原生输入效果以该候选源码及工程测试为准，本页源码核对不替代 `PD-RDR-007` 的调度/失败/浏览器验收。
 
-页面显示、字可选中、位置稳定是三个不同的观察点。独立诊断见 [QA-20261117-002](../qa/2026-11-17-002-pdf-opening-performance.md)，其旧接口耗时不能直接当作本快照的性能结果。
+页面显示、字可选中、位置稳定是三个不同的观察点。独立诊断见 [QA-20261117-002](../qa/2026-11-17-002-pdf-opening-performance.md)，其旧接口耗时不能直接当作本快照的性能结果。2026-11-18 的隔离浏览器实测见 [第 06 页](06-pdf-opening-performance.md#1-实测结论)：后端无分析时 120 页恢复到第 100 页约 0.26 秒可读，本次未测到 `pagesPromise` 等待的开销。
 
 ## 6. 选区、笔记与图表引用
 
@@ -116,9 +118,9 @@ Reader 用 ref 固定本次 `opening_position`，提示的×仅收起；同标�
 
 当前论文和全库回看用 `noteReviewModel` 共享分类语义：笔记包含总结、摘录、生词、截图及有独立个人想法的高亮；摘录聚合截图及带想法高亮，标注仍可找回原高亮/绘图/文字对象。分类不改 ID/kind、不复制内容。资料和笔记编辑分别保留草稿；共享 `NoteEditor` 由源 ID 打开并回写同一对象。当前 `NoteControls` 已替换常驻父子标签：一行显示当前类别、匹配去重数、筛选图标及可选新建按钮，分组类别菜单直接选项，筛选浮层通过portal覆盖内容。条件即时交集、徽标计数、逐项移除/清除保留类别；外点/Esc收起不改变条件。几何和键盘逻辑由 `noteControlsModel` 管理；该实现不代表280/360px、200%等浏览器矩阵已验收。
 
-列表编辑与 ReaderInfo 共用 `paperEditModel`：保存前 GET 最新单篇，只比较和提交真正改动的可编辑字段；同字段并发修改展示基线/最新/草稿，逐字段选择后重新取得最新值。PATCH 同时带 `expected_fields`，键集合必须恰好覆盖本次提交字段；后端在 `BEGIN IMMEDIATE` 内比较，不一致返回409且整笔零写。不同字段更新不冲突，星标、实际位置和阅读时间不随旧表单回写。标签/文件夹按集合比较；资料的标签草稿、笔记的标签及列表筛选各有独立状态。切栏、收侧栏、关闭阅读器通过已注册的资料/笔记 guard 保护未保存编辑。
+列表编辑与 ReaderInfo 共用 `paperEditModel`：保存前 GET 最新单篇，只比较和提交真正改动的可编辑字段；同字段并发修改展示基线/最新/草稿，逐字段选择后重新取得最新值。PATCH 同时带 `expected_fields`，键集合必须恰好覆盖本次提交字段；后端在 `BEGIN IMMEDIATE` 内比较，不一致返回409且整笔零写。不同字段更新不冲突，重要度、实际位置和阅读时间不随旧表单回写。标签/文件夹按集合比较；资料的标签草稿、笔记的标签及列表筛选各有独立状态。切栏、收侧栏、关闭阅读器通过已注册的资料/笔记 guard 保护未保存编辑。
 
-依据：[paperEditModel.js](../../app/web/src/paperEditModel.js)、[PaperConflictChoices.jsx](../../app/web/src/PaperConflictChoices.jsx)、[NoteEditor.jsx](../../app/web/src/NoteEditor.jsx)、[noteReviewModel.js](../../app/web/src/noteReviewModel.js)、[NoteControls.jsx](../../app/web/src/NoteControls.jsx)、[noteControlsModel.js](../../app/web/src/noteControlsModel.js)。
+依据：[paperEditModel.js](../../app/web/src/shared/paperEditModel.js)、[PaperConflictChoices.jsx](../../app/web/src/shared/PaperConflictChoices.jsx)、[NoteEditor.jsx](../../app/web/src/notes/NoteEditor.jsx)、[noteReviewModel.js](../../app/web/src/notes/noteReviewModel.js)、[NoteControls.jsx](../../app/web/src/notes/NoteControls.jsx)、[noteControlsModel.js](../../app/web/src/notes/noteControlsModel.js)。
 
 图表自动目录由 PyMuPDF 按页识别表格、图片和矢量图，结果放入进程缓存；人工补充、校正与隐藏状态写 `figure_regions`。参考文献解析 PDF 文字/链接并尝试关联本地论文。前端用文字标记或内部链接目的地打开卡片；未匹配条目的普通内部链接交回 PDF.js。
 
