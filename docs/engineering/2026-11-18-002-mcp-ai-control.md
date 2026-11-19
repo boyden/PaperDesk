@@ -146,3 +146,39 @@
 - 子任务按要求先 rebase 到 S4 尖端 `e756ce2`，cherry-pick 为 `3562cdc`、`747fddf`，无冲突；集成全量回归 `archive/qa/runs/20261119-041555-689953-full` PASS。
 - 部署 8421：部署前后逐表摘要、9 个只读接口摘要及 settings.json 字节对照见 `archive/engineering/ENG-20261118-002/deploy-batch4-20261119/`。结果：原有 25 张表全部不变，仅新增空表 `mcp_reader_commands`；settings.json 未变；`/` 因前端资源更新而变、打开详情仅 `server_now` 时间戳不同；页面资源 `index-BpbJ9zxY.js` 与磁盘一致；只读打开正式页面 50 行、无错误提示、控制台无错误。正式库无 MCP 连接，未在正式页面执行阅读器命令。
 - 待 PM 决定：MCP 打开的阅读器是否沿用“首次打开未读转阅读中”。
+
+## 2026-11-19 第五批：import_pdf 与导入目录、export 产物（M6）、cancel_operation（Claude 子任务兼任开发）
+
+接续 HOF-20261118-002，沿本编号追加。基线 `c28bacb`（批次 1–4 与 S4 后端拆分），独立 worktree 分支 `worktree-agent-a3d28d7972b280496`；未推送、未合并；正式 8421 与 `app/data` 未触碰；未改 `app/web`、`app/tests/*.mjs`。自测不是独立 QA。
+
+### 实际改动
+
+- **共享业务函数（同一执行路径，不复制）**：新 `backend/paper_import.py`：`read_pdf` + `ingest(ctx, raw, name, folders, attach_to, demo, record)`，由 `api/library.py` 原 `ingest` 原样抽出；网页上传与 MCP 共用去重、补 PDF、文件夹校验。改进：解析在写锁外、写入在一个 `BEGIN IMMEDIATE` 事务内并重查同字节（并发同字节不再撞 UNIQUE），失败时删除已写 PDF；同字节属另一篇且带 attach_to 时不改归属。新 `backend/paper_exports.py`：`paper_notes`、`annotation_report`、`paper_export(ctx,pid,kind)`（原 `api/reading.py` 的 md/html/带标注/原始/单篇 bib 原样抽出）与 `mcp_export`；`reading_exports.Export`（文件名/MIME/字节或原文件路径/实际范围 details，`.response()` 给网页）；`bilingual_pdf` 改为 `bilingual_export(...).response()`；新增 `bibtex_export`（库批量与单篇共用，计缺作者/年份/DOI 条数不造字段）；`figure_catalog.table_csv_export`。网页路由改调这些函数，响应文件名/MIME/头保持原样（既有网页导出测试全部通过）。
+- **台账助手**：`mcp_writes.request_identity/prior_operation` 抽出 request_id 校验、墓碑与同键改载荷判定；写入、阅读器命令和任务三处统一调用（阅读器原有一份重复实现已删）。
+- **导入目录（PD-MCP-001/004）**：连接新增 `import_roots`（真实路径列表，≤20，须为已存在的绝对目录，拒绝磁盘根）。`POST /api/mcp/connections` 可带、`PATCH` 可选带（不带=不变，现有设置页提交体仍有效）；只能经设置管理会话修改，工具参数不能扩大（未知字段 VALIDATION_ERROR）。旧 `mcp-connections.json` 缺该字段时在首次读取一次性补 `[]` 并写回。`import_pdf` 只对“整理资料”且至少一个导入目录的连接列出与可调用；`get_status.limitations.import` 告诉 AI 当前目录。
+- **新模块 `backend/mcp_tasks.py`**：任务 = `mcp_operations`（status=`task`）+ 新表 `mcp_tasks`（pending→running→(cancelling)→succeeded|failed|cancelled，进度、逐项结果、错误），新表 `mcp_artifacts`；均 `CREATE TABLE IF NOT EXISTS`，由 `mcp_writes.migrate` 建。后台 2 线程执行；调用返回前在 MCP 锁外最多等 1.5 秒，短任务直接回终态，否则回 running 由 `get_operation` 轮询（返回 `progress`）。启动时未完成的任务标 failed（`APP_UNAVAILABLE`，details.reason=`INTERRUPTED`），已处理项保留、未处理项为 `not_started`。
+- **import_pdf**：`paths` 1–100 个绝对路径（不收 URL/`~`），可选 `folder_ids`（预先校验，缺失整批不启动）、`attach_to`（仅单路径，目标须无 PDF）。逐文件：先按真实路径判定须位于某导入目录内，再从该目录句柄逐级 `O_NOFOLLOW` 打开（符号链接逃逸、`..`、目录链接均 PERMISSION_DENIED），只收 `.pdf` 普通文件、≤80 MB；每个文件的论文写入与该项报告在同一事务提交。逐项状态 imported/attached/duplicate/needs_user（同字节已属另一篇，未绑定，reason=`SAME_BYTES_OTHER_PAPER`）/failed（带错误码）/not_started。每个文件前复核：取消请求、连接撤销/MCP 关闭/降为只读即停止其余文件（cancelled）；导入目录收窄对尚未读取的文件立即生效。报告只存序号与文件名，不存绝对路径。
+- **export（PD-MCP-007）**：kind 为 PRD 八种；`ris` 返回 `UNSUPPORTED_CAPABILITY`（PaperDesk 尚无 RIS 导出，不以他格式顶替）；bibtex 1–100 篇按给定顺序，其他仅 1 篇（多篇 LIMIT_EXCEEDED，不只导第一篇）；`batch` 仅且必须用于 bilingual_pdf，`figure_id` 仅且必须用于 table_csv；无 PDF 的论文导出原始/带标注/对照为 NOT_FOUND。产物写入 PaperDesk 数据目录下 `mcp-exports/{artifact_id}/`（0700，不在普通备份内，调用方不能指定路径），返回 artifact_id、URI、part_uris、文件名、MIME、字节、sha256、scope（实际范围/完整性：带标注的 exported/simplified/skipped、笔记数及未纳入的非整理笔记、对照的 partial/source/skipped/missing 页、BibTeX 待完善数）和 24 小时过期时间。资源 `paperdesk://artifacts/{id}`（≤8 MiB）与 `/parts/{n}`（8 MiB 分片）只给所属连接（他连接 NOT_FOUND），过期 `ARTIFACT_EXPIRED` 并清理文件；导出期间撤销/取消则不保留产物。同 request_id 返回同一产物，不重新生成。读取权限连接也可导出（只写 PaperDesk 自管目录，不改资料库）。
+- **cancel_operation（PD-MCP-008 取消部分）**：只认本连接操作。未开始任务直接 cancelled；运行中任务标 cancelling 并在下一单元前停止，在途文件完成并保留；阅读器命令仅在页面获准开始前可取消（新增 `ReaderHub.cancel`），running/execution_unknown 如实返回不可撤回；同步写入返回已提交不可撤回。两种权限均可用。
+- **协议变化**：工具新增 `paperdesk_import_pdf/export/cancel_operation`（注解均非只读、非破坏、幂等、openWorld=false）；`get_operation` 输出加可选 `progress`；资源模板加两项 artifacts 模板（按 export 授权过滤），侧车 `resources/read` 支持 blob（产物自身 MIME），桥接接受 `paperdesk://artifacts/` 前缀；`get_status.limitations` 增 `exports/import/tasks`，`unimplemented` 去掉 import_pdf/exports、加 `ris_export`。
+
+### 验证
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| 新增 `tests/test_mcp_tasks.py` | 10 PASS：导入目录仅设置可改且控制发现（相对/不存在/根/文件/超 20 拒绝，去重，PATCH 不带保持，降为读取不列出）；旧连接文件一次升级；九文件导入（新增+文件夹、同字节重复、坏 PDF、非 PDF、目录外、文件符号链接逃逸、目录链接逃逸、`..` 逃逸、缺失）及记录无绝对路径、重放同操作、同键改载荷冲突、URL 拒绝；attach 补 PDF 与同字节他篇 needs_user 零改动；取消在下一文件前停止并保留首项；收窄目录与撤销连接对未读文件生效；笔记 Markdown/原始 PDF 产物与网页下载 sha256 相同、跨连接不可读/不可取消、过期与清理；kind 规则与大产物分片拼接校验；取消同步写入/阅读器命令；重启后未完成任务标中断 | 随共同回归 |
+| 侧车 `npm test` | 29 PASS（新增 `tasks.test.mjs` 3 项：官方 SDK stdio 发现三工具与 artifacts 模板、blob 资源读回字节、schema 层拒绝缺 batch/多余 figure_id/未知 kind/自带输出路径/attach 多路径/伪造 import_roots 且不到后端；`bridge.test` 目录与注解断言） | 随共同回归 |
+| 共同回归 `20261119-073042-150351-full` | assets/build/python(747)/javascript(480)/mcp(29) 全 PASS | `archive/engineering/ENG-20261118-002/batch5-claude/20261119-073042-150351-full/` |
+| 隔离真实服务 8447 + 设置“测试连接”探针 + 官方 SDK stdio + 真实侧车（`mcp/tests/realTaskBackend.mjs`，合成 demo 库） | 探针协商 2026-07-28、33 工具含 import_pdf；以 `/tmp/...` 拼写（macOS 实为 `/private/tmp`）调用：新增/重复/目录外/符号链接逃逸 = imported/duplicate/PERMISSION_DENIED×2，网页库列出新论文，重放同 operation；original_pdf/notes_markdown/annotated_pdf 产物经资源读回 sha256 与声明一致，original 与 notes 和网页下载逐字节相同，24 小时过期；ris=UNSUPPORTED_CAPABILITY；取消已完成导入如实回 succeeded 不可撤回；服务日志无错误 | `batch5-claude/e2e-result.json`、`server.log` |
+
+调整的既有断言：`bridge.test` 的“未来工具”示例由 import_pdf 改为仍未交付的 prepare_change，目录清单加三个任务工具。未放宽安全断言。
+
+### 未做／限制（HOF-20261118-002 剩余）
+
+- **翻译任务工具未交付**：`prepare_translation/execute_translation/retry_translation` 与“允许发起翻译任务”开关本批不做。PD-MCP-008/009 要求远程执行前在 PaperDesk 本机预览中由人点 Send（模型自报批准无效），该预览与确认界面属 `app/web`，本批按约束不得改前端（HOF-012 S3 并行重构中）；只做后端会让远程任务永久停在 waiting_user，或诱使以 API 字符串代替人的批准，二者都不满足 PRD。建议集成后另批：后端预览令牌 + 同源管理会话批准端点 + 设置/阅读器预览 UI 一起交付，测试全部用本机替身提供方。
+- **待集成的 UI**：设置“AI连接（MCP）”的新建/编辑需加“允许导入的本机目录”输入（后端字段 `import_roots`，返回 400 中文提示）；设置页已交付工具清单需加 import_pdf/export/cancel_operation（当前前端写死旧清单，相关 `mcp-settings.test.mjs` 未改）。
+- notes_markdown 沿网页现有实现为单个 .md（截图为内嵌 data URL），PD-EXP-002 要求的 md+images ZIP 包尚未实现，scope 中 `packaging: single_file` 如实标明。RIS 未实现。
+- 任务在本进程线程执行；PaperDesk 退出时在途任务以中断结束（不自动续跑）。导出在后台生成，不持写锁；生成期间如源数据被改，产物反映生成时刻内容。
+- `mcp_tasks`/`mcp_artifacts` 随 `library.sqlite3` 进入普通备份（含导出范围摘要、带标注报告的 80 字摘录，不含路径与秘密）；产物文件不进备份。
+- 仍未交付：翻译任务工具、`prepare_change/commit_change`（M7）、图表图像资源、PD-MCP-010 在线变更推送与“最近操作”视图、用户手册 MCP 子页、真实宿主客户端验收与独立 QA。
+- 正式 8421 未更新、未配置真实 AI 客户端、无外发。恢复：回退本批提交；新表为增量建表，回退后残留无害；`mcp-connections.json` 多出的 `import_roots` 键在旧版本只是被忽略（旧校验只查缺失字段），无需处理。
