@@ -1,9 +1,10 @@
 """PaperDesk: single-user, loopback-only research workspace.
 
-Application assembly only: `create_app(ctx)` builds the app for one data directory (`AppContext`), owns the
-analysis-service lifecycle and the local-only middleware, registers the domain routers and installs with
-explicit dependencies, and registers the SPA page/static fallback last. `uvicorn backend.app:app` serves
-the instance for `PAPERDESK_DATA` (default `app/data`).
+Application assembly only: `create_app(ctx)` builds the app for one data directory (`AppContext`), owns its
+startup (schema initialization, analysis service) and shutdown, the local-only middleware, registers the
+domain routers and installs with explicit dependencies, and registers the SPA page/static fallback last.
+`uvicorn backend.app:app` serves the instance for `PAPERDESK_DATA` (default `app/data`); importing this
+module writes nothing.
 """
 import os
 import re
@@ -53,6 +54,8 @@ async def local_only(request: Request, call_next):
 def create_app(ctx):
     @asynccontextmanager
     async def lifespan(_app):
+        # The data directory is created and upgraded when this app starts, never on import.
+        ctx.initialize()
         ctx.analysis.start()
         try:
             yield
@@ -60,7 +63,6 @@ def create_app(ctx):
             ctx.analysis.close()
 
     app = FastAPI(title='PaperDesk Local', docs_url=None, redoc_url=None, lifespan=lifespan)
-    ctx.initialize()
     app.middleware('http')(local_only)
 
     for domain in (settings, library, reading, translation):

@@ -19,6 +19,8 @@ TEMP = tempfile.TemporaryDirectory()
 os.environ['PAPERDESK_DATA'] = TEMP.name
 from backend.app import app, ctx
 
+# The shared client runs without the app lifespan, so the suite initializes its temporary library here.
+ctx.initialize()
 connect, PREVIEWS = ctx.connect, ctx.previews
 
 client = TestClient(app)

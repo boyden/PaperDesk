@@ -1,8 +1,8 @@
 """Backend assembly boundaries (architecture roadmap 6.2, S4).
 
-Importing the context and the domain routers performs no data I/O and never loads the assembly
-(`backend.app`); routers built for two data directories keep library, files, settings and request
-previews apart. Domain modules still installed through `install(app, deps)` keep one module-level
+Importing the context and the domain routers never loads the assembly (`backend.app`), and no import
+writes data: only app startup initializes the data directory. Routers built for two data directories
+keep library, files, settings and request previews apart. Domain modules still installed through `install(app, deps)` keep one module-level
 dependency map per process, so this test builds the per-context routers only.
 """
 import os
@@ -20,17 +20,24 @@ APP = Path(__file__).resolve().parents[1]
 PDF = (APP / 'tests/fixtures/pdfjs-reader.pdf').read_bytes()
 
 
-def test_importing_context_and_routers_has_no_data_side_effects_and_never_loads_the_assembly(tmp_path):
-    data = tmp_path / 'never-created'
+def test_imports_write_nothing_and_only_app_startup_initializes_the_data_directory(tmp_path):
+    data = tmp_path / 'created-only-at-startup'
     default_existed = (APP / 'data').exists()
-    code = ('import sys\n'
+    code = ('import os, sys\n'
             'import backend.context, backend.paper_records, backend.pdf_pages\n'
             'import backend.api.library, backend.api.reading, backend.api.translation, backend.api.settings\n'
-            'print("backend.app" in sys.modules)')
+            'print("backend.app" in sys.modules)\n'
+            'import backend.app\n'
+            'print(os.path.exists(os.environ["PAPERDESK_DATA"]))\n'
+            'from fastapi.testclient import TestClient\n'
+            'with TestClient(backend.app.app) as client:\n'
+            '    print(client.get("/api/library").status_code)\n'
+            'print(sorted(os.listdir(os.environ["PAPERDESK_DATA"])))\n')
     result = subprocess.run([sys.executable, '-c', code], cwd=APP, capture_output=True, text=True, check=True,
                             env={**os.environ, 'PAPERDESK_DATA': str(data), 'PYTHONDONTWRITEBYTECODE': '1'})
-    assert result.stdout.strip() == 'False'
-    assert not data.exists()
+    routers_loaded_assembly, existed_after_import, status, created = result.stdout.strip().split('\n')
+    assert routers_loaded_assembly == 'False' and existed_after_import == 'False'
+    assert status == '200' and 'library.sqlite3' in created and 'pdfs' in created
     assert (APP / 'data').exists() == default_existed
 
 
