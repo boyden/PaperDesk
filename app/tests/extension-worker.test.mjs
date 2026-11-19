@@ -1,0 +1,225 @@
+// The extension service worker driven through a fake chrome.* and a fake PaperDesk/site network: detection to
+// import, de-duplication, lost responses, restarts, offline PaperDesk, revocation, auto-import off and cancel.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+
+const SERVER = 'http://127.0.0.1:8421';
+const PDF_A = '%PDF-1.4\nfirst paper\n', PDF_B = '%PDF-1.4\nsecond paper\n';
+const site = {
+  'https://allowed.example/a.pdf': PDF_A,
+  'https://allowed.example/mirror/a-copy.pdf': PDF_A,
+  'https://allowed.example/b.pdf': PDF_B,
+  'https://allowed.example/c.pdf': '%PDF-1.4\nthird\n',
+  'https://allowed.example/d.pdf': '%PDF-1.4\nfourth\n',
+  'https://allowed.example/e.pdf': '%PDF-1.4\nfifth\n',
+  'https://allowed.example/login.pdf': '<!doctype html><title>Sign in</title>',
+  'https://denied.example/x.pdf': '%PDF-1.4\nnot allowed\n',
+  'https://allowed.example/article/9.pdf': '%PDF-1.4\npage link\n',
+};
+
+function event() {
+  const listeners = [];
+  return {listeners, addListener: fn => listeners.push(fn), fire: (...args) => listeners.map(fn => fn(...args))};
+}
+
+function fakeChrome(storage) {
+  const alarms = new Map();
+  return {
+    created: [],
+    storage: {local: {
+      async get(keys) { return Object.fromEntries(keys.filter(k => k in storage).map(k => [k, structuredClone(storage[k])])); },
+      async set(values) { Object.assign(storage, structuredClone(values)); },
+    }, onChanged: event()},
+    action: {badge: '', async setBadgeText({text}) { this.badge = text; }, async setBadgeBackgroundColor() {}},
+    alarms: {alarms, async create(name, info) { alarms.set(name, info); }, async clear(name) { alarms.delete(name); }, async get(name) { return alarms.get(name); }, onAlarm: event()},
+    runtime: {id: 'self', onStartup: event(), onInstalled: event(), onMessage: event(), getManifest: () => ({version: '0.1.0'})},
+    webRequest: {onHeadersReceived: event()},
+    downloads: {onCreated: event()},
+    tabs: {onUpdated: event(), async create(options) { globalThis.chrome.created.push(options.url); }},
+    permissions: {granted: new Set(['http://127.0.0.1/*', 'https://allowed.example/*']), async contains({origins}) { return origins.every(o => this.granted.has(o)); }},
+    scripting: {pages: {}, async executeScript({target}) { return [{result: this.pages[target.tabId]}]; }},
+  };
+}
+
+const paperdesk = {
+  offline: false, dropNextResponse: false, revoked: false, papers: new Map(), ledger: new Map(), submits: [], fetched: [],
+  reply(status, body) { return new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}}); },
+  async handle(path, options) {
+    if (this.offline) throw new TypeError('Failed to fetch');
+    if (path === 'pair') {
+      const body = JSON.parse(options.body);
+      return body.code === 'GOOD-CODE' ? this.reply(200, {connection_id: 'c1', name: body.name, secret: 'S'.repeat(43)}) : this.reply(403, {detail: '配对码无效或已过期，请在PaperDesk设置中重新生成'});
+    }
+    if (options.headers.Authorization !== 'Bearer ' + 'S'.repeat(43)) return this.reply(401, {detail: 'unpaired'});
+    if (this.revoked) return this.reply(403, {detail: '此扩展连接已在PaperDesk设置中撤销，请重新配对'});
+    if (path === 'connection') return this.reply(200, {connection_id: 'c1', name: 'x'});
+    if (path === 'imports/lookup') {
+      const found = this.ledger.get(JSON.parse(options.body).request_id);
+      return this.reply(200, found ? {...found, replayed: true} : {status: 'unknown'});
+    }
+    if (path === 'imports') {
+      const id = options.body.get('request_id');
+      const raw = new Uint8Array(await options.body.get('file').arrayBuffer());
+      this.submits.push(id);
+      if (!this.ledger.has(id)) {
+        const digest = createHash('sha256').update(raw).digest('hex');
+        const existing = this.papers.get(digest);
+        const paper = existing || {id: 'p' + (this.papers.size + 1), short_id: 'abcde' + 'fghijk'[this.papers.size], title: 'T'};
+        this.papers.set(digest, paper);
+        this.ledger.set(id, {request_id: id, status: existing ? 'existing' : 'imported', paper});
+      }
+      if (this.dropNextResponse) { this.dropNextResponse = false; throw new TypeError('connection reset'); }
+      return this.reply(200, {...this.ledger.get(id), replayed: false});
+    }
+    return this.reply(404, {});
+  },
+};
+
+globalThis.fetch = async (url, options = {}) => {
+  if (url.startsWith(SERVER + '/api/extension/v1/')) return paperdesk.handle(url.slice((SERVER + '/api/extension/v1/').length), options);
+  paperdesk.fetched.push(url);
+  if (!(url in site)) return new Response('missing', {status: 404});
+  const response = new Response(site[url], {status: 200});
+  Object.defineProperty(response, 'url', {value: url});
+  return response;
+};
+
+const storage = {};
+let generation = 0;
+async function startWorker() {
+  globalThis.chrome = fakeChrome(storage);
+  await import('../extension/background.js?worker=' + (++generation));
+  return globalThis.chrome;
+}
+const send = message => new Promise(resolve => chrome.runtime.onMessage.listeners[0](message, {id: 'self'}, resolve));
+async function until(check, label) {
+  for (let i = 0; i < 400; i++) {
+    if (check()) return;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.fail('timed out waiting for ' + label + ': ' + JSON.stringify(storage.tasks?.map(t => [t.url, t.status, t.reason])));
+}
+const task = url => storage.tasks.find(t => t.url === url);
+const pdfLoaded = (url, extra = {}) => chrome.webRequest.onHeadersReceived.fire({type: 'main_frame', tabId: 1, statusCode: 200, url, responseHeaders: [{name: 'content-type', value: 'application/pdf'}], ...extra});
+
+test('worker imports detected PDFs once and reports every outcome', async t => {
+  await startWorker();
+  pdfLoaded('https://allowed.example/a.pdf');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(storage.tasks || [], [], 'nothing is tracked before pairing');
+
+  await t.test('pairing stores the secret only inside the worker storage', async () => {
+    assert.equal((await send({type: 'pair', server: 'http://127.0.0.1:8421', code: 'bad', autoImport: true})).error, 'rejected');
+    assert.equal((await send({type: 'pair', server: 'http://evil.example', code: 'GOOD-CODE'})).error, 'server');
+    assert.deepEqual(await send({type: 'pair', server: 'http://127.0.0.1:8421/', code: 'GOOD-CODE', autoImport: true}), {ok: true});
+    const state = await send({type: 'state'});
+    assert.equal(state.connection.paired, true);
+    assert.equal(state.connection.autoImport, true);
+    assert.equal(JSON.stringify(state).includes('S'.repeat(43)), false);
+    assert.equal(storage.connection.secret, 'S'.repeat(43));
+  });
+
+  await t.test('opened PDF imports; same bytes at another URL reuse the paper', async () => {
+    pdfLoaded('https://allowed.example/a.pdf');
+    pdfLoaded('https://allowed.example/a.pdf'); // a second tab loading the same PDF
+    await until(() => task('https://allowed.example/a.pdf')?.status === 'imported', 'first import');
+    chrome.downloads.onCreated.fire({id: 3, url: 'https://allowed.example/mirror/a-copy.pdf', mime: 'application/pdf', filename: '/Downloads/a-copy.pdf'});
+    await until(() => task('https://allowed.example/mirror/a-copy.pdf')?.status === 'existing', 'duplicate');
+    assert.equal(task('https://allowed.example/mirror/a-copy.pdf').paper.id, task('https://allowed.example/a.pdf').paper.id);
+    assert.equal(paperdesk.papers.size, 1);
+    assert.equal(storage.tasks.filter(t => t.url === 'https://allowed.example/a.pdf').length, 1);
+    assert.equal(chrome.action.badge, '');
+  });
+
+  await t.test('HTML served as a PDF fails visibly; unallowed sites are not fetched; PaperDesk is ignored', async () => {
+    pdfLoaded('https://allowed.example/login.pdf');
+    pdfLoaded('https://denied.example/x.pdf');
+    pdfLoaded(SERVER + '/api/papers/p1/pdf');
+    await until(() => task('https://allowed.example/login.pdf')?.status === 'failed' && task('https://denied.example/x.pdf')?.status === 'failed', 'failures');
+    assert.equal(task('https://allowed.example/login.pdf').reason, 'not_pdf');
+    assert.equal(task('https://denied.example/x.pdf').reason, 'no_permission');
+    assert.equal(paperdesk.fetched.includes('https://denied.example/x.pdf'), false);
+    assert.equal(storage.tasks.some(t => t.url.startsWith(SERVER)), false);
+    assert.equal(paperdesk.papers.size, 1);
+    assert.equal(chrome.action.badge, '!');
+    await send({type: 'markSeen'});
+    assert.equal(chrome.action.badge, '');
+  });
+
+  await t.test('a lost response is reconciled by request_id instead of importing twice', async () => {
+    paperdesk.dropNextResponse = true;
+    pdfLoaded('https://allowed.example/b.pdf');
+    await until(() => task('https://allowed.example/b.pdf')?.reason === 'no_receipt', 'lost response');
+    const lost = task('https://allowed.example/b.pdf');
+    assert.equal(lost.status, 'queued');
+    assert.equal(lost.reconcile, true);
+    storage.tasks = storage.tasks.map(t => t.id === lost.id ? {...t, notBefore: 0} : t);
+    await startWorker(); // the worker restarts before the retry
+    await until(() => task('https://allowed.example/b.pdf')?.status === 'imported', 'reconciled');
+    assert.equal(paperdesk.submits.filter(id => id === lost.id).length, 1);
+    assert.equal(paperdesk.papers.size, 2);
+  });
+
+  await t.test('an upload interrupted by a browser restart is reconciled, not resent', async () => {
+    const id = 'restart-request-1';
+    paperdesk.ledger.set(id, {request_id: id, status: 'imported', paper: {id: 'p9', short_id: 'zzzzzz', title: 'Done before restart'}});
+    storage.tasks = [{id, url: 'https://allowed.example/z.pdf', source: 'response', filename: 'z.pdf', host: 'allowed.example', status: 'importing', reason: '',
+      retryable: true, reconcile: true, attempts: 1, created: 0, updated: 0, seen: true, paper: null, notBefore: 0}, ...storage.tasks];
+    await startWorker();
+    await until(() => task('https://allowed.example/z.pdf')?.status === 'imported', 'restart reconcile');
+    assert.equal(paperdesk.submits.includes(id), false);
+    assert.equal(task('https://allowed.example/z.pdf').paper.short_id, 'zzzzzz');
+  });
+
+  await t.test('PaperDesk offline keeps the task queued and the alarm resumes it', async () => {
+    paperdesk.offline = true;
+    pdfLoaded('https://allowed.example/c.pdf');
+    await until(() => task('https://allowed.example/c.pdf')?.reason === 'offline', 'offline wait');
+    assert.equal(task('https://allowed.example/c.pdf').status, 'queued');
+    assert.equal(chrome.action.badge, '1');
+    assert.ok(chrome.alarms.alarms.has('paperdesk-retry'));
+    assert.equal((await send({type: 'state'})).connection.status, 'offline');
+    paperdesk.offline = false;
+    storage.tasks = storage.tasks.map(t => ({...t, notBefore: 0}));
+    await startWorker();
+    chrome.alarms.onAlarm.fire({name: 'paperdesk-retry'});
+    await until(() => task('https://allowed.example/c.pdf')?.status === 'imported', 'offline resume');
+  });
+
+  await t.test('auto-import off lists candidates for the user; cancel and explicit import work', async () => {
+    await send({type: 'setAutoImport', value: false});
+    pdfLoaded('https://allowed.example/d.pdf');
+    chrome.scripting.pages[7] = {url: 'https://allowed.example/article/9', contentType: 'text/html', citation: ['/article/9.pdf'], alternates: []};
+    chrome.tabs.onUpdated.fire(7, {status: 'complete'}, {url: 'https://allowed.example/article/9'});
+    await until(() => task('https://allowed.example/d.pdf') && task('https://allowed.example/article/9.pdf'), 'discovered');
+    assert.equal(task('https://allowed.example/d.pdf').status, 'discovered');
+    assert.equal(task('https://allowed.example/article/9.pdf').source, 'page');
+    assert.equal(paperdesk.fetched.includes('https://allowed.example/d.pdf'), false);
+    assert.deepEqual(await send({type: 'cancel', id: task('https://allowed.example/d.pdf').id}), {ok: true});
+    assert.equal(task('https://allowed.example/d.pdf').status, 'cancelled');
+    await send({type: 'start', id: task('https://allowed.example/article/9.pdf').id});
+    await until(() => task('https://allowed.example/article/9.pdf')?.status === 'imported', 'explicit import');
+    await send({type: 'retry', id: task('https://allowed.example/d.pdf').id});
+    await until(() => task('https://allowed.example/d.pdf')?.status === 'imported', 'retry after cancel');
+    await send({type: 'open', id: task('https://allowed.example/d.pdf').id});
+    assert.equal(chrome.created.at(-1), SERVER + '/papers/' + task('https://allowed.example/d.pdf').paper.short_id);
+    await send({type: 'setAutoImport', value: true});
+  });
+
+  await t.test('revocation stops submissions and keeps the task waiting for a new pairing', async () => {
+    paperdesk.revoked = true;
+    pdfLoaded('https://allowed.example/e.pdf');
+    await until(() => task('https://allowed.example/e.pdf')?.reason === 'revoked', 'revoked');
+    assert.equal(task('https://allowed.example/e.pdf').status, 'queued');
+    assert.equal((await send({type: 'state'})).connection.status, 'revoked');
+    assert.equal(paperdesk.fetched.includes('https://allowed.example/e.pdf'), false);
+    paperdesk.revoked = false;
+    await send({type: 'pair', server: SERVER, code: 'GOOD-CODE', autoImport: true});
+    await until(() => task('https://allowed.example/e.pdf')?.status === 'imported', 're-paired');
+  });
+
+  await t.test('messages from other senders are ignored', () => {
+    assert.equal(chrome.runtime.onMessage.listeners[0]({type: 'state'}, {id: 'another-extension'}, () => assert.fail('replied')), false);
+  });
+});

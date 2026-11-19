@@ -1,0 +1,68 @@
+// Calls to the local PaperDesk server. The browser adds this extension's chrome-extension:// Origin, which
+// PaperDesk binds at pairing; the per-connection secret travels only as a bearer token to PaperDesk.
+
+export const DEFAULT_SERVER = 'http://127.0.0.1:8421';
+
+/** Accepts only a loopback PaperDesk address such as http://127.0.0.1:8421; returns its origin or ''. */
+export function normalizeServer(value) {
+  try {
+    const parsed = new URL(String(value || '').trim());
+    if (parsed.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(parsed.hostname)) return '';
+    if (parsed.username || parsed.password || (parsed.pathname !== '/' && parsed.pathname !== '') || parsed.search || parsed.hash) return '';
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
+export class PaperDeskError extends Error {
+  // kind: offline | unpaired | revoked | rejected | server
+  constructor(kind, detail = '', status = 0) {
+    super(kind);
+    this.kind = kind;
+    this.detail = detail;
+    this.status = status;
+  }
+}
+
+const REVOKED_DETAIL = '此扩展连接已在PaperDesk设置中撤销，请重新配对';
+
+export function createClient({server, secret = '', fetchImpl = globalThis.fetch, timeoutMs = 120000}) {
+  async function call(path, {json, form} = {}) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let response;
+    try {
+      response = await fetchImpl(server + '/api/extension/v1/' + path, {
+        method: 'POST', cache: 'no-store', credentials: 'omit', signal: controller.signal,
+        headers: {...(secret ? {Authorization: 'Bearer ' + secret} : {}), ...(json ? {'Content-Type': 'application/json'} : {})},
+        body: form || JSON.stringify(json || {}),
+      });
+    } catch (error) {
+      throw new PaperDeskError('offline', String(error?.message || ''));
+    } finally {
+      clearTimeout(timer);
+    }
+    let body = {};
+    try { body = await response.json(); } catch { /* keep {} */ }
+    if (response.ok) return body;
+    const detail = typeof body.detail === 'string' ? body.detail : '';
+    if (response.status === 401) throw new PaperDeskError('unpaired', detail, 401);
+    if (response.status === 403 && detail === REVOKED_DETAIL) throw new PaperDeskError('revoked', detail, 403);
+    if (response.status >= 500) throw new PaperDeskError('server', detail, response.status);
+    throw new PaperDeskError('rejected', detail, response.status);
+  }
+  return {
+    pair: (code, name) => call('pair', {json: {code, name}}),
+    connection: () => call('connection', {json: {}}),
+    lookup: requestId => call('imports/lookup', {json: {request_id: requestId}}),
+    submit(requestId, bytes, filename) {
+      const form = new FormData();
+      form.append('request_id', requestId);
+      form.append('file', new Blob([bytes], {type: 'application/pdf'}), filename);
+      return call('imports', {form});
+    },
+    folders: () => call('folders', {json: {}}),
+    addToFolder: (requestId, folderId) => call('imports/folder', {json: {request_id: requestId, folder_id: folderId}}),
+  };
+}

@@ -31,7 +31,7 @@ SUITES = {
                 ['paper-routes.test.mjs', 'library-list.test.mjs', 'route-metadata.test.mjs', 'takeaway.test.mjs']),
     'full': (['test_*.py'], ['*.test.mjs']),
 }
-COPY_DIRS = ('backend', 'web', 'tests', 'scripts', 'licenses', 'mcp')
+COPY_DIRS = ('backend', 'web', 'tests', 'scripts', 'licenses', 'mcp', 'extension')
 COPY_FILES = ('package.json', 'package-lock.json', 'vite.config.js', 'requirements.txt')
 
 

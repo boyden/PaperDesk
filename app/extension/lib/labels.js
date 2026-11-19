@@ -1,0 +1,40 @@
+// Visible status and reason text for one task (PD-EXT-002: each state and actionable reason is shown).
+import {t} from './i18n.js';
+
+export const STATUS_LABEL = {
+  discovered: '发现', queued: '排队', fetching: '获取中', importing: '导入中',
+  imported: '成功', existing: '已存在', failed: '失败', cancelled: '已取消',
+};
+
+export const SOURCE_LABEL = {response: '已打开的PDF', download: '下载', page: '论文页链接'};
+
+export const REASONS = {
+  offline: 'PaperDesk未运行或无法连接，恢复后自动重试。',
+  server: 'PaperDesk处理出错，稍后自动重试。',
+  restarted: '浏览器或扩展重启后恢复，将重新获取。',
+  no_receipt: '未收到PaperDesk回执，将先核对是否已导入再重试。',
+  revoked: '连接已在PaperDesk中撤销，请重新配对。',
+  unpaired: '尚未连接PaperDesk。',
+  no_permission: '未允许访问此网站，请在上方允许后重试。',
+  login: '网站要求登录或拒绝访问（HTTP {0}）。请在浏览器中登录后重试，或下载后在PaperDesk手动导入。',
+  not_found: '网站上找不到该文件（HTTP {0}）。',
+  http: '网站返回错误（HTTP {0}）。',
+  network: '无法从网站获取（网络错误或网站不允许读取）。',
+  not_pdf: '获取到的内容不是PDF（可能是登录页或错误页）。',
+  too_large: '文件超过80 MB上限。',
+  redirected_own: '链接指向PaperDesk本身，已忽略。',
+  generated: '此下载由网页临时生成，扩展无法再次获取；请在PaperDesk手动导入已下载的文件。',
+  internal: '扩展内部错误：{0}',
+};
+
+export function statusText(task) {
+  return t(STATUS_LABEL[task.status] || task.status);
+}
+
+/** Reason shown under a task; PaperDesk's own rejection message is shown as PaperDesk wrote it. */
+export function reasonText(task) {
+  if (!task.reason || task.reason === 'cancelled') return '';
+  if (task.reason === 'rejected') return task.detail || '';
+  const template = REASONS[task.reason];
+  return template ? t(template, task.detail || '') : task.reason;
+}

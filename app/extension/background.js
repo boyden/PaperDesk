@@ -1,0 +1,359 @@
+// PaperDesk Importer service worker: detects PDFs the browser loads or downloads, fetches their bytes with the
+// browser's own access to the site, and submits them to the paired local PaperDesk (PD-EXT-001/002).
+import {
+  candidateFromDownload, candidateFromResponse, candidatesFromPage, isOwnUrl, isRestrictedUrl, isWebUrl,
+  normalizeUrl, ownOrigins, readDeclaredPdfLinks, sitePattern, displayFilename, urlFilename,
+} from './lib/detect.js';
+import * as T from './lib/tasks.js';
+import {fetchPdf, FetchError} from './lib/fetch-pdf.js';
+import {createClient, normalizeServer, PaperDeskError} from './lib/paperdesk.js';
+
+const RETRY_ALARM = 'paperdesk-retry';
+const OFFLINE_DELAY = 60 * 1000;
+const NO_RECEIPT_DELAY = 15 * 1000;
+
+let state = null; // {connection, tasks}; connection = {server, connectionId, name, secret, autoImport, status}
+let loading = null;
+let chain = Promise.resolve();
+let pumping = false;
+const controllers = new Map(); // task id -> AbortController for an in-flight fetch in this worker
+
+function serial(fn) {
+  const run = chain.then(fn, fn);
+  chain = run.catch(() => {});
+  return run;
+}
+
+function load() {
+  if (state) return Promise.resolve(state);
+  loading ||= (async () => {
+    const stored = await chrome.storage.local.get(['connection', 'tasks']);
+    // A fresh worker has nothing in flight: anything left mid-way is requeued (and reconciled if it was uploading).
+    state = {connection: stored.connection || null, tasks: T.recover(Array.isArray(stored.tasks) ? stored.tasks : [])};
+    await persist();
+    return state;
+  })();
+  return loading;
+}
+
+async function persist() {
+  await chrome.storage.local.set({connection: state.connection, tasks: state.tasks});
+  const mark = T.badge(state.tasks);
+  await chrome.action.setBadgeText({text: mark.text});
+  await chrome.action.setBadgeBackgroundColor({color: mark.color});
+}
+
+function mutate(fn) {
+  return serial(async () => {
+    await load();
+    const result = fn(state);
+    await persist();
+    return result;
+  });
+}
+
+const own = () => ownOrigins(state?.connection?.server || '');
+const findTask = id => state.tasks.find(task => task.id === id);
+const client = () => createClient({server: state.connection.server, secret: state.connection.secret});
+
+function publicConnection(connection) {
+  if (!connection) return null;
+  const {secret, ...rest} = connection;
+  return {...rest, paired: Boolean(secret)};
+}
+
+// Detection -----------------------------------------------------------------------------------------------------
+
+// activeTab: found by the user's "check this page" in the popup, which grants access to that tab's site once.
+async function addCandidates(candidates, {activeTab = false} = {}) {
+  if (!candidates.length) return [];
+  const added = await mutate(current => {
+    if (!current.connection?.secret) return [];
+    const result = [];
+    for (const candidate of candidates) {
+      const {tasks, added} = T.addCandidate(current.tasks, candidate, {id: crypto.randomUUID(), autoImport: activeTab || current.connection.autoImport});
+      current.tasks = tasks;
+      if (!added) continue;
+      const task = activeTab ? {...added, activeTab: true} : added;
+      current.tasks = T.replace(current.tasks, task);
+      result.push(task);
+    }
+    return result;
+  });
+  if (added.length) pump();
+  return added;
+}
+
+chrome.webRequest.onHeadersReceived.addListener(details => {
+  load().then(() => {
+    const candidate = candidateFromResponse(details, own());
+    if (candidate) addCandidates([candidate]);
+  });
+}, {urls: ['http://*/*', 'https://*/*'], types: ['main_frame', 'sub_frame', 'object']}, ['responseHeaders']);
+
+chrome.downloads.onCreated.addListener(item => {
+  load().then(() => {
+    const candidate = candidateFromDownload(item, own());
+    if (candidate) addCandidates([candidate]);
+  });
+});
+
+async function readPage(tabId) {
+  const [frame] = await chrome.scripting.executeScript({target: {tabId}, func: readDeclaredPdfLinks});
+  return frame?.result || null;
+}
+
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.status !== 'complete' || !tab.url || !isWebUrl(tab.url)) return;
+  load().then(async () => {
+    if (!state.connection?.secret || isOwnUrl(tab.url, own())) return;
+    // Only sites the user allowed (plus loopback) are read; nothing is injected anywhere else.
+    if (!await chrome.permissions.contains({origins: [sitePattern(tab.url)]})) return;
+    const page = await readPage(tabId).catch(() => null);
+    if (page && page.contentType !== 'application/pdf') addCandidates(candidatesFromPage(page, own()));
+  });
+});
+
+// Processing ----------------------------------------------------------------------------------------------------
+
+async function setTask(id, to, fields) {
+  return mutate(current => {
+    const task = current.tasks.find(item => item.id === id);
+    if (!task || !T.canMove(task.status, to)) return null;
+    const next = T.move(task, to, fields);
+    current.tasks = T.replace(current.tasks, next);
+    return next;
+  });
+}
+
+async function waitAll(reason, delay) {
+  await mutate(current => {
+    const notBefore = Date.now() + delay;
+    current.tasks = current.tasks.map(task => task.status === 'queued' ? T.move(task, 'queued', {reason, notBefore}) : task);
+  });
+  await chrome.alarms.create(RETRY_ALARM, {delayInMinutes: Math.max(0.5, delay / 60000)});
+}
+
+async function connectionLost(error) {
+  const status = error.kind === 'revoked' ? 'revoked' : 'unpaired';
+  await mutate(current => {
+    if (current.connection) current.connection = {...current.connection, status};
+    current.tasks = current.tasks.map(task => task.status === 'queued' ? T.move(task, 'queued', {reason: status}) : task);
+  });
+}
+
+/** Handles a PaperDesk error for a task; returns false when processing must pause. */
+async function paperdeskFailed(task, error, uploading) {
+  if (error.kind === 'unpaired' || error.kind === 'revoked') {
+    await setTask(task.id, 'queued', {reason: error.kind});
+    await connectionLost(error);
+    return false;
+  }
+  if (error.kind === 'offline' || error.kind === 'server') {
+    // The upload may have been committed even though no answer arrived: ask before sending again.
+    await setTask(task.id, 'queued', {reason: uploading ? 'no_receipt' : error.kind,
+                                       reconcile: uploading || task.reconcile, notBefore: Date.now() + (uploading ? NO_RECEIPT_DELAY : OFFLINE_DELAY)});
+    if (uploading) await chrome.alarms.create(RETRY_ALARM, {delayInMinutes: 0.5});
+    else {
+      await mutate(current => { if (current.connection) current.connection = {...current.connection, status: 'offline'}; });
+      await waitAll(error.kind, OFFLINE_DELAY);
+    }
+    return false;
+  }
+  await setTask(task.id, 'failed', {reason: 'rejected', detail: error.detail, reconcile: false});
+  return true;
+}
+
+async function runTask(task) {
+  const api = client();
+  try {
+    if (task.reconcile) {
+      const found = await api.lookup(task.id);
+      if (found.status === 'imported' || found.status === 'existing') {
+        await mutate(current => { current.tasks = T.replace(current.tasks, T.settle(findTask(task.id), found)); });
+        return true;
+      }
+    } else {
+      await api.connection();
+    }
+  } catch (error) {
+    if (error instanceof PaperDeskError) return paperdeskFailed(task, error, false);
+    throw error;
+  }
+  if (state.connection.status !== 'ok') await mutate(current => { current.connection = {...current.connection, status: 'ok'}; });
+  if (!task.activeTab && !await chrome.permissions.contains({origins: [sitePattern(task.url)]}).catch(() => false)) {
+    await setTask(task.id, 'failed', {reason: 'no_permission', reconcile: false});
+    return true;
+  }
+  const started = await setTask(task.id, 'fetching', {attempts: (task.attempts || 0) + 1});
+  if (!started) return true;
+  const controller = new AbortController();
+  controllers.set(task.id, controller);
+  let fetched;
+  try {
+    fetched = await fetchPdf(task.url, {signal: controller.signal, isOwnUrl: url => isOwnUrl(url, own())});
+  } catch (error) {
+    const code = error instanceof FetchError ? error.code : 'network';
+    if (code !== 'cancelled') await setTask(task.id, 'failed', {reason: code, detail: error.detail || '', reconcile: false});
+    return true;
+  } finally {
+    controllers.delete(task.id);
+  }
+  const filename = displayFilename(fetched.filename, task.filename, urlFilename(fetched.finalUrl));
+  // Cancelled while the bytes were arriving: nothing is sent.
+  const sending = await setTask(task.id, 'importing', {reconcile: true, filename});
+  if (!sending) return true;
+  try {
+    const result = await api.submit(task.id, fetched.bytes, filename);
+    await mutate(current => { current.tasks = T.replace(current.tasks, T.settle(findTask(task.id), result)); });
+    return true;
+  } catch (error) {
+    if (error instanceof PaperDeskError) return paperdeskFailed(sending, error, true);
+    await setTask(task.id, 'queued', {reason: 'no_receipt', reconcile: true, notBefore: Date.now() + NO_RECEIPT_DELAY});
+    return false;
+  }
+}
+
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    for (;;) {
+      await load();
+      if (!state.connection?.secret || ['revoked', 'unpaired'].includes(state.connection.status)) break;
+      const task = T.nextRunnable(state.tasks);
+      if (!task) break;
+      let more;
+      try {
+        more = await runTask(task);
+      } catch (error) {
+        await setTask(task.id, 'failed', {reason: 'internal', detail: String(error?.message || error), reconcile: task.reconcile});
+        more = true;
+      }
+      if (!more) break;
+    }
+  } finally {
+    pumping = false;
+    const waiting = state?.tasks.some(task => task.status === 'queued');
+    if (!waiting) chrome.alarms.clear(RETRY_ALARM);
+    else if (!await chrome.alarms.get(RETRY_ALARM)) chrome.alarms.create(RETRY_ALARM, {delayInMinutes: 1});
+  }
+}
+
+chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === RETRY_ALARM) pump(); });
+chrome.runtime.onStartup.addListener(() => pump());
+chrome.runtime.onInstalled.addListener(() => pump());
+load().then(pump);
+
+// Popup messages ------------------------------------------------------------------------------------------------
+
+async function checkTab(tabId, url) {
+  if (!url || isRestrictedUrl(url) || !isWebUrl(url)) return {found: 0, reason: 'restricted'};
+  if (isOwnUrl(url, own())) return {found: 0, reason: 'own'};
+  // Opening the popup grants activeTab for this tab only; the page is read once, on this explicit request.
+  const page = await readPage(tabId).catch(() => null);
+  if (!page) return {found: 0, reason: 'unreadable'};
+  const candidates = page.contentType === 'application/pdf'
+    ? [{url: normalizeUrl(page.url), source: 'response', filename: displayFilename(urlFilename(page.url))}]
+    : candidatesFromPage(page, own());
+  const added = await addCandidates(candidates, {activeTab: true});
+  return {found: candidates.length, added: added.length, reason: candidates.length ? '' : 'none'};
+}
+
+const handlers = {
+  async state() {
+    await load();
+    return {connection: publicConnection(state.connection), tasks: state.tasks};
+  },
+  async pair({server, code, autoImport}) {
+    const origin = normalizeServer(server);
+    if (!origin) return {error: 'server'};
+    try {
+      const paired = await createClient({server: origin}).pair(code, 'Chrome · PaperDesk Importer ' + chrome.runtime.getManifest().version);
+      await mutate(current => {
+        current.connection = {server: origin, connectionId: paired.connection_id, name: paired.name, secret: paired.secret,
+                              autoImport: autoImport !== false, status: 'ok'};
+        current.tasks = current.tasks.map(task => task.status === 'queued' && ['revoked', 'unpaired'].includes(task.reason) ? T.move(task, 'queued', {reason: ''}) : task);
+      });
+      pump();
+      return {ok: true};
+    } catch (error) {
+      return {error: error.kind || 'offline', detail: error.detail || ''};
+    }
+  },
+  async disconnect() {
+    await mutate(current => { current.connection = null; });
+    return {ok: true};
+  },
+  async setAutoImport({value}) {
+    await mutate(current => { if (current.connection) current.connection = {...current.connection, autoImport: value === true}; });
+    return {ok: true};
+  },
+  async start({id}) {
+    await setTask(id, 'queued', {});
+    pump();
+    return {ok: true};
+  },
+  async retry({id}) {
+    await mutate(current => {
+      const task = current.tasks.find(item => item.id === id);
+      if (task && T.canRetry(task)) current.tasks = T.replace(current.tasks, T.move(task, 'queued', {notBefore: 0, detail: ''}));
+    });
+    pump();
+    return {ok: true};
+  },
+  async cancel({id}) {
+    const cancelled = await mutate(current => {
+      const task = current.tasks.find(item => item.id === id);
+      if (!task || !T.canCancel(task)) return false;
+      current.tasks = T.replace(current.tasks, T.move(task, 'cancelled', {reason: 'cancelled'}));
+      return true;
+    });
+    if (cancelled) controllers.get(id)?.abort();
+    return {ok: cancelled};
+  },
+  async clearFinished() {
+    await mutate(current => { current.tasks = T.clearFinished(current.tasks); });
+    return {ok: true};
+  },
+  async markSeen() {
+    await mutate(current => { current.tasks = T.markSeen(current.tasks); });
+    return {ok: true};
+  },
+  async checkTab({tabId, url}) {
+    await load();
+    if (!state.connection?.secret) return {found: 0, reason: 'unpaired'};
+    return checkTab(tabId, url);
+  },
+  async folders() {
+    await load();
+    try { return await client().folders(); } catch (error) { return {error: error.kind || 'offline', detail: error.detail || ''}; }
+  },
+  async addToFolder({id, folderId}) {
+    await load();
+    try {
+      const result = await client().addToFolder(id, folderId);
+      await mutate(current => {
+        current.tasks = current.tasks.map(task => task.id === id ? {...task, folderIds: result.folder_ids} : task);
+      });
+      return {ok: true, folderIds: result.folder_ids};
+    } catch (error) {
+      return {error: error.kind || 'offline', detail: error.detail || ''};
+    }
+  },
+  async open({id}) {
+    await load();
+    const task = id ? findTask(id) : null;
+    const server = state.connection?.server;
+    if (!server) return {ok: false};
+    await chrome.tabs.create({url: task?.paper?.short_id ? `${server}/papers/${task.paper.short_id}` : server + '/'});
+    return {ok: true};
+  },
+};
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  // Only this extension's own pages talk to the worker; web pages have no messaging channel here.
+  if (sender.id !== chrome.runtime.id || !handlers[message?.type]) return false;
+  handlers[message.type](message).then(reply, error => reply({error: 'internal', detail: String(error?.message || error)}));
+  return true;
+});
