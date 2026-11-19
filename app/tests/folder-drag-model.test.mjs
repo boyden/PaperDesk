@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {folderDropState,folderPath,isDescendant,edgeScrollStep,dragKind,beginPaperDrag,beginFolderDrag,currentDrag,endDrag,subscribeDrag,HOVER_EXPAND_MS,EDGE_PX,EDGE_DELAY_MS} from '../web/src/folderDragModel.js';
+import {folderDropState,folderPath,isDescendant,edgeScrollStep,dragKind,beginPaperDrag,beginFolderDrag,currentDrag,endDrag,subscribeDrag,HOVER_EXPAND_MS,EDGE_PX,EDGE_DELAY_MS} from '../web/src/library/folderDragModel.js';
 
 const folders=[{id:'a',name:'A',parent_id:null},{id:'b',name:'B',parent_id:'a'},{id:'c',name:'C',parent_id:'b'},{id:'d',name:'D',parent_id:null}];
 const transfer=()=>{const data={};return {data,effectAllowed:'',setData:(type,value)=>{data[type]=value;},setDragImage:()=>{}};};
@@ -52,8 +52,8 @@ test('drag kinds distinguish folders, papers and external files', () => {
 
 test('all drag sources use the shared session and folder moves are confirmed, not written on drop', () => {
   const read=name=>readFileSync(new URL('../web/src/'+name,import.meta.url),'utf8');
-  for(const name of ['main.jsx','PaperTable.jsx'])assert.doesNotMatch(read(name),/setData\('application\/paperdesk-paper'/);
-  const tree=read('FolderTree.jsx');
+  for(const name of ['main.jsx','library/PaperTable.jsx'])assert.doesNotMatch(read(name),/setData\('application\/paperdesk-paper'/);
+  const tree=read('library/FolderTree.jsx');
   assert.doesNotMatch(tree,/api\('\/folders\//,'the tree never writes a folder move directly');
-  assert.match(tree,/reparent\.request\(/);assert.match(read('FolderMoveConfirm.jsx'),/原位置：/);
+  assert.match(tree,/reparent\.request\(/);assert.match(read('library/FolderMoveConfirm.jsx'),/原位置：/);
 });

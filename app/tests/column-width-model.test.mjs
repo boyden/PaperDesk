@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {COLUMN_MIN,RESIZABLE_COLUMNS,clampWidth,readColumnWidths,writeColumnWidths,defaultTitleWidth,frozenWidths,resizeColumn,resetColumn,tableWidth,keyboardWidth,WIDTH_STORAGE_KEY} from '../web/src/columnWidthModel.js';
+import {COLUMN_MIN,RESIZABLE_COLUMNS,clampWidth,readColumnWidths,writeColumnWidths,defaultTitleWidth,frozenWidths,resizeColumn,resetColumn,tableWidth,keyboardWidth,WIDTH_STORAGE_KEY} from '../web/src/library/columnWidthModel.js';
 
 test('minimum widths follow PD-LIB-006 and stop instead of reversing or hiding', () => {
   assert.deepEqual(COLUMN_MIN,{title:280,tags:120,authors:160,year:88,journal:160,quartile:88,impact:88,importance:128,status:120,date:128});

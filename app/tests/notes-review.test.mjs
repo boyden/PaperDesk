@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {REVIEW_STORAGE_KEY,reviewPreferences,loadReviewPreferences,saveReviewPreferences,
   localDayKey,sortReviewNotes,filterReviewNotes,reviewPage,groupReviewNotes,hasNoteSource,
-  createVocabularyReview,vocabularyReviewAction,vocabularyReviewCard,vocabularyKeyAction,noteBelongsToSection,noteMatchesKind} from '../web/src/noteReviewModel.js';
+  createVocabularyReview,vocabularyReviewAction,vocabularyReviewCard,vocabularyKeyAction,noteBelongsToSection,noteMatchesKind} from '../web/src/notes/noteReviewModel.js';
 
 const note=(id,values={})=>({id,kind:'excerpt',paper_id:'paper-'+id,paper_title:'Paper '+id,page:1,quote:'Evidence '+id,
   content:'Thought '+id,created:1700000000,tags:[],rects:[],...values});

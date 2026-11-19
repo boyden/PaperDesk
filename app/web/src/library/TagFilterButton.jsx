@@ -3,7 +3,7 @@
 import React,{useEffect,useId,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Tag,X,Check} from 'lucide-react';
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import {useAnchoredPopover,popoverStyle} from './InlineEdit.jsx';
 
 export function tagChoices(tags,search){

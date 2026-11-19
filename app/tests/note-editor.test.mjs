@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canMoveNotePage,noteEditorDraft,noteEditorDirty,noteEditorValues,parseNoteTags,suggestedNoteTags,createNoteEditorSaver} from '../web/src/noteEditorModel.js';
-import {filterReviewNotes,reviewPreferences,reviewPage} from '../web/src/noteReviewModel.js';
+import {canMoveNotePage,noteEditorDraft,noteEditorDirty,noteEditorValues,parseNoteTags,suggestedNoteTags,createNoteEditorSaver} from '../web/src/notes/noteEditorModel.js';
+import {filterReviewNotes,reviewPreferences,reviewPage} from '../web/src/notes/noteReviewModel.js';
 
 const anchored={id:'original-note',paper_id:'same-paper',page:3,kind:'highlight',content:'My observation #方法',quote:'Original quotation',tags:['方法'],color:'yellow',rects:[[.1,.2,.3,.04]],segments:[{page:3,quote:'Original quotation',rects:[[.1,.2,.3,.04]]}],geometry:{},created:100};
 

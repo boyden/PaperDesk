@@ -13,10 +13,10 @@ async function component(file){
   Function('require','module','exports',output.outputFiles[0].text)(require,module,module.exports);
   return module.exports;
 }
-const {BulkToolbar}=await component('LibraryTools.jsx');
-const {LibraryActions}=await component('LibraryActions.jsx');
-const {ReadingStatusMenu,createReadingStatusSaver}=await component('ReadingStatusMenu.jsx');
-const {PaperTable}=await component('PaperTable.jsx');
+const {BulkToolbar}=await component('library/LibraryTools.jsx');
+const {LibraryActions}=await component('library/LibraryActions.jsx');
+const {ReadingStatusMenu,createReadingStatusSaver}=await component('library/ReadingStatusMenu.jsx');
+const {PaperTable}=await component('library/PaperTable.jsx');
 const rows=[{id:'a'},{id:'b'},{id:'c'}],pageRows=rows.slice(0,2);
 const base={selected:[],setSelected(){},rows,pageRows,folders:[],reload(){},notify(){}};
 const render=(C,props)=>renderToStaticMarkup(React.createElement(C,props));

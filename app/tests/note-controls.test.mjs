@@ -5,8 +5,8 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {NOTE_CATEGORIES,noteCategory,noteCategoryValue,filterReviewNotes} from '../web/src/noteReviewModel.js';
-import {noteMenuIndex,notePopoverBounds,watchNotePopover,focusNotePopoverItem,watchNotePopoverViewport} from '../web/src/noteControlsModel.js';
+import {NOTE_CATEGORIES,noteCategory,noteCategoryValue,filterReviewNotes} from '../web/src/notes/noteReviewModel.js';
+import {noteMenuIndex,notePopoverBounds,watchNotePopover,focusNotePopoverItem,watchNotePopoverViewport} from '../web/src/notes/noteControlsModel.js';
 
 const require=createRequire(new URL('../package.json',import.meta.url));
 const storageDescriptor=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
@@ -14,7 +14,7 @@ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getIte
 test.after(()=>{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;});
 // DOMPurify requires a browser. These controlled synthetic note strings need
 // only the Markdown component boundary; sanitization is not under this test.
-const output=await build({stdin:{contents:"export {NoteControls,NoteCategoryMenu} from './NoteControls';export {NotesPanel} from './ReaderTools';export {setLanguage} from './shared/i18n';",resolveDir:fileURLToPath(new URL('../web/src',import.meta.url)),loader:'jsx'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'dompurify-browser-boundary',setup(builder){builder.onResolve({filter:/^dompurify$/},()=>({path:'dompurify',namespace:'test-boundary'}));builder.onLoad({filter:/.*/,namespace:'test-boundary'},()=>({contents:'export default {sanitize: value=>value};',loader:'js'}));}}]});
+const output=await build({stdin:{contents:"export {NoteControls,NoteCategoryMenu} from './notes/NoteControls';export {NotesPanel} from './notes/NotesPanel';export {setLanguage} from './shared/i18n';",resolveDir:fileURLToPath(new URL('../web/src',import.meta.url)),loader:'jsx'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'dompurify-browser-boundary',setup(builder){builder.onResolve({filter:/^dompurify$/},()=>({path:'dompurify',namespace:'test-boundary'}));builder.onLoad({filter:/.*/,namespace:'test-boundary'},()=>({contents:'export default {sanitize: value=>value};',loader:'js'}));}}]});
 const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,module,module.exports);
 const {NoteControls,NoteCategoryMenu,NotesPanel,setLanguage}=module.exports;
 const render=(component,props)=>renderToStaticMarkup(React.createElement(component,props));

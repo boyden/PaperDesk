@@ -2,10 +2,10 @@
 // Checkbox, cover/title, status and More each do only their own action.
 import React,{useState} from 'react';
 import {FileText,MoreHorizontal,NotebookPen} from 'lucide-react';
-import {tr} from './shared/i18n';
-import {paperPath} from './shared/paperRoutes';
+import {tr} from '../shared/i18n';
+import {paperPath} from '../shared/paperRoutes';
 import {ReadingStatusMenu} from './ReadingStatusMenu.jsx';
-import {TakeawayPreview} from './shared/TakeawayField';
+import {TakeawayPreview} from '../shared/TakeawayField';
 import {beginPaperDrag} from './folderDragModel.js';
 import './paper-card.css';
 

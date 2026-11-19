@@ -1,7 +1,7 @@
 // Compact vocabulary note (PD-NTE-012). Container (article, drag handle, ids) belongs to the list.
 import React,{useLayoutEffect,useRef,useState} from 'react';
 import {ArrowUpRight,Pencil} from 'lucide-react';
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import {NoteCardMenu} from './NoteCardMenu.jsx';
 import {vocabularyEntry,vocabularySource} from './vocabularyEntryModel.js';
 import './vocabulary-entry.css';

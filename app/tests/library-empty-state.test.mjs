@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {libraryEmptyState} from '../web/src/libraryEmptyState.js';
+import {libraryEmptyState} from '../web/src/library/libraryEmptyState.js';
 test('unloaded data never masquerades as an empty library',()=>assert.equal(libraryEmptyState({loaded:false,total:0}),'loading'));
 test('only a truly empty library prompts importing or trying a demo',()=>{
   assert.equal(libraryEmptyState({loaded:true,total:0,view:'recent',scopeCount:0,filteredCount:0}),'library');
@@ -13,7 +13,7 @@ test('filters on existing reading records offer clearing filters instead of inve
 });
 
 test('selection membership follows changed paper values without dropping other matches',async()=>{
-  const {paperMatchesLibrary}=await import('../web/src/libraryEmptyState.js');
+  const {paperMatchesLibrary}=await import('../web/src/library/libraryEmptyState.js');
   const old={id:'A',filename:'a.pdf',last_read_at:1,status:'reading',tags:['topic'],folder_ids:['f'],title:'Paper'};
   assert.equal(paperMatchesLibrary(old,{view:'recent',status:'reading',tag:'topic'}),true);
   assert.equal(paperMatchesLibrary({...old,status:'done'},{view:'recent',status:'reading'}),false);

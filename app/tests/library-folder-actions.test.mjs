@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {folderDeleteSummary,folderMovePlan,draggedPaperIds,createFolderMutation} from '../web/src/libraryFolderActions.js';
+import {folderDeleteSummary,folderMovePlan,draggedPaperIds,createFolderMutation} from '../web/src/library/libraryFolderActions.js';
 const folders=[{id:'a',name:'A'},{id:'b',name:'B'},{id:'c',name:'C'},{id:'child',name:'Child',parent_id:'a'},{id:'grandchild',name:'Grandchild',parent_id:'child'}];
 const papers=[{id:'one',folder_ids:['a','b']},{id:'two',folder_ids:['a']},{id:'child-paper',folder_ids:['child']},{id:'none',folder_ids:[]}];
 

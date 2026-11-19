@@ -1,7 +1,7 @@
 import React,{useLayoutEffect,useRef,useState,useId} from 'react';
 import {createPortal} from 'react-dom';
 import {ChevronDown,SlidersHorizontal,Plus,X} from 'lucide-react';
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import {NOTE_CATEGORIES,noteCategory} from './noteReviewModel';
 import {noteMenuIndex,notePopoverBounds,watchNotePopover,focusNotePopoverItem,watchNotePopoverViewport} from './noteControlsModel';
 import './note-controls.css';

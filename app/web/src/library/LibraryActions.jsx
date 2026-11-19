@@ -1,7 +1,7 @@
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ChevronDown,Download,Folder,MoreHorizontal,Plus,Wrench} from 'lucide-react';
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import './library-actions.css';
 
 export function LibraryActions({onImport,onImportFolder,onRepair,exportHref,exportCount=0,onFolderEdit,folderName='',disabled=false}){

@@ -1,6 +1,6 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Bold,Italic,List,Link,MoreHorizontal,Heading,Quote,Code,Table,FunctionSquare,X} from 'lucide-react';
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import './note-markdown.css';
 
 export const NOTE_FORMATS=[['bold','粗体','Cmd/Ctrl+B',Bold],['italic','斜体','Cmd/Ctrl+I',Italic],['list','列表','',List],['link','链接','Cmd/Ctrl+K',Link]];

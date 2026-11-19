@@ -9,7 +9,7 @@ const require=createRequire(new URL('../package.json',import.meta.url));
 const storageDescriptor=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem(){return null;},setItem(){}}});
 test.after(()=>{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;});
-const output=await build({stdin:{contents:"export {NoteCardMenu} from './NoteCardMenu';export {NoteEditor} from './NoteEditor';export {NoteMarkdownTools} from './NoteMarkdownTools';",resolveDir:fileURLToPath(new URL('../web/src',import.meta.url)),loader:'jsx'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
+const output=await build({stdin:{contents:"export {NoteCardMenu} from './notes/NoteCardMenu';export {NoteEditor} from './notes/NoteEditor';export {NoteMarkdownTools} from './notes/NoteMarkdownTools';",resolveDir:fileURLToPath(new URL('../web/src',import.meta.url)),loader:'jsx'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,module,module.exports);
 const {NoteCardMenu,NoteEditor,NoteMarkdownTools}=module.exports;
 const render=(C,props)=>renderToStaticMarkup(React.createElement(C,props));

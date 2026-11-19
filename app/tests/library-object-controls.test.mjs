@@ -7,7 +7,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 const require=createRequire(new URL('../package.json',import.meta.url));
 async function component(file){const result=await build({entryPoints:[fileURLToPath(new URL('../web/src/'+file,import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});const module={exports:{}};Function('require','module','exports',result.outputFiles[0].text)(require,module,module.exports);return module.exports;}
-const [{FolderEditor,FolderDeleteConfirm},{FolderMoveConfirm},{PaperTags,PaperTagsPopup,paperTagsPosition},{FolderTree}]=await Promise.all([component('LibraryTools.jsx'),component('FolderMoveConfirm.jsx'),component('PaperTags.jsx'),component('FolderTree.jsx')]);
+const [{FolderEditor,FolderDeleteConfirm},{FolderMoveConfirm},{PaperTags,PaperTagsPopup,paperTagsPosition},{FolderTree}]=await Promise.all([component('library/LibraryTools.jsx'),component('library/FolderMoveConfirm.jsx'),component('library/PaperTags.jsx'),component('library/FolderTree.jsx')]);
 const render=(C,props)=>renderToStaticMarkup(React.createElement(C,props));
 const noop=()=>{},folder={id:'a',name:'A'},folders=[folder,{id:'b',name:'B'}],paper={id:'abcdef',title:'Synthetic paper',folder_ids:['a','b']};
 

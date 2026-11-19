@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {MoreHorizontal,Trash2,BookOpen} from 'lucide-react';
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import './note-card-menu.css';
 
 // onShowSource (vocabulary entries) adds "查看出处"; delete keeps its own guarded action.

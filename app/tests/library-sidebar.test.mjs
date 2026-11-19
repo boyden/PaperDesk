@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {librarySidebarLayout,readLibraryWidth,writeLibraryWidth,libraryWorkspace,LIBRARY_WIDTH_KEY} from '../web/src/librarySidebarModel.js';
+import {librarySidebarLayout,readLibraryWidth,writeLibraryWidth,libraryWorkspace,LIBRARY_WIDTH_KEY} from '../web/src/library/librarySidebarModel.js';
 
 const require=createRequire(new URL('../package.json',import.meta.url));
 async function component(file,react=React){
@@ -14,7 +14,7 @@ async function component(file,react=React){
   Function('require','module','exports',output.outputFiles[0].text)(name=>name==='react'?react:require(name),module,module.exports);
   return module.exports;
 }
-const {LibraryNavigation}=await component('LibraryNavigation.jsx');
+const {LibraryNavigation}=await component('library/LibraryNavigation.jsx');
 const render=(C,props)=>renderToStaticMarkup(React.createElement(C,props));
 
 test('the default total includes the rail and leaves the complete folder width',()=>{
@@ -79,7 +79,7 @@ test('each workspace gets its matching accessible current state, including folde
 // Exercise retained tree state and native anchor handlers with synthetic data.
 // This is a component callback check, not a browser layout/drag-drop acceptance.
 let expanded=new Set();
-const {FolderTree}=await component('FolderTree.jsx',{...React,
+const {FolderTree}=await component('library/FolderTree.jsx',{...React,
   // The retained expansion set is this test's state. The separate move-dialog
   // hook starts closed; its confirmation behavior has its own handler tests.
   useState:initial=>initial instanceof Set?[expanded,change=>{expanded=typeof change==='function'?change(expanded):change;}]:[typeof initial==='function'?initial():initial,()=>{}],

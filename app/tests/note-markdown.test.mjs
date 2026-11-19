@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {formatNoteMarkdown,markdownShortcut} from '../web/src/noteMarkdown.js';
+import {formatNoteMarkdown,markdownShortcut} from '../web/src/notes/noteMarkdown.js';
 
 test('inline formats preserve the selected Unicode text and surrounding Markdown',()=>{
   const text='Before 研究🧠 after',start=7,end=text.indexOf(' after');

@@ -1,7 +1,7 @@
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ChevronDown,LoaderCircle} from 'lucide-react';
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import {readingProgressSummary} from './readingProgress.js';
 import './reading-status-menu.css';
 

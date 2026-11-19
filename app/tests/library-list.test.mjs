@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sortPapers,defaultDirection,pageSlice,pageNumbers,folderChain,pageSelection,togglePageSelection} from '../web/src/libraryList.js';
+import {sortPapers,defaultDirection,pageSlice,pageNumbers,folderChain,pageSelection,togglePageSelection} from '../web/src/library/libraryList.js';
 
 const papers=[
   {id:'a',title:'Beta',authors:['Zed'],year:'2020',impact_factor:'12.5',importance:3,created:30,updated:300},

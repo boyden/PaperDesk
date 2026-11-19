@@ -4,7 +4,7 @@ import {settingsEditSubmission} from '../web/src/shared/settingsEditModel.js';
 import {figureContext,resolveFigureContext} from '../web/src/figureContext.js';
 import {validatePageInput} from '../web/src/readingControlModel.js';
 import {planPaperEdit,paperEditSubmission} from '../web/src/shared/paperEditModel.js';
-import {noteEditSubmission} from '../web/src/noteEditSubmission.js';
+import {noteEditSubmission} from '../web/src/notes/noteEditSubmission.js';
 
 test('settings edits omit untouched stale fields and compare only the fields actually changed',()=>{
   const baseline={translation_provider:'microsoft',translation_target:'zh',settings_revision:'r1'};

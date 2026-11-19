@@ -5,11 +5,11 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
-import {saveInlineFields,saveTagChange,nextTags} from '../web/src/inlinePaperEdit.js';
+import {saveInlineFields,saveTagChange,nextTags} from '../web/src/library/inlinePaperEdit.js';
 import {planPaperEdit,normalizeDoi,PaperEditValidationError} from '../web/src/shared/paperEditModel.js';
 
 const require=createRequire(new URL('../package.json',import.meta.url));
-const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/InlineEdit.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
+const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/library/InlineEdit.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 const ui=(()=>{const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?React:require(name),module,module.exports);return module.exports;})();
 
 const paper={id:'p1',title:'Old title',authors:['A'],year:'2020',journal:'J',doi:'',tags:['x'],folder_ids:[],status:'reading',importance:2,impact_factor:'',quartile:'',metric_year:''};

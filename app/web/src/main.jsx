@@ -1,22 +1,20 @@
 import {apiErrorMessage} from './shared/apiErrorMessage';
 import {createAnalysisLoader,immediateAnalysisKinds,analysisData,pollAnalysis} from './analysisLoader.js';
 import {AnalysisStatus} from './AnalysisStatus';
-import {beginPaperDrag} from './folderDragModel.js';
-import {saveInlineFields,saveTagChange} from './inlinePaperEdit.js';
-import {AuthorFormField} from './AuthorList.jsx';
-import {TagFilterButton} from './TagFilterButton.jsx';
-import {PaperCard} from './PaperCard.jsx';
-import {InlineField,readColumnPreference,writeColumnPreference} from './InlineEdit.jsx';
-import {readColumnWidths,writeColumnWidths} from './columnWidthModel.js';
+import {saveInlineFields,saveTagChange} from './library/inlinePaperEdit.js';
+import {TagFilterButton} from './library/TagFilterButton.jsx';
+import {PaperCard} from './library/PaperCard.jsx';
+import {InlineField,readColumnPreference,writeColumnPreference} from './library/InlineEdit.jsx';
+import {readColumnWidths,writeColumnWidths} from './library/columnWidthModel.js';
 import {GeneralSettings} from './LanguageSettings.jsx';
-import {noteEditSubmission} from './noteEditSubmission';
+import {noteEditSubmission} from './notes/noteEditSubmission';
 import {routeMetadata} from './routeMetadata';
 import {tr,useLanguage} from './shared/i18n';
-import {FolderTree,FolderMemberships,folderIds} from './FolderTree';
-import {PaperTable,Pagination,FolderBreadcrumb,sortPapers,pageSlice,defaultDirection,PAGE_SIZES} from './PaperTable';
-import {LibrarySidebarResizer} from './LibrarySidebarResizer';
-import {LibraryNavigation} from './LibraryNavigation';
-import {librarySidebarLayout} from './librarySidebarModel';
+import {FolderTree} from './library/FolderTree';
+import {PaperTable,Pagination,FolderBreadcrumb,sortPapers,pageSlice,defaultDirection,PAGE_SIZES} from './library/PaperTable';
+import {LibrarySidebarResizer} from './library/LibrarySidebarResizer';
+import {LibraryNavigation} from './library/LibraryNavigation';
+import {librarySidebarLayout} from './library/librarySidebarModel';
 import {readerPanelLayout,readerPanelResizeBounds,readReaderLayout,actionableResume} from './readerPanelLayout';
 import {ReaderPanelResizer} from './ReaderPanelResizer';
 import {ReaderExportMenu} from './ReaderExportMenu';
@@ -25,24 +23,21 @@ import {layoutNeedsGuard} from './mcpReaderLink';
 import {settingsEditSubmission} from './shared/settingsEditModel';
 import McpSettings from './McpSettings';
 import {figureContext as createFigureContext,resolveFigureContext} from './figureContext';
-import {libraryEmptyState,paperMatchesLibrary} from './libraryEmptyState';
-import {ReadingStatusMenu} from './ReadingStatusMenu.jsx';
-import {LibraryActions} from './LibraryActions';
+import {libraryEmptyState,paperMatchesLibrary} from './library/libraryEmptyState';
+import {LibraryActions} from './library/LibraryActions';
 import {ReadPaperMigrationReport} from './ReadPaperMigrationReport';
-import {NoteEditor} from './NoteEditor.jsx';
-import {MetadataRepair} from './MetadataRepair';
-import {NotesReview} from './NotesReview';
-import {TakeawayField,TakeawayPreview} from './shared/TakeawayField';
-import {paperEditForm,paperEditSnapshot,paperEditPatch,planPaperEdit,resolvePaperEdit,paperEditSubmission} from './shared/paperEditModel';
-import {PaperConflictChoices} from './shared/PaperConflictChoices';
-import {takeawayValid} from './shared/takeaway';
+import {NoteEditor} from './notes/NoteEditor.jsx';
+import {MetadataRepair} from './library/MetadataRepair';
+import {NotesReview} from './notes/NotesReview';
+import {EditPaper} from './library/EditPaper';
+import {Discover} from './library/Discover';
 import React, { useState, useEffect,useLayoutEffect, useRef, useCallback } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Library, Search, Plus, Upload, Folder, Clock3, NotebookPen, Compass, Settings, ArrowUpRight, ChevronRight, ChevronLeft, ChevronDown, MoreHorizontal, FileText, X, Check, Download, LayoutGrid, List, BookOpen, Sparkles, PanelLeftOpen,PanelLeftClose, PanelRightClose, PanelRightOpen, Highlighter, Quote, Languages, ScanLine, Image, Link, Send, LoaderCircle, Trash2, Pencil, ArrowLeft, SlidersHorizontal, HardDrive, ShieldCheck, CheckCircle2, Copy, ExternalLink, FolderPlus, Menu, Sun, Moon, ZoomIn, ZoomOut, Pin, Database, FileUp, ChevronUp, Maximize2 } from 'lucide-react';
+import {Search,Plus,Upload,Folder,NotebookPen,Settings,ArrowUpRight,FileText,X,Check,Download,LayoutGrid,List,Sparkles,PanelLeftOpen,PanelLeftClose,PanelRightClose,PanelRightOpen,Highlighter,Quote,Languages,ScanLine,Image,Link,Send,LoaderCircle,Pencil,ArrowLeft,ShieldCheck,CheckCircle2,Copy,Sun,Moon,Pin,Database,FileUp,Maximize2} from 'lucide-react';
 import 'katex/dist/katex.min.css';
 import './style.css';
 import './reader.css';
-import './library-sidebar.css';
+import './library/library-sidebar.css';
 import { PdfDocument } from './PdfDocument';
 import {createReadingProgressSession} from './readingProgressSession';
 import { FigureViewer } from './FigureViewer';
@@ -58,14 +53,16 @@ import {UserRequestPreview} from './UserRequestPreview';
 import {runReviewedRequest} from './shared/requestPreviewActions';
 import {ReferenceCard,ReferencePopup,ReferencePopover} from './ReferenceCards';
 import {parseReferenceLabels} from './shared/referenceLinks';
-import {paperPath,resolvePaperRoute,canonicalPaperPath,copyPaperLink} from './shared/paperRoutes';
+import {canonicalPaperPath,copyPaperLink} from './shared/paperRoutes';
 import {usePaperRoute} from './usePaperRoute';
 import './reader-ux.css';
 import {FigureCatalog,FigureRegionEditor} from './FigureCatalog';
 
-import {statusNames,kindNames,api,json,Icon,Markdown,Modal,Empty,cropURL} from './shared/ui';
-import {BulkToolbar,FolderEditor} from './LibraryTools';
-import {DeepReading,NotesPanel,ReaderInfo,TranslationPanel,ColorChoices} from './ReaderTools';
+import {statusNames,api,json,Markdown,Modal,Empty,cropURL} from './shared/ui';
+import {BulkToolbar,FolderEditor} from './library/LibraryTools';
+import {DeepReading,ReaderInfo,TranslationPanel} from './ReaderTools';
+import {NotesPanel} from './notes/NotesPanel';
+import {ColorChoices} from './notes/ColorChoices';
 function App() {
   const language=useLanguage();
   const {route,openPaper:openPaperRoute,openLibrary} = usePaperRoute();
@@ -200,7 +197,7 @@ function App() {
         <BulkToolbar layout={layout} selected={selected} setSelected={setSelected} rows={rows} pageRows={paged.items} folders={lib.folders} reload={reload} notify={notify}/>
         {!loaded ? <div className="loading"><LoaderCircle className="spin" />{tr(" 正在打开文献库")}</div> : rows.length ? <>{layout === 'list' ? <PaperTable notify={notify} onStatus={(p,status)=>update(p,{status})} metricRows={rows} rows={paged.items} selected={selected} setSelected={setSelected} sort={sort} dir={sortDir} onSort={sortByColumn} onEdit={setEdit} onTag={setTagFilter} onImportance={(p, importance) => update(p, { importance }).catch(e => notify(e.message))} onSaveFields={(p,values,{keepMine}={})=>saveInlineFields({paper:p,values,load:loadPaper,save:update,keepMine})} onTagChange={(p,change)=>saveTagChange({paper:p,...change,load:loadPaper,save:update})} onLatest={()=>reload().catch(e=>notify(e.message))} allTags={libraryTags} columnPreference={columnPreference} columnWidths={columnWidths} onColumnWidths={saveColumnWidths} onColumnPreference={value=>{setColumnPreference(value);try{writeColumnPreference(window.localStorage,value);}catch{}}}/> : <div className="paper-cards">{paged.items.map(p => <PaperCard key={p.id} paper={p} selected={selected.includes(p.id)} selection={selected} notify={notify} onSelect={(paper,checked)=>setSelected(current=>checked?[...new Set([...current,paper.id])]:current.filter(id=>id!==paper.id))} onStatus={(paper,status)=>update(paper,{status})} onEdit={setEdit}/>)}</div>}<Pagination total={rows.length} page={paged.page} pages={paged.pages} from={paged.from} to={paged.to} size={pageSize} onPage={n => { setPage(n); window.scrollTo({ top: 0 }); }} onSize={setPageSize}/></> : <div className="library-empty"><Empty title={emptyKind==='library'?tr('从一篇论文，开始你的研究空间'):emptyKind==='recent'?tr('还没有阅读记录'):tr('没有找到匹配的文献')} text={emptyKind==='library'?tr('把 PDF 拖到这里，或批量导入文件。正文、图表和笔记，从此放在一起。'):emptyKind==='recent'?tr('从已有文献中打开一篇，之后可在这里继续阅读。'):[title,query,tagFilter,status!=='all'?statusNames[status]:''].filter(Boolean).join(' · ')}><div className="empty-actions">{emptyKind==='library'?<><button className="btn primary" onClick={()=>{setAttach('');input.current.click();}}><Upload size={16}/>{tr('导入 PDF')}</button><button className="btn" onClick={async()=>{try{setBusy(tr('正在创建示例…'));await api('/demo',json({}));await reload();}catch(e){notify(e.message);}finally{setBusy('');}}}>{tr('体验示例文献')}<ArrowUpRight size={15}/></button></>:emptyKind==='recent'?<button className="btn primary" onClick={()=>navigate('library')}>{tr('查看全部文献')}</button>:<button className="btn primary" onClick={clearLibraryFilters}>{tr('清除筛选')}</button>}</div></Empty></div>}
         <div className="library-footer"><span>{rows.length}{tr(" 篇文献 ")}<i>·</i>{tr(" 数据已保存在本机")}</span><span><ShieldCheck size={13} />{tr(" 私有文献库")}</span></div>
-      </> : view === 'notes' ? <AllNotes lib={lib} notify={notify} onNotesChanged={reload} onRegisterLeaveGuard={registerWorkspaceGuard}/> : view === 'discover' ? <Discover reload={reload} notify={notify} /> : <SettingsPanel notify={notify} reload={reload} onRegisterLeaveGuard={registerWorkspaceGuard}/>}
+      </> : view === 'notes' ? <NotesReview lib={lib} notify={notify} onNotesChanged={reload} onRegisterLeaveGuard={registerWorkspaceGuard}/> : view === 'discover' ? <Discover reload={reload} notify={notify} /> : <SettingsPanel notify={notify} reload={reload} onRegisterLeaveGuard={registerWorkspaceGuard}/>}
       </div>
     </main>
     {route.kind !== 'library' && routeReady === route && reader?.filename && <Reader key={reader.id} initial={reader} folders={lib.folders} onClose={openLibrary} notify={notify} onUpdate={update} />}
@@ -212,49 +209,6 @@ function App() {
     {folderModal && <Modal title={tr("新建文件夹")} onClose={() => setFolderModal(false)}><form onSubmit={async e => { e.preventDefault(); try { await api('/folders', json({ name: folderName, parent_id: folderParent })); await reload(); setFolderModal(false); setFolderName(''); } catch (e) { notify(e.message); } }}><label className="field">{tr("文件夹名称")}<input autoFocus value={folderName} onChange={e => setFolderName(e.target.value)} required placeholder={tr("例如：空间蛋白组学")} /></label><label className="field">{tr("放入文件夹")}<select value={folderParent} onChange={e => setFolderParent(e.target.value)}><option value="">{tr("顶层文件夹")}</option>{lib.folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label><footer><button className="btn primary" type="submit">{tr("创建文件夹")}</button></footer></form></Modal>}
     {busy && <div className="busy-pill"><LoaderCircle size={17} className="spin" />{busy}</div>}{toast && <div className="toast" role="status"><CheckCircle2 size={17} />{toast}<button onClick={() => setToast('')} aria-label={tr("关闭通知")}><X size={15} /></button></div>}
   </div>;
-}
-
-function EditPaper({ paper, folders, onSave, onClose, onDelete }) {
-  const [form, setForm] = useState(()=>paperEditForm(paper));
-  const initial = useRef(paperEditSnapshot(paper)),savingRef=useRef(false);
-  const [conflict,setConflict]=useState(null),[choices,setChoices]=useState({});
-  const [leaving, setLeaving] = useState(''), [saving, setSaving] = useState(false), [error, setError] = useState('');
-  const dirty = Object.keys(paperEditPatch(initial.current,form)).length>0;
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = e => { e.preventDefault(); e.returnValue = ''; };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
-  const requestClose = () => {
-    if (savingRef.current) return;
-    if (leaving) { setLeaving(''); return; }
-    if (dirty) setLeaving('close'); else onClose();
-  };
-  async function save(e,draft=form,baseline=initial.current) {
-    e?.preventDefault();
-    if (savingRef.current || !takeawayValid(draft.takeaway)) return;
-    savingRef.current = true; setSaving(true); setError('');
-    try {
-      const latest=await api('/papers/'+paper.id),plan=planPaperEdit(baseline,draft,latest);
-      if(plan.conflicts.length){setConflict({latest,conflicts:plan.conflicts});setChoices({});return;}
-      if(Object.keys(plan.patch).length)await onSave(paperEditSubmission(plan.patch,latest));
-      if (leaving === 'delete') onDelete(); else onClose();
-    } catch (e) { setError(e.message || tr('保存失败，请重试')); }
-    finally { savingRef.current = false; setSaving(false); }
-  }
-  const field = (key, label, props = {}) => <label className="field">{label}<input value={form[key] || ''} onChange={e => setForm({ ...form, [key]: e.target.value })} {...props} /></label>;
-  return <Modal title={tr("文献信息")} onClose={requestClose}><form onSubmit={save}><div inert={saving||!!conflict}>{field('title', tr("标题"), { required: true })}<AuthorFormField value={form.authors} onChange={authors=>setForm(current=>({...current,authors}))}/><div className="form-row">{field('year', tr("年份"))}{field('journal', tr("来源"))}</div>{field('doi', 'DOI')}<div className="form-row">{field('impact_factor',tr('影响因子'))}{field('quartile',tr('分区'))}{field('metric_year',tr('指标年份'))}</div><TakeawayField value={form.takeaway||''} onChange={takeaway=>setForm({...form,takeaway})}/>{field('remarks',tr("备注"))}{field('importance',tr("重要度（0–5）"),{type:'number',min:0,max:5})}{field('tags', tr("标签（用逗号分隔）"))}<div className="form-row"><FolderMemberships folders={folders} value={form} onChange={folder_ids=>setForm({...form,folder_ids})}/><label className="field">{tr("阅读状态")}<select value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}>{Object.entries(statusNames).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div></div>{conflict&&<PaperConflictChoices conflicts={conflict.conflicts} choices={choices} onChoose={(key,value)=>setChoices(v=>({...v,[key]:value}))} onResolve={()=>{const resolved=resolvePaperEdit(initial.current,form,conflict.latest,choices);initial.current=resolved.baseline;setForm(resolved.form);setConflict(null);save(null,resolved.form,resolved.baseline);}} onCancel={()=>setConflict(null)} busy={saving}/>}{error && <p role="alert">{error}</p>}{leaving ? <div role="alertdialog" aria-label={tr("未保存的修改")}><p>{tr("有未保存的修改，离开前如何处理？")}</p><footer><button className="btn primary" type="submit" disabled={saving||!!conflict}>{saving?tr("保存中…"):tr("保存并离开")}</button><button className="btn" type="button" disabled={saving} onClick={() => leaving === 'delete' ? onDelete() : onClose()}>{tr("放弃修改")}</button><button className="btn" type="button" disabled={saving} onClick={() => setLeaving('')}>{tr("继续编辑")}</button></footer></div> : <footer><button className="btn text-danger" type="button" disabled={saving} onClick={() => dirty ? setLeaving('delete') : onDelete()}><Trash2 size={16} />{tr(" 删除")}</button><button className="btn primary" type="submit" disabled={saving||!!conflict}>{saving?tr("保存中…"):tr("保存修改")}</button></footer>}</form></Modal>;
-}
-
-function AllNotes(props) { return <NotesReview {...props}/>; }
-
-function Discover({ reload, notify }) {
-  const [q, setQ] = useState(''), [rows, setRows] = useState([]), [busy, setBusy] = useState(false), [searched, setSearched] = useState(false), [added, setAdded] = useState(new Set()), [searchPreview,setSearchPreview]=useState(null);
-  async function search(e) { e.preventDefault(); if (!q.trim()||busy) return; setBusy(true); try { setSearchPreview(await api('/discover/preview',json({query:q}))); } catch (e) { notify(e.message); } finally { setBusy(false); } }
-  async function sendSearch(){if(busy||!searchPreview)return;setBusy(true);setSearched(true);const reviewed=searchPreview;setSearchPreview(null);try{setRows(await api('/discover/run',json({token:reviewed.token,approval:'Send'})));}catch(e){notify(e.message);}finally{setBusy(false);}}
-  useEffect(()=>setSearchPreview(null),[q]);
-  return <><div className="discovery-banner"><Compass size={30} strokeWidth={1.3} /><div><h3>{tr("让好问题，遇到好论文。")}</h3><p>{tr("通过 Crossref 搜索公开文献元数据，再将 PDF 加入你的本地文献库。")}</p></div></div><form className="discover-search" onSubmit={search}><Search size={20} /><input value={q} onChange={e => setQ(e.target.value)} placeholder={tr("输入论文标题、研究主题或 DOI")} /><button className="btn primary" disabled={busy}>{busy ? <LoaderCircle className="spin" size={16} /> : tr("搜索文献")}</button></form><p className="fineprint">{tr("搜索词会发送到 Crossref；不会发送你的文献正文或笔记。全文需从合法来源获取后自行导入。")}</p>{rows.map((p, i) => <article className="discovery-result" key={p.doi || i}><div className="paper-source">{p.journal || 'Research article'} · {p.year}</div><h3>{p.title}</h3><p>{(p.authors||[]).join('; ')}</p><div><a href={'https://doi.org/' + encodeURIComponent(p.doi)} target="_blank" rel="noreferrer">{tr("查看来源 ")}<ExternalLink size={13} /></a><button className="btn" disabled={added.has(p.doi)} onClick={async () => { try { const r = await api('/metadata', json(p)); setAdded(new Set([...added, p.doi])); await reload(); notify(r.duplicate ? tr("该文献已在库中") : tr("已收藏元数据，可在文献库中添加 PDF")); } catch (e) { notify(e.message); } }}>{added.has(p.doi) ? <><Check size={15} />{tr(" 已收藏")}</> : <><Plus size={15} />{tr(" 加入文献库")}</>}</button></div></article>)}{searchPreview&&<Modal title={tr('预览文献搜索')} onClose={()=>setSearchPreview(null)}><p>{tr('以下完整搜索词将发送至 Crossref，不附本地文献内容。')}</p><pre className="metadata-title-preview">{searchPreview.query}</pre><p>Crossref · api.crossref.org</p><footer><button className="btn" onClick={()=>setSearchPreview(null)}>{tr('取消')}</button><button className="btn primary" disabled={busy} onClick={sendSearch}>Send</button></footer></Modal>}{!rows.length && !busy && <Empty icon={Compass} title={searched ? tr("没有找到匹配结果") : tr("下一篇重要的论文，可能就在这里")} text={searched ? tr("试试完整标题、DOI 或英文关键词。") : tr("用一个具体的问题，开启新的阅读。")} />}</>;
 }
 
 function SettingsPanel({ notify, reload,onRegisterLeaveGuard }) {

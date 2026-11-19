@@ -4,7 +4,7 @@ import {tr} from './shared/i18n';
 import {api,json,Empty} from './shared/ui';
 import {migrationSources,migrationNotes} from './migrationReportModel';
 import {paperPath} from './shared/paperRoutes';
-import {NoteEditor} from './NoteEditor.jsx';
+import {NoteEditor} from './notes/NoteEditor.jsx';
 import './migration-report.css';
 const stateLabels={recorded:'台账已记录',not_recorded:'尚无转换台账',report_unreadable:'转换台账无法读取',source_unreadable:'原始载荷无法解析',present:'可查看原生笔记',unconfirmed_identity:'原条目身份未确认',not_present:'原生记录不存在',not_converted:'尚未转换'};
 const count=value=>value===null||value===undefined?tr('未确认'):value;

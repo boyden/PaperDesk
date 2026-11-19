@@ -6,8 +6,8 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
-import {addAuthor,renameAuthor,removeAuthor,moveAuthor,authorSummary,AuthorListError} from '../web/src/authorListModel.js';
-import {readingProgressSummary} from '../web/src/readingProgress.js';
+import {addAuthor,renameAuthor,removeAuthor,moveAuthor,authorSummary,AuthorListError} from '../web/src/library/authorListModel.js';
+import {readingProgressSummary} from '../web/src/library/readingProgress.js';
 import {selectionSendText} from '../web/src/selectionTranslation.js';
 
 const require=createRequire(new URL('../package.json',import.meta.url));
@@ -18,7 +18,7 @@ async function load(entry){
   const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/'+entry,import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},jsx:'transform',logLevel:'silent'});
   const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?fakeReact:require(name),module,module.exports);return module.exports;
 }
-const inline=await load('InlineEdit.jsx'),authors=await load('AuthorList.jsx'),status=await load('ReadingStatusMenu.jsx');
+const inline=await load('library/InlineEdit.jsx'),authors=await load('library/AuthorList.jsx'),status=await load('library/ReadingStatusMenu.jsx');
 
 test('author list edits keep order, names and duplicates; blank names are refused, not deletions', () => {
   const list=['Smith, J.','WHO Group'];
@@ -71,7 +71,7 @@ test('the list row has no progress sub-line; progress is the first, disabled ent
   const html=renderToStaticMarkup(React.createElement(status.ReadingStatusMenu,{compact:true,showProgress:true,paper:{title:'T',status:'reading',last_read_at:5,page:2,pages:4,reading_progress:30,read_position_known:1},onChange(){}}));
   assert.match(html,/<option value="" disabled="">进度 30% · 第 2\/4 页<\/option><option value="unread">/);
   assert.match(html,/aria-describedby="[^"]+"/);
-  const table=readFileSync(new URL('../web/src/PaperTable.jsx',import.meta.url),'utf8');
+  const table=readFileSync(new URL('../web/src/library/PaperTable.jsx',import.meta.url),'utf8');
   assert.doesNotMatch(table,/reading_progress|Page \{|tr\('第 '\)/,'no progress/page line in the table row');
   assert.match(table,/label=\{tr\('来源'\)\}/);assert.doesNotMatch(table,/期刊 \/ 来源/);
 });
@@ -81,7 +81,7 @@ test('selection send text matches the backend rule', () => {
   for(const [raw,sent] of cases){assert.equal(selectionSendText(raw),sent);assert.equal(selectionSendText(sent),sent);}
 });
 
-const tagFilter=await load('TagFilterButton.jsx'),card=await load('PaperCard.jsx');
+const tagFilter=await load('library/TagFilterButton.jsx'),card=await load('library/PaperCard.jsx');
 test('top tag filter is a compact button; choices are sorted, searchable and never create tags', () => {
   assert.deepEqual(tagFilter.tagChoices(['b','A','a','b',''],''),['a','A','b']);
   assert.deepEqual(tagFilter.tagChoices(['Method','review','Metric'],'met'),['Method','Metric']);
@@ -112,7 +112,7 @@ test('capturing a figure region pauses the text selection like the crop shortcut
 test('reading status is its own column after importance; the title cell no longer holds it (r12)', async () => {
   const {OPTIONAL_COLUMNS}=inline;
   assert.deepEqual(OPTIONAL_COLUMNS.map(([id])=>id),['tags','authors','year','journal','quartile','impact','importance','status','date']);
-  const table=readFileSync(new URL('../web/src/PaperTable.jsx',import.meta.url),'utf8');
+  const table=readFileSync(new URL('../web/src/library/PaperTable.jsx',import.meta.url),'utf8');
   assert.match(table,/<PlainHeader className="pt-state" label=\{tr\('阅读状态'\)\}/,'header is a plain label: clicking it never sorts');
   assert.doesNotMatch(table,/pt-title-cell"><ReadingStatusMenu/);
   assert.equal(inline.visibleColumns({},{quartileHasData:true,impactHasData:true}).status,true,'old preferences without the column show it');
@@ -123,12 +123,12 @@ test('the left bar has one interface-language entry with the two languages as ra
   assert.deepEqual(menu.LANGUAGES,[['en','English'],['zh','简体中文']]);
   const html=renderToStaticMarkup(React.createElement(menu.LanguageMenu));
   assert.match(html,/aria-label="界面语言" aria-haspopup="menu" aria-expanded="false"/);
-  const nav=readFileSync(new URL('../web/src/LibraryNavigation.jsx',import.meta.url),'utf8');
+  const nav=readFileSync(new URL('../web/src/library/LibraryNavigation.jsx',import.meta.url),'utf8');
   assert.match(nav,/'全部笔记'\]\][^\n]*\n\s*<LanguageMenu\/>/,'directly after the All notes icon');
 });
 
 test('reading takeaway is edited from the list: pencil beside the preview, add entry when empty (PD-LIB-015)', async () => {
-  const editor=await load('TakeawayEditor.jsx');
+  const editor=await load('library/TakeawayEditor.jsx');
   assert.deepEqual(editor.takeawayDraftState('a\nb','a\nb'),{length:3,over:false,changed:false});
   assert.equal(editor.takeawayDraftState('x'.repeat(1001),'').over,true);
   assert.equal(editor.takeawayDraftState('😀'.repeat(1000),'').over,false,'limit counts code points');
@@ -136,6 +136,6 @@ test('reading takeaway is edited from the list: pencil beside the preview, add e
   assert.match(filled,/class="inline-edit-pencil takeaway-pencil"[^>]*aria-label="修改阅读要点"/);
   const empty=renderToStaticMarkup(React.createElement(editor.TakeawayEditor,{paper:{id:'p',takeaway:''},onSave:async()=>({})}));
   assert.match(empty,/aria-label="添加阅读要点"/);assert.match(empty,/一句话要点/);
-  const table=readFileSync(new URL('../web/src/PaperTable.jsx',import.meta.url),'utf8');
+  const table=readFileSync(new URL('../web/src/library/PaperTable.jsx',import.meta.url),'utf8');
   assert.match(table,/<TakeawayPreview value=\{p\.takeaway\} compact\/>\{onSaveFields&&<TakeawayEditor/);
 });

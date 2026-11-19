@@ -5,10 +5,10 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
-import {vocabularyEntry,vocabularySource} from '../web/src/vocabularyEntryModel.js';
+import {vocabularyEntry,vocabularySource} from '../web/src/notes/vocabularyEntryModel.js';
 
 const require=createRequire(new URL('../package.json',import.meta.url));
-const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/VocabularyEntry.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
+const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/notes/VocabularyEntry.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 const ui=(()=>{const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?React:require(name),module,module.exports);return module.exports;})();
 
 const saved={id:'n1',kind:'vocabulary',quote:'simultaneous',content:'英 /ˌsɪm.əlˈteɪ.ni.əs/\n\n美 /ˌsaɪ.məlˈteɪ.ni.əs/\n\nadj. 同时的；同步的',paper_id:'p1',paper_title:'Synthetic paper',page:4,segments:[{page:4,quote:'occurring simultaneous with the stimulus'}]};

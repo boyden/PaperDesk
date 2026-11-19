@@ -4,9 +4,9 @@
 import React,{useEffect,useId,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Pencil,Plus} from 'lucide-react';
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import {ConflictPanel,useAnchoredPopover,popoverStyle} from './InlineEdit.jsx';
-import {TAKEAWAY_LIMIT,takeawayLength} from './shared/takeaway';
+import {TAKEAWAY_LIMIT,takeawayLength} from '../shared/takeaway';
 
 export function takeawayDraftState(draft,original){
   const length=takeawayLength(draft);

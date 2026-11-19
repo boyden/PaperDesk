@@ -1,5 +1,5 @@
 import React,{useLayoutEffect,useRef,useState} from 'react';
-import {tr} from './shared/i18n';
+import {tr} from '../shared/i18n';
 import {librarySidebarLayout,readLibraryWidth,writeLibraryWidth} from './librarySidebarModel';
 const viewport=()=>typeof window==='undefined'?1024:window.innerWidth;
 

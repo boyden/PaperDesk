@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deletionReceipt,removeDeletedNote,restoreDeletedNote,undoNoteDeletion,createNoteDeleteRunner} from '../web/src/noteDeletion.js';
-import {groupReviewNotes,reviewPage,filterReviewNotes} from '../web/src/noteReviewModel.js';
+import {deletionReceipt,removeDeletedNote,restoreDeletedNote,undoNoteDeletion,createNoteDeleteRunner} from '../web/src/notes/noteDeletion.js';
+import {groupReviewNotes,reviewPage,filterReviewNotes} from '../web/src/notes/noteReviewModel.js';
 const note={id:'same-note',paper_id:'paper/no-pdf',kind:'vocabulary',page:0,content:'Saved meaning',tags:['one','two'],created:1};
 test('one delete removes all same-ID projections without touching other notes or filter context; undo restores the same ID once',()=>{
   const notes=[note,{id:'other',paper_id:'other',kind:'summary',content:'Keep',tags:[],created:2}],prefs={section:'notes',kind:'all',group:'tags',order:'desc',size:20};
