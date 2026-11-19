@@ -79,3 +79,9 @@
 - 未改：后端、配置文件、密钥、草稿保护机制。`docs/manual/ai-and-settings.md` 第53行仍写“独立翻译服务”并把查词与翻译放一处，该文件有他人未提交修改，本人未动，请 PM 同步为“翻译”“词典”两页。
 - 测试：`tests/settings-pages.test.mjs` 改为七页断言、新增词典页控件归属、中英名称与主标题一致、两表单各自只提交本页字段；全量回归 `20261119-180540-140531-full` PASS。浏览器逐页实测、跨页并发保存、失败/取消实测均 NOT_RUN；未独立 QA。
 - 部署：2026-11-19 仅前端上线 8421（未重启），服务资源 `index-B8TiKV2v.js` 与构建一致；数据库各表及 settings.json 前后一致。证据与旧 dist 在 `archive/engineering/ENG-20261119-011/deploy-20261119-r3/`。
+
+<a id="receipt-hof-006"></a>
+## MSG-20261119-ENG-026 接收回执与结果：HOF-20261119-006 词典选项精简（回复 MSG-20261119-PM-033）
+
+- 子代理实施、本人合入（`0d91788`）。词典页选项只显示名称“有道词典／微软翻译”（Youdao Dictionary／Microsoft Translator），与查词卡片来源菜单同名；选项值 `youdao_dict`/`microsoft` 与只提交 `dictionary_provider` 不变。原两引擎合写说明改为只说明当前所选引擎的一行（随选择即时变化，`aria-describedby` 关联）：有道“提供音标和释义，联网查询。”，微软“提供译文，不保证音标或词典释义，联网查询。”；下拉宽度按内容（最小 200 px）。页首说明英文按钮名改为 “Dictionary”。
+- 测试：词典页断言更新并新增一条；全量 `20261119-182500-101611-full` PASS；键盘、窄屏实测 NOT_RUN。部署：2026-11-19 前端上线 8421（未重启），服务资源 `index-D39tSD39.js` 与构建一致；数据库各表及 settings.json 前后一致；证据与旧 dist 在 `archive/engineering/ENG-20261119-014/deploy-20261119/`。
