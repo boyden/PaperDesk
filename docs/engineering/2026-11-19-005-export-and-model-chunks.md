@@ -60,3 +60,8 @@
 - 交测试工程师：受影响入口为阅读器“导出 → 带标注的 PDF…”、`GET /api/papers/{pid}/export/pdf/report`、`/api/papers/{pid}/export/pdf`、翻译面板远程/兼容模型的本页与全文（`/api/translation/preview`→`/api/ai/preview`、`/api/ai/run`）。固定身份为本人提交；运行身份与依赖同 QA 运行 `20261119-025301-640910-full`。期望验证范围见上节待 QA。
 - 交付状态：已实现、已自测；待集成、待 QA；未部署。
 - 通知、接收与结果：本记录落盘于本人分支；未发送任何角色消息，登记与通知由集成人按角色通信入口执行。
+
+## 2026-11-19 集成与部署 8421（集成开发）
+
+- cherry-pick 为 `4ca8be7`：`reader_features.py` 与 MCP 第三批新增函数相邻冲突，两边独立代码均保留；en.json 键并集。集成尖端全量回归 `archive/qa/runs/20261119-025704-613340-full` PASS。
+- 部署：构建并重启 8421；部署前后逐表摘要（`archive/engineering/ENG-20261119-005/deploy-20261119/`）无任何表变化；健康检查 200，页面资源 `index-DtZ-7Upm.js` 与磁盘一致。未在正式页面执行导出或远程模型翻译。
