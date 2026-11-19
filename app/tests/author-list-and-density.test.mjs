@@ -139,3 +139,15 @@ test('reading takeaway is edited from the list: pencil beside the preview, add e
   const table=readFileSync(new URL('../web/src/library/PaperTable.jsx',import.meta.url),'utf8');
   assert.match(table,/<TakeawayPreview value=\{p\.takeaway\} compact\/>\{onSaveFields&&<TakeawayEditor/);
 });
+
+test('list rows never show a note icon or count; 0, 1 and many notes render the same title cell (r13)', async () => {
+  const {PaperTable}=await load('library/PaperTable.jsx');
+  const row=(note_count,extra={})=>({id:String(note_count).padStart(32,'a'),short_id:'abcde'+'xyzw'[Math.min(note_count,3)],title:'Same title',authors:['A'],journal:'J',year:'2024',pages:3,filename:'p.pdf',status:'unread',importance:0,tags:[],folder_ids:[],takeaway:'',note_count,...extra});
+  const titleCell=paper=>{const html=renderToStaticMarkup(React.createElement(PaperTable,{rows:[paper],selected:[],setSelected(){},sort:'title',dir:'asc',onSort(){},onEdit(){},notify(){}}));return html.match(/<td class="pt-title[^"]*">[\s\S]*?<\/td>/)[0].replaceAll(paper.id,'ID').replaceAll(paper.short_id,'SID');};
+  const none=titleCell(row(0)),one=titleCell(row(1)),many=titleCell(row(27));
+  assert.equal(one,none);assert.equal(many,none);
+  assert.doesNotMatch(many,/pt-meta|lucide-notebook-pen|>27</);
+  const metadataOnly=titleCell(row(5,{filename:''}));
+  assert.match(metadataOnly,/class="pt-meta"><span>.*仅元数据<\/span><\/div>/,'a paper without PDF keeps its marker');
+  assert.doesNotMatch(metadataOnly,/>5</);
+});
