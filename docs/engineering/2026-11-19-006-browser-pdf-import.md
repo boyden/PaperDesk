@@ -90,3 +90,21 @@
 - 32 个站点全部未实测（授权允许/拒绝/撤销、PDF 直链/下载/检查此页/登录/跨域、不同年份、浏览器与扩展版本记录）：全部显示“未验证”，NOT_RUN；Nature、ScienceDirect、SpringerLink、Wiley、PMC、arXiv、CVF、PMLR、NeurIPS、OpenReview 的优先验证待 QA。
 - 表中 `evidence` 为站点根地址，不是该站点可导入的证据；会议别名按 PM 清单及 CVPR/ICCV（IEEE）、ECCV（Springer）、NeurIPS（OpenReview）三处平台事实补充，需 PM 复核。
 - 工作树未触及 8421 与主检出 `app/data`；未推送；依赖符号链接已在收尾移除。
+
+## HOF-20261119-001 / r5–r7：扩展多选文件夹、实时归属与✓回显（2026-11-19）
+
+- 回执 MSG-20261119-ENG-015（回复 MSG-20261119-PM-015、MSG-20261119-PM-016、MSG-20261119-PM-018）：**未发送，仅共享文件落盘**。角色：开发工程师（子代理，自测不是独立 QA）。已实现并自测，待 QA。
+- 提交：`5265943`（后端）、`def618a`（弹窗、选择模型、测试）。
+
+### 本人实际改动
+- 后端（`extension_access.py`、`api/extension.py`）：新增 `POST /api/extension/v1/imports/membership` `{request_id}` → `{request_id, paper:{id,short_id,title}, folders:[{id,name,parent_id}], folder_ids}`（每次读 `paper_folders` 与 `folders`，目录按 `folder_order`）；新增 `POST /api/extension/v1/imports/folders` `{request_id, folder_ids:[…≤200]}`，同一事务（`BEGIN IMMEDIATE`+`ctx.lock`）校验全部目标后 `INSERT OR IGNORE`，只增不删，返回写后的同一读取结果。同样的来源绑定与 bearer 校验，`request_id` 必须是本连接导入的论文（否则 404，含已删除论文）。任一目标已删除/不存在返回 409“未加入任何文件夹”且不写入；空/类型错误 400。重复提交幂等；并发添加不丢他人归属。论文由未分类首次入夹时清除其未分类手动顺序（与 `library_folders.replace` 一致）。旧的单目标 `imports/folder` 与 `folders` 路由、worker 的 `folders/addToFolder`、任务上的 `folderIds` 缓存已一并删除，无兼容层。
+- 扩展：新增 `lib/folder-picker.js`（纯函数：树行与完整路径、搜索、展开、已确认/待加入/失败、按 paper_id 忽略他人回答）；`popup.js` 在“全部任务”视图为成功/已存在任务提供“加入文件夹”，展开多选树（复选框行；已确认行为禁用的复选框，不能取消；新勾选显示“待加入”；成功后各行变为单个绿色✓；失败不显示✓，保留勾选，按钮变“重试加入 N 个文件夹”，显示原因；Esc/取消放弃未提交勾选；无文件夹/读取失败给出说明与重试）。每次打开都向 PaperDesk 读取；任务行✓由进入任务列表时的实时读取决定，只显示✓。**r7**：不显示“已加入”文字和数量，✓ 带 `aria-label`/`title`“已加入”；浮层内保留“已在 N 个文件夹”一行（EXT-002 要求）。`i18n.js` 补中英文条目。未改变自动导入范围，未加任何默认文件夹。
+- 说明：交接单 r5/r6 原文含“已加入”文字与数量，与 EXT-002 现行文字及 r7 不同，已按 r7 实现。
+
+### 验证
+- `tests/test_browser_extension.py`：实时读取（含另一入口修改后重读）、A+B+C 原子添加且保留其他入口新增、重复提交、失效目标整体失败且无写入、非本连接论文/其他来源/无密钥/多余字段拒绝、4 线程并发不丢归属；`tests/extension-folder-picker.test.mjs`：已确认只读、待加入、失败保留、两任务不串 paper_id、同名路径。`node --test tests/extension-*.test.mjs` 47 项通过。
+- 全量回归一次：`cd app && .venv/bin/python scripts/run_qa.py full`，运行 ID `20261119-150034-273418-full`，Result: PASS。
+
+### NOT_RUN / 限制
+- 无任何真实浏览器或无头运行：360 px 下浮层布局、深浅色、中英文、键盘/读屏、Esc 行为、悬停提示均 NOT_RUN；断网/连接撤销时的界面提示未实机验证。
+- 未部署 8421，未触及主检出 `app/data`；未推送；依赖符号链接收尾已移除。
