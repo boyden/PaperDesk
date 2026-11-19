@@ -3,6 +3,10 @@ from datetime import datetime
 import json
 import math
 
+# Evidence for a legacy derived position reset to "no reliable position" by an
+# authorized correction plan (app/scripts/correct_reading_positions.py).
+CORRECTED_EVIDENCE='legacy_derived_corrected'
+
 
 def source_time(record):
     value=record.get('lastReadTime')
@@ -110,7 +114,7 @@ def impact_review(c):
         source,ambiguous=latest_source(records)
         progress,reason=source_progress(source)
         review=(not evidence['known'] and bool(p.get('filename')) and p.get('pages',0)>0 and
-                (p.get('page',1)!=1 or p.get('read_offset',0)!=0 or evidence['evidence'] not in {'default_without_evidence','source_progress_missing','stored_position_evidence'}))
+                (p.get('page',1)!=1 or p.get('read_offset',0)!=0 or evidence['evidence'] not in {'default_without_evidence','source_progress_missing','stored_position_evidence',CORRECTED_EVIDENCE}))
         rows.append({'paper_id':p['id'],'saved':{k:p.get(k) for k in ('page','read_offset','reading_progress','last_read_at','read_position_known','read_position_evidence')},
             'source':{'progress_present':'progress' in source,'progress':source.get('progress'),'readingStatus':source.get('readingStatus'),
                       'lastReadTime':source.get('lastReadTime'),'ambiguous':ambiguous,'unreadable':error},
