@@ -55,3 +55,9 @@
 - 合并提交 `eab1fbf`、`e59624b`、`36215e7`、`7e20969`（en.json 冲突按键并集解决，无重复键）。
 - 部署（2026-11-19，集成者 Claude）：与浏览器扩展第一批一并合并到 `codex/paperdesk-layout-structure`，全量回归 `20261119-134636-031600-full` PASS；构建并重启 8421，JS `index-BVvwYA-S.js` 与磁盘一致。部署前后原 28 表指纹与设置文件不变，新增空表 `extension_imports`、`mcp_translation_tasks`、`mcp_translation_units`；正式库无 MCP/扩展连接文件，未发生连接文件升级。备份与指纹在 `archive/engineering/ENG-20261119-006/deploy-20261119/`。
 - 待决：PM 确认“允许所有网站”时论文页 citation_pdf_url 是否自动导入；架构师确认设置管理会话统一到 `settings_admin.py`（MCP 设置仍用 `mcp_access` 内检查）。
+
+## 用户决定：只自动导入打开或下载的PDF（2026-11-19）
+
+- 用户原话：“Only opened PDFs or downloaded PDF”。提交 `3e5ea36`：删除页面加载即读取论文页的监听；自动导入只来自浏览器实际打开的PDF响应和用户发起的下载。论文页写明的PDF地址（citation_pdf_url）只在用户点“检查此页”时读取，并列为“已发现”待逐条“导入”，即使自动导入开启也不自动导入；当前标签本身是PDF时仍按已打开PDF处理。扩展面板与设置卡片说明同步改写。
+- 测试：更新扩展工作进程测试（检查此页路径）并新增“无页面加载监听、检查此页只列出不获取”断言；全量回归 `20261119-135000-366728-full` PASS。前端重新构建，8421 JS `index-BR4k9k_N.js` 与磁盘一致，数据表指纹不变；已安装的扩展需在 `chrome://extensions` 点重新加载才生效。
+- 待 PM：PD-EXT-001 “论文详情页如含明确的论文PDF地址，可识别该候选并尝试取得一次”与此决定不一致，需原位更新需求；本记录不改需求正文。
