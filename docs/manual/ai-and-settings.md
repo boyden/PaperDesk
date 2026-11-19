@@ -2,6 +2,14 @@
 
 [手册首页](../USAGE.md) · 相关：[查词与翻译](translation.md) · [备份与迁移](backup-and-migration.md)
 
+## 界面语言
+
+单击左下角设置齿轮→“设置”，在页面最上方“通用”分区的“界面语言”下拉框选择English或简体中文。选定后立即生效并自动保存，无需另点保存，也不会提交设置页其他尚未保存的修改。文献库和阅读器顶栏不再有语言下拉框。已打开的其他PaperDesk标签页会跟着切换；如果浏览器不允许保存，本次仍会切换，但会提示下次打开可能恢复默认语言（简体中文）。语言只切换按钮、菜单和提示，不改翻译服务的目标语言。
+
+更快的入口：文献库左侧窄栏“全部笔记”图标下方的语言图标（文/A），单击后在右侧菜单选 English 或简体中文，当前项带勾；也可用 Tab 聚焦后按回车或上下方向键打开，Esc 关闭不更改。两个入口是同一设置，任一处切换另一处同步，已打开的其他 PaperDesk 标签页也会跟着切换。
+
+语言是当前浏览器偏好，只改变界面文案，不改变论文、笔记、自定义名称或翻译目标语言；浏览器禁止保存时本次仍会切换，并提示下次打开可能恢复默认语言。
+
 ## 围绕论文或选区提问
 
 1. 用阅读器右上侧栏开关打开右栏，再单击AI标签。上方AI reading/AI辅读重复按钮已移除；标签图标悬停或聚焦可看名称。
@@ -64,7 +72,7 @@
 
 <details><summary>手册维护依据</summary>
 
-更新于2026-11-18。核对main.jsx的AI输入区、SettingsPanel、TranslationSettings和Discover，以及当前设置保存边界。工程依据见[ENG-20261118-001](../engineering/2026-11-18-001-basic-local-interactions.md)；统一自动回归通过，真实服务可用性、回答质量及浏览器完整矩阵不据此视为已验收。功能完成边界只维护在FEATURE_STATUS.md，行为目标见PD-AI/NET。
+更新于2026-11-18。核对reader/ReaderTools.jsx的AI输入区、app/SettingsPanel、TranslationSettings和Discover，以及当前设置保存边界。工程依据见[ENG-20261118-001](../engineering/2026-11-18-001-basic-local-interactions.md)；统一自动回归通过，真实服务可用性、回答质量及浏览器完整矩阵不据此视为已验收。功能完成边界只维护在FEATURE_STATUS.md，行为目标见PD-AI/NET。
 
 </details>
 
