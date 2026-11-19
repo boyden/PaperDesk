@@ -13,9 +13,9 @@ from backend import app as backend
 
 @pytest.fixture(autouse=True)
 def explicit_youdao_for_dictionary_format_tests():
-    settings = backend.get_settings()
+    settings = backend.ctx.get_settings()
     settings['dictionary_provider'] = 'youdao_dict'
-    with patch.object(backend, 'get_settings', side_effect=lambda: deepcopy(settings)):
+    with patch.object(backend.ctx, 'get_settings', side_effect=lambda: deepcopy(settings)):
         yield
 
 
@@ -70,9 +70,9 @@ def test_ai_readable_review_contains_all_history_instructions_and_current_conten
     with connect() as c:
         c.execute('INSERT INTO chats VALUES(?,?,?,?,?)', ('review-user-' + paper['id'], paper['id'], 'user', 'Earlier question', 1))
         c.execute('INSERT INTO chats VALUES(?,?,?,?,?)', ('review-answer-' + paper['id'], paper['id'], 'assistant', 'Earlier answer', 2))
-    settings = backend.get_settings()
+    settings = backend.ctx.get_settings()
     settings.update(provider='compatible', base_url='https://model.example/v1', model='review-model', api_key='not-in-readable-preview')
-    with patch.object(backend, 'get_settings', return_value=settings):
+    with patch.object(backend.ctx, 'get_settings', return_value=settings):
         preview = client.post('/api/ai/preview', json={'paper_id': paper['id'], 'question': 'What is the evidence?', 'mode': 'chat'}).json()
     assert preview['review']['complete'] is True
     assert [section['text'] for section in preview['review']['sections']] == [message['content'] for message in preview['payload']['messages']]
@@ -84,10 +84,10 @@ def test_ai_readable_review_contains_all_history_instructions_and_current_conten
 
 
 def test_translation_readable_sections_preserve_every_chunk_exactly(paper):
-    settings = backend.get_settings()
+    settings = backend.ctx.get_settings()
     settings.update(translation_provider='microsoft', translation_url='https://edge.microsoft.com/translate/translatetext', translation_key='')
     text = 'Full source line.\n' * 500
-    with patch.object(backend, 'get_settings', return_value=settings):
+    with patch.object(backend.ctx, 'get_settings', return_value=settings):
         response = client.post('/api/translation/preview', json={'paper_id': paper['id'], 'page': 1, 'mode': 'translate_selection', 'selection': text})
     assert response.status_code == 200, response.text
     preview = response.json()
@@ -118,10 +118,10 @@ def test_dictionary_uses_only_the_chosen_phrase_not_background_segments(paper):
 
 
 def test_dictionary_action_does_not_start_other_remote_requests(paper):
-    settings = backend.get_settings()
+    settings = backend.ctx.get_settings()
     settings.update(translation_provider='microsoft', translation_url='https://edge.microsoft.com/translate/translatetext', translation_key='',
                     provider='compatible', base_url='https://model.example/v1', model='review-model')
-    with patch.object(backend, 'get_settings', return_value=settings):
+    with patch.object(backend.ctx, 'get_settings', return_value=settings):
         translation = client.post('/api/translation/preview', json={'paper_id': paper['id'], 'mode': 'translate_selection', 'selection': 'Evidence'}).json()
         model = client.post('/api/ai/preview', json={'paper_id': paper['id'], 'mode': 'chat', 'question': 'Explain evidence'}).json()
     with patch.object(backend.httpx, 'AsyncClient') as transport:

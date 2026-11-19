@@ -55,7 +55,7 @@ def test_single_paper_counts_and_folders_match_the_library_listing(library):
 def test_opening_one_paper_only_evaluates_its_own_notes(library):
     papers, _ = library
     target = papers[0]
-    with backend.connect() as c:
+    with backend.ctx.connect() as c:
         own = c.execute('SELECT COUNT(*) FROM notes WHERE paper_id=?', (target['id'],)).fetchone()[0]
         everything = c.execute('SELECT COUNT(*) FROM notes').fetchone()[0]
     assert everything > own
@@ -71,7 +71,7 @@ def test_opening_one_paper_only_evaluates_its_own_notes(library):
 
 
 def test_notes_paper_index_exists_and_is_used():
-    with backend.connect() as c:
+    with backend.ctx.connect() as c:
         assert c.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='notes_paper'").fetchone()
         plan = ' '.join(row[3] for row in c.execute(
             'EXPLAIN QUERY PLAN SELECT COUNT(*) FROM notes n WHERE n.paper_id=? AND organized_note(n.kind,n.content,n.quote)=1', ('x',)))
@@ -81,7 +81,7 @@ def test_notes_paper_index_exists_and_is_used():
 def test_membership_lookup_for_one_paper_does_not_scan_the_whole_table(library):
     papers, _ = library
     statements = []
-    with backend.connect() as c:
+    with backend.ctx.connect() as c:
         c.set_trace_callback(statements.append)
         backend.library_folders.memberships(c, backend.library_rows(c, papers[0]['id']))
     membership = [sql for sql in statements if 'paper_folders' in sql]

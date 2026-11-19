@@ -84,7 +84,7 @@ def test_paper_tag_limit_rejects_entire_update_and_counts_clean_unique_tags(pape
 @pytest.fixture
 def settings_file(tmp_path, monkeypatch):
     path = tmp_path / 'settings.json'
-    monkeypatch.setattr(backend, 'SETTINGS', path)
+    monkeypatch.setattr(backend.ctx, 'settings_path', path)
     return path
 
 

@@ -65,8 +65,8 @@ def test_backup_restore_preserves_addresses_and_never_overwrites_a_local_collisi
     backup=client.get('/api/backup').content
     note=create_note(client, {'paper_id':paper['id'],'page':1,'content':'Keep original document identity'}).json()
     backup=client.get('/api/backup').content
-    with patch.object(backend,'DB',tmp_path/'restored.sqlite3'):
-        backend.initialize()
+    with patch.object(backend.ctx, 'db',tmp_path/'restored.sqlite3'):
+        backend.ctx.initialize()
         if conflict:
             with patch.object(paper_ids,'candidate',return_value=paper['short_id']):
                 local=client.post('/api/metadata',json={'title':'Already owns this short address'}).json()['paper']

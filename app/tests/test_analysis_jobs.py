@@ -84,7 +84,7 @@ def test_reading_requests_never_start_analysis(imported):
     assert manual.status_code == 200, manual.text
     assert manual.json()['manual'] is True
     assert client.get(f"/api/papers/{pid}/figures/{manual.json()['id']}/table.csv").status_code == 404
-    assert not [key for key in server.ANALYSIS.jobs if key[0] == sha]
+    assert not [key for key in server.ctx.analysis.jobs if key[0] == sha]
     assert next(f for f in figure_items(client, pid) if f['id'] == manual.json()['id'])['caption'] == 'Before analysis'
 
 
@@ -229,7 +229,7 @@ def test_prioritize_validates_kind_and_retries_failed_analysis(imported, monkeyp
     pid = imported['id']
     assert client.post(f'/api/papers/{pid}/analysis/prioritize', json={'kind': 'notes'}).status_code == 400
     assert client.post('/api/papers/' + uuid.uuid4().hex + '/analysis/prioritize', json={'kind': 'figures'}).status_code == 404
-    monkeypatch.setattr(server.ANALYSIS, 'total_timeout', 0.0)
+    monkeypatch.setattr(server.ctx.analysis, 'total_timeout', 0.0)
     deadline = time.monotonic() + 20
     while True:
         response = client.get(f'/api/papers/{pid}/figures')
@@ -238,7 +238,7 @@ def test_prioritize_validates_kind_and_retries_failed_analysis(imported, monkeyp
         assert time.monotonic() < deadline
         time.sleep(.05)
     assert response.json()['status'] == 'failed' and response.json()['retryable'] is True
-    monkeypatch.setattr(server.ANALYSIS, 'total_timeout', 120.0)
+    monkeypatch.setattr(server.ctx.analysis, 'total_timeout', 120.0)
     retry = client.post(f'/api/papers/{pid}/analysis/prioritize', json={'kind': 'figures'})
     assert retry.status_code == 202 and retry.json()['status'] in {'queued', 'running'}
     assert figure_items(client, pid) == []
@@ -248,7 +248,7 @@ def test_prioritize_validates_kind_and_retries_failed_analysis(imported, monkeyp
 def test_deleting_a_paper_drops_its_cached_analysis(imported):
     pid, sha = imported['id'], imported['sha256']
     analysis(client, pid, 'references')
-    key = server.ANALYSIS.key('references', sha)
-    assert server.ANALYSIS.cache.get(key) is not None
+    key = server.ctx.analysis.key('references', sha)
+    assert server.ctx.analysis.cache.get(key) is not None
     assert client.delete('/api/papers/' + pid).status_code == 200
-    assert server.ANALYSIS.cache.get(key) is None
+    assert server.ctx.analysis.cache.get(key) is None

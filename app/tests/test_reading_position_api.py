@@ -106,7 +106,7 @@ def test_imported_read_state_never_substitutes_missing_or_zero_progress(reading_
     if progress!='missing':record['progress']=progress
     sid,raw=source(p,record)
     with connect() as c:
-        convert_sources(c,backend.DATA)
+        convert_sources(c,backend.ctx.data)
         result=dict(c.execute('SELECT * FROM papers WHERE id=?',(p['id'],)).fetchone())
         assert c.execute('SELECT source_json FROM readpaper_sources WHERE source_id=?',(sid,)).fetchone()[0]==raw
     assert result['status']=='done' and bool(result['read_position_known']) is known
@@ -123,7 +123,7 @@ def test_later_real_reading_is_preserved_during_conversion(reading_paper):
     assert save(p,page=2,offset=.3).status_code==200
     source(p,{'readingStatus':'READ','lastReadTime':'2020-01-01T00:00:00Z'})
     before=stored(p)
-    with connect() as c:convert_sources(c,backend.DATA)
+    with connect() as c:convert_sources(c,backend.ctx.data)
     after=stored(p)
     for field in ['page','read_offset','last_read_at','reading_progress','read_position_known','read_position_evidence','status']:
         assert after[field]==before[field]

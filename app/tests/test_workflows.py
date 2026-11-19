@@ -17,7 +17,9 @@ from api_contract_helpers import analysis, create_note, figure_items, update_set
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 TEMP = tempfile.TemporaryDirectory()
 os.environ['PAPERDESK_DATA'] = TEMP.name
-from backend.app import app, connect, PREVIEWS
+from backend.app import app, ctx
+
+connect, PREVIEWS = ctx.connect, ctx.previews
 
 client = TestClient(app)
 

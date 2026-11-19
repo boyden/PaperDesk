@@ -64,7 +64,7 @@ def test_long_document_is_split_within_each_request_limit_and_fully_reviewed(pap
     requests = preview['payload']['requests']
     assert len(requests) > 3 and preview['review']['requests'] == len(requests)
     assert preview['characters'] == len(texts[1]) + len(texts[3]) > remote['context_chars']
-    snapshot = backend.PREVIEWS[preview['token']]
+    snapshot = backend.ctx.previews[preview['token']]
     for planned, shown in zip(snapshot['requests'], requests):
         assert planned['json'] == shown['json'] and planned['page'] == shown['page']
         system, user = (m['content'] for m in shown['json']['messages'])

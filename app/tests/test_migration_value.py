@@ -35,7 +35,7 @@ def test_convert_geometry_status_fallback_and_idempotence():
     p, sid = native_fixture()
     try:
         with connect() as c:
-            result = convert_sources(c, module.DATA)
+            result = convert_sources(c, module.ctx.data)
         notes = client.get('/api/notes', params={'paper_id':p['id']}).json()
         highlight = next(n for n in notes if n['kind']=='highlight')
         assert [s['page'] for s in highlight['segments']]==[1,2]
@@ -53,7 +53,7 @@ def test_convert_geometry_status_fallback_and_idempotence():
         client.patch('/api/papers/'+p['id'],json={'takeaway':'Why I read it'})
         client.post('/api/papers/'+p['id']+'/reading-position',json={'page':1,'read_offset':0,'interaction':'navigate'})
         with connect() as c:
-            convert_sources(c,module.DATA)
+            convert_sources(c,module.ctx.data)
         assert all(n['id']!=highlight['id'] for n in client.get('/api/notes',params={'paper_id':p['id']}).json())
         assert next(x for x in client.get('/api/library').json()['papers'] if x['id']==p['id'])['takeaway']=='Why I read it'
     finally:
@@ -66,7 +66,7 @@ def test_existing_reader_position_is_not_overwritten_and_ledger_survives_restore
         client.patch('/api/papers/'+p['id'],json={'status':'done'})
         client.post('/api/papers/'+p['id']+'/reading-position',json={'page':2,'read_offset':.4,'interaction':'navigate'})
         with connect() as c:
-            convert_sources(c,module.DATA)
+            convert_sources(c,module.ctx.data)
         current=next(x for x in client.get('/api/library').json()['papers'] if x['id']==p['id'])
         assert current['status']=='done' and current['read_offset']==.4
         archive=client.get('/api/backup').content
@@ -75,7 +75,7 @@ def test_existing_reader_position_is_not_overwritten_and_ledger_survives_restore
         with connect() as c:
             assert c.execute('SELECT 1 FROM readpaper_migrations WHERE source_id=?',(sid,)).fetchone()
             before=c.execute('SELECT COUNT(*) FROM notes WHERE paper_id=?',(p['id'],)).fetchone()[0]
-            convert_sources(c,module.DATA)
+            convert_sources(c,module.ctx.data)
             assert c.execute('SELECT COUNT(*) FROM notes WHERE paper_id=?',(p['id'],)).fetchone()[0]==before
     finally:
         client.delete('/api/papers/'+p['id'])

@@ -2,7 +2,6 @@
 import hashlib
 import base64
 import html
-import io
 import json
 import math
 import os
@@ -11,7 +10,6 @@ import secrets
 import shutil
 import sqlite3
 import tempfile
-import threading
 import time
 import uuid
 import zipfile
@@ -42,84 +40,27 @@ from backend.pdf_coordinates import normalized_rect
 from backend import reading_exports
 from backend import translation_jobs
 from backend import mcp_access
-from backend import mcp_writes
-from backend import schema_upgrades
 from backend import figure_catalog
 from backend import analysis_jobs
+from backend.context import AppContext
 from backend.translations import ENGINES, build_request, with_credentials, parse_response
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = Path(os.environ.get('PAPERDESK_DATA', ROOT / 'data')).resolve()
-DATA.mkdir(parents=True, exist_ok=True)
-FILES = DATA / 'pdfs'
-FILES.mkdir(exist_ok=True)
-DB = DATA / 'library.sqlite3'
-SETTINGS = DATA / 'settings.json'
-LOCK = threading.RLock()
-PREVIEWS = {}
+ctx = AppContext(ROOT, os.environ.get('PAPERDESK_DATA', ROOT / 'data'))
 DICTIONARY_PROVIDERS = ('microsoft', 'youdao_dict')
-# Full-PDF analysis runs in one separate process with a disposable cache (architecture 06, D3–D5).
-ANALYSIS = analysis_jobs.AnalysisService(DATA / 'analysis-cache.sqlite3', {
-    'figures': ('backend.figure_catalog', 'scan', figure_catalog.ALGORITHM, '{}'),
-    'references': ('backend.reference_catalog', 'parse', reference_catalog.ALGORITHM, '{}'),
-}, engine='pymupdf-' + fitz.VersionBind)
 
 
 @asynccontextmanager
 async def lifespan(_app):
-    ANALYSIS.start()
+    ctx.analysis.start()
     try:
         yield
     finally:
-        ANALYSIS.close()
+        ctx.analysis.close()
 
 
 app = FastAPI(title='PaperDesk Local', docs_url=None, redoc_url=None, lifespan=lifespan)
-
-
-def connect():
-    c = sqlite3.connect(DB, timeout=30)
-    c.row_factory = sqlite3.Row
-    c.create_function('organized_note', 3, features.organized_note, deterministic=True)
-    c.execute('PRAGMA foreign_keys=ON')
-    return c
-
-
-def initialize():
-    with connect() as c:
-        c.executescript('''
-        CREATE TABLE IF NOT EXISTS folders(id TEXT PRIMARY KEY, name TEXT NOT NULL, parent_id TEXT);
-        CREATE TABLE IF NOT EXISTS papers(
-          id TEXT PRIMARY KEY, title TEXT NOT NULL, authors TEXT DEFAULT '[]', year TEXT DEFAULT '',
-          journal TEXT DEFAULT '', doi TEXT DEFAULT '', abstract TEXT DEFAULT '',
-          filename TEXT DEFAULT '', sha256 TEXT UNIQUE, pages INTEGER DEFAULT 0,
-          tags TEXT DEFAULT '[]', status TEXT DEFAULT 'unread',
-          page INTEGER DEFAULT 1, created REAL, updated REAL,
-          fulltext TEXT DEFAULT '', demo INTEGER DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS page_text(paper_id TEXT, page INTEGER, text TEXT, PRIMARY KEY(paper_id,page),
-          FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
-        CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, paper_id TEXT NOT NULL, page INTEGER DEFAULT 1,
-          kind TEXT DEFAULT 'excerpt', content TEXT DEFAULT '', quote TEXT DEFAULT '',
-          rects TEXT DEFAULT '[]', color TEXT DEFAULT 'yellow', tags TEXT DEFAULT '[]', created REAL, updated REAL,
-          FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
-        CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, paper_id TEXT NOT NULL, role TEXT, content TEXT, created REAL,
-          FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
-        ''')
-
-        features.migrate(c)
-        translation_jobs.migrate(c)
-        figure_catalog.migrate(c)
-        paper_ids.migrate(c)
-        library_folders.migrate(c)
-        mcp_writes.migrate(c)
-        # Single-paper opening counts only that paper's notes (architecture 06, D2).
-        c.execute('CREATE INDEX IF NOT EXISTS notes_paper ON notes(paper_id)')
-    # One-time upgrades run after the schema exists, outside any open transaction.
-    schema_upgrades.remove_starred(DB, DATA)
-    schema_upgrades.authors_list(DB, DATA)
-    schema_upgrades.folder_single_source(DB, DATA)
-
-initialize()
+ctx.initialize()
 
 
 @app.middleware('http')
@@ -153,56 +94,22 @@ def unpack(row):
     return d
 
 
-def paper(pid):
-    with connect() as c:
-        row = c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone()
-    if row is None:
-        raise HTTPException(404, '文献不存在')
-    return dict(row)
-
-
-def pdf_path(p):
-    path = FILES / p['filename']
-    if not p['filename'] or not path.is_file():
-        raise HTTPException(404, '这条文献还没有 PDF，请先添加文件')
-    return path
-
-
-def pdf(pid):
-    return fitz.open(pdf_path(paper(pid)))
-
-
 def check_page(doc, number):
     if number < 1 or number > len(doc):
         raise HTTPException(400, '页码超出范围')
     return doc[number - 1]
 
 
-def get_settings():
-    defaults = {'provider': 'ollama', 'base_url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'api_key': '', 'context_chars': 24000,
-                'translation_provider': 'microsoft', 'translation_url': ENGINES['microsoft']['url'], 'translation_keys': {}, 'translation_target': 'zh',
-                'dictionary_provider': 'microsoft', 'selection_action': 'translate'}
-    if SETTINGS.exists():
-        defaults.update(json.loads(SETTINGS.read_text()))
-    provider, endpoint = defaults['translation_provider'], defaults['translation_url']
-    # Migrate the previous single-engine key without returning it to the browser.
-    # Keys live only in translation_keys; a stray single key in the file is never read (architecture 05 M0).
-    defaults.pop('translation_key', None)
-    profile = defaults['translation_keys'].get(provider, {})
-    defaults['translation_key'] = profile.get('key', '') if profile.get('url') == endpoint else ''
-    return defaults
-
-
 def ingest(raw, name, folder='', attach_to=None, demo=False):
     if len(raw) > 80 * 1024 * 1024:
         raise HTTPException(413, '单个 PDF 最大 80 MB')
     digest = hashlib.sha256(raw).hexdigest()
-    with connect() as c:
+    with ctx.connect() as c:
         if folder:
             library_folders.validate(c, [folder])
         same = c.execute('SELECT * FROM papers WHERE sha256=?', (digest,)).fetchone()
     if same:
-        with LOCK, connect() as c:
+        with ctx.lock, ctx.connect() as c:
             if folder:
                 library_folders.validate(c, [folder])
                 c.execute('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', (same['id'],folder))
@@ -232,18 +139,18 @@ def ingest(raw, name, folder='', attach_to=None, demo=False):
     filename = pid + '.pdf'
     now = time.time()
     if attach_to:
-        existing = paper(attach_to)
+        existing = ctx.paper(attach_to)
         if existing['filename']:
             doc.close()
             raise HTTPException(409, '此文献已有关联 PDF')
     else:
         existing = None
-    with LOCK:
+    with ctx.lock:
         if folder:
-            with connect() as c:
+            with ctx.connect() as c:
                 library_folders.validate(c, [folder])
-        (FILES / filename).write_bytes(raw)
-        with connect() as c:
+        (ctx.files / filename).write_bytes(raw)
+        with ctx.connect() as c:
             if existing:
                 c.execute('UPDATE papers SET filename=?,sha256=?,pages=?,fulltext=?,updated=? WHERE id=?', (filename, digest, len(doc), full, now, pid))
             else:
@@ -254,13 +161,13 @@ def ingest(raw, name, folder='', attach_to=None, demo=False):
             paper_ids.assign(c, pid)
             c.executemany('INSERT INTO page_text VALUES(?,?,?)', [(pid, n + 1, t) for n, t in enumerate(texts)])
     doc.close()
-    with connect() as c:
-        return {'paper': library_folders.memberships(c, [unpack(paper(pid))])[0], 'duplicate': False}
+    with ctx.connect() as c:
+        return {'paper': library_folders.memberships(c, [unpack(ctx.paper(pid))])[0], 'duplicate': False}
 
 
 @app.get('/api/health')
 def health():
-    return {'ok': True, 'app': 'PaperDesk', 'version': '0.1.0', 'data_dir': str(DATA), 'pid': os.getpid()}
+    return {'ok': True, 'app': 'PaperDesk', 'version': '0.1.0', 'data_dir': str(ctx.data), 'pid': os.getpid()}
 
 
 def library_rows(c, identifier=None):
@@ -281,7 +188,7 @@ def library_rows(c, identifier=None):
 
 @app.get('/api/papers/{identifier}')
 def get_paper_details(identifier: str, page: Optional[str] = None):
-    with connect() as c:
+    with ctx.connect() as c:
         c.execute('BEGIN')
         return paper_opening_details(c,identifier,page,None)
 
@@ -305,13 +212,13 @@ def paper_opening_details(c,identifier,explicit_page,now):
 def save_reading_position(pid: str, body: dict):
     if set(body)!={'page','read_offset','interaction'} or not isinstance(body.get('interaction'),str) or body['interaction'] not in {'scroll','navigate','selection','annotation','resume'}:
         raise HTTPException(400,'请使用真实 PDF 阅读交互保存位置')
-    with LOCK,connect() as c:
+    with ctx.lock,ctx.connect() as c:
         c.execute('BEGIN IMMEDIATE')
         row=c.execute('SELECT * FROM papers WHERE id=?',(pid,)).fetchone()
         if not row:
             raise HTTPException(404,'文献不存在')
         p=dict(row);page,offset=body['page'],body['read_offset']
-        if not p['filename'] or not (FILES/p['filename']).is_file() or not reading_positions.valid_position({'pages':p['pages'],'page':page,'read_offset':offset}):
+        if not p['filename'] or not (ctx.files/p['filename']).is_file() or not reading_positions.valid_position({'pages':p['pages'],'page':page,'read_offset':offset}):
             raise HTTPException(400,'实际阅读位置无效，原位置未修改')
         now=time.time()
         progress=(page-1+offset)/p['pages']*100
@@ -323,7 +230,7 @@ def save_reading_position(pid: str, body: dict):
 
 @app.get('/api/library')
 def library():
-    with connect() as c:
+    with ctx.connect() as c:
         papers = library_rows(c)
         library_folders.memberships(c, papers)
         folders = [dict(r) for r in c.execute('SELECT f.* FROM folders f LEFT JOIN folder_order o ON o.folder_id=f.id ORDER BY COALESCE(o.sort_order,2147483647),f.name')]
@@ -338,7 +245,7 @@ def value_metrics(tz: str = 'America/New_York'):
     except (ZoneInfoNotFoundError, ValueError):
         raise HTTPException(400, '时区无效')
     start = datetime.combine(now.date() - timedelta(days=6), datetime.min.time(), tzinfo=now.tzinfo).timestamp()
-    with connect() as c:
+    with ctx.connect() as c:
         c.execute('BEGIN')  # Keep provenance and the recent-note count in one read snapshot.
         try:
             imported = readpaper_report.imported_native_ids(c)
@@ -358,7 +265,7 @@ async def import_pdf(file: UploadFile = File(...), folder: str = '', attach_to: 
 
 @app.patch('/api/papers/{pid}')
 def update_paper(pid: str, body: dict):
-    with LOCK, connect() as c:
+    with ctx.lock, ctx.connect() as c:
         c.execute('BEGIN IMMEDIATE')
         return update_paper_transaction(c, pid, body)
 
@@ -458,19 +365,19 @@ def update_paper_transaction(c, pid, body):
 
 @app.delete('/api/papers/{pid}')
 def delete_paper(pid: str):
-    p = paper(pid)
-    with LOCK, connect() as c:
+    p = ctx.paper(pid)
+    with ctx.lock, ctx.connect() as c:
         c.execute('DELETE FROM papers WHERE id=?', (pid,))
         if p['filename']:
-            (FILES / p['filename']).unlink(missing_ok=True)
+            (ctx.files / p['filename']).unlink(missing_ok=True)
     if p['sha256']:
-        ANALYSIS.forget(p['sha256'])
+        ctx.analysis.forget(p['sha256'])
     return {'ok': True}
 
 
 @app.post('/api/folders')
 def add_folder(body: dict):
-    with connect() as c:
+    with ctx.connect() as c:
         return add_folder_transaction(c, body)
 
 
@@ -488,7 +395,7 @@ def add_folder_transaction(c, body):
 
 @app.delete('/api/folders/{fid}')
 def delete_folder(fid: str):
-    with LOCK, connect() as c:
+    with ctx.lock, ctx.connect() as c:
         c.execute('DELETE FROM paper_folders WHERE folder_id=?', (fid,))
         c.execute('UPDATE folders SET parent_id=NULL WHERE parent_id=?', (fid,))
         c.execute('DELETE FROM folders WHERE id=?', (fid,))
@@ -497,21 +404,21 @@ def delete_folder(fid: str):
 
 @app.get('/api/papers/{pid}/pdf')
 def get_pdf(pid: str):
-    p = paper(pid)
+    p = ctx.paper(pid)
     if not p['filename']:
         raise HTTPException(404, '没有 PDF')
-    return FileResponse(FILES / p['filename'], media_type='application/pdf')
+    return FileResponse(ctx.files / p['filename'], media_type='application/pdf')
 
 
 @app.get('/api/papers/{pid}/pages')
 def page_layout(pid: str):
-    with pdf(pid) as doc:
+    with ctx.pdf(pid) as doc:
         return {'pages': [{'page': i + 1, 'width': p.rect.width, 'height': p.rect.height} for i, p in enumerate(doc)], 'toc': doc.get_toc()}
 
 
 @app.get('/api/papers/{pid}/page/{number}')
 def page_info(pid: str, number: int):
-    with pdf(pid) as doc:
+    with ctx.pdf(pid) as doc:
         p = check_page(doc, number)
         words = []
         for word in p.get_text('words', sort=True):
@@ -523,7 +430,7 @@ def page_info(pid: str, number: int):
 
 @app.get('/api/papers/{pid}/page/{number}/image')
 def page_image(pid: str, number: int, scale: float = 1.6):
-    with pdf(pid) as doc:
+    with ctx.pdf(pid) as doc:
         p = check_page(doc, number)
         if not math.isfinite(scale):
             raise HTTPException(400, '页面清晰度参数无效')
@@ -535,10 +442,10 @@ def page_image(pid: str, number: int, scale: float = 1.6):
 
 @app.get('/api/papers/{pid}/search')
 def search_paper(pid: str, q: str = ''):
-    paper(pid)
+    ctx.paper(pid)
     if not q.strip():
         return []
-    with pdf(pid) as doc:
+    with ctx.pdf(pid) as doc:
         result = []
         for i, p in enumerate(doc):
             matches = p.search_for(q[:200])
@@ -553,7 +460,7 @@ def search_paper(pid: str, q: str = ''):
 def global_search(q: str = ''):
     if not q.strip():
         return []
-    with connect() as c:
+    with ctx.connect() as c:
         rows = c.execute('SELECT DISTINCT p.id FROM papers p LEFT JOIN notes n ON n.paper_id=p.id WHERE instr(lower(p.fulltext),lower(?))>0 OR instr(lower(n.content),lower(?))>0 OR instr(lower(n.quote),lower(?))>0 OR instr(lower(p.remarks),lower(?))>0', (q, q, q, q)).fetchall()
     return [r['id'] for r in rows]
 
@@ -562,7 +469,7 @@ def global_search(q: str = ''):
 def crop(pid: str, page: int, x: float, y: float, w: float, h: float, scale: float = 1.6):
     if min(x, y) < 0 or min(w, h) <= 0 or x + w > 1.001 or y + h > 1.001:
         raise HTTPException(400, '截图范围无效')
-    with pdf(pid) as doc:
+    with ctx.pdf(pid) as doc:
         p = check_page(doc, page)
         # get_pixmap's clip is already in displayed (rotated) page coordinates.
         r = fitz.Rect(x * p.rect.width, y * p.rect.height, (x + w) * p.rect.width, (y + h) * p.rect.height)
@@ -573,11 +480,11 @@ def crop(pid: str, page: int, x: float, y: float, w: float, h: float, scale: flo
 @app.get('/api/papers/{pid}/references')
 def references(pid: str):
     # 06 D4: parsing runs in the analysis process; matching uses the library as it is now.
-    p = paper(pid)
-    state = ANALYSIS.request('references', p['sha256'], pdf_path(p))
+    p = ctx.paper(pid)
+    state = ctx.analysis.request('references', p['sha256'], ctx.pdf_path(p))
     if state['status'] != 'complete':
         return analysis_jobs.pending_response(state)
-    with connect() as c:
+    with ctx.connect() as c:
         library = [dict(row) for row in c.execute('SELECT id,title,doi FROM papers')]
     return {'status': 'complete', **reference_catalog.with_local_matches(state['result'], library, pid)}
 
@@ -588,8 +495,8 @@ def prioritize_analysis(pid: str, body: dict):
     kind = body.get('kind')
     if kind not in ('figures', 'references'):
         raise HTTPException(400, '请指定 figures 或 references')
-    p = paper(pid)
-    state = ANALYSIS.request(kind, p['sha256'], pdf_path(p), 'explicit')
+    p = ctx.paper(pid)
+    state = ctx.analysis.request(kind, p['sha256'], ctx.pdf_path(p), 'explicit')
     if state['status'] == 'complete':
         return {'status': 'complete'}
     return analysis_jobs.pending_response(state)
@@ -597,7 +504,7 @@ def prioritize_analysis(pid: str, body: dict):
 
 @app.get('/api/notes')
 def list_notes(paper_id: str = ''):
-    with connect() as c:
+    with ctx.connect() as c:
         query = '''SELECT n.*,p.title paper_title,COALESCE(t.task_token,'') task_token,
             COALESCE(t.provider,'') source_provider,COALESCE(t.target,'') translation_target,
             COALESCE(t.model,'') translation_model FROM notes n JOIN papers p ON p.id=n.paper_id
@@ -631,7 +538,7 @@ def bibtex(p):
 
 @app.get('/api/export/bibtex')
 def export_bibtex(ids: str = ''):
-    with connect() as c:
+    with ctx.connect() as c:
         rows = c.execute('SELECT * FROM papers').fetchall()
     selected = set(ids.split(',')) if ids else None
     content = '\n'.join(bibtex(dict(p)) for p in rows if selected is None or p['id'] in selected)
@@ -641,24 +548,24 @@ def export_bibtex(ids: str = ''):
 @app.get('/api/papers/{pid}/export/pdf/report')
 def export_pdf_report(pid: str):
     """The exact simplified/not-written list of the annotated PDF export, before downloading (PD-EXP-001)."""
-    paper(pid)
+    ctx.paper(pid)
     notes = list_notes(pid)
-    with pdf(pid) as doc:
+    with ctx.pdf(pid) as doc:
         return features.annotation_export(doc, notes)
 
 
 @app.get('/api/papers/{pid}/export/{kind}')
 def export_paper(pid: str, kind: str):
-    p = paper(pid)
+    p = ctx.paper(pid)
     notes = list_notes(pid)
     if kind == 'pdf':
-        with pdf(pid) as doc:
+        with ctx.pdf(pid) as doc:
             report = features.annotation_export(doc, notes)
             summary = 'exported=%d; simplified=%d; skipped=%d' % (report['exported'], len(report['simplified']), len(report['skipped']))
             return Response(doc.tobytes(), media_type='application/pdf', headers={'Content-Disposition': 'attachment; filename="annotated.pdf"',
                                                                                   'X-PaperDesk-Annotation-Report': summary})
     if kind == 'original':
-        return FileResponse(FILES / p['filename'], media_type='application/pdf', filename='original.pdf')
+        return FileResponse(ctx.files / p['filename'], media_type='application/pdf', filename='original.pdf')
     if kind == 'bib':
         return Response(bibtex(p), media_type='text/plain', headers={'Content-Disposition': 'attachment; filename="reference.bib"'})
     byline = paper_authors.joined(paper_authors.names(p['authors'])) + ' · ' + p['year']
@@ -706,20 +613,20 @@ def export_paper(pid: str, kind: str):
 
 @app.get('/api/settings')
 def settings_read():
-    s = get_settings()
+    s = ctx.get_settings()
     s.setdefault('settings_revision', '')
     s['translation_engines'] = {provider: {**engine, **service_availability(s, provider)} for provider, engine in ENGINES.items()}
     s['dictionary_engines'] = dictionary_engines(s)
     s['has_key'] = bool(s.pop('api_key', ''))
     s['has_translation_key'] = bool(s.pop('translation_key', ''))
     s['translation_profiles'] = {p: {'url': v['url'], 'has_key': bool(v.get('key'))} for p, v in s.pop('translation_keys').items()}
-    s['data_dir'] = str(DATA)
+    s['data_dir'] = str(ctx.data)
     return s
 
 
 @app.put('/api/settings')
 def settings_save(body: dict):
-    with LOCK:
+    with ctx.lock:
         return settings_save_transaction(body)
 
 
@@ -729,7 +636,7 @@ SETTINGS_CREDENTIAL_FIELDS = {'api_key', 'clear_key', 'translation_key', 'clear_
 
 
 def settings_save_transaction(body):
-    s = get_settings()
+    s = ctx.get_settings()
     if set(body) - (SETTINGS_EDIT_FIELDS | SETTINGS_CREDENTIAL_FIELDS | {'expected_fields', 'expected_revision'}):
         raise HTTPException(400, '设置字段无效，请重新读取设置后保存')
     fields = set(body) & SETTINGS_EDIT_FIELDS
@@ -811,11 +718,11 @@ def settings_save_transaction(body):
             raise HTTPException(400, availability['disabled_reason'])
     s['context_chars'] = max(4000, min(200000, int(s['context_chars'])))
     s['settings_revision'] = uuid.uuid4().hex
-    temp = SETTINGS.with_suffix('.tmp')
+    temp = ctx.settings_path.with_suffix('.tmp')
     try:
         temp.write_text(json.dumps(s, ensure_ascii=False))
         temp.chmod(0o600)
-        temp.replace(SETTINGS)
+        temp.replace(ctx.settings_path)
     except OSError:
         raise HTTPException(500, '设置保存失败，原设置未修改；请保留草稿后重试')
     finally:
@@ -825,7 +732,7 @@ def settings_save_transaction(body):
 
 @app.get('/api/papers/{pid}/chats')
 def chats(pid: str):
-    with connect() as c:
+    with ctx.connect() as c:
         return [dict(r) for r in c.execute('SELECT * FROM chats WHERE paper_id=? ORDER BY created', (pid,))]
 
 
@@ -928,7 +835,7 @@ def service_availability(settings, provider, dictionary=False):
 
 
 def dictionary_engines(settings=None):
-    settings = settings if settings is not None else get_settings()
+    settings = settings if settings is not None else ctx.get_settings()
     return {provider: {'name': features.translation_history.LABELS[provider],
                        **service_availability(settings, provider, dictionary=True)} for provider in DICTIONARY_PROVIDERS}
 
@@ -949,9 +856,9 @@ def settings_fingerprint(settings):
 
 
 def require_current_settings(item, token=None):
-    if item.get('settings_fingerprint') and item['settings_fingerprint'] != settings_fingerprint(get_settings()):
+    if item.get('settings_fingerprint') and item['settings_fingerprint'] != settings_fingerprint(ctx.get_settings()):
         if token:
-            PREVIEWS.pop(token, None)
+            ctx.previews.pop(token, None)
         raise HTTPException(403, '服务设置已变化，请重新预览并确认')
 
 
@@ -965,12 +872,12 @@ def model_selection_preview(pid, p, settings, text, number, pages=None, source_f
     messages = [{'role': 'system', 'content': system}, {'role': 'user', 'content': text}]
     payload = {'model': settings['model'], 'messages': messages, 'temperature': .2, 'max_tokens': 8192, 'reasoning_effort': 'none'}
     token = secrets.token_urlsafe(28); now = time.time()
-    for key in list(PREVIEWS):
-        if PREVIEWS[key]['expires'] < now:
-            PREVIEWS.pop(key, None)
-    if len(PREVIEWS) > 100:
-        PREVIEWS.pop(next(iter(PREVIEWS)))
-    PREVIEWS[token] = {'engine': 'ai', 'payload': payload, 'pid': pid, 'question': '翻译所选文字', 'mode': 'translate_selection',
+    for key in list(ctx.previews):
+        if ctx.previews[key]['expires'] < now:
+            ctx.previews.pop(key, None)
+    if len(ctx.previews) > 100:
+        ctx.previews.pop(next(iter(ctx.previews)))
+    ctx.previews[token] = {'engine': 'ai', 'payload': payload, 'pid': pid, 'question': '翻译所选文字', 'mode': 'translate_selection',
                        'context': text, 'pages': pages or [number], 'settings': settings, 'remote': remote, 'expires': now + 900,
                        'settings_fingerprint': source_fingerprint or settings_fingerprint(settings),
                        'source_quote': text if source_quote is None else source_quote, 'source_page': number, 'source_segments': source_segments or []}
@@ -1021,7 +928,7 @@ def model_document_preview(pid, p, settings, mode, body):
         source_pages = [number]
     else:
         source_pages = list(range(1, p['pages'] + 1))
-    with connect() as c:
+    with ctx.connect() as c:
         extracted = {r['page']: r['text'] for r in c.execute('SELECT page,text FROM page_text WHERE paper_id=? ORDER BY page', (pid,))}
     pages = [{'page': n, 'text': extracted[n]} for n in source_pages if extracted.get(n, '').strip()]
     if not pages:
@@ -1033,12 +940,12 @@ def model_document_preview(pid, p, settings, mode, body):
     endpoint = urlparse(settings['base_url'])
     remote = endpoint.hostname not in {'127.0.0.1', 'localhost', '::1'}
     token, now = secrets.token_urlsafe(28), time.time()
-    for key in list(PREVIEWS):
-        if PREVIEWS[key]['expires'] < now:
-            PREVIEWS.pop(key, None)
-    if len(PREVIEWS) > 100:
-        PREVIEWS.pop(next(iter(PREVIEWS)))
-    PREVIEWS[token] = {'engine': 'ai', 'requests': requests, 'pid': pid, 'mode': mode, 'pages': source_pages,
+    for key in list(ctx.previews):
+        if ctx.previews[key]['expires'] < now:
+            ctx.previews.pop(key, None)
+    if len(ctx.previews) > 100:
+        ctx.previews.pop(next(iter(ctx.previews)))
+    ctx.previews[token] = {'engine': 'ai', 'requests': requests, 'pid': pid, 'mode': mode, 'pages': source_pages,
                        'question': '翻译第 %d 页' % source_pages[0] if mode == 'translate_page' else '翻译全文',
                        'settings': settings, 'settings_fingerprint': settings_fingerprint(settings), 'remote': remote, 'expires': now + 900,
                        'skipped_pages': [n for n in source_pages if not extracted.get(n, '').strip()],
@@ -1058,8 +965,8 @@ def model_document_preview(pid, p, settings, mode, body):
 def ai_preview(body: dict):
     validate_preview_protocol(body)
     pid = str(body.get('paper_id', ''))
-    p = paper(pid)
-    s = get_settings()
+    p = ctx.paper(pid)
+    s = ctx.get_settings()
     mode = body.get('mode', 'chat')
     if mode == 'translate_selection':
         if body.get('figure'):
@@ -1074,7 +981,7 @@ def ai_preview(body: dict):
         raise HTTPException(400, '请输入问题')
     selection = str(body.get('selection', '')).strip()
     figure = body.get('figure')
-    with connect() as c:
+    with ctx.connect() as c:
         pages = [dict(r) for r in c.execute('SELECT page,text FROM page_text WHERE paper_id=? ORDER BY page', (pid,))]
     if not pages and not figure:
         raise HTTPException(400, '请先导入可提取文字的 PDF')
@@ -1121,7 +1028,7 @@ def ai_preview(body: dict):
     user_content = [{'type': 'text', 'text': user_text}, {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(image_bytes).decode()}}] if figure else user_text
     messages = [{'role': 'system', 'content': system}, {'role': 'user', 'content': user_content}]
     if mode == 'chat' and not figure:
-        with connect() as c:
+        with ctx.connect() as c:
             history = c.execute('SELECT role,content FROM chats WHERE paper_id=? ORDER BY created DESC LIMIT 6', (pid,)).fetchall()
         # Bound prior turns so the current document evidence remains dominant.
         messages = messages[:1] + [{'role': r['role'], 'content': r['content'][:4000]} for r in reversed(history)] + messages[1:]
@@ -1129,12 +1036,12 @@ def ai_preview(body: dict):
     remote = urlparse(s['base_url']).hostname not in {'127.0.0.1', 'localhost', '::1'}
     token = secrets.token_urlsafe(28)
     now = time.time()
-    for key in list(PREVIEWS):
-        if PREVIEWS[key]['expires'] < now:
-            PREVIEWS.pop(key, None)
-    if len(PREVIEWS) > 100:
-        PREVIEWS.pop(next(iter(PREVIEWS)))
-    PREVIEWS[token] = {'engine': 'ai', 'payload': payload, 'pid': pid, 'question': question, 'mode': mode, 'context': context, 'pages': page_numbers, 'settings': s, 'settings_fingerprint': settings_fingerprint(s), 'remote': remote, 'expires': now + 900}
+    for key in list(ctx.previews):
+        if ctx.previews[key]['expires'] < now:
+            ctx.previews.pop(key, None)
+    if len(ctx.previews) > 100:
+        ctx.previews.pop(next(iter(ctx.previews)))
+    ctx.previews[token] = {'engine': 'ai', 'payload': payload, 'pid': pid, 'question': question, 'mode': mode, 'context': context, 'pages': page_numbers, 'settings': s, 'settings_fingerprint': settings_fingerprint(s), 'remote': remote, 'expires': now + 900}
     review_sections = []
     for i, message in enumerate(messages):
         value = message['content']
@@ -1149,14 +1056,14 @@ def ai_preview(body: dict):
 
 @app.post('/api/ai/run')
 async def ai_run(body: dict):
-    item = PREVIEWS.get(body.get('token', ''))
+    item = ctx.previews.get(body.get('token', ''))
     if not item or item.get('engine') != 'ai' or item['expires'] < time.time():
         raise HTTPException(400, '请求预览已过期，请重新生成')
     require_current_settings(item, body.get('token'))
     selected_action = validate_task_execution(item, body)
     if item['remote'] and not selected_action and body.get('approval') not in {'Send', 'I approve submission'}:
         raise HTTPException(403, '请查看完整内容后点击 Send，才能发送到远程服务')
-    PREVIEWS.pop(body['token'], None)
+    ctx.previews.pop(body['token'], None)
     if 'requests' in item:
         return await run_model_requests(item, body['token'])
     s = item['settings']
@@ -1180,7 +1087,7 @@ async def ai_run(body: dict):
         raise HTTPException(502, '模型服务返回 HTTP ' + str(e.response.status_code) + '，请检查模型名称、密钥或服务额度')
     except (ValueError, KeyError, IndexError, TypeError):
         raise HTTPException(502, '模型返回格式不兼容 OpenAI Chat Completions')
-    with connect() as c:
+    with ctx.connect() as c:
         now = time.time()
         c.executemany('INSERT INTO chats VALUES(?,?,?,?,?)', [(uuid.uuid4().hex, item['pid'], 'user', item['question'], now), (uuid.uuid4().hex, item['pid'], 'assistant', content, now + .001)])
     if item.get('mode', '').startswith('translate'):
@@ -1233,7 +1140,7 @@ async def run_model_requests(item, token):
     content = '\n\n---\n\n'.join(results)
     if error:
         content += '\n\n> 已完成 %d / %d 段。%s 未完成部分没有被标记为成功。' % (len(results), total, error)
-    with connect() as c:
+    with ctx.connect() as c:
         now = time.time()
         c.execute('UPDATE translation_batches SET partial=?,completed=?,total=? WHERE batch=? AND paper_id=?',
                   (int(bool(error)), len(results), total, token, item['pid']))
@@ -1248,8 +1155,8 @@ def translation_preview(body: dict):
     if not isinstance(body.get('mode'),str) or body['mode'] not in {'dictionary','translate_selection','translate_page','translate_full'}:
         raise HTTPException(400,'请使用明确的当前翻译或查词模式')
     pid = str(body.get('paper_id', ''))
-    p = paper(pid)
-    s = get_settings()
+    p = ctx.paper(pid)
+    s = ctx.get_settings()
     dictionary = body.get('mode') == 'dictionary'
     fingerprint = settings_fingerprint(s)
     override = body.get('translation_provider')
@@ -1296,7 +1203,7 @@ def translation_preview(body: dict):
         pass  # sent pages already cleaned by selection_translation_input
     else:
         selected = []
-        with connect() as c:
+        with ctx.connect() as c:
             rows = c.execute('SELECT page,text FROM page_text WHERE paper_id=? ORDER BY page', (pid,)).fetchall()
             pages = [dict(r) for r in rows if body.get('mode') == 'translate_full' or r['page'] == page_number]
     if not pages or not any(r['text'].strip() for r in pages):
@@ -1320,17 +1227,17 @@ def translation_preview(body: dict):
             chunks.append({'page': page['page'], 'request': request, 'original': segment})
     remote = urlparse(s['translation_url']).hostname not in {'127.0.0.1', 'localhost', '::1'}
     token = secrets.token_urlsafe(28)
-    for key in list(PREVIEWS):
-        if PREVIEWS[key]['expires'] < time.time():
-            PREVIEWS.pop(key, None)
-    if len(PREVIEWS) > 100:
-        PREVIEWS.pop(next(iter(PREVIEWS)))
-    PREVIEWS[token] = {'engine': 'translation', 'chunks': chunks, 'pid': pid, 'settings': s, 'settings_fingerprint': fingerprint, 'remote': remote, 'expires': time.time() + 900,
+    for key in list(ctx.previews):
+        if ctx.previews[key]['expires'] < time.time():
+            ctx.previews.pop(key, None)
+    if len(ctx.previews) > 100:
+        ctx.previews.pop(next(iter(ctx.previews)))
+    ctx.previews[token] = {'engine': 'translation', 'chunks': chunks, 'pid': pid, 'settings': s, 'settings_fingerprint': fingerprint, 'remote': remote, 'expires': time.time() + 900,
                        'mode': body['mode'],
                        'source_quote': selection, 'source_page': page_number, 'source_segments': selected, 'pages': list(range(1, p['pages'] + 1)) if body.get('mode') == 'translate_full' else [r['page'] for r in pages]}
     if body.get('mode') in {'translate_page', 'translate_full'}:
         texts = {r['page']: r['text'] for r in pages}
-        PREVIEWS[token]['skipped_pages'] = [n for n in PREVIEWS[token]['pages'] if not texts.get(n, '').strip()]
+        ctx.previews[token]['skipped_pages'] = [n for n in ctx.previews[token]['pages'] if not texts.get(n, '').strip()]
     review = {'complete': True, 'kind': 'dictionary' if dictionary_request else 'translation', 'service': ENGINES[provider]['name'],
               'host': urlparse(s['translation_url']).hostname,
               'target': {'zh': '中文', 'en': '英语', 'ja': '日语', 'ko': '韩语', 'de': '德语', 'fr': '法语'}.get(s['translation_target'], s['translation_target']),
@@ -1344,14 +1251,14 @@ def translation_preview(body: dict):
 
 @app.post('/api/translation/run')
 async def translation_run(body: dict):
-    item = PREVIEWS.get(body.get('token', ''))
+    item = ctx.previews.get(body.get('token', ''))
     if not item or item.get('engine') != 'translation' or item['expires'] < time.time():
         raise HTTPException(400, '翻译请求预览已过期，请重新生成')
     require_current_settings(item, body.get('token'))
     selected_action = validate_task_execution(item, body)
     if item['remote'] and not selected_action and body.get('approval') not in {'Send', 'I approve submission'}:
         raise HTTPException(403, '请核对待翻译的完整文本后点击 Send')
-    PREVIEWS.pop(body['token'], None)
+    ctx.previews.pop(body['token'], None)
     s = item['settings']
     provider = s['translation_provider']
     key = s['translation_key']
@@ -1380,7 +1287,7 @@ async def translation_run(body: dict):
     content = '\n\n---\n\n'.join(results)
     if error:
         content += '\n\n> 已完成 %d / %d 段。%s 未完成部分没有被标记为成功。' % (len(results), len(item['chunks']), error)
-    with connect() as c:
+    with ctx.connect() as c:
         now = time.time()
         c.execute('UPDATE translation_batches SET partial=?,completed=?,total=? WHERE batch=? AND paper_id=?',
                   (int(bool(error)), len(results), len(item['chunks']), body['token'], item['pid']))
@@ -1400,24 +1307,24 @@ def discovery_preview(body: dict):
     if not isinstance(q, str) or not q.strip() or len(q) > 500:
         raise HTTPException(400, '请输入 1–500 个字符的搜索词')
     q = q.strip()
-    for key in list(PREVIEWS):
-        if PREVIEWS[key]['expires'] < time.time():
-            PREVIEWS.pop(key, None)
-    if len(PREVIEWS) >= 100:
+    for key in list(ctx.previews):
+        if ctx.previews[key]['expires'] < time.time():
+            ctx.previews.pop(key, None)
+    if len(ctx.previews) >= 100:
         raise HTTPException(429, '待确认请求过多，请关闭旧预览后重试')
     token = secrets.token_urlsafe(28)
-    PREVIEWS[token] = {'engine': 'discovery', 'query': q, 'expires': time.time()+900}
+    ctx.previews[token] = {'engine': 'discovery', 'query': q, 'expires': time.time()+900}
     return {'token': token, 'query': q, 'endpoint': 'https://api.crossref.org/works'}
 
 
 @app.post('/api/discover/run')
 async def discovery_run(body: dict):
-    item = PREVIEWS.get(body.get('token', ''))
+    item = ctx.previews.get(body.get('token', ''))
     if not item or item.get('engine') != 'discovery' or item['expires'] < time.time():
         raise HTTPException(400, '搜索预览已过期，请重新准备')
     if body.get('approval') not in {'Send', 'I approve submission'}:
         raise HTTPException(403, '请核对完整搜索词后点击 Send')
-    PREVIEWS.pop(body['token'], None)
+    ctx.previews.pop(body['token'], None)
     q = item['query']
     if not q.strip():
         return []
@@ -1437,7 +1344,7 @@ def add_metadata(body: dict):
     title = str(body.get('title', '')).strip()
     if not title:
         raise HTTPException(400, '标题不能为空')
-    with connect() as c:
+    with ctx.connect() as c:
         if doi:
             row = c.execute('SELECT * FROM papers WHERE lower(doi)=lower(?)', (doi,)).fetchone()
             if row:
@@ -1450,8 +1357,8 @@ def add_metadata(body: dict):
             raise HTTPException(400, str(error))
         c.execute('INSERT INTO papers(id,title,authors,year,journal,doi,created,updated) VALUES(?,?,?,?,?,?,?,?)', (pid, title[:600], paper_authors.encode(authors), str(body.get('year', ''))[:10], str(body.get('journal', ''))[:500], doi[:300], now, now))
         paper_ids.assign(c, pid)
-    with connect() as c:
-        return {'paper': library_folders.memberships(c, [unpack(paper(pid))])[0], 'duplicate': False}
+    with ctx.connect() as c:
+        return {'paper': library_folders.memberships(c, [unpack(ctx.paper(pid))])[0], 'duplicate': False}
 
 
 @app.get('/api/backup')
@@ -1460,15 +1367,15 @@ def backup():
     # rather than allocating the entire ZIP (twice) in application memory.
     temp = tempfile.TemporaryDirectory(prefix='paperdesk-backup-')
     try:
-        with LOCK:
+        with ctx.lock:
             target = Path(temp.name) / 'library.sqlite3'
             archive = Path(temp.name) / 'paperdesk-backup.zip'
-            with connect() as source, sqlite3.connect(target) as dest:
+            with ctx.connect() as source, sqlite3.connect(target) as dest:
                 source.backup(dest)
             with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
                 z.write(target, 'library.sqlite3')
                 z.writestr('manifest.json', json.dumps({'app': 'PaperDesk', 'version': 1, 'created': time.time()}))
-                for p in FILES.glob('*.pdf'):
+                for p in ctx.files.glob('*.pdf'):
                     z.write(p, 'pdfs/' + p.name)
         return FileResponse(archive, media_type='application/zip', filename='paperdesk-backup.zip', background=BackgroundTask(temp.cleanup))
     except BaseException:
@@ -1519,7 +1426,7 @@ async def restore(file: UploadFile = File(...)):
                             raise ValueError('PDF checksum mismatch')
                 imported = 0
                 legacy_folders = []
-                with LOCK, connect() as c:
+                with ctx.lock, ctx.connect() as c:
                     accepted = set()
                     if 'paper_short_ids' in tables:
                         paper_ids.restore_reservations(c, old.execute('SELECT short_id,paper_id FROM paper_short_ids'))
@@ -1536,7 +1443,7 @@ async def restore(file: UploadFile = File(...)):
                         c.execute('INSERT INTO papers(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [p[k] for k in cols])
                         paper_ids.assign(c, p['id'], p.get('short_id'))
                         if p['filename']:
-                            (FILES / p['filename']).write_bytes(z.read('pdfs/' + p['filename']))
+                            (ctx.files / p['filename']).write_bytes(z.read('pdfs/' + p['filename']))
                         accepted.add(p['id'])
                         imported += 1
                     for table in ('folders', 'folder_order', 'paper_folders', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'chats', 'translations', 'translation_batches', 'attachments', 'reading_activity', 'translation_jobs', 'translation_job_units', 'figure_regions'):
@@ -1563,7 +1470,7 @@ async def restore(file: UploadFile = File(...)):
 
 @app.post('/api/demo')
 def demo():
-    with connect() as c:
+    with ctx.connect() as c:
         existing = c.execute('SELECT * FROM papers WHERE demo=1').fetchone()
     if existing:
         return {'paper': unpack(existing), 'duplicate': True}
@@ -1616,13 +1523,21 @@ def demo():
     return result
 
 
-features.install(app, globals())
-readpaper_report.install(app, globals())
-metadata_repair.install(app, globals())
-reading_exports.install(app, globals())
-translation_jobs.install(app, globals())
-figure_catalog.install(app, globals())
-mcp_access.install(app, globals())
+# Domain modules receive only the dependencies they use, never this module's globals.
+features.install(app, {'connect': ctx.connect, 'LOCK': ctx.lock, 'paper': ctx.paper, 'unpack': unpack})
+readpaper_report.install(app, {'connect': ctx.connect, 'FILES': ctx.files})
+metadata_repair.install(app, {'connect': ctx.connect, 'LOCK': ctx.lock})
+reading_exports.install(app, {'connect': ctx.connect, 'paper': ctx.paper, 'pdf': ctx.pdf})
+translation_jobs.install(app, {'connect': ctx.connect, 'LOCK': ctx.lock, 'paper': ctx.paper, 'get_settings': ctx.get_settings,
+                               'model_translation_target': model_translation_target})
+figure_catalog.install(app, {'connect': ctx.connect, 'LOCK': ctx.lock, 'paper': ctx.paper, 'pdf': ctx.pdf,
+                             'pdf_path': ctx.pdf_path, 'ANALYSIS': ctx.analysis})
+mcp_access.install(app, {'connect': ctx.connect, 'LOCK': ctx.lock, 'paper': ctx.paper, 'pdf_path': ctx.pdf_path,
+                         'ANALYSIS': ctx.analysis, 'DATA': ctx.data, 'ROOT': ctx.root, 'unpack': unpack,
+                         'library_rows': library_rows, 'update_paper_transaction': update_paper_transaction,
+                         'add_folder_transaction': add_folder_transaction, 'features': features,
+                         'library_folders': library_folders, 'figure_catalog': figure_catalog,
+                         'reference_catalog': reference_catalog})
 
 if (ROOT / 'dist').exists():
     @app.api_route('/papers/{pid}/', methods=['GET', 'HEAD'], include_in_schema=False)

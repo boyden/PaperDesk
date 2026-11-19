@@ -107,10 +107,10 @@ def test_uncertain_source_fails_optional_overview_without_writing(paper,raw):
         c.execute('UPDATE readpaper_sources SET source_json=? WHERE source_id=?',(raw,sid))
         before=[tuple(r) for r in c.execute('SELECT * FROM readpaper_sources')]
     def readonly():
-        c=sqlite3.connect(backend.DB.as_uri()+'?mode=ro',uri=True);c.row_factory=sqlite3.Row
+        c=sqlite3.connect(backend.ctx.db.as_uri()+'?mode=ro',uri=True);c.row_factory=sqlite3.Row
         c.create_function('organized_note',3,backend.features.organized_note,deterministic=True)
         return c
-    with patch.object(backend,'connect',side_effect=readonly),patch.object(backend.httpx,'AsyncClient') as transport:
+    with patch.object(backend.ctx, 'connect',side_effect=readonly),patch.object(backend.httpx,'AsyncClient') as transport:
         response=client.get('/api/value-metrics')
         assert response.status_code==503 and '无法确认' in response.json()['detail']
         assert 'new_notes_7d' not in response.json()

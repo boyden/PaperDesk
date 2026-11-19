@@ -13,9 +13,9 @@ def mcp(tmp_path, monkeypatch):
     from backend import app as backend
     data = tmp_path / 'isolated data'
     (data / 'pdfs').mkdir(parents=True)
-    monkeypatch.setattr(backend, 'DB', data / 'library.sqlite3')
-    monkeypatch.setattr(backend, 'FILES', data / 'pdfs')
-    backend.initialize()
+    monkeypatch.setattr(backend.ctx, 'db', data / 'library.sqlite3')
+    monkeypatch.setattr(backend.ctx, 'files', data / 'pdfs')
+    backend.ctx.initialize()
     access = backend.app.state.mcp_access
     monkeypatch.setattr(access, 'path', data / 'mcp-connections.json')
     monkeypatch.setattr(access, 'browser_sessions', {})
@@ -29,7 +29,7 @@ def mcp(tmp_path, monkeypatch):
         return response.json()
 
     def count(table):
-        with backend.connect() as c:
+        with backend.ctx.connect() as c:
             return c.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0]
 
     class Fixture:
@@ -108,7 +108,7 @@ def test_excerpt_from_real_page_ref_is_idempotent_visible_on_web_and_rejects_reu
     failed(mcp.call('create_note', {'request_id': 'no-source-001', 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': 'x'}), 'VALIDATION_ERROR')
     failed(mcp.call('create_note', {'request_id': 'drawing-0001', 'paper_id': mcp.pid, 'kind': 'drawing', 'content': 'x'}), 'VALIDATION_ERROR')
     failed(mcp.call('create_note', {'request_id': 'mixed-00001', 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': 'x', 'translation_result_id': 'r', 'source_refs': [page['ref']]}), 'VALIDATION_ERROR')
-    with mcp.backend.connect() as c:
+    with mcp.backend.ctx.connect() as c:
         c.execute('UPDATE page_text SET text=text||? WHERE paper_id=? AND page=1', (' changed', mcp.pid))
     assert failed(mcp.call('create_note', {'request_id': 'stale-ref-001', 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': '', 'source_refs': [page['ref']]}), 'CONFLICT')['details']['reason'] == 'SOURCE_CHANGED'
     assert mcp.count('notes') == notes
@@ -207,7 +207,7 @@ def test_get_operation_is_per_connection_and_expired_keys_are_tombstones_not_ree
         failed(mcp.call('get_operation', {'operation_id': first['operation_id']}), 'OPERATION_EXPIRED')
         failed(mcp.call('create_folder', {'request_id': 'ledger-folder-01', 'name': 'Ledger'}), 'OPERATION_EXPIRED')
     assert mcp.count('folders') == folders
-    with mcp.backend.connect() as c:
+    with mcp.backend.ctx.connect() as c:
         row = c.execute('SELECT status,result_json,payload_hash FROM mcp_operations WHERE operation_id=?', (first['operation_id'],)).fetchone()
     assert row['status'] == 'expired' and row['result_json'] is None and row['payload_hash']
 

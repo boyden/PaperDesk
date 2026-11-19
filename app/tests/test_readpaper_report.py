@@ -48,7 +48,7 @@ def test_report_counts_native_id_and_geometry_not_editable_tags_and_preserves_ra
     native(paper,'word',keys['word'],segments=[{'page':2,'quote':'word','rects':[[.2,.2,.2,.03]]}])
     native(paper,'summary',keys['summary'])
     def readonly():
-        c=sqlite3.connect(backend.DB.as_uri()+'?mode=ro',uri=True)
+        c=sqlite3.connect(backend.ctx.db.as_uri()+'?mode=ro',uri=True)
         c.row_factory=sqlite3.Row
         return c
     with (patch.dict(readpaper_report.C,{'connect':readonly}),

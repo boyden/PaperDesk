@@ -18,12 +18,12 @@ from backend import app as backend
 
 @pytest.fixture
 def services():
-    settings = backend.get_settings()
+    settings = backend.ctx.get_settings()
     settings.update(provider='ollama', base_url='http://127.0.0.1:11434/v1', model='acceptance-test',
                     api_key='', context_chars=24000, translation_provider='model',
                     translation_url='', translation_key='', translation_keys={},
                     translation_target='zh', dictionary_provider='youdao_dict', selection_action='toolbar')
-    with patch.object(backend, 'get_settings', side_effect=lambda: deepcopy(settings)):
+    with patch.object(backend.ctx, 'get_settings', side_effect=lambda: deepcopy(settings)):
         yield settings
 
 
@@ -52,8 +52,8 @@ def test_model_selection_click_exact_scope_and_persisted_completeness(paper, ser
         {'role': 'system', 'content': backend.SELECTION_TRANSLATION_SYSTEM},
         {'role': 'user', 'content': sent},
     ]
-    assert backend.PREVIEWS[preview['token']]['source_quote'] == selected
-    assert backend.PREVIEWS[preview['token']]['source_segments'][0]['quote'] == selected
+    assert backend.ctx.previews[preview['token']]['source_quote'] == selected
+    assert backend.ctx.previews[preview['token']]['source_segments'][0]['quote'] == selected
     assert paper['title'] not in str(preview['payload']) and 'UNSELECTED' not in str(preview['payload'])
     assert [section['text'] for section in preview['review']['sections']] == [
         backend.SELECTION_TRANSLATION_SYSTEM, sent,
@@ -126,7 +126,7 @@ def test_settings_change_revokes_remote_preview_before_any_transport(paper, serv
 
 
 def test_saved_settings_changed_back_still_revoke_an_unattempted_preview(paper, tmp_path):
-    with patch.object(backend, 'SETTINGS', tmp_path / 'settings.json'):
+    with patch.object(backend.ctx, 'settings_path', tmp_path / 'settings.json'):
         initial = update_settings(client, {'translation_provider': 'microsoft', 'translation_target': 'zh'})
         assert initial.status_code == 200, initial.text
         preview = client.post('/api/translation/preview', json={
@@ -175,11 +175,11 @@ def test_invalid_folder_rejects_new_pdf_without_rows_or_file_residue(folder_kind
         page.insert_text((60, 80), 'Unique invalid destination ' + uuid.uuid4().hex)
         raw = doc.tobytes()
     before = client.get('/api/library').json()
-    files_before = {p.name: p.stat().st_size for p in backend.FILES.glob('*.pdf')}
+    files_before = {p.name: p.stat().st_size for p in backend.ctx.files.glob('*.pdf')}
     result = client.post('/api/import', params={'folder': folder}, files={'file': ('new.pdf', raw, 'application/pdf')})
     assert result.status_code == 400, result.text
     assert client.get('/api/library').json() == before
-    assert {p.name: p.stat().st_size for p in backend.FILES.glob('*.pdf')} == files_before
+    assert {p.name: p.stat().st_size for p in backend.ctx.files.glob('*.pdf')} == files_before
 
 
 def test_takeaway_unicode_limit_preserves_full_multiline_value_on_rejection(paper):

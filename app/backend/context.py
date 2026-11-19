@@ -1,0 +1,116 @@
+"""Explicit runtime dependencies of one PaperDesk data directory (architecture roadmap 6.2, S4).
+
+The application assembly (`backend.app`) creates one `AppContext` per data directory, initializes it and
+passes it to the API routers and the domain installs. Importing this module performs no I/O, and nothing
+here imports the assembly back. Data paths, the write lock, the request-preview snapshots and the analysis
+service all live on the instance, so two contexts never share a library, settings or preview tokens.
+"""
+import json
+import sqlite3
+import threading
+from pathlib import Path
+
+import pymupdf as fitz
+from fastapi import HTTPException
+
+from backend import analysis_jobs
+from backend import figure_catalog
+from backend import library_folders
+from backend import mcp_writes
+from backend import paper_ids
+from backend import reader_features as features
+from backend import reference_catalog
+from backend import schema_upgrades
+from backend import translation_jobs
+from backend.translations import ENGINES
+
+
+class AppContext:
+    def __init__(self, root, data):
+        self.root = Path(root)
+        self.data = Path(data).resolve()
+        self.files = self.data / 'pdfs'
+        self.db = self.data / 'library.sqlite3'
+        self.settings_path = self.data / 'settings.json'
+        self.lock = threading.RLock()
+        # Reviewed outbound requests awaiting Send, keyed by single-use token.
+        self.previews = {}
+        # Full-PDF analysis runs in one separate process with a disposable cache (architecture 06, D3–D5).
+        self.analysis = analysis_jobs.AnalysisService(self.data / 'analysis-cache.sqlite3', {
+            'figures': ('backend.figure_catalog', 'scan', figure_catalog.ALGORITHM, '{}'),
+            'references': ('backend.reference_catalog', 'parse', reference_catalog.ALGORITHM, '{}'),
+        }, engine='pymupdf-' + fitz.VersionBind)
+
+    def connect(self):
+        c = sqlite3.connect(self.db, timeout=30)
+        c.row_factory = sqlite3.Row
+        c.create_function('organized_note', 3, features.organized_note, deterministic=True)
+        c.execute('PRAGMA foreign_keys=ON')
+        return c
+
+    def initialize(self):
+        """Create the data directory and current schema, then run the one-time upgrades."""
+        self.data.mkdir(parents=True, exist_ok=True)
+        self.files.mkdir(exist_ok=True)
+        with self.connect() as c:
+            c.executescript('''
+            CREATE TABLE IF NOT EXISTS folders(id TEXT PRIMARY KEY, name TEXT NOT NULL, parent_id TEXT);
+            CREATE TABLE IF NOT EXISTS papers(
+              id TEXT PRIMARY KEY, title TEXT NOT NULL, authors TEXT DEFAULT '[]', year TEXT DEFAULT '',
+              journal TEXT DEFAULT '', doi TEXT DEFAULT '', abstract TEXT DEFAULT '',
+              filename TEXT DEFAULT '', sha256 TEXT UNIQUE, pages INTEGER DEFAULT 0,
+              tags TEXT DEFAULT '[]', status TEXT DEFAULT 'unread',
+              page INTEGER DEFAULT 1, created REAL, updated REAL,
+              fulltext TEXT DEFAULT '', demo INTEGER DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS page_text(paper_id TEXT, page INTEGER, text TEXT, PRIMARY KEY(paper_id,page),
+              FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
+            CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, paper_id TEXT NOT NULL, page INTEGER DEFAULT 1,
+              kind TEXT DEFAULT 'excerpt', content TEXT DEFAULT '', quote TEXT DEFAULT '',
+              rects TEXT DEFAULT '[]', color TEXT DEFAULT 'yellow', tags TEXT DEFAULT '[]', created REAL, updated REAL,
+              FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
+            CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, paper_id TEXT NOT NULL, role TEXT, content TEXT, created REAL,
+              FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
+            ''')
+
+            features.migrate(c)
+            translation_jobs.migrate(c)
+            figure_catalog.migrate(c)
+            paper_ids.migrate(c)
+            library_folders.migrate(c)
+            mcp_writes.migrate(c)
+            # Single-paper opening counts only that paper's notes (architecture 06, D2).
+            c.execute('CREATE INDEX IF NOT EXISTS notes_paper ON notes(paper_id)')
+        # One-time upgrades run after the schema exists, outside any open transaction.
+        schema_upgrades.remove_starred(self.db, self.data)
+        schema_upgrades.authors_list(self.db, self.data)
+        schema_upgrades.folder_single_source(self.db, self.data)
+
+    def get_settings(self):
+        defaults = {'provider': 'ollama', 'base_url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'api_key': '', 'context_chars': 24000,
+                    'translation_provider': 'microsoft', 'translation_url': ENGINES['microsoft']['url'], 'translation_keys': {}, 'translation_target': 'zh',
+                    'dictionary_provider': 'microsoft', 'selection_action': 'translate'}
+        if self.settings_path.exists():
+            defaults.update(json.loads(self.settings_path.read_text()))
+        provider, endpoint = defaults['translation_provider'], defaults['translation_url']
+        # Migrate the previous single-engine key without returning it to the browser.
+        # Keys live only in translation_keys; a stray single key in the file is never read (architecture 05 M0).
+        defaults.pop('translation_key', None)
+        profile = defaults['translation_keys'].get(provider, {})
+        defaults['translation_key'] = profile.get('key', '') if profile.get('url') == endpoint else ''
+        return defaults
+
+    def paper(self, pid):
+        with self.connect() as c:
+            row = c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone()
+        if row is None:
+            raise HTTPException(404, '文献不存在')
+        return dict(row)
+
+    def pdf_path(self, p):
+        path = self.files / p['filename']
+        if not p['filename'] or not path.is_file():
+            raise HTTPException(404, '这条文献还没有 PDF，请先添加文件')
+        return path
+
+    def pdf(self, pid):
+        return fitz.open(self.pdf_path(self.paper(pid)))

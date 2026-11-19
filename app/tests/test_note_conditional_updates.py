@@ -16,8 +16,8 @@ from backend import app as backend
 
 @pytest.fixture
 def note_case(tmp_path, monkeypatch):
-    monkeypatch.setattr(backend, 'DB', tmp_path / 'notes-cas.sqlite3')
-    backend.initialize()
+    monkeypatch.setattr(backend.ctx, 'db', tmp_path / 'notes-cas.sqlite3')
+    backend.ctx.initialize()
     with pymupdf.open() as doc:
         for page in range(3):
             doc.new_page().insert_text((40, 60), f'Synthetic CAS {uuid.uuid4().hex} page {page+1}')
@@ -41,7 +41,7 @@ def read_note(nid):
 
 
 def database_snapshot():
-    with backend.connect() as connection:
+    with backend.ctx.connect() as connection:
         names = sorted(row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'"))
         return {name: sorted(tuple(row) for row in connection.execute('SELECT * FROM "' + name.replace('"', '""') + '"')) for name in names}
 
@@ -59,7 +59,7 @@ def test_two_writers_of_the_same_field_have_one_winner_and_one_conflict(note_cas
         responses = list(executor.map(lambda content: raw_edit(nid, {'content': content}, baseline), ['Writer A', 'Writer B']))
     assert sorted(response.status_code for response in responses) == [200, 409]
     assert read_note(nid)['content'] in {'Writer A', 'Writer B'}
-    with backend.connect() as connection:
+    with backend.ctx.connect() as connection:
         assert connection.execute('SELECT count(*) FROM note_history WHERE paper_id=?', (paper['id'],)).fetchone()[0] == 2
 
 

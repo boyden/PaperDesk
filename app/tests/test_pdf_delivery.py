@@ -4,11 +4,11 @@ import hashlib
 from api_contract_helpers import create_note
 from test_workflows import client
 from test_reader_details import paper, clean_added_records
-from backend.app import FILES
+from backend.app import ctx
 
 
 def test_pdf_endpoint_delivers_exact_source_bytes_and_content_type(paper):
-    source = (FILES / paper['filename']).read_bytes()
+    source = (ctx.files / paper['filename']).read_bytes()
     response = client.get('/api/papers/' + paper['id'] + '/pdf')
     assert response.status_code == 200
     assert response.headers['content-type'] == 'application/pdf'
@@ -19,7 +19,7 @@ def test_pdf_endpoint_delivers_exact_source_bytes_and_content_type(paper):
 
 
 def test_pdf_ranges_reconstruct_identical_source_including_last_bytes(paper):
-    source = (FILES / paper['filename']).read_bytes()
+    source = (ctx.files / paper['filename']).read_bytes()
     endpoint = '/api/papers/' + paper['id'] + '/pdf'
     split = len(source) // 2
     first = client.get(endpoint, headers={'Range': 'bytes=0-' + str(split - 1)})
@@ -36,7 +36,7 @@ def test_pdf_ranges_reconstruct_identical_source_including_last_bytes(paper):
 
 
 def test_invalid_or_stale_range_does_not_return_corrupt_partial_pdf(paper):
-    source = (FILES / paper['filename']).read_bytes()
+    source = (ctx.files / paper['filename']).read_bytes()
     endpoint = '/api/papers/' + paper['id'] + '/pdf'
     response = client.get(endpoint, headers={'Range': f'bytes={len(source) + 10}-'})
     assert response.status_code == 416

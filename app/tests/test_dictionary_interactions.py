@@ -16,7 +16,7 @@ from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from test_pm_delivery import services
 from backend import app as backend
-REAL_GET_SETTINGS = backend.get_settings
+REAL_GET_SETTINGS = backend.ctx.get_settings
 
 
 def prepare(paper, **values):
@@ -78,7 +78,7 @@ def test_explicit_dictionary_engine_binds_snapshot_only_word_and_local_coordinat
         transport.assert_not_called()
     preview=result.json()
     assert preview['endpoint']==backend.ENGINES[provider]['url']
-    snapshot=backend.PREVIEWS[preview['token']]
+    snapshot=backend.ctx.previews[preview['token']]
     assert snapshot['settings']['translation_provider']==provider
     assert snapshot['source_segments']==segments[:1]
     assert 'OTHER OLD' not in str(preview['payload']) and 'PRIVATE QUESTION' not in str(preview['payload'])
@@ -253,7 +253,7 @@ def test_selection_snapshot_has_one_action_contract_without_send_substitute(pape
 @pytest.mark.parametrize('provider',['microsoft','youdao_dict'])
 def test_dictionary_snapshot_requires_lookup_without_approval(paper,services,provider):
     preview=prepare(paper,translation_provider=provider).json()
-    assert 'dictionary_action' not in backend.PREVIEWS[preview['token']]
+    assert 'dictionary_action' not in backend.ctx.previews[preview['token']]
     with patch.object(backend.httpx,'AsyncClient') as transport:
         for body in [{},{'approval':'Send'},{'action':'translate_selection'},
                      {'action':'lookup','approval':''},{'action':'lookup','approval':'Send'}]:
@@ -295,7 +295,7 @@ def test_provider_never_reclassifies_translation_mode_as_dictionary(paper,servic
             assert response.status_code==400,response.text
         dictionary=prepare(paper,translation_provider='youdao_dict')
         assert dictionary.status_code==200
-        snapshot=backend.PREVIEWS[dictionary.json()['token']]
+        snapshot=backend.ctx.previews[dictionary.json()['token']]
         assert snapshot['mode']=='dictionary' and snapshot['pages']==[2]
         transport.assert_not_called()
 
@@ -320,7 +320,7 @@ def test_translation_catalog_uses_actual_profiles_without_mutating_global_engine
 
 
 def test_persistent_default_save_is_local_revokes_pending_and_preserves_old_results(paper,services,tmp_path):
-    with patch.object(backend,'SETTINGS',tmp_path/'settings.json'),patch.object(backend,'get_settings',REAL_GET_SETTINGS):
+    with patch.object(backend.ctx, 'settings_path',tmp_path/'settings.json'),patch.object(backend.ctx, 'get_settings',REAL_GET_SETTINGS):
         completed=prepare(paper,mode='translate_selection').json()
         assert execute(completed,'microsoft',action='translate_selection')[0].status_code==200
         history=client.get(f"/api/papers/{paper['id']}/translations").json()

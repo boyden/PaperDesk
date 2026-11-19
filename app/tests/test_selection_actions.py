@@ -9,7 +9,7 @@ from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
 
-REAL_GET_SETTINGS = backend.get_settings
+REAL_GET_SETTINGS = backend.ctx.get_settings
 
 
 @pytest.fixture(autouse=True)
@@ -18,7 +18,7 @@ def settings():
     value.update(provider='ollama', base_url='http://127.0.0.1:11434/v1', model='local-test', api_key='', context_chars=24000,
                  translation_provider='microsoft', translation_url=backend.ENGINES['microsoft']['url'], translation_key='',
                  dictionary_provider='microsoft', selection_action='translate')
-    with patch.object(backend, 'get_settings', side_effect=lambda: deepcopy(value)):
+    with patch.object(backend.ctx, 'get_settings', side_effect=lambda: deepcopy(value)):
         yield value
 
 
@@ -34,7 +34,7 @@ def transport_result(value):
 
 
 def test_new_settings_defaults_validation_and_persistence_use_only_a_temporary_file(tmp_path):
-    with patch.object(backend, 'SETTINGS', tmp_path / 'settings.json'), patch.object(backend, 'get_settings', REAL_GET_SETTINGS):
+    with patch.object(backend.ctx, 'settings_path', tmp_path / 'settings.json'), patch.object(backend.ctx, 'get_settings', REAL_GET_SETTINGS):
         current = client.get('/api/settings').json()
         assert current['dictionary_provider'] == 'microsoft' and current['selection_action'] == 'translate'
         changed = update_settings(client, {'dictionary_provider': 'youdao_dict', 'selection_action': 'toolbar'})
@@ -153,7 +153,7 @@ def test_old_actions_and_dictionary_action_cannot_execute_other_modes(paper, set
     with patch.object(backend.httpx, 'AsyncClient') as transport:
         for endpoint, item in cases:
             actions = ['translate_selected', 'lookup', 'unknown']
-            if backend.PREVIEWS[item['token']]['mode'] != 'translate_selection':
+            if backend.ctx.previews[item['token']]['mode'] != 'translate_selection':
                 actions.append('translate_selection')
             for action in actions:
                 result = client.post(endpoint, json={'token': item['token'], 'action': action, 'approval': 'Send'})

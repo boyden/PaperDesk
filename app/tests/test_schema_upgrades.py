@@ -57,7 +57,7 @@ def test_failed_check_rolls_back_and_stops(tmp_path, monkeypatch):
 
 def test_current_app_has_no_star_field_in_schema_api_or_patch():
     from backend import app as backend
-    with backend.connect() as c:
+    with backend.ctx.connect() as c:
         assert 'starred' not in {r[1] for r in c.execute('PRAGMA table_info(papers)')}
     papers = client.get('/api/library').json()['papers']
     assert all('starred' not in paper for paper in papers)

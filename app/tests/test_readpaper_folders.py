@@ -30,7 +30,7 @@ def test_restore_multifolder_dedup_idempotence_and_preserve_existing(tmp_path):
     try:
         with connect() as c:
             before=tuple(c.execute('SELECT * FROM papers WHERE id=?',(pid,)).fetchone())
-            report=merge_export(c,archive,module.DATA)
+            report=merge_export(c,archive,module.ctx.data)
             assert tuple(c.execute('SELECT * FROM papers WHERE id=?',(pid,)).fetchone())==before
         assert report['added']==0 and report['matched']==2
         result=next(x for x in client.get('/api/library').json()['papers'] if x['id']==pid)
@@ -39,7 +39,7 @@ def test_restore_multifolder_dedup_idempotence_and_preserve_existing(tmp_path):
         assert client.get('/api/notes',params={'paper_id':pid}).json()==before_notes
         assert client.get(f'/api/papers/{pid}/pdf').content==raw
         with connect() as c:
-            again=merge_export(c,archive,module.DATA)
+            again=merge_export(c,archive,module.ctx.data)
             assert again['already_imported']==2 and again['added']==0
         # Editing metadata does not erase other folder memberships.
         updated=client.patch(f'/api/papers/{pid}',json={'title':'New title'}).json()
@@ -69,7 +69,7 @@ def test_bad_source_checksum_rolls_back_folders_and_files(tmp_path):
     before=client.get('/api/library').json()
     with connect() as c:
         with pytest.raises(ValueError,match='checksum'):
-            merge_export(c,archive,module.DATA)
+            merge_export(c,archive,module.ctx.data)
     assert client.get('/api/library').json()==before
 
 
@@ -91,7 +91,7 @@ def test_new_folder_memberships_and_source_archive_survive_backup_restore(tmp_pa
     archive=tmp_path/'source.zip';raw=export_fixture(archive)
     try:
         with connect() as c:
-            report=merge_export(c,archive,module.DATA)
+            report=merge_export(c,archive,module.ctx.data)
             pid=c.execute('SELECT paper_id FROM readpaper_sources WHERE source_id=?',('one',)).fetchone()[0]
             source_rows=[tuple(r) for r in c.execute('SELECT * FROM readpaper_sources WHERE paper_id=? ORDER BY source_id',(pid,))]
             reading=c.execute('SELECT read_position_known,read_position_evidence,last_read_at,page,read_offset FROM papers WHERE id=?',(pid,)).fetchone()
