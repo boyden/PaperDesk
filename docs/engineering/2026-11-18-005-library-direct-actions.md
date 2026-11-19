@@ -5,7 +5,7 @@
 - 任务来源：用户要求“基于产品的要求去修改 web app”；按角色通信入口查得最新待接收的 PM→ENG 交接 [HOF-20261118-007/r3](../product/2026-11-18-004-library-direct-actions.md#hof-20261118-007)。
 - 关联：PD-LIB-004/006、PD-RDR-002；L2（取消独立收藏、清理旧标记）、L3（拖放过程反馈）、L4（证据/手册）属同一交接后续批次。
 - 通信入口：固定 `docs/COMMUNICATION.md`。
-- 工作状态：L1 已实现、自测并部署 8421；L2、L3 已实现、自测并本地提交，尚未部署（L2 部署即执行正式库升级，需用户确认）。
+- 工作状态：L1、L2、L3 已实现、自测并部署 8421；阅读要点就地编辑及未列明的浏览器矩阵、独立 QA 未完成。
 - 版本身份：基线 `64f5883`；本批提交号见队列与 Git 记录。
 
 <a id="receipt"></a>
@@ -92,3 +92,11 @@
 | 边缘滚动 | 同上 | 部分：进入边缘 100 ms 内不滚、之后首帧滚动 12 px、离开即停；浏览器窗格处于隐藏状态，requestAnimationFrame 暂停，**持续滚动未在前台实测** | — |
 
 未执行：真实鼠标拖动（原生拖影外观、拖出窗口取消）、Esc 取消真实拖动、跨分页选择、1024/360 px 与 200%、两窗口并发、目标在拖动中途被删除的浏览器流程；独立 QA。
+
+### 2026-11-18 部署 L2/L3 到本机 8421（用户回复“部署到 8421”）
+
+- 候选 `376fb79`；部署前无翻译任务，正式库收藏数 0。
+- 部署前备份：`archive/engineering/ENG-20261118-005/deploy-l2l3-20261118-192736/library.sqlite3`（integrity_check ok）与 `settings.json`；`fingerprint.py` 对 papers 按除 starred 外的全部列计算哈希，其余表全行哈希，另记重要度摘要、索引、PDF 清单、设置哈希（`before.json`/`after.json`）。
+- 操作：`npm run build`（`index-5xx6jhe5.js`／`index-CREQcsSx.css`）后 `run.py stop` / `run.py start --no-browser`，新 PID 63554，启动日志无错误（日志中较早的 bind 报错属以前的启动）。启动时升级自动写恢复点 `app/data/before-remove-starred-20261118-192748.sqlite3`。
+- 核对：前后差异只有 papers 列表少了 `starred`、新增 `schema_upgrades` 表及其主键自动索引；所有表（papers 按其余列）行数与内容、重要度摘要、PDF 清单、设置均不变；升级记录 `discarded_starred_papers: 0`、`converted_to: null`、计数 1,184/4,026/47/1,445；integrity_check ok；首页资源与磁盘哈希一致；API 不再返回 starred；列表页加载新包，左栏三个工作区＋设置，无星标按钮，50 行可拖动，静止时无临时落点。只打开列表页，未打开论文、未编辑、未拖动正式资料。
+- 恢复：停服务后用上述备份或 `before-remove-starred-…sqlite3` 替换 `data/library.sqlite3`，并将代码回退到 `96a8544` 重新构建启动（新代码遇到带 starred 的库会再次执行升级）。
