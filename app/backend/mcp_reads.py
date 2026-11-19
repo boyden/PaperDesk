@@ -262,7 +262,7 @@ class ReadTools:
             if 'folder_id' in filters and not any(folder['id'] == filters['folder_id'] for folder in folders):
                 raise ReadError('NOT_FOUND', 'Folder not found.', details={'object': 'folder'})
             query = filters.get('query', '').casefold()
-            rows = [paper for paper in papers if (not query or query in '\n'.join(str(paper.get(key, '')) for key in ('title', 'authors', 'doi', 'takeaway', 'tags')).casefold())
+            rows = [paper for paper in papers if (not query or query in '\n'.join('\n'.join(value) if isinstance(value := paper.get(key, ''), list) else str(value) for key in ('title', 'authors', 'doi', 'takeaway', 'tags')).casefold())
                     and ('folder_id' not in filters or filters['folder_id'] in paper.get('folder_ids', []))
                     and all(tag in paper.get('tags', []) for tag in filters.get('tags', []))
                     and ('importance_min' not in filters or _number(paper.get('importance')) >= filters['importance_min'])

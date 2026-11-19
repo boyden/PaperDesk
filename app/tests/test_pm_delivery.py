@@ -46,13 +46,17 @@ def test_model_selection_click_exact_scope_and_persisted_completeness(paper, ser
     assert preview_response.status_code == 200, preview_response.text
     preview = preview_response.json()
     assert preview['remote'] is remote and preview['engine'] == 'ai'
+    # PD-STC-003 r9: the layout line break is sent as one space; the source keeps it.
+    sent = 'Only this selected evidence. Keep its line break.'
     assert preview['payload']['messages'] == [
         {'role': 'system', 'content': backend.SELECTION_TRANSLATION_SYSTEM},
-        {'role': 'user', 'content': selected},
+        {'role': 'user', 'content': sent},
     ]
+    assert backend.PREVIEWS[preview['token']]['source_quote'] == selected
+    assert backend.PREVIEWS[preview['token']]['source_segments'][0]['quote'] == selected
     assert paper['title'] not in str(preview['payload']) and 'UNSELECTED' not in str(preview['payload'])
     assert [section['text'] for section in preview['review']['sections']] == [
-        backend.SELECTION_TRANSLATION_SYSTEM, selected,
+        backend.SELECTION_TRANSLATION_SYSTEM, sent,
     ]
     with patch.object(backend.httpx, 'AsyncClient') as transport:
         session = AsyncMock()
@@ -71,7 +75,8 @@ def test_model_selection_click_exact_scope_and_persisted_completeness(paper, ser
         assert session.post.call_count == 1
     saved = [row for row in client.get(f"/api/papers/{paper['id']}/translations").json() if row['batch'] == preview['token']]
     assert len(saved) == 1
-    assert saved[0]['original'] == selected and bool(saved[0]['partial']) is partial
+    # History keeps both: the sent snapshot as original, the PDF selection as the source segment.
+    assert saved[0]['original'] == sent and saved[0]['source_segments'][0]['quote'] == selected and bool(saved[0]['partial']) is partial
     if partial:
         assert '可能不完整' in saved[0]['translated']
     # Feed the actual API response and persisted rows into the real card helper.

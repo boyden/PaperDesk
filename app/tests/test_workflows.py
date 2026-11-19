@@ -267,7 +267,7 @@ def test_dictionary_shortcut_and_sentence_chunks():
     original = ('Some text & symbols < > 中文.\n' * 80)
     preview = client.post('/api/translation/preview', json={'paper_id':pid, 'mode':'translate_selection', 'selection':original}).json()
     segments = [r['params']['q'] for r in preview['payload']['requests']]
-    assert ''.join(segments) == original.strip() and all(len(s) <= 500 for s in segments)
+    assert ''.join(segments) == ' '.join(['Some text & symbols < > 中文.'] * 80) and all(len(s) <= 500 for s in segments)
 
 
 def test_translation_preview_snapshot_partial_failure_and_no_fallback():

@@ -105,7 +105,8 @@ def test_reviewed_cross_page_translation_executes_only_immutable_source_chunks(p
                 {'page': 2, 'quote': 'Second source.', 'rects': []}]
     item = preview(paper, selection='First and second sources.', segments=segments).json()
     assert item['engine'] == 'translation' and item['pages'] == [1, 2]
-    expected = ''.join(segment['quote'] for segment in segments)
+    # Each segment is cleaned on its own (PD-STC-003): line breaks become spaces, segments stay separate.
+    expected = ''.join(' '.join(segment['quote'].split('\n')).strip() for segment in segments)
     assert ''.join(section['text'] for section in item['review']['sections']) == expected
     with patch.object(backend.httpx, 'AsyncClient') as transport:
         session = AsyncMock()

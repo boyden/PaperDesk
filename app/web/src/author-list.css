@@ -1,0 +1,28 @@
+/* PD-LIB-016: one row per author, 32 px minimum; 320 px popover limited to the viewport, scrolls inside. */
+.author-popover{width:320px;max-width:calc(100vw - 16px);max-height:min(320px,calc(100vh - 16px))}
+.author-popover>header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.author-popover>header small{color:#94a3b8;font-weight:400}
+.author-list{display:flex;flex-direction:column;gap:4px;min-width:0}
+.author-rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.author-row{display:flex;align-items:center;gap:4px;min-height:32px;border-radius:6px}
+.author-row.moving{background:#eef2ff;outline:1px dashed #93c5fd}
+.author-handle,.author-remove{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:5px;background:none;color:#94a3b8}
+.author-handle{cursor:grab;touch-action:none}
+.author-handle:hover,.author-remove:hover{background:#f1f5f9;color:#334155}
+.author-remove:hover{background:#fee2e2;color:#b91c1c}
+.author-handle:focus-visible,.author-remove:focus-visible,.author-name:focus-visible,.author-add:focus-visible,.author-more:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}
+.author-index{flex:none;min-width:18px;color:#94a3b8;font-size:11px;text-align:right}
+.author-name{flex:1 1 auto;min-width:0;padding:4px 6px;border:0;border-radius:5px;background:none;color:#1f2937;font-size:13px;line-height:1.4;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:text}
+.author-name:hover{background:#f8fafc}
+.author-name-input{flex:1 1 auto;min-width:0;box-sizing:border-box;border:1px solid #93c5fd;border-radius:6px;padding:4px 6px;font-size:13px;line-height:1.4}
+.author-name-input[aria-invalid="true"]{border-color:#dc2626}
+.author-add{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:0 6px;border:0;border-radius:5px;background:none;color:#2563eb;font-size:12px}
+.author-add:hover{background:#eff6ff}
+.author-empty{margin:0;color:#94a3b8;font-size:12px}
+.author-status{color:#1d4ed8;font-size:11px}
+.author-form-field .author-list{border:1px solid #e2e8f0;border-radius:8px;padding:6px;max-height:280px;overflow:auto}
+/* Table cell: summary truncates, +N and the entry keep their size inside the cell. */
+.paper-table td .author-cell{display:flex;align-items:center;gap:4px;max-width:100%}
+.author-summary{min-width:0}
+.author-more{flex:none;padding:0 4px;min-height:20px;border:0;border-radius:4px;background:#f1f5f9;color:#475569;font-size:11px;cursor:pointer}
+.author-more:hover{background:#e2e8f0}

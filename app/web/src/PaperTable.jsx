@@ -8,6 +8,7 @@ import {TakeawayPreview} from './TakeawayField';
 import {PaperTags} from './PaperTags';
 import {InlineField,MetricsEditor,TagManager,ColumnMenu,visibleColumns} from './InlineEdit.jsx';
 import {beginPaperDrag} from './folderDragModel.js';
+import {AuthorCell} from './AuthorList.jsx';
 import {COLUMN_MIN,COLUMN_MAX,COLUMN_DEFAULT,FIXED_COLUMNS,RESIZABLE_COLUMNS,frozenWidths,resizeColumn,resetColumn,tableWidth,keyboardWidth} from './columnWidthModel.js';
 import './paper-table.css';
 
@@ -106,7 +107,7 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
       <PlainHeader className="pt-tags" label={tr('标签')} {...head('tags')}/>
       <SortHeader id="authors" label={tr('作者')} className="pt-authors" sort={sort} dir={dir} onSort={onSort} {...head('authors')}/>
       <SortHeader id="year" label={tr('年份')} className="pt-year" sort={sort} dir={dir} onSort={onSort} {...head('year')}/>
-      <PlainHeader className="pt-journal" label={tr('期刊 / 来源')} {...head('journal')}/>
+      <PlainHeader className="pt-journal" label={tr('来源')} {...head('journal')}/>
       <PlainHeader className="pt-quartile" label={tr('分区')} {...head('quartile')}/>
       <SortHeader id="impact" label="IF" className="pt-if" sort={sort} dir={dir} onSort={onSort} {...head('impact')}/>
       <SortHeader id="importance" label={tr('重要度')} className="pt-importance" sort={sort} dir={dir} onSort={onSort} {...head('importance')}/>
@@ -115,11 +116,11 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
     </tr></thead>
     <tbody>{rows.map(p=>{const checked=selected.includes(p.id);return <tr key={p.id} className={checked?'selected':''} draggable onDragStart={e=>beginPaperDrag(e,p.id,selected,count=>tr`移动 ${count} 篇`)}>
       <td className="pt-check"><input type="checkbox" aria-label={tr("选择文献：")+p.title} checked={checked} onChange={e=>toggle(p,e.target.checked)}/></td>
-      <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell"><ReadingStatusMenu compact paper={p} onChange={onStatus?status=>onStatus(p,status):undefined} notify={notify}/>{cell(p,'title','修改标题',{reveal:'row',multiline:true,display:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={p.title}>{p.title}</a>})}</div><TakeawayPreview value={p.takeaway} compact/>{p.last_read_at>0&&<div className="pt-meta">{Math.round(p.reading_progress||0)}% · {tr('第 ')}{p.page}/{p.pages}{tr(' 页')}</div>}{(!p.filename||p.note_count>0)&&<div className="pt-meta">{!p.filename&&<span><FileText size={11}/>{tr('仅元数据')}</span>}{p.note_count>0&&<span><NotebookPen size={11}/>{p.note_count}</span>}</div>}</td>
+      <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell"><ReadingStatusMenu compact showProgress paper={p} onChange={onStatus?status=>onStatus(p,status):undefined} notify={notify}/>{cell(p,'title','修改标题',{reveal:'row',multiline:true,display:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={p.title}>{p.title}</a>})}</div><TakeawayPreview value={p.takeaway} compact/>{(!p.filename||p.note_count>0)&&<div className="pt-meta">{!p.filename&&<span><FileText size={11}/>{tr('仅元数据')}</span>}{p.note_count>0&&<span><NotebookPen size={11}/>{p.note_count}</span>}</div>}</td>
       <td className="pt-tags"><div className="pt-tags-cell"><PaperTags tags={p.tags} onTag={onTag}/>{onTagChange&&<TagManager paper={p} allTags={allTags} onChange={change=>onTagChange(p,change)}/>}</div></td>
-      <td className="pt-authors" title={p.authors||''}>{cell(p,'authors','修改作者',{emptyLabel:'添加作者'})}</td>
+      <td className="pt-authors">{onSaveFields?<AuthorCell paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:<span title={(p.authors||[]).join('; ')}>{(p.authors||[]).slice(0,2).join('; ')}{(p.authors||[]).length>2?' +'+((p.authors||[]).length-2):''}</span>}</td>
       <td className="pt-year">{cell(p,'year','修改年份',{inputMode:'numeric'})}</td>
-      <td className="pt-journal" title={p.journal||''}>{p.demo?tr('示例文献'):cell(p,'journal','修改期刊')}</td>
+      <td className="pt-journal" title={p.journal||''}>{p.demo?tr('示例文献'):cell(p,'journal','修改来源')}</td>
       <td className="pt-quartile">{onSaveFields?<MetricsEditor paper={p} field="quartile" onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:p.quartile||''}</td>
       <td className="pt-if">{onSaveFields?<MetricsEditor paper={p} field="impact_factor" onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:<span title={p.metric_year?tr`${p.metric_year} 年数据，手工记录`:''}>{p.impact_factor||''}</span>}</td>
       <td className="pt-importance"><ImportanceStars value={p.importance||0} onChange={v=>onImportance(p,v)}/></td>

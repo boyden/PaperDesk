@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {paperEditSnapshot,paperEditForm,paperEditPatch,planPaperEdit,resolvePaperEdit,paperEditSubmission} from '../web/src/paperEditModel.js';
 
-const paper={id:'paper-a',title:'Original',authors:'Author',remarks:'Old note',tags:['method','review'],folder_ids:['a'],status:'reading',importance:2,note_count:0,page:3,read_offset:.5};
+const paper={id:'paper-a',title:'Original',authors:['Author'],remarks:'Old note',tags:['method','review'],folder_ids:['a'],status:'reading',importance:2,note_count:0,page:3,read_offset:.5};
 
 test('editing remarks submits only that field, excluding stale star and runtime position',()=>{
   const form=paperEditForm(paper);form.remarks='New note';

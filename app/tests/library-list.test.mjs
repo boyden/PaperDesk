@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {sortPapers,defaultDirection,pageSlice,pageNumbers,folderChain,pageSelection,togglePageSelection} from '../web/src/libraryList.js';
 
 const papers=[
-  {id:'a',title:'Beta',authors:'Zed',year:'2020',impact_factor:'12.5',importance:3,created:30,updated:300},
-  {id:'b',title:'alpha',authors:'',year:'',impact_factor:'',importance:0,created:10,updated:100},
-  {id:'c',title:'Gamma',authors:'Amy',year:'2023',impact_factor:'4',importance:5,created:20,updated:200},
+  {id:'a',title:'Beta',authors:['Zed'],year:'2020',impact_factor:'12.5',importance:3,created:30,updated:300},
+  {id:'b',title:'alpha',authors:[],year:'',impact_factor:'',importance:0,created:10,updated:100},
+  {id:'c',title:'Gamma',authors:['Amy'],year:'2023',impact_factor:'4',importance:5,created:20,updated:200},
 ];
 const ids=rows=>rows.map(p=>p.id).join('');
 

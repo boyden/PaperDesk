@@ -1,0 +1,36 @@
+// Card view (PD-LIB-005 r10): cover on the left, title and authors to its right, status and More on one bottom row.
+// Checkbox, cover/title, status and More each do only their own action.
+import React,{useState} from 'react';
+import {FileText,MoreHorizontal,NotebookPen} from 'lucide-react';
+import {tr} from './i18n';
+import {paperPath} from './paperRoutes';
+import {ReadingStatusMenu} from './ReadingStatusMenu.jsx';
+import {TakeawayPreview} from './TakeawayField';
+import {beginPaperDrag} from './folderDragModel.js';
+import './paper-card.css';
+
+export function PaperCard({paper:p,selected,onSelect,onStatus,onEdit,notify,selection}){
+  const [coverFailed,setCoverFailed]=useState(false);
+  const authors=Array.isArray(p.authors)?p.authors:[];
+  const source=[p.demo?tr('示例文献'):p.journal,p.year].filter(Boolean).join(' · ');
+  return <article className={'paper-card'+(selected?' selected':'')} draggable onDragStart={event=>beginPaperDrag(event,p.id,selection,count=>tr`移动 ${count} 篇`)}>
+    <input className="paper-card-select" type="checkbox" aria-label={tr('选择文献：')+p.title} checked={selected} onChange={event=>onSelect(p,event.target.checked)}/>
+    <a className="paper-card-thumb" href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={tr('打开论文')} tabIndex={-1} aria-hidden="true">
+      {p.filename&&!coverFailed?<img loading="lazy" src={`/api/papers/${p.id}/page/1/image?scale=.3`} alt="" onError={()=>setCoverFailed(true)}/>:<FileText size={26}/>}
+      <span>{p.pages?tr`${p.pages} 页`:p.filename?tr('页数未知'):tr('待添加 PDF')}</span>
+    </a>
+    <div className="paper-card-text">
+      <a className="paper-card-title" href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={p.title}>{p.title}</a>
+      <p className="paper-card-authors" title={authors.join('; ')}>{authors.length?authors.join('; '):tr('作者待补充')}</p>
+      {source&&<p className="paper-card-source" title={source}>{source}</p>}
+      <TakeawayPreview value={p.takeaway} compact/>
+    </div>
+    <footer className="paper-card-foot">
+      <ReadingStatusMenu compact showProgress paper={p} onChange={onStatus?status=>onStatus(p,status):undefined} notify={notify}/>
+      {p.importance>0&&<span className="importance-stars" aria-label={tr`重要度 ${p.importance} 星`}>{'★'.repeat(p.importance)}</span>}
+      {!p.filename&&<span className="paper-card-flag"><FileText size={11}/>{tr('仅元数据')}</span>}
+      {p.note_count>0&&<span className="paper-card-flag" title={tr`${p.note_count} 条笔记`}><NotebookPen size={11}/>{p.note_count}</span>}
+      <button type="button" className="icon-btn paper-card-more" aria-label={tr('编辑文献信息')} title={tr('编辑文献信息')} onClick={()=>onEdit(p)}><MoreHorizontal size={17}/></button>
+    </footer>
+  </article>;
+}

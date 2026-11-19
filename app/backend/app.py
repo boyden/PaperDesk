@@ -30,6 +30,8 @@ from starlette.background import BackgroundTask
 from backend import reader_features as features
 from backend import reference_catalog
 from backend import paper_ids
+from backend import paper_authors
+from backend import selection_text
 from backend import library_folders
 from backend import metadata_repair
 from backend import readpaper_report
@@ -69,7 +71,7 @@ def initialize():
         c.executescript('''
         CREATE TABLE IF NOT EXISTS folders(id TEXT PRIMARY KEY, name TEXT NOT NULL, parent_id TEXT);
         CREATE TABLE IF NOT EXISTS papers(
-          id TEXT PRIMARY KEY, title TEXT NOT NULL, authors TEXT DEFAULT '', year TEXT DEFAULT '',
+          id TEXT PRIMARY KEY, title TEXT NOT NULL, authors TEXT DEFAULT '[]', year TEXT DEFAULT '',
           journal TEXT DEFAULT '', doi TEXT DEFAULT '', abstract TEXT DEFAULT '',
           filename TEXT DEFAULT '', sha256 TEXT UNIQUE, pages INTEGER DEFAULT 0,
           folder_id TEXT DEFAULT '', tags TEXT DEFAULT '[]', status TEXT DEFAULT 'unread',
@@ -94,6 +96,7 @@ def initialize():
         c.execute('CREATE INDEX IF NOT EXISTS notes_paper ON notes(paper_id)')
     # One-time upgrades run after the schema exists, outside any open transaction.
     schema_upgrades.remove_starred(DB, DATA)
+    schema_upgrades.authors_list(DB, DATA)
 
 initialize()
 
@@ -123,6 +126,8 @@ def unpack(row):
     for k in ('tags', 'rects', 'segments', 'geometry'):
         if k in d:
             d[k] = json.loads(d[k])
+    if 'authors' in d and 'title' in d:
+        d['authors'] = paper_authors.decode(d['authors'])
     d.pop('fulltext', None)
     return d
 
@@ -220,7 +225,7 @@ def ingest(raw, name, folder='', attach_to=None, demo=False):
                 c.execute('UPDATE papers SET filename=?,sha256=?,pages=?,fulltext=?,updated=? WHERE id=?', (filename, digest, len(doc), full, now, pid))
             else:
                 c.execute('INSERT INTO papers(id,title,authors,year,doi,filename,sha256,pages,folder_id,created,updated,fulltext,demo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                          (pid, title[:600], meta.get('author', '')[:1000], year.group(0) if year else '', doi.group(0).rstrip('.,;') if doi else '', filename, digest, len(doc), folder, now, now, full, int(demo)))
+                          (pid, title[:600], paper_authors.encode([meta['author'].strip()] if (meta.get('author') or '').strip() else []), year.group(0) if year else '', doi.group(0).rstrip('.,;') if doi else '', filename, digest, len(doc), folder, now, now, full, int(demo)))
             paper_ids.assign(c, pid)
             c.executemany('INSERT INTO page_text VALUES(?,?,?)', [(pid, n + 1, t) for n, t in enumerate(texts)])
     doc.close()
@@ -347,6 +352,10 @@ def update_paper_transaction(c, pid, body):
             raise HTTPException(400, 'expected_fields 必须与本次修改字段完全对应，文件夹请使用 folder_ids')
         current = library_folders.memberships(c, [unpack(row)])[0]
         def normalized(field, value):
+            if field == 'authors':
+                if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                    raise HTTPException(400, '预期作者必须是姓名字符串数组')
+                return [v.strip() for v in value]
             if field in {'tags', 'folder_ids'}:
                 if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                     raise HTTPException(400, '预期标签或文件夹必须是字符串数组')
@@ -387,6 +396,11 @@ def update_paper_transaction(c, pid, body):
         merged = {field: str(values.get(field, p.get(field)) or '').strip() for field in ('impact_factor', 'quartile', 'metric_year')}
         if (merged['impact_factor'] or merged['quartile']) and not merged['metric_year']:
             raise HTTPException(400, '填写影响因子或分区时须同时填写指标年份；原资料未修改')
+    if 'authors' in values:
+        try:
+            values['authors'] = paper_authors.encode(paper_authors.clean(values['authors']))
+        except paper_authors.AuthorError as error:
+            raise HTTPException(400, str(error))
     if 'status' in values and values['status'] not in {'unread', 'reading', 'done'}:
         raise HTTPException(400, '阅读状态无效')
     if 'tags' in values:
@@ -570,8 +584,9 @@ def delete_note(nid: str):
 
 def bibtex(p):
     clean = lambda v: re.sub(r'[{}\\]', '', str(v)).replace('\n', ' ')
-    key = re.sub(r'[^A-Za-z0-9]', '', p['authors'].split(' ')[0]) or 'paper'
-    fields = {'title': p['title'], 'author': p['authors'], 'year': p['year'], 'journal': p['journal'], 'doi': p['doi']}
+    authors = paper_authors.names(p['authors'])
+    key = re.sub(r'[^A-Za-z0-9]', '', (authors[0] if authors else '').split(' ')[0]) or 'paper'
+    fields = {'title': p['title'], 'author': ' and '.join(authors), 'year': p['year'], 'journal': p['journal'], 'doi': p['doi']}
     return '@article{' + key + p['year'] + p['id'][:6] + ',\n' + ',\n'.join('  ' + k + ' = {' + clean(v) + '}' for k, v in fields.items() if v) + '\n}\n'
 
 
@@ -597,8 +612,9 @@ def export_paper(pid: str, kind: str):
         return FileResponse(FILES / p['filename'], media_type='application/pdf', filename='original.pdf')
     if kind == 'bib':
         return Response(bibtex(p), media_type='text/plain', headers={'Content-Disposition': 'attachment; filename="reference.bib"'})
-    text = '# ' + p['title'] + '\n\n' + p['authors'] + ' · ' + p['year'] + '\n\n'
-    html_parts = ['<h1>' + html.escape(p['title']) + '</h1><p>' + html.escape(p['authors'] + ' · ' + p['year']) + '</p>']
+    byline = paper_authors.joined(paper_authors.names(p['authors'])) + ' · ' + p['year']
+    text = '# ' + p['title'] + '\n\n' + byline + '\n\n'
+    html_parts = ['<h1>' + html.escape(p['title']) + '</h1><p>' + html.escape(byline) + '</p>']
     if p.get('takeaway'):
         text += '## 阅读要点\n\n' + p['takeaway'] + '\n\n'
         html_parts.append('<section><h2>阅读要点</h2><p>' + html.escape(p['takeaway']).replace('\n', '<br>') + '</p></section>')
@@ -796,6 +812,28 @@ def selected_scope(body, p, maximum=20000, dictionary=False):
     return value, number
 
 
+def selection_translation_input(body, p):
+    """The one selection-translation input used by every provider path (translation engines and models).
+
+    Returns (sent_text, page, source_quote, source_segments, sent_pages). The original selection and its
+    segments/coordinates stay as the source; only the sent snapshot is cleaned, before any empty/length check
+    or chunking."""
+    raw = body.get('selection')
+    if not isinstance(raw, str):
+        raise HTTPException(400, '请先选择要翻译的文字')
+    source_segments = features.segments(body.get('segments', []), p)
+    sent = selection_text.send_text(raw)
+    if not sent:
+        raise HTTPException(400, '请先选择要翻译的文字')
+    if len(sent) > 20000:
+        raise HTTPException(400, '选中文字最多 20000 字符，请缩小选区')
+    number = body.get('page', 1)
+    if type(number) is not int or not 1 <= number <= p['pages']:
+        raise HTTPException(400, '选区来源页码无效')
+    sent_pages = [{'page': v['page'], 'text': cleaned} for v in source_segments if (cleaned := selection_text.send_text(v['quote']))]
+    return sent, number, raw.strip(), source_segments, sent_pages or [{'page': number, 'text': sent}]
+
+
 def validate_preview_protocol(body):
     obsolete = {'automatic_selection', 'direct_selection', 'require_approval'} & body.keys()
     if obsolete:
@@ -868,7 +906,7 @@ def require_current_settings(item, token=None):
         raise HTTPException(403, '服务设置已变化，请重新预览并确认')
 
 
-def model_selection_preview(pid, p, settings, text, number, pages=None, source_fingerprint=None, source_segments=None):
+def model_selection_preview(pid, p, settings, text, number, pages=None, source_fingerprint=None, source_segments=None, source_quote=None):
     endpoint = urlparse(settings['base_url'])
     remote = endpoint.hostname not in {'127.0.0.1', 'localhost', '::1'}
     target, target_label = model_translation_target(settings)
@@ -886,7 +924,7 @@ def model_selection_preview(pid, p, settings, text, number, pages=None, source_f
     PREVIEWS[token] = {'engine': 'ai', 'payload': payload, 'pid': pid, 'question': '翻译所选文字', 'mode': 'translate_selection',
                        'context': text, 'pages': pages or [number], 'settings': settings, 'remote': remote, 'expires': now + 900,
                        'settings_fingerprint': source_fingerprint or settings_fingerprint(settings),
-                       'source_quote': text, 'source_page': number, 'source_segments': source_segments or []}
+                       'source_quote': text if source_quote is None else source_quote, 'source_page': number, 'source_segments': source_segments or []}
     review = {'complete': True, 'kind': 'translation', 'service': '本机 Ollama' if not remote and settings['provider']=='ollama' else 'AI 翻译', 'host': endpoint.hostname, 'model': settings['model'],
               'query': text, 'target': target_label, 'target_code': target,
               'sections': [{'label': '翻译要求', 'text': system, 'images': []}, {'label': '选中的文字', 'text': text, 'images': []}]}
@@ -902,12 +940,11 @@ def ai_preview(body: dict):
     s = get_settings()
     mode = body.get('mode', 'chat')
     if mode == 'translate_selection':
-        text, number = selected_scope(body, p)
         if body.get('figure'):
             raise HTTPException(400, '选区翻译只处理选中的文字')
-        segments = features.segments(body.get('segments', []), p)
-        return model_selection_preview(pid, p, s, text, number,
-                                       pages=list(dict.fromkeys(v['page'] for v in segments)) or [number], source_segments=segments)
+        text, number, quote, segments, sent_pages = selection_translation_input(body, p)
+        return model_selection_preview(pid, p, s, text, number, pages=list(dict.fromkeys(v['page'] for v in sent_pages)),
+                                       source_segments=segments, source_quote=quote)
     question = str(body.get('question', '')).strip()
     if not question:
         raise HTTPException(400, '请输入问题')
@@ -1082,9 +1119,9 @@ def translation_preview(body: dict):
     if dictionary_request:
         selection, page_number = selected_scope(body, p, maximum=200, dictionary=True)
     elif body.get('mode') == 'translate_selection':
-        selection, page_number = selected_scope(body, p)
         if body.get('figure') is not None:
             raise HTTPException(400, '选区翻译只处理选中的文字')
+        _, page_number, selection, selected, pages = selection_translation_input(body, p)
     else:
         page_number = int(body.get('page', 1))
     if dictionary_request:
@@ -1095,9 +1132,8 @@ def translation_preview(body: dict):
         candidates = body.get('segments', [])
         matching = [s for s in candidates if isinstance(s, dict) and s.get('page') == page_number and str(s.get('quote', '')).strip() == selection] if isinstance(candidates, list) else []
         selected = features.segments(matching, p) if len(matching) == 1 else []
-    elif selection:
-        selected = features.segments(body.get('segments', []), p)
-        pages = [{'page': v['page'], 'text': v['quote']} for v in selected] if selected else [{'page': page_number, 'text': selection}]
+    elif body.get('mode') == 'translate_selection':
+        pass  # sent pages already cleaned by selection_translation_input
     else:
         selected = []
         with connect() as c:
@@ -1232,7 +1268,7 @@ async def discovery_run(body: dict):
             items = r.json()['message']['items']
     except Exception:
         raise HTTPException(502, 'Crossref 暂时无法访问，请稍后重试；本地文献库仍可使用')
-    return [{'title': (i.get('title') or ['Untitled'])[0], 'authors': '; '.join(' '.join([a.get('given', ''), a.get('family', '')]).strip() for a in i.get('author', [])[:30]), 'year': str((i.get('published', {}).get('date-parts') or [['']])[0][0]), 'doi': i.get('DOI', ''), 'journal': (i.get('container-title') or [''])[0], 'url': i.get('URL', '')} for i in items]
+    return [{'title': (i.get('title') or ['Untitled'])[0], 'authors': paper_authors.from_source(a.get('name') or ' '.join([a.get('given', ''), a.get('family', '')]) for a in i.get('author', [])), 'year': str((i.get('published', {}).get('date-parts') or [['']])[0][0]), 'doi': i.get('DOI', ''), 'journal': (i.get('container-title') or [''])[0], 'url': i.get('URL', '')} for i in items]
 
 
 @app.post('/api/metadata')
@@ -1248,7 +1284,11 @@ def add_metadata(body: dict):
                 return {'paper': unpack(row), 'duplicate': True}
         pid = uuid.uuid4().hex
         now = time.time()
-        c.execute('INSERT INTO papers(id,title,authors,year,journal,doi,created,updated) VALUES(?,?,?,?,?,?,?,?)', (pid, title[:600], str(body.get('authors', ''))[:2000], str(body.get('year', ''))[:10], str(body.get('journal', ''))[:500], doi[:300], now, now))
+        try:
+            authors = paper_authors.clean(body.get('authors', []))
+        except paper_authors.AuthorError as error:
+            raise HTTPException(400, str(error))
+        c.execute('INSERT INTO papers(id,title,authors,year,journal,doi,created,updated) VALUES(?,?,?,?,?,?,?,?)', (pid, title[:600], paper_authors.encode(authors), str(body.get('year', ''))[:10], str(body.get('journal', ''))[:500], doi[:300], now, now))
         paper_ids.assign(c, pid)
     return {'paper': unpack(paper(pid)), 'duplicate': False}
 
@@ -1326,6 +1366,8 @@ async def restore(file: UploadFile = File(...)):
                         if exists:
                             continue
                         cols = [r[1] for r in c.execute('PRAGMA table_info(papers)') if r[1] in p and r[1] != 'short_id']
+                        # Old packages stored authors as one string: converted once here (PD-DAT-009), never kept as text.
+                        p['authors'] = paper_authors.encode(paper_authors.from_legacy(p.get('authors'))[0])
                         c.execute('INSERT INTO papers(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [p[k] for k in cols])
                         paper_ids.assign(c, p['id'], p.get('short_id'))
                         if p['filename']:

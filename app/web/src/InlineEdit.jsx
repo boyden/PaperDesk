@@ -1,6 +1,7 @@
 // In-place editors for one paper field group (PD-LIB-004/006, PD-RDR-002).
-// Enter saves, Esc discards, Tab saves then moves to the next editable cell, an outside click
-// neither saves nor drops the draft. Failures keep the editor and draft; conflicts show base/latest/draft.
+// Simple fields (title/year/source): only an input. Enter or ending the edit inside the page commits,
+// Esc discards, Tab/Shift+Tab commit and move on. Window blur, scrolling and column resizing do not commit.
+// Failures keep the editor and draft; conflicts show base/latest/draft.
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Pencil,Plus,X,Columns3} from 'lucide-react';
@@ -11,7 +12,7 @@ import './inline-edit.css';
 
 // Popovers render in document.body with viewport coordinates so the table's scroll container
 // and the pagination below it can neither clip nor cover them.
-function useAnchoredPopover(open,trigger,popup,deps=[]){
+export function useAnchoredPopover(open,trigger,popup,deps=[]){
   const [position,setPosition]=useState(null);
   useLayoutEffect(()=>{
     if(!open){setPosition(null);return;}
@@ -22,13 +23,16 @@ function useAnchoredPopover(open,trigger,popup,deps=[]){
   },[open,...deps]);
   return position;
 }
-const popoverStyle=position=>position?{left:position.left,top:position.top,maxHeight:position.maxHeight,visibility:'visible'}:{left:0,top:0,visibility:'hidden'};
+export const popoverStyle=position=>position?{left:position.left,top:position.top,maxHeight:position.maxHeight,visibility:'visible'}:{left:0,top:0,visibility:'hidden'};
 
-const show=value=>Array.isArray(value)?value.join(', '):String(value??'')||tr('（空）');
+const show=value=>Array.isArray(value)?value.join('; '):String(value??'')||tr('（空）');
 
-function focusNextTrigger(from){
-  const triggers=[...document.querySelectorAll('[data-inline-edit-trigger]')];
-  triggers[triggers.indexOf(from)+1]?.focus({preventScroll:false});
+// Tab from a simple field opens the next/previous simple field; other entries (authors, metrics, tags) only get focus.
+function moveToTrigger(from,step){
+  const triggers=[...document.querySelectorAll('[data-inline-edit-trigger]')],target=triggers[triggers.indexOf(from)+step];
+  if(!target)return false;
+  if(target.hasAttribute('data-inline-edit-simple'))target.click();else target.focus({preventScroll:false});
+  return true;
 }
 
 export function ConflictPanel({conflicts,onLatest,onMine,busy}){
@@ -51,32 +55,60 @@ function useInlineSave(onSave,onDone){
   return {saving,error,setError,conflict,setConflict,commit};
 }
 
+const TITLE_LINES=3;
 // reveal: 'row' (title: shown while the row is hovered or focused), 'cell' (only this cell), 'always' (reader top bar).
 export function InlineField({value,display,label,editLabel,onSave,onLatest,multiline=false,inputMode,reveal='cell',className='',emptyLabel,readerTitle=false}){
-  const [editing,setEditing]=useState(false),[draft,setDraft]=useState(''),trigger=useRef(null),input=useRef(null),composing=useRef(false);
-  const state=useInlineSave(values=>onSave(values),()=>setEditing(false));
-  const empty=!String(value??'').trim();
-  function open(event){event.preventDefault();event.stopPropagation();setDraft(String(value??''));state.setError('');state.setConflict(null);setEditing(true);}
-  function cancel(){setEditing(false);state.setError('');state.setConflict(null);requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}
-  async function save(next){const ok=await state.commit(draft);if(ok)requestAnimationFrame(()=>next?focusNextTrigger(trigger.current):trigger.current?.focus({preventScroll:true}));return ok;}
+  const [editing,setEditing]=useState(false),[draft,setDraft]=useState(''),trigger=useRef(null),input=useRef(null),composing=useRef(false),finished=useRef(false);
+  const state=useInlineSave(values=>onSave(values),()=>finish());
+  const original=String(value??''),empty=!original.trim();
+  function open(event){event.preventDefault();event.stopPropagation();finished.current=false;setDraft(original);state.setError('');state.setConflict(null);setEditing(true);}
+  function finish(){finished.current=true;setEditing(false);}
+  function cancel(){finish();state.setError('');state.setConflict(null);requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}
+  // after: 'focus' returns to the pencil, 'next'/'prev' move on, 'stay' leaves focus where the user put it.
+  async function commit(after){
+    if(finished.current||state.saving)return false;
+    if(draft===original){finish();if(after!=='stay')afterSave(after);return true;}
+    const ok=await state.commit(draft);
+    if(ok&&after!=='stay')afterSave(after);
+    else if(!ok&&after!=='stay')input.current?.focus({preventScroll:true});
+    return ok;
+  }
+  function afterSave(after){requestAnimationFrame(()=>{const from=trigger.current;if(after==='focus'||!from||!moveToTrigger(from,after==='prev'?-1:1))from?.focus({preventScroll:true});});}
   useLayoutEffect(()=>{if(editing&&input.current){input.current.focus({preventScroll:true});input.current.select?.();}},[editing]);
+  // The list title wraps up to three lines, then scrolls inside the box.
+  useLayoutEffect(()=>{
+    const node=input.current;if(!editing||!multiline||!node)return;
+    const style=getComputedStyle(node),line=parseFloat(style.lineHeight)||18,extra=parseFloat(style.paddingTop)+parseFloat(style.paddingBottom)+parseFloat(style.borderTopWidth)+parseFloat(style.borderBottomWidth);
+    node.style.height='auto';node.style.height=Math.min(node.scrollHeight+parseFloat(style.borderTopWidth)+parseFloat(style.borderBottomWidth),line*TITLE_LINES+extra)+'px';
+  },[editing,draft,multiline]);
   function keys(event){
     event.stopPropagation();
     if(event.nativeEvent.isComposing||composing.current||event.keyCode===229)return;
-    if(event.key==='Escape'){event.preventDefault();cancel();}
-    else if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();save(false);}
-    else if(event.key==='Tab'&&!event.shiftKey){event.preventDefault();save(true);}
+    if(event.key==='Escape'){event.preventDefault();if(!state.saving)cancel();}
+    else if(event.key==='Enter'){event.preventDefault();commit('focus');}
+    else if(event.key==='Tab'&&!readerTitle){event.preventDefault();commit(event.shiftKey?'prev':'next');}
   }
-  const Tag=multiline?'textarea':'input';
+  function blur(event){
+    // Switching windows/apps, or grabbing a column edge, is not the end of the edit.
+    if(typeof document!=='undefined'&&!document.hasFocus())return;
+    if(event.relatedTarget?.closest?.('.col-resizer,.inline-edit-touch-cancel'))return;
+    // After a failure or conflict the draft waits for Enter or the conflict choice; leaving does not resend it.
+    if(state.error||state.conflict)return;
+    commit('stay');
+  }
+  const Tag=multiline?'textarea':'input',hint=tr('Enter 保存，Esc 取消');
   if(editing)return <span className={'inline-edit editing '+className} onClick={event=>event.stopPropagation()} onPointerDown={event=>event.stopPropagation()} onDragStart={event=>{event.preventDefault();event.stopPropagation();}}>
-    <Tag ref={input} className="inline-edit-input" aria-label={tr(editLabel)} aria-invalid={!!state.error} value={draft} inputMode={inputMode} rows={multiline?2:undefined} disabled={state.saving} onChange={event=>setDraft(event.target.value)} onKeyDown={keys} onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;}}/>
-    <span className="inline-edit-buttons"><button type="button" className="btn primary" disabled={state.saving} onClick={()=>save(false)}>{state.saving?tr('保存中…'):tr('保存')}</button><button type="button" className="btn" disabled={state.saving} onClick={cancel}>{tr('取消')}</button></span>
+    <span className="inline-edit-box">
+      <Tag ref={input} className="inline-edit-input" aria-label={tr(editLabel)} aria-description={hint} title={hint} aria-invalid={!!state.error} aria-busy={state.saving} value={draft} inputMode={inputMode} rows={multiline?1:undefined} readOnly={state.saving} onChange={event=>{state.setError('');setDraft(multiline?event.target.value.replace(/[\r\n]+/g,' '):event.target.value);}} onKeyDown={keys} onBlur={blur} onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;}}/>
+      <button type="button" className="inline-edit-touch-cancel" aria-label={tr('取消修改')} title={tr('取消修改')} onPointerDown={event=>event.preventDefault()} onClick={()=>{if(!state.saving)cancel();}}><X size={12}/></button>
+    </span>
+    {state.saving&&<span className="inline-edit-status" role="status">{tr('保存中…')}</span>}
     {state.error&&<span className="inline-edit-error" role="alert">{tr(state.error)}</span>}
     {state.conflict&&<ConflictPanel conflicts={state.conflict.conflicts} busy={state.saving} onLatest={()=>{cancel();onLatest?.(state.conflict.latest);}} onMine={()=>state.commit(draft,state.conflict.latest)}/>}
   </span>;
   return <span className={'inline-edit reveal-'+(readerTitle?'always':reveal)+' '+className}>
     {empty&&!readerTitle?null:display}
-    <button ref={trigger} type="button" data-inline-edit-trigger="" className={empty&&!readerTitle?'inline-edit-add':'inline-edit-pencil'} aria-label={tr(editLabel)} title={tr(editLabel)} onClick={open}>{empty&&!readerTitle?<><Plus size={12}/>{tr(emptyLabel||'添加')}</>:<Pencil size={readerTitle?16:12}/>}</button>
+    <button ref={trigger} type="button" data-inline-edit-trigger="" data-inline-edit-simple="" className={empty&&!readerTitle?'inline-edit-add':'inline-edit-pencil'} aria-label={tr(editLabel)} title={tr(editLabel)} onClick={open}>{empty&&!readerTitle?<><Plus size={12}/>{tr(emptyLabel||'添加')}</>:<Pencil size={readerTitle?16:12}/>}</button>
   </span>;
 }
 
@@ -138,7 +170,7 @@ export function TagManager({paper,allTags=[],onChange}){
   </>;
 }
 
-export const OPTIONAL_COLUMNS=[['tags','标签'],['authors','作者'],['year','年份'],['journal','期刊 / 来源'],['quartile','分区'],['impact','IF'],['importance','重要度'],['date','日期']];
+export const OPTIONAL_COLUMNS=[['tags','标签'],['authors','作者'],['year','年份'],['journal','来源'],['quartile','分区'],['impact','IF'],['importance','重要度'],['date','日期']];
 
 export function readColumnPreference(storage){
   try{const value=JSON.parse(storage?.getItem('paperdesk.library.columns')||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.entries(value).filter(([key,shown])=>OPTIONAL_COLUMNS.some(([id])=>id===key)&&typeof shown==='boolean')):{};}

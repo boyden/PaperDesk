@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import {build} from 'esbuild';
+import {addAuthor,renameAuthor,removeAuthor,moveAuthor,authorSummary,AuthorListError} from '../web/src/authorListModel.js';
+import {readingProgressSummary} from '../web/src/readingProgress.js';
+import {selectionSendText} from '../web/src/selectionTranslation.js';
+
+const require=createRequire(new URL('../package.json',import.meta.url));
+// Renders a component with its first `useState(false)` forced to true (the editor's "editing" flag).
+let forceFirstFalse=false,seen=0;
+const fakeReact={...React,useState:init=>{if(forceFirstFalse&&init===false&&seen++===0)return [true,()=>{}];return React.useState(init);}};
+async function load(entry){
+  const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/'+entry,import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},jsx:'transform',logLevel:'silent'});
+  const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?fakeReact:require(name),module,module.exports);return module.exports;
+}
+const inline=await load('InlineEdit.jsx'),authors=await load('AuthorList.jsx'),status=await load('ReadingStatusMenu.jsx');
+
+test('author list edits keep order, names and duplicates; blank names are refused, not deletions', () => {
+  const list=['Smith, J.','WHO Group'];
+  assert.deepEqual(addAuthor(list,'  Smith, J.  '),['Smith, J.','WHO Group','Smith, J.']);
+  assert.deepEqual(renameAuthor(list,1,'World Health Organization'),['Smith, J.','World Health Organization']);
+  assert.throws(()=>renameAuthor(list,0,'   '),AuthorListError);
+  assert.throws(()=>addAuthor(list,''),AuthorListError);
+  assert.deepEqual(removeAuthor(list,0),['WHO Group']);
+  assert.deepEqual(moveAuthor(['a','b','c'],0,2),['b','c','a']);
+  assert.deepEqual(moveAuthor(['a','b','c'],2,-5),['c','a','b']);
+  assert.deepEqual(list,['Smith, J.','WHO Group'],'inputs are never mutated');
+  const fifty=Array.from({length:50},(_,i)=>'A'+i);
+  assert.deepEqual(authorSummary(fifty),{shown:['A0','A1'],more:48,total:50});
+});
+
+test('the table cell shows the first two authors and +N, never all of them; empty has an add entry', () => {
+  const html=renderToStaticMarkup(React.createElement(authors.AuthorCell,{paper:{id:'p',authors:['A, B.','C','D','E']},onSave:async()=>({})}));
+  assert.match(html,/class="inline-edit-text author-summary" title="A, B\.; C; D; E">A, B\.; C</);
+  assert.match(html,/>\+2</);assert.match(html,/aria-label="修改作者"/);
+  assert.doesNotMatch(html,/>D</);
+  const empty=renderToStaticMarkup(React.createElement(authors.AuthorCell,{paper:{id:'p',authors:[]},onSave:async()=>({})}));
+  assert.match(empty,/添加作者/);
+  const form=renderToStaticMarkup(React.createElement(authors.AuthorFormField,{value:['First','Second'],onChange(){}}));
+  assert.match(form,/<ol class="author-rows"[^>]*><li class="author-row">.*First.*<\/li><li class="author-row">.*Second/);
+  assert.doesNotMatch(form,/保存|>Save</,'the form list has no own Save; the form saves it');
+});
+
+test('a simple field in edit mode is only an input: no Save/Cancel row, Enter/Esc in the description', () => {
+  forceFirstFalse=true;seen=0;
+  const html=renderToStaticMarkup(React.createElement(inline.InlineField,{value:'Title',editLabel:'修改标题',multiline:true,reveal:'row',onSave:async()=>({})}));
+  forceFirstFalse=false;
+  assert.match(html,/<textarea[^>]*class="inline-edit-input"/);
+  assert.doesNotMatch(html,/inline-edit-buttons|>保存<|>取消<|btn primary/);
+  assert.match(html,/aria-description="Enter 保存，Esc 取消"/);
+  assert.match(html,/class="inline-edit-touch-cancel" aria-label="取消修改"/,'touch devices get a compact cancel icon');
+  const read=renderToStaticMarkup(React.createElement(inline.InlineField,{value:'2020',editLabel:'修改年份',onSave:async()=>({})}));
+  assert.match(read,/data-inline-edit-trigger="" data-inline-edit-simple=""/,'Tab can open the next simple field');
+});
+
+test('progress summary uses only stored values and never invents 0%/page 1', () => {
+  assert.deepEqual(readingProgressSummary({last_read_at:0,page:1,pages:9,reading_progress:0}),{kind:'none'});
+  assert.deepEqual(readingProgressSummary({last_read_at:5,page:3,pages:9,reading_progress:24.6,read_position_known:1}),{kind:'known',progress:25,page:3,pages:9});
+  assert.deepEqual(readingProgressSummary({last_read_at:5,page:3,pages:9,reading_progress:24.6,read_position_known:0}),{kind:'unknown'});
+  assert.deepEqual(readingProgressSummary({last_read_at:5,page:3,pages:9,reading_progress:null,read_position_known:1}),{kind:'known',page:3,pages:9});
+  assert.equal(status.progressText({last_read_at:0}),'尚无阅读记录');
+  assert.equal(status.progressText({last_read_at:5,page:2,pages:4,reading_progress:30,read_position_known:1}),'进度 30% · 第 2/4 页');
+});
+
+test('the list row has no progress sub-line; progress is the first, disabled entry of the status menu', () => {
+  const html=renderToStaticMarkup(React.createElement(status.ReadingStatusMenu,{compact:true,showProgress:true,paper:{title:'T',status:'reading',last_read_at:5,page:2,pages:4,reading_progress:30,read_position_known:1},onChange(){}}));
+  assert.match(html,/<option value="" disabled="">进度 30% · 第 2\/4 页<\/option><option value="unread">/);
+  assert.match(html,/aria-describedby="[^"]+"/);
+  const table=readFileSync(new URL('../web/src/PaperTable.jsx',import.meta.url),'utf8');
+  assert.doesNotMatch(table,/reading_progress|Page \{|tr\('第 '\)/,'no progress/page line in the table row');
+  assert.match(table,/label=\{tr\('来源'\)\}/);assert.doesNotMatch(table,/期刊 \/ 来源/);
+});
+
+test('selection send text matches the backend rule', () => {
+  const cases=[['  lack of robustness across\nmedical centers  ','lack of robustness across medical centers'],['a\r\nb','a b'],['a\rb','a b'],['a \n\n\t b','a b'],['\t x \t','x'],['keep  two\tspaces','keep  two\tspaces'],['literal \\n stays','literal \\n stays']];
+  for(const [raw,sent] of cases){assert.equal(selectionSendText(raw),sent);assert.equal(selectionSendText(sent),sent);}
+});
+
+const tagFilter=await load('TagFilterButton.jsx'),card=await load('PaperCard.jsx');
+test('top tag filter is a compact button; choices are sorted, searchable and never create tags', () => {
+  assert.deepEqual(tagFilter.tagChoices(['b','A','a','b',''],''),['a','A','b']);
+  assert.deepEqual(tagFilter.tagChoices(['Method','review','Metric'],'met'),['Method','Metric']);
+  const idle=renderToStaticMarkup(React.createElement(tagFilter.TagFilterButton,{tags:['x'],value:'',onChange(){}}));
+  assert.match(idle,/aria-haspopup="listbox" aria-expanded="false"[^>]*aria-label="标签筛选"/);
+  assert.doesNotMatch(idle,/<select|清除标签筛选/,'no native select, no clear button without a filter');
+  const active=renderToStaticMarkup(React.createElement(tagFilter.TagFilterButton,{tags:['x'],value:'x',onChange(){}}));
+  assert.match(active,/class="tag-filter-label">x</);assert.match(active,/aria-label="清除标签筛选"/);
+  const main=readFileSync(new URL('../web/src/main.jsx',import.meta.url),'utf8');
+  assert.doesNotMatch(main,/文献标签筛选|全部标签"\)/);assert.match(main,/<TagFilterButton /);
+});
+
+test('card: checkbox, cover, then title and authors beside it; status and More share the footer row', () => {
+  const html=renderToStaticMarkup(React.createElement(card.PaperCard,{paper:{id:'a'.repeat(32),title:'A long title',authors:['First, A.','Second'],journal:'J',year:'2024',pages:12,filename:'p.pdf',status:'reading',importance:2,note_count:3,last_read_at:0},selected:false,selection:[],onSelect(){},onEdit(){}}));
+  assert.match(html,/^<article class="paper-card"[^>]*><input class="paper-card-select"[^>]*><a class="paper-card-thumb"[^>]*>.*<\/a><div class="paper-card-text"><a class="paper-card-title"[^>]*title="A long title">A long title<\/a><p class="paper-card-authors" title="First, A\.; Second">First, A\.; Second<\/p>/);
+  assert.match(html,/<footer class="paper-card-foot"><span class="reading-status-control[^]*paper-card-more/);
+  assert.match(html,/12 页/);
+  const bare=renderToStaticMarkup(React.createElement(card.PaperCard,{paper:{id:'b'.repeat(32),title:'T',authors:[],status:'unread',pages:0,filename:''},selected:true,selection:['q'],onSelect(){},onEdit(){}}));
+  assert.match(bare,/作者待补充/);assert.match(bare,/待添加 PDF/);assert.match(bare,/仅元数据/);
+});

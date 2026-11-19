@@ -1,4 +1,9 @@
 import {hasReadableReview,runReviewedRequest,runDictionaryLookup,runSelectionTranslation} from './requestPreviewActions.js';
+// PD-STC-003: the text a selection translation sends. Same rule as backend selection_send_text:
+// trim the ends, turn each real line break (LF/CRLF/CR) and the whitespace touching it into one space.
+export function selectionSendText(text){
+  return String(text??'').replace(/[^\S\r\n]*(?:\r\n|\r|\n)(?:[^\S\r\n]*(?:\r\n|\r|\n))*[^\S\r\n]*/g,' ').trim();
+}
 export function snapshotSelection(selection){
   const copy=JSON.parse(JSON.stringify(selection||{}));
   const quote=String(copy.quote||'').trim(),page=Number.isSafeInteger(copy.page)&&copy.page>0?copy.page:copy.segments?.find(segment=>Number.isSafeInteger(segment.page)&&segment.page>0)?.page??null;
@@ -14,8 +19,9 @@ export function selectionRequestIdentity(preview){
 // page/full-document and AI chat retain their complete preview and Send flow.
 export async function prepareSelectionRequest(paperId,selection,request,{signal,mode='translate_selection',engine}={}){
   const snapshot=snapshotSelection(selection);
-  const characters=Math.max(Array.from(snapshot.quote).length,snapshot.segments.reduce((n,s)=>n+Array.from(String(s.quote||'')).length,0));
-  if(!snapshot.quote)throw new Error('请先选择要翻译的文字。');
+  const sent=mode==='translate_selection'?selectionSendText(snapshot.quote):snapshot.quote;
+  const characters=mode==='translate_selection'?Math.max(Array.from(sent).length,snapshot.segments.reduce((n,s)=>n+Array.from(selectionSendText(s.quote)).length,0)):Math.max(Array.from(snapshot.quote).length,snapshot.segments.reduce((n,s)=>n+Array.from(String(s.quote||'')).length,0));
+  if(!sent)throw new Error('请先选择要翻译的文字。');
   if(!snapshot.page)throw new Error('来源页码未知，请重新选择PDF原文。');
   if(characters>20000)throw new Error('这次选区超过 2 万字，请缩小范围后再翻译。');
   check(signal);

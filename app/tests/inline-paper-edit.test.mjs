@@ -12,7 +12,7 @@ const require=createRequire(new URL('../package.json',import.meta.url));
 const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/InlineEdit.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 const ui=(()=>{const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?React:require(name),module,module.exports);return module.exports;})();
 
-const paper={id:'p1',title:'Old title',authors:'A',year:'2020',journal:'J',doi:'',tags:['x'],folder_ids:[],status:'reading',importance:2,impact_factor:'',quartile:'',metric_year:''};
+const paper={id:'p1',title:'Old title',authors:['A'],year:'2020',journal:'J',doi:'',tags:['x'],folder_ids:[],status:'reading',importance:2,impact_factor:'',quartile:'',metric_year:''};
 function server(initial){
   let stored={...initial};const patches=[];
   return {patches,get stored(){return stored;},set stored(value){stored=value;},
@@ -37,7 +37,7 @@ test('a cell edit submits only its own field with the matching expected value', 
 
 test('another window changing a different field is kept; the same field is a conflict until resolved', async () => {
   const api=server({...paper,importance:5});
-  await saveInlineFields({paper,values:{authors:'B'},load:api.load,save:api.save});
+  await saveInlineFields({paper,values:{authors:['B']},load:api.load,save:api.save});
   assert.equal(api.stored.importance,5);
   api.stored={...api.stored,year:'2021'};
   const conflict=await saveInlineFields({paper,values:{year:'2022'},load:api.load,save:api.save});
@@ -63,7 +63,7 @@ test('shared validation: blank title, year range, metrics without year and DOI n
   const stored={...paper,doi:'https://doi.org/10.9/old'};
   assert.deepEqual(planPaperEdit(stored,{...stored,remarks:'r'},stored).patch,{remarks:'r'},'saving another field never rewrites an old DOI');
   const legacy={...paper,year:'about 2001'};
-  assert.deepEqual(planPaperEdit(legacy,{...legacy,authors:'Z'},legacy).patch,{authors:'Z'},'an old invalid year does not block other edits');
+  assert.deepEqual(planPaperEdit(legacy,{...legacy,authors:['Z']},legacy).patch,{authors:['Z']},'an old invalid year does not block other edits');
 });
 
 test('tags are added or removed on top of the latest set, case-insensitive duplicates are kept once, 30 is the limit', async () => {

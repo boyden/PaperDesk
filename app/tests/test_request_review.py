@@ -93,7 +93,8 @@ def test_translation_readable_sections_preserve_every_chunk_exactly(paper):
     preview = response.json()
     visible = [section['text'] for section in preview['review']['sections']]
     sent = [request['json'][0] for request in preview['payload']['requests']]
-    assert visible == sent and ''.join(visible) == text.strip()
+    assert visible == sent and ''.join(visible) == ' '.join(['Full source line.'] * 500)
+    assert all('\n' not in part for part in sent)
 
 
 def test_image_question_review_has_the_same_image_and_all_text_as_request(paper):

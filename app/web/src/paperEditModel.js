@@ -1,14 +1,17 @@
 // One edit baseline and conflict rule for library and reader paper details.
 // This module performs no I/O and never treats runtime reading state as a field.
 export const PAPER_EDIT_FIELDS=['title','authors','year','journal','doi','takeaway','remarks','tags','folder_ids','status','importance','impact_factor','quartile','metric_year'];
-export const PAPER_EDIT_LABELS={title:'标题',authors:'作者',year:'年份',journal:'期刊 / 来源',doi:'DOI',takeaway:'阅读要点',remarks:'备注',tags:'标签',folder_ids:'文件夹',status:'阅读状态',importance:'重要度',impact_factor:'影响因子',quartile:'分区',metric_year:'指标年份'};
+export const PAPER_EDIT_LABELS={title:'标题',authors:'作者',year:'年份',journal:'来源',doi:'DOI',takeaway:'阅读要点',remarks:'备注',tags:'标签',folder_ids:'文件夹',status:'阅读状态',importance:'重要度',impact_factor:'影响因子',quartile:'分区',metric_year:'指标年份'};
 const setValues=value=>[...new Set((Array.isArray(value)?value:String(value??'').split(/[,，]/u)).map(item=>String(item).trim()).filter(Boolean))];
 const copy=value=>Array.isArray(value)?[...value]:value;
+// Authors are an ordered array of names (PD-LIB-016): order matters, duplicates are kept.
+const authorList=value=>Array.isArray(value)?value.map(name=>String(name??'').trim()):[];
 
 export function paperEditSnapshot(paper={}){
   const value={};
   for(const field of PAPER_EDIT_FIELDS){
     if(field==='tags')value[field]=setValues(paper.tags);
+    else if(field==='authors')value[field]=authorList(paper.authors);
     else if(field==='folder_ids')value[field]=setValues(Array.isArray(paper.folder_ids)?paper.folder_ids:paper.folder_id?[paper.folder_id]:[]);
     else if(field==='importance'){
       const number=Number(paper.importance??0);value[field]=Number.isFinite(number)?number:String(paper.importance??'');
@@ -24,6 +27,7 @@ export function paperEditForm(paper={}){
 
 export function samePaperEditValue(field,left,right){
   if(field==='tags'||field==='folder_ids')return JSON.stringify(setValues(left).sort())===JSON.stringify(setValues(right).sort());
+  if(field==='authors')return JSON.stringify(authorList(left))===JSON.stringify(authorList(right));
   return left===right;
 }
 
@@ -49,6 +53,7 @@ const METRIC_FIELDS=['impact_factor','quartile','metric_year'];
 export function paperEditErrors(patch,next){
   const errors={};
   if('title' in patch&&!String(patch.title).trim())errors.title='标题不能为空';
+  if('authors' in patch&&authorList(patch.authors).some(name=>!name))errors.authors='作者姓名不能为空';
   if('year' in patch&&!validYear(String(patch.year).trim()))errors.year='年份须为空或 1000–9999 的整数';
   if('metric_year' in patch&&!validYear(String(patch.metric_year).trim()))errors.metric_year='指标年份须为空或 1000–9999 的整数';
   if('impact_factor' in patch&&String(patch.impact_factor).trim()&&!Number.isFinite(Number(String(patch.impact_factor).trim())))errors.impact_factor='影响因子须为数字';

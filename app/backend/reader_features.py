@@ -13,6 +13,8 @@ from fastapi import File, HTTPException, UploadFile
 from fastapi.responses import Response
 from backend.pdf_coordinates import display_matrix, extracted_rect
 from backend import translation_history
+from backend import paper_authors
+from backend import selection_text
 
 C = {}
 COLORS = {'yellow': '#facc15', 'blue': '#60a5fa', 'pink': '#f472b6', 'purple': '#a78bfa', 'orange': '#fb923c'}
@@ -223,9 +225,15 @@ def history_note_source(c, p, body):
         raise HTTPException(409, '部分结果或完整性未确认，请保存为明确标记的普通总结')
     page = row['page'] if row['page'] in meta['source_pages'] else 0
     parts = []
-    if meta['mode'] in {'dictionary', 'translate_selection'} and row['original'] == meta.get('source_quote'):
+    source_quote = meta.get('source_quote')
+    sent_whole = source_quote is not None and meta['mode'] == 'translate_selection' and row['original'] == selection_text.send_text(source_quote)
+    # The sent text is the cleaned snapshot; the note keeps the original selection and coordinates (PD-STC-003).
+    own_segment = [s for s in meta['source_segments'] if s['page'] == row['page'] and selection_text.send_text(s['quote']) == row['original']] if meta['mode'] == 'translate_selection' else []
+    if meta['mode'] in {'dictionary', 'translate_selection'} and (row['original'] == source_quote or sent_whole):
         parts = meta['source_segments']
         page = parts[0]['page'] if parts else meta.get('source_page', page)
+    elif own_segment:
+        parts, page = own_segment[:1], own_segment[0]['page']
     elif row['page'] == 0 and meta['mode'] == 'translate_full' and meta.get('model'):
         parts = meta['source_segments']
         page = parts[0]['page'] if parts else 0
@@ -705,6 +713,6 @@ def install(app, context):
     def citation(pid: str, style: str = 'plain'):
         p = C['paper'](pid)
         if style == 'ris':
-            lines = ['TY  - JOUR', 'TI  - '+p['title']]+['AU  - '+a.strip() for a in p['authors'].split(';') if a.strip()]+['PY  - '+p['year'], 'JO  - '+p['journal'], 'DO  - '+p['doi'], 'ER  - ']
+            lines = ['TY  - JOUR', 'TI  - '+p['title']]+['AU  - '+a for a in paper_authors.names(p['authors'])]+['PY  - '+p['year'], 'JO  - '+p['journal'], 'DO  - '+p['doi'], 'ER  - ']
             return Response('\n'.join(lines)+'\n', media_type='application/x-research-info-systems', headers={'Content-Disposition':'attachment; filename="reference.ris"'})
-        return {'text': '. '.join(v for v in [p['authors'], '('+p['year']+')' if p['year'] else '', p['title'], p['journal'], 'https://doi.org/'+p['doi'] if p['doi'] else ''] if v)+'.', 'format': '简式引用（基于已保存元数据）'}
+        return {'text': '. '.join(v for v in [', '.join(paper_authors.names(p['authors'])), '('+p['year']+')' if p['year'] else '', p['title'], p['journal'], 'https://doi.org/'+p['doi'] if p['doi'] else ''] if v)+'.', 'format': '简式引用（基于已保存元数据）'}

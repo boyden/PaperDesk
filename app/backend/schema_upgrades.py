@@ -10,6 +10,8 @@ import json
 import sqlite3
 import time
 
+from backend import paper_authors
+
 KEPT_TABLES = ('papers', 'notes', 'folders', 'paper_folders')
 
 
@@ -63,6 +65,63 @@ def remove_starred(db, data):
             report = {'removed_field': 'papers.starred', 'discarded_starred_papers': starred, 'converted_to': None,
                       'recovery_point': recovery.name, 'counts': counts, 'importance_sha256': importance}
             c.execute('INSERT INTO schema_upgrades VALUES(?,?,?)', ('remove-starred', time.time(), json.dumps(report, ensure_ascii=False)))
+            c.execute('COMMIT')
+        except BaseException:
+            c.execute('ROLLBACK')
+            raise
+        return report
+    finally:
+        c.close()
+
+
+def _paper_digest(c, skip):
+    """Digest of every papers column except `skip`, so an upgrade can prove it touched nothing else."""
+    columns = [r[1] for r in c.execute('PRAGMA table_info(papers)') if r[1] != skip]
+    digest = hashlib.sha256()
+    for row in c.execute('SELECT ' + ','.join(f'"{col}"' for col in columns) + ' FROM papers ORDER BY id'):
+        digest.update(json.dumps(list(row), ensure_ascii=False, default=str).encode())
+    return digest.hexdigest()
+
+
+def authors_list(db, data):
+    """PD-LIB-016/DAT-009: papers.authors becomes an ordered JSON array of names, once.
+
+    Old "; "-separated text (PaperDesk's own form/import separator) splits there; any other text
+    stays one whole name and is listed for manual tidying. Empty text becomes []. No name is
+    dropped: re-joining every converted list reproduces the trimmed original parts.
+    """
+    c = sqlite3.connect(db, isolation_level=None)
+    try:
+        c.execute('CREATE TABLE IF NOT EXISTS schema_upgrades(id TEXT PRIMARY KEY, applied REAL NOT NULL, report TEXT NOT NULL)')
+        if c.execute("SELECT 1 FROM schema_upgrades WHERE id='authors-list'").fetchone():
+            return None
+        papers = c.execute('SELECT COUNT(*) FROM papers').fetchone()[0]
+        recovery = _recovery_point(c, data, 'authors-list') if papers else None
+        counts, others = _counts(c), _paper_digest(c, 'authors')
+        c.execute('BEGIN IMMEDIATE')
+        try:
+            converted, review, already = 0, [], 0
+            for pid, text in c.execute('SELECT id, authors FROM papers').fetchall():
+                names, flagged = paper_authors.from_legacy(text)
+                source = '' if text is None else str(text).strip()
+                if source.startswith('[') and not flagged and paper_authors.encode(names) == source:
+                    already += 1
+                    continue
+                expected = [part.strip() for part in source.split(';') if part.strip()] if ';' in source and not source.startswith('[') else names
+                if names != expected or (source and not names):
+                    raise UpgradeError('author conversion would lose a name: ' + pid)
+                c.execute('UPDATE papers SET authors=? WHERE id=?', (paper_authors.encode(names), pid))
+                converted += 1
+                if flagged:
+                    review.append(pid)
+            if _counts(c) != counts or _paper_digest(c, 'authors') != others:
+                raise UpgradeError('papers changed outside authors during the author upgrade')
+            for pid, stored in c.execute('SELECT id, authors FROM papers'):
+                paper_authors.decode(stored)
+            report = {'field': 'papers.authors', 'to': 'ordered JSON array of names', 'converted': converted,
+                      'already_arrays': already, 'needs_manual_review': review,
+                      'recovery_point': recovery.name if recovery else None, 'counts': counts}
+            c.execute('INSERT INTO schema_upgrades VALUES(?,?,?)', ('authors-list', time.time(), json.dumps(report, ensure_ascii=False)))
             c.execute('COMMIT')
         except BaseException:
             c.execute('ROLLBACK')
