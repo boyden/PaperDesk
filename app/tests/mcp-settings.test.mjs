@@ -43,7 +43,12 @@ test('initial SSR neither enables nor creates anything and lists exactly the del
   const html=renderToStaticMarkup(React.createElement(McpSettings));
   assert.match(html,/已交付读取、阅读器控制、本地整理（资料、文件夹、笔记、默认来源）、导出与取消任务、从允许目录导入PDF，以及单独允许后由AI发起的翻译任务。/);
   assert.match(html,/翻译任务工具（需“整理资料”权限，并在连接里勾选允许AI发起翻译任务；本机与远程服务都直接执行，不再在PaperDesk点Send）/);
-  assert.match(html,/客户端可读取授权资料，其模型可能处理这些内容。/);
+  // Tool lists and stdio details live only inside the closed help disclosure.
+  const help=html.slice(html.indexOf('<details class="mcp-help">'));
+  assert.ok(help.startsWith('<details class="mcp-help"><summary>工具清单与客户端配置说明</summary>'));assert.doesNotMatch(help,/<details[^>]* open/);
+  assert.match(help,/通用 stdio 提供 command、args、env/);
+  assert.equal((html.match(/<details/g)||[]).length,1);
+  for(const name of [...MCP_READ_TOOLS,...MCP_TRANSLATION_TOOLS])assert.ok(help.includes(name));
   assert.equal(MCP_READ_TOOLS.length,16);assert.equal(MCP_READER_TOOLS.length,5);assert.equal(MCP_WRITE_TOOLS.length,9);assert.deepEqual(MCP_TASK_TOOLS,['paperdesk_export','paperdesk_cancel_operation']);assert.deepEqual(MCP_IMPORT_TOOLS,['paperdesk_import_pdf']);
   assert.deepEqual(MCP_TRANSLATION_TOOLS,['paperdesk_prepare_translation','paperdesk_execute_translation','paperdesk_retry_translation']);
   for(const name of [...MCP_READ_TOOLS,...MCP_READER_TOOLS,...MCP_WRITE_TOOLS,...MCP_TASK_TOOLS,...MCP_IMPORT_TOOLS,...MCP_TRANSLATION_TOOLS])assert.ok(html.includes(name));
@@ -56,6 +61,18 @@ test('loaded UI labels a past protocol test honestly, disables revoked configura
   assert.match(html,/协议测试通过/);assert.match(html,/最近工具调用：/);assert.match(html,/已撤销/);assert.match(html,/权限：读取与阅读器控制/);assert.match(html,/允许导入的目录：<span class="mcp-roots"><code>\/Synthetic\/papers<\/code><\/span>/);assert.equal((html.match(/允许导入的目录：/g)||[]).length,1);assert.match(html,/翻译任务：已允许AI发起/);assert.equal((html.match(/翻译任务：/g)||[]).length,1);assert.match(html,/权限：读取、控制并整理资料/);
   assert.doesNotMatch(html,/>已连接<|PAPERDESK_MCP_TOKEN/);assert.equal((html.match(/<select/g)||[]).length,1);assert.match(html,/<option value="read" selected="">读取与阅读器控制<\/option><option value="organize">读取、控制并整理资料<\/option>/);
   assert.equal((html.match(/disabled=""/g)||[]).length,5); // empty create + 4 revoked actions
+  // PD-MCP-001 hierarchy: status and toggle, then connections, then creation with its permission/egress scope, then on-demand help.
+  const at=text=>{const index=html.indexOf(text);assert.ok(index>=0,text);return index;};
+  const order=['MCP已启用','关闭全部MCP连接','已有连接','Synthetic client','重新载入','<h4 id="mcp-create-title">新建连接','可读取文献信息、页文','另可直接修改资料字段','可能离开本机的内容','客户端可读取授权资料，其模型可能处理这些内容。','远程服务会收到原文','<form class="mcp-create"','<details class="mcp-help">','paperdesk_list_papers'].map(at);
+  assert.deepEqual(order,[...order].sort((a,b)=>a-b));
+  assert.doesNotMatch(html,/请先启用MCP连接/);
+});
+test('while MCP is disabled the status, enable action and blocked creation reason come before the help',()=>{
+  let index=0;const component=load({...React,useEffect(){},useRef:value=>({current:value}),useState:value=>[index++===0?{enabled:false,available:true,node_available:true,connections:[]}:typeof value==='function'?value():value,()=>{}]}).default;
+  const html=renderToStaticMarkup(React.createElement(component));
+  const positions=['MCP未启用','启用MCP','尚无连接。','<form class="mcp-create"','请先启用MCP连接','<details class="mcp-help">'].map(text=>html.indexOf(text));
+  assert.ok(positions.every(position=>position>=0));assert.deepEqual(positions,[...positions].sort((a,b)=>a-b));
+  assert.equal((html.match(/disabled=""/g)||[]).length,3); // name, permission and create stay disabled until enabled
 });
 
 test('edit and revoke handlers submit their observed revision and the chosen permission; a failed re-test clears the prior passed status',async()=>{

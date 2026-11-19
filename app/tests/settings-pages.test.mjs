@@ -69,7 +69,7 @@ const markers={
   model:['模型服务','API 地址','模型名称','上下文上限（字符）','API 密钥','保存模型设置','第一次使用本地 AI？'],
   translation:['翻译引擎','选中长段文字后','保存翻译设置'],
   dictionary:['查词引擎','有道词典','保存词典设置'],
-  mcp:['paperdesk_list_papers'],
+  mcp:['工具清单与客户端配置说明','paperdesk_list_papers'],
   extension:['PaperDesk Importer'],
   data:['数据目录','导出完整备份','从备份合并恢复','ReadPaper 迁移记录'],
 };

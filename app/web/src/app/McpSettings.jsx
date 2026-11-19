@@ -9,6 +9,8 @@ export const MCP_WRITE_TOOLS=['paperdesk_update_paper','paperdesk_create_folder'
 export const MCP_TASK_TOOLS=['paperdesk_export','paperdesk_cancel_operation'];
 export const MCP_IMPORT_TOOLS=['paperdesk_import_pdf'];
 export const MCP_TRANSLATION_TOOLS=['paperdesk_prepare_translation','paperdesk_execute_translation','paperdesk_retry_translation'];
+/** Help disclosure groups: [heading, tools]; shown on demand below the main controls. */
+export const MCP_TOOL_GROUPS=[['已交付的读取工具',MCP_READ_TOOLS],['阅读器控制工具（两种权限均可用；只控制本机已打开的阅读器标签，界面回执后才算完成）',MCP_READER_TOOLS],['“整理资料”权限另含的写入工具',MCP_WRITE_TOOLS],['任务工具（两种权限均可用；导出文件放在本机导出目录，24小时后过期）',MCP_TASK_TOOLS],['导入工具（需“整理资料”权限，且在连接里设置了允许导入的目录）',MCP_IMPORT_TOOLS],['翻译任务工具（需“整理资料”权限，并在连接里勾选允许AI发起翻译任务；本机与远程服务都直接执行，不再在PaperDesk点Send）',MCP_TRANSLATION_TOOLS]];
 /** One absolute directory per line; the server resolves, checks and de-duplicates them. */
 export const importRootsFromText=text=>String(text||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
 /** Settings-only permission choice; tool arguments can never widen it. */
@@ -63,27 +65,14 @@ export default function McpSettings(){
   const patchConnection=connection=>setState(value=>({...value,connections:value.connections.map(item=>item.id===connection.id?connection:item)}));
   const date=value=>typeof value==='number'&&value>0?new Date(value*1000).toLocaleString():tr('尚无工具调用');
   return <section className="settings-card mcp-settings" aria-label={tr('AI 连接（MCP）')}>
-    <div className="section-heading"><Plug size={20}/><div><h3>{tr('AI 连接（MCP）')}</h3><p>{tr('已交付读取、阅读器控制、本地整理（资料、文件夹、笔记、默认来源）、导出与取消任务、从允许目录导入PDF，以及单独允许后由AI发起的翻译任务。')}</p></div></div>
-    <p className="info-box">{tr('客户端可读取授权资料，其模型可能处理这些内容。')}</p>
-    <p className="fineprint">{tr('通用 stdio 提供 command、args、env；请按客户端要求配置，不保证所有客户端可直接粘贴。')}</p>
-    <details className="mcp-tool-list"><summary>{tr('已交付的读取工具')}</summary><ul>{MCP_READ_TOOLS.map(tool=><li key={tool}><code>{tool}</code></li>)}</ul></details>
-    <details className="mcp-tool-list"><summary>{tr('阅读器控制工具（两种权限均可用；只控制本机已打开的阅读器标签，界面回执后才算完成）')}</summary><ul>{MCP_READER_TOOLS.map(tool=><li key={tool}><code>{tool}</code></li>)}</ul></details>
-    <details className="mcp-tool-list"><summary>{tr('“整理资料”权限另含的写入工具')}</summary><ul>{MCP_WRITE_TOOLS.map(tool=><li key={tool}><code>{tool}</code></li>)}</ul></details>
-    <details className="mcp-tool-list"><summary>{tr('任务工具（两种权限均可用；导出文件放在本机导出目录，24小时后过期）')}</summary><ul>{MCP_TASK_TOOLS.map(tool=><li key={tool}><code>{tool}</code></li>)}</ul></details>
-    <details className="mcp-tool-list"><summary>{tr('导入工具（需“整理资料”权限，且在连接里设置了允许导入的目录）')}</summary><ul>{MCP_IMPORT_TOOLS.map(tool=><li key={tool}><code>{tool}</code></li>)}</ul></details>
-    <details className="mcp-tool-list"><summary>{tr('翻译任务工具（需“整理资料”权限，并在连接里勾选允许AI发起翻译任务；本机与远程服务都直接执行，不再在PaperDesk点Send）')}</summary><ul>{MCP_TRANSLATION_TOOLS.map(tool=><li key={tool}><code>{tool}</code></li>)}</ul></details>
+    <div className="section-heading"><Plug size={20}/><div><h3>{tr('AI 连接（MCP）')}</h3><p>{tr('让信任的本机AI客户端读取资料、控制已打开的阅读器，或在你允许时整理资料。')}</p></div></div>
     {loading&&<p role="status"><LoaderCircle className="spin" size={14}/>{tr('正在读取MCP设置…')}</p>}
     {error&&<p role="alert" className="mcp-error">{error}</p>}{message&&<p role="status">{message}</p>}
     {state&&<>
       <div className="mcp-master"><strong>{tr(state.enabled?'MCP已启用':'MCP未启用')}</strong><button type="button" className="btn small" disabled={!!busy} onClick={()=>run('enabled',async()=>{const result=await client.current.request('/mcp/admin',{method:'PUT',body:{enabled:!state.enabled}});if(!alive.current)return;setState(value=>({...value,enabled:result.enabled,connections:result.enabled?value.connections:value.connections.map(c=>({...c,connected:false}))}));setManual(null);setTestResult(null);await afterWrite();})}>{busy==='enabled'?<LoaderCircle className="spin" size={14}/>:null}{tr(state.enabled?'关闭全部MCP连接':'启用MCP')}</button></div>
       {!state.available&&<p className="mcp-error">{tr('MCP组件未安装，暂时不能复制配置或测试。')}</p>}
       {!state.node_available&&<p className="mcp-error">{tr('未找到Node.js，暂时不能复制配置或测试。')}</p>}
-      <form className="mcp-create" onSubmit={event=>{event.preventDefault();run('create',async()=>{const connection=await client.current.request('/mcp/connections',{method:'POST',body:{name:name.trim(),permission}});if(!alive.current)return;setState(value=>({...value,connections:[...value.connections,connection]}));setName('');setPermission('read');setMessage(tr('连接已创建，尚未配置客户端。'));await afterWrite();});}}>
-        <label className="field">{tr('客户端显示名')}<input value={name} onChange={event=>setName(event.target.value)} disabled={!!busy||!state.enabled} maxLength={80} required autoComplete="off" placeholder={tr('例如：本机AI客户端')}/></label>
-        <label className="field">{tr('连接权限')}<select value={permission} onChange={event=>setPermission(event.target.value)} disabled={!!busy||!state.enabled}>{MCP_PERMISSIONS.map(([value,label])=><option key={value} value={value}>{tr(label)}</option>)}</select></label>
-        <button className="btn small primary" disabled={!!busy||!state.enabled||!name.trim()}>{tr('新建连接')}</button>
-      </form>
-      <p className="fineprint">{tr('“读取”不改任何资料；“整理资料”允许该客户端直接修改资料字段、文件夹归属和笔记（可在笔记历史中撤销），不逐条确认。导入PDF另需在连接的“编辑”里填写允许导入的目录，只能读取这些目录内的PDF。AI发起翻译另需在“编辑”里勾选允许：之后AI按你的明确翻译请求，把所选原文直接发给所选翻译服务（远程服务会收到原文），不再在PaperDesk点Send。权限、目录和翻译许可只能在此处修改，收窄后立即生效。')}</p>
+      <h4 className="mcp-subtitle">{tr('已有连接')}</h4>
       <div className="mcp-connections">{state.connections.map(connection=><article key={connection.id} className="mcp-connection">
         <header><strong>{connection.name}</strong><span className={'mcp-state '+(connection.revoked?'is-revoked':'')}>{tr(connection.revoked?'连接已撤销':connection.connected?'协议测试通过':'尚未通过协议测试')}</span></header>
         <p className="fineprint">{tr('权限：')}{tr(MCP_PERMISSIONS.find(([value])=>value===mcpPermission(connection))[1])}</p>{mcpPermission(connection)==='organize'&&<p className="fineprint">{tr('允许导入的目录：')}{(connection.import_roots||[]).length?<span className="mcp-roots">{connection.import_roots.map(root=><code key={root}>{root}</code>)}</span>:tr('未设置（不能导入PDF）')}</p>}{mcpPermission(connection)==='organize'&&<p className="fineprint">{tr('翻译任务：')}{tr(connection.allow_translation===true?'已允许AI发起':'未允许')}</p>}<p className="fineprint">{tr('最近工具调用：')}{date(connection.last_call)}</p>{connection.last_error&&<p className="mcp-error">{tr('最近错误：')}<code>{publicErrorCodes.has(connection.last_error)?connection.last_error:'TOOL_CALL_FAILED'}</code></p>}
@@ -98,7 +87,27 @@ export default function McpSettings(){
       </article>)}</div>
       {!state.connections.length&&<p className="fineprint">{tr('尚无连接。启用后可为信任的本机客户端新建连接。')}</p>}
       <button type="button" className="btn small" disabled={!!busy} onClick={()=>run('refresh',()=>refresh(true))}>{tr('重新载入')}</button>
+      <section className="mcp-create-section" aria-labelledby="mcp-create-title"><h4 id="mcp-create-title">{tr('新建连接')}</h4>
+        <p className="fineprint">{tr('新建前请确认该客户端可获得的权限。创建后点“复制连接配置”，在AI客户端中粘贴并启动，再回此处点“测试连接”。')}</p>
+        <dl className="mcp-scope">
+          <dt>{tr('读取与阅读器控制')}</dt><dd>{tr('可读取文献信息、页文、笔记、图表、引文、附件和已存翻译，控制本机已打开的阅读器，并把导出文件放在本机导出目录（24小时后过期）；不修改任何资料。')}</dd>
+          <dt>{tr('读取、控制并整理资料')}</dt><dd>{tr('另可直接修改资料字段、文件夹归属和笔记（笔记可在历史中撤销），不逐条确认。导入PDF需在连接“编辑”里设置允许的目录，只读取这些目录内的PDF；发起翻译任务需在“编辑”里另行勾选允许。')}</dd>
+        </dl>
+        <div className="info-box mcp-egress"><strong>{tr('可能离开本机的内容')}</strong><ul><li>{tr('客户端可读取授权资料，其模型可能处理这些内容。')}</li><li>{tr('允许翻译任务后，AI按你的明确翻译请求把所选原文直接发给所选翻译服务（远程服务会收到原文），不再在PaperDesk点Send。')}</li></ul></div>
+        <p className="fineprint">{tr('新建时只选权限；导入目录和翻译许可在创建后通过“编辑”设置。权限、目录和翻译许可只能在此处修改，收窄后立即生效。')}</p>
+        <form className="mcp-create" onSubmit={event=>{event.preventDefault();run('create',async()=>{const connection=await client.current.request('/mcp/connections',{method:'POST',body:{name:name.trim(),permission}});if(!alive.current)return;setState(value=>({...value,connections:[...value.connections,connection]}));setName('');setPermission('read');setMessage(tr('连接已创建，尚未配置客户端。'));await afterWrite();});}}>
+          <label className="field">{tr('客户端显示名')}<input value={name} onChange={event=>setName(event.target.value)} disabled={!!busy||!state.enabled} maxLength={80} required autoComplete="off" placeholder={tr('例如：本机AI客户端')}/></label>
+          <label className="field">{tr('连接权限')}<select value={permission} onChange={event=>setPermission(event.target.value)} disabled={!!busy||!state.enabled}>{MCP_PERMISSIONS.map(([value,label])=><option key={value} value={value}>{tr(label)}</option>)}</select></label>
+          <button className="btn small primary" disabled={!!busy||!state.enabled||!name.trim()}>{tr('新建连接')}</button>
+        </form>
+        {!state.enabled&&<p className="fineprint">{tr('请先启用MCP连接')}</p>}
+      </section>
     </>}
     {!loading&&!state&&<button type="button" className="btn small" onClick={()=>{setLoading(true);setError('');run('session',async()=>{const api=createMcpAdminClient();client.current=api;try{await api.initialize();await refresh();}finally{if(alive.current)setLoading(false);}});}}>{tr('重试')}</button>}
+    <details className="mcp-help"><summary>{tr('工具清单与客户端配置说明')}</summary>
+      <p className="fineprint">{tr('已交付读取、阅读器控制、本地整理（资料、文件夹、笔记、默认来源）、导出与取消任务、从允许目录导入PDF，以及单独允许后由AI发起的翻译任务。')}</p>
+      <p className="fineprint">{tr('通用 stdio 提供 command、args、env；请按客户端要求配置，不保证所有客户端可直接粘贴。')}</p>
+      {MCP_TOOL_GROUPS.map(([title,tools])=><div key={title} className="mcp-tool-list"><h5>{tr(title)}</h5><ul>{tools.map(tool=><li key={tool}><code>{tool}</code></li>)}</ul></div>)}
+    </details>
   </section>;
 }
