@@ -11,7 +11,7 @@ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getIte
 test.after(()=>{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;});
 const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/app/McpSettings.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 const load=(react=React)=>{const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?react:require(name),module,module.exports);return module.exports;};
-const {default:McpSettings,createMcpAdminClient,copyMcpConfiguration,importRootsFromText,MCP_READ_TOOLS,MCP_READER_TOOLS,MCP_WRITE_TOOLS,MCP_TASK_TOOLS,MCP_IMPORT_TOOLS}=load();
+const {default:McpSettings,createMcpAdminClient,copyMcpConfiguration,importRootsFromText,MCP_READ_TOOLS,MCP_READER_TOOLS,MCP_WRITE_TOOLS,MCP_TASK_TOOLS,MCP_IMPORT_TOOLS,MCP_TRANSLATION_TOOLS}=load();
 const response=(body,status=200)=>({ok:status<400,status,json:async()=>body});
 
 test('fresh admin client only creates the browser session explicitly and sends its CSRF on every admin call',async()=>{
@@ -41,16 +41,19 @@ test('error responses never echo arbitrary secret-bearing server text and preser
 });
 test('initial SSR neither enables nor creates anything and lists exactly the delivered read and write tools with clear delivery boundaries',()=>{
   const html=renderToStaticMarkup(React.createElement(McpSettings));
-  assert.match(html,/已交付读取、阅读器控制、本地整理（资料、文件夹、笔记、默认来源）、导出与取消任务，以及从允许目录导入PDF；翻译任务未交付。/);
+  assert.match(html,/已交付读取、阅读器控制、本地整理（资料、文件夹、笔记、默认来源）、导出与取消任务、从允许目录导入PDF，以及单独允许后由AI发起的翻译任务。/);
+  assert.match(html,/翻译任务工具（需“整理资料”权限，并在连接里勾选允许AI发起翻译任务；本机与远程服务都直接执行，不再在PaperDesk点Send）/);
   assert.match(html,/客户端可读取授权资料，其模型可能处理这些内容。/);
-  assert.equal(MCP_READ_TOOLS.length,16);assert.equal(MCP_READER_TOOLS.length,5);assert.equal(MCP_WRITE_TOOLS.length,9);assert.deepEqual(MCP_TASK_TOOLS,['paperdesk_export','paperdesk_cancel_operation']);assert.deepEqual(MCP_IMPORT_TOOLS,['paperdesk_import_pdf']);for(const name of [...MCP_READ_TOOLS,...MCP_READER_TOOLS,...MCP_WRITE_TOOLS,...MCP_TASK_TOOLS,...MCP_IMPORT_TOOLS])assert.ok(html.includes(name));
+  assert.equal(MCP_READ_TOOLS.length,16);assert.equal(MCP_READER_TOOLS.length,5);assert.equal(MCP_WRITE_TOOLS.length,9);assert.deepEqual(MCP_TASK_TOOLS,['paperdesk_export','paperdesk_cancel_operation']);assert.deepEqual(MCP_IMPORT_TOOLS,['paperdesk_import_pdf']);
+  assert.deepEqual(MCP_TRANSLATION_TOOLS,['paperdesk_prepare_translation','paperdesk_execute_translation','paperdesk_retry_translation']);
+  for(const name of [...MCP_READ_TOOLS,...MCP_READER_TOOLS,...MCP_WRITE_TOOLS,...MCP_TASK_TOOLS,...MCP_IMPORT_TOOLS,...MCP_TRANSLATION_TOOLS])assert.ok(html.includes(name));
   assert.doesNotMatch(html,/<select|type="checkbox"|PAPERDESK_MCP_TOKEN|<textarea|永久在线状态/);
 });
 test('loaded UI labels a past protocol test honestly, disables revoked configuration and shows last tool call separately',()=>{
-  const state={enabled:true,available:true,node_available:true,connections:[{id:'active',name:'Synthetic client',connected:true,scope_revision:'a',scopes:['read','organize'],import_roots:['/Synthetic/papers'],last_call:1730000000,last_error:''},{id:'revoked',scopes:['read'],name:'Revoked client',revoked:true,connected:false,scope_revision:'b'}]};
+  const state={enabled:true,available:true,node_available:true,connections:[{id:'active',name:'Synthetic client',connected:true,scope_revision:'a',scopes:['read','organize'],import_roots:['/Synthetic/papers'],allow_translation:true,last_call:1730000000,last_error:''},{id:'revoked',scopes:['read'],name:'Revoked client',revoked:true,connected:false,scope_revision:'b'}]};
   let index=0;const component=load({...React,useEffect(){},useRef:value=>({current:value}),useState:value=>[index++===0?state:typeof value==='function'?value():value,()=>{}]}).default;
   const html=renderToStaticMarkup(React.createElement(component));
-  assert.match(html,/协议测试通过/);assert.match(html,/最近工具调用：/);assert.match(html,/已撤销/);assert.match(html,/权限：读取与阅读器控制/);assert.match(html,/允许导入的目录：<span class="mcp-roots"><code>\/Synthetic\/papers<\/code><\/span>/);assert.equal((html.match(/允许导入的目录：/g)||[]).length,1);assert.match(html,/权限：读取、控制并整理资料/);
+  assert.match(html,/协议测试通过/);assert.match(html,/最近工具调用：/);assert.match(html,/已撤销/);assert.match(html,/权限：读取与阅读器控制/);assert.match(html,/允许导入的目录：<span class="mcp-roots"><code>\/Synthetic\/papers<\/code><\/span>/);assert.equal((html.match(/允许导入的目录：/g)||[]).length,1);assert.match(html,/翻译任务：已允许AI发起/);assert.equal((html.match(/翻译任务：/g)||[]).length,1);assert.match(html,/权限：读取、控制并整理资料/);
   assert.doesNotMatch(html,/>已连接<|PAPERDESK_MCP_TOKEN/);assert.equal((html.match(/<select/g)||[]).length,1);assert.match(html,/<option value="read" selected="">读取与阅读器控制<\/option><option value="organize">读取、控制并整理资料<\/option>/);
   assert.equal((html.match(/disabled=""/g)||[]).length,5); // empty create + 4 revoked actions
 });
@@ -67,11 +70,16 @@ test('edit and revoke handlers submit their observed revision and the chosen per
     const walk=(node,predicate)=>{if(!node||typeof node!=='object')return null;if(predicate(node))return node;for(const child of React.Children.toArray(node.props?.children)){const found=walk(child,predicate);if(found)return found;}return null;};
     render();return {calls,values,render,find:predicate=>walk(tree,predicate)};
   };
-  const rename=make({id:'active',name:'Renamed',permission:'organize',revision:'observed-revision',roots:'  /Synthetic/a \r\n\n/Synthetic/b\n'});
+  const rename=make({id:'active',name:'Renamed',permission:'organize',revision:'observed-revision',roots:'  /Synthetic/a \r\n\n/Synthetic/b\n',translation:false});
+  // The translation permission is an explicit checkbox of the organize edit form, unticked unless the user ticks it.
+  const checkbox=()=>rename.find(node=>node.type==='input'&&node.props.type==='checkbox');
+  assert.equal(checkbox().props.checked,false);
+  checkbox().props.onChange({target:{checked:true}});rename.render();assert.equal(checkbox().props.checked,true);
   rename.find(node=>node.type==='form'&&!node.props.className).props.onSubmit({preventDefault(){}});
   for(let n=0;n<12;n++)await Promise.resolve();
-  assert.deepEqual(rename.calls[0],['/mcp/connections/active',{method:'PATCH',body:{name:'Renamed',permission:'organize',expected_revision:'observed-revision',import_roots:['/Synthetic/a','/Synthetic/b']}}]);
-  const narrow=make({id:'active',name:'Client',permission:'read',revision:'observed-revision',roots:'/Synthetic/a'});
+  assert.deepEqual(rename.calls[0],['/mcp/connections/active',{method:'PATCH',body:{name:'Renamed',permission:'organize',expected_revision:'observed-revision',import_roots:['/Synthetic/a','/Synthetic/b'],allow_translation:true}}]);
+  const narrow=make({id:'active',name:'Client',permission:'read',revision:'observed-revision',roots:'/Synthetic/a',translation:true});
+  assert.equal(narrow.find(node=>node.type==='input'&&node.props.type==='checkbox'),null);
   narrow.find(node=>node.type==='form'&&!node.props.className).props.onSubmit({preventDefault(){}});
   for(let n=0;n<12;n++)await Promise.resolve();
   assert.deepEqual(narrow.calls[0],['/mcp/connections/active',{method:'PATCH',body:{name:'Client',permission:'read',expected_revision:'observed-revision'}}]);

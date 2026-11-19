@@ -1671,8 +1671,8 @@
   "修改阅读要点": "Edit reading takeaway",
   "一句话要点": "One-line takeaway",
   "Enter 换行，Ctrl/Cmd+Enter 保存，Esc 放弃": "Enter adds a line, Ctrl/Cmd+Enter saves, Esc discards",
-  "已交付读取、阅读器控制、本地整理（资料、文件夹、笔记、默认来源）、导出与取消任务，以及从允许目录导入PDF；翻译任务未交付。": "Reading, reader control, local organizing (metadata, folders, notes, default sources), export and task cancel, and PDF import from allowed directories are delivered. Translation tasks are not.",
-  "“读取”不改任何资料；“整理资料”允许该客户端直接修改资料字段、文件夹归属和笔记（可在笔记历史中撤销），不逐条确认。导入PDF另需在连接的“编辑”里填写允许导入的目录，只能读取这些目录内的PDF。权限和目录只能在此处修改，收窄后立即生效。": "“Read” never changes materials. “Organize” lets the client change metadata fields, folder membership and notes directly (notes can be undone from note history) without per-change confirmation. Importing PDFs also needs allowed import directories, set under “Edit” for the connection; only PDFs inside them can be read. Permissions and directories can only be changed here; narrowing takes effect immediately.",
+  "已交付读取、阅读器控制、本地整理（资料、文件夹、笔记、默认来源）、导出与取消任务、从允许目录导入PDF，以及单独允许后由AI发起的翻译任务。": "Reading, reader control, local organizing (metadata, folders, notes, default sources), export and task cancel, PDF import from allowed directories, and translation tasks started by the AI once separately allowed are delivered.",
+  "“读取”不改任何资料；“整理资料”允许该客户端直接修改资料字段、文件夹归属和笔记（可在笔记历史中撤销），不逐条确认。导入PDF另需在连接的“编辑”里填写允许导入的目录，只能读取这些目录内的PDF。AI发起翻译另需在“编辑”里勾选允许：之后AI按你的明确翻译请求，把所选原文直接发给所选翻译服务（远程服务会收到原文），不再在PaperDesk点Send。权限、目录和翻译许可只能在此处修改，收窄后立即生效。": "“Read” never changes materials. “Organize” lets the client change metadata fields, folder membership and notes directly (notes can be undone from note history) without per-change confirmation. Importing PDFs also needs allowed import directories, set under “Edit” for the connection; only PDFs inside them can be read. Translations started by the AI also need to be allowed under “Edit”: the AI then sends the chosen source text directly to the chosen translation service when you explicitly ask it to translate (a remote service receives the text), without a Send click in PaperDesk. Permissions, directories and translation permission can only be changed here; narrowing takes effect immediately.",
   "任务工具（两种权限均可用；导出文件放在本机导出目录，24小时后过期）": "Task tools (both permissions; exported files stay in the local export directory and expire after 24 hours)",
   "导入工具（需“整理资料”权限，且在连接里设置了允许导入的目录）": "Import tool (needs “Organize” and allowed import directories on the connection)",
   "允许导入的目录：": "Allowed import directories: ",
@@ -1681,5 +1681,11 @@
   "导入目录需为最多20个本机绝对路径": "Import directories must be at most 20 absolute local paths.",
   "导入目录必须是本机绝对路径": "Import directories must be absolute local paths.",
   "导入目录不存在或不是文件夹": "An import directory does not exist or is not a folder.",
-  "不能把整个磁盘根目录设为导入目录": "A whole disk root cannot be an import directory."
+  "不能把整个磁盘根目录设为导入目录": "A whole disk root cannot be an import directory.",
+  "翻译任务工具（需“整理资料”权限，并在连接里勾选允许AI发起翻译任务；本机与远程服务都直接执行，不再在PaperDesk点Send）": "Translation task tools (need “Organize” and translation tasks allowed on the connection; local and remote services run directly, without a Send click in PaperDesk)",
+  "翻译任务：": "Translation tasks: ",
+  "已允许AI发起": "allowed for the AI",
+  "未允许": "not allowed",
+  "允许AI发起翻译任务（按你的明确翻译请求，把所选原文直接发给所选翻译服务；远程服务会收到原文）": "Allow the AI to start translation tasks (when you explicitly ask, it sends the chosen source text directly to the chosen translation service; a remote service receives the text)",
+  "允许翻译任务的设置不正确": "The translation task setting is invalid."
 }
