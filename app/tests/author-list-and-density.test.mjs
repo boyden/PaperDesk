@@ -151,3 +151,14 @@ test('list rows never show a note icon or count; 0, 1 and many notes render the 
   assert.match(metadataOnly,/class="pt-meta"><span>.*仅元数据<\/span><\/div>/,'a paper without PDF keeps its marker');
   assert.doesNotMatch(metadataOnly,/>5</);
 });
+
+test('language menu is compact: 144px wide, 32px rows, fixed 16px check slot, kept inside the viewport',()=>{
+  const css=readFileSync(new URL('../web/src/library/library-sidebar.css',import.meta.url),'utf8');
+  const src=readFileSync(new URL('../web/src/shared/LanguageMenu.jsx',import.meta.url),'utf8');
+  assert.match(css,/\.library-language-menu\{width:144px;max-width:calc\(100vw - 16px\)/);
+  assert.match(css,/\.library-language-menu>\[role="menuitemradio"\]\{[^}]*min-height:32px;padding:0 8px/);
+  assert.match(css,/\.library-language-spacer\{[^}]*width:16px\}/);
+  assert.match(src,/<Check size=\{16\}/);
+  assert.match(src,/left:Math\.max\(8,/);
+  assert.doesNotMatch(css,/\.library-language-menu\{width:180px/);
+});

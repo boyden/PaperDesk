@@ -20,7 +20,7 @@ export function LanguageMenu(){
   useLayoutEffect(()=>{
     if(!open)return;
     const place=()=>{if(!button.current||!menu.current)return;const r=button.current.getBoundingClientRect(),size=menu.current.getBoundingClientRect();
-      setPosition({left:Math.min(r.right+6,window.innerWidth-size.width-8),top:Math.max(8,Math.min(r.top,window.innerHeight-size.height-8))});};
+      setPosition({left:Math.max(8,Math.min(r.right+6,window.innerWidth-size.width-8)),top:Math.max(8,Math.min(r.top,window.innerHeight-size.height-8))});};
     place();window.addEventListener('resize',place);return()=>window.removeEventListener('resize',place);
   },[open,notice]);
   useEffect(()=>{if(open&&position){const items=[...menu.current.querySelectorAll('[role="menuitemradio"]')];(items.find(item=>item.getAttribute('aria-checked')==='true')||items[0])?.focus({preventScroll:true});}},[open,!!position]);
@@ -41,7 +41,7 @@ export function LanguageMenu(){
     <ActionHint label={tr('界面语言')}><button ref={button} type="button" className={'library-navigation-button library-language-button'+(open?' open':'')} aria-label={tr('界面语言')} aria-haspopup="menu" aria-expanded={open} aria-controls={open?id:undefined}
       onClick={()=>open?close():setOpen(true)} onKeyDown={event=>{if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();setOpen(true);}}}><Languages size={18}/></button></ActionHint>
     {open&&createPortal(<div ref={menu} id={id} role="menu" aria-label={tr('界面语言')} className="library-aux-menu library-language-menu" onKeyDown={keys} style={position?{left:position.left,top:position.top,visibility:'visible'}:{left:0,top:0,visibility:'hidden'}}>
-      {LANGUAGES.map(([value,label])=><button key={value} type="button" role="menuitemradio" aria-checked={language===value} lang={value==='zh'?'zh-CN':'en'} onClick={()=>choose(value)}>{language===value?<Check size={15}/>:<span className="library-language-spacer"/>}{label}</button>)}
+      {LANGUAGES.map(([value,label])=><button key={value} type="button" role="menuitemradio" aria-checked={language===value} lang={value==='zh'?'zh-CN':'en'} onClick={()=>choose(value)}>{language===value?<Check size={16} aria-hidden="true"/>:<span className="library-language-spacer"/>}{label}</button>)}
       {notice&&<p className="library-language-notice" role="status">{tr(notice)}</p>}
     </div>,document.body)}
   </>;
