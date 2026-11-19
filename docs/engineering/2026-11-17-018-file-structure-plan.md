@@ -175,3 +175,9 @@ S2证据在archive/engineering/ENG-20261117-018/S2/，包含归档映射和独�
 - 部署 8421（仅前端，后端与第五批部署相同未重启）：`npm run build` 更新 `app/dist`，实际 JS `index-B6o2UNTF.js` 与磁盘 SHA-256 一致，页面加载 50 行文献、控制台无错误。部署前快照 `library-before.sqlite3`、`settings-before.json`、旧 `dist-before/` 及前后指纹在 `archive/engineering/ENG-20261117-018/deploy-S3-20261119/`：28 表全部字段指纹前后一致，设置文件逐字节相同；只读接口仅首页（新资源哈希）与 `/api/papers/{id}`（每次请求的 `opening_position.server_now`）不同。无数据操作。
 - 恢复：把 `deploy-S3-20261119/dist-before/` 复制回 `app/dist`，或 `git revert 929ad45 f52bc0f 3f0a1de b38d66f 0ada15c e44f6a6` 后重新构建。
 - 仍未做：S5（现行文档旧前端路径、全局样式拆分评估）；独立 QA。
+
+### S5 文档收尾（2026-11-19，Claude 兼任开发）
+
+- 现行文档旧路径更新（只改路径/现状描述行，文件仍含其他角色未提交改动，未由本人提交）：`docs/architecture/02-module-boundaries.md`（后端表改为装配层 `app.py`＋`context.py`＋`api/` 四领域路由＋`paper_records.py`，安装方式改述为显式依赖字典与仍存的模块级 `C`；前端节补分组与依赖方向，各行加所在目录，`PdfDocument` 链接与分层图 `ReaderPage`）、`03-data-and-flows.md`（阅读保存与草稿依据链接）、`04-review-and-roadmap.md`（ARCH-006 现状、目标结构已落地部分）、`06-pdf-opening-performance.md`（`library_rows` 现位于 `paper_records.py`）、手册 `library.md`、`backup-and-migration.md`、`ai-and-settings.md`、`getting-started.md`、`reading.md` 的维护依据。
+- 核对：脚本扫描根/app README、测试用例、USAGE、功能状态、架构页与全部手册的相对链接，0 个失效；旧前端平铺路径与 `app.py` 行号引用已无现行出处。工程索引表当前未被空行拆开，无需修改。工程/产品/QA 历史记录保留当时路径。
+- 未做：`app/style.css`、`app/reader.css` 规则级拆分（需逐规则级联核对，建议另列）；`AppShell`/`ReaderPage` 内部 hooks 拆分；两应用同进程完全隔离。最终完整回归与浏览器关键主线随本轮下一次部署执行并记录。
