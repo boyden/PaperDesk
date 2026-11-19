@@ -1,15 +1,29 @@
 import {tr} from '../shared/i18n';
 import {settingsEditSubmission} from '../shared/settingsEditModel';
-import React,{useState,useEffect,useRef} from 'react';
+import React,{useState,useEffect,useLayoutEffect,useRef} from 'react';
 import {Check,Languages,LoaderCircle} from 'lucide-react';
 import {api,json} from '../shared/ui';
-export function TranslationSettings({ notify }) {
-  const translationBaseline=useRef(null);
-  const [config, setConfig] = useState(null), [saving, setSaving] = useState(false), [advanced,setAdvanced]=useState(false);
+import {draftDirty} from '../shared/settingsPagesModel';
+const TRANSLATION_FIELDS=['translation_provider','translation_url','dictionary_provider','selection_action','translation_target'];
+export function TranslationSettings({ notify, onRegisterDraft, initial=null }) {
+  const translationBaseline=useRef(initial),latest=useRef({dirty:false,save:async()=>true});
   const fromSettings = s => ({ translation_provider:s.translation_provider, translation_url:s.translation_url, translation_target:s.translation_target,
     dictionary_provider:s.dictionary_provider||'microsoft', selection_action:s.selection_action||'translate',
     translation_profiles:s.translation_profiles, translation_engines:s.translation_engines, has_translation_key:s.has_translation_key, translation_key:'', clear_translation_key:false });
-  useEffect(() => { api('/settings').then(s => {translationBaseline.current=s;setConfig(fromSettings(s));}).catch(e => notify(e.message)); }, []);
+  // `initial` only seeds the form (used by render tests); the page itself always loads from the server.
+  const [config, setConfig] = useState(() => initial ? fromSettings(initial) : null), [saving, setSaving] = useState(false), [advanced,setAdvanced]=useState(false);
+  useEffect(() => { if (initial) return; api('/settings').then(s => {translationBaseline.current=s;setConfig(fromSettings(s));}).catch(e => notify(e.message)); }, []);
+  async function save() {
+    if (saving || !config) return false;
+    setSaving(true);
+    try {
+      const r=await api('/settings',json(settingsEditSubmission(translationBaseline.current,config,TRANSLATION_FIELDS),'PUT'));
+      translationBaseline.current=r;
+      setConfig(fromSettings(r)); notify(tr("翻译设置已保存")); return true;
+    } catch (e) { notify(e.message); return false; } finally { setSaving(false); }
+  }
+  latest.current={dirty:!!config&&draftDirty(settingsEditSubmission(translationBaseline.current,config,TRANSLATION_FIELDS)),save};
+  useLayoutEffect(() => { onRegisterDraft?.('translation',{dirty:()=>latest.current.dirty,save:()=>latest.current.save()}); return () => onRegisterDraft?.('translation',null); }, [onRegisterDraft]);
   if (!config) return null;
   const engine = config.translation_engines[config.translation_provider];
   const change = (key, value) => setConfig({ ...config, [key]: value });
@@ -20,11 +34,7 @@ export function TranslationSettings({ notify }) {
       translation_target:target, translation_key:'', has_translation_key:profile?.has_key || false, clear_translation_key:false });
   };
   return <section className="settings-card"><div className="section-heading"><Languages size={20} /><div><h3>{tr("独立翻译服务")}</h3><p>{tr("在线翻译与本机 AI 问答分别配置。")}</p></div></div>
-    <form onSubmit={async e => { e.preventDefault(); setSaving(true); try {
-      const r=await api('/settings',json(settingsEditSubmission(translationBaseline.current,config,['translation_provider','translation_url','dictionary_provider','selection_action','translation_target']),'PUT'));
-      translationBaseline.current=r;
-      setConfig(fromSettings(r)); notify(tr("翻译设置已保存"));
-    } catch (e) { notify(e.message); } finally { setSaving(false); } }}>
+    <form onSubmit={e => { e.preventDefault(); save(); }}>
       <label className="field">{tr("选中长段文字后")}<select aria-label={tr("选中长段文字后")} value={config.selection_action} disabled={saving} onChange={e=>change('selection_action',e.target.value)}><option value="translate">{tr("打开翻译卡片")}</option><option value="toolbar">{tr("仅显示工具栏")}</option></select></label>
       <p className="fineprint">{tr("选中长段文字后，使用设置中的默认来源打开翻译卡片；只处理选区，译文可编辑并保存为笔记。")}</p>
       <label className="field">{tr("查词引擎")}<select aria-label={tr("查词引擎")} value={config.dictionary_provider} disabled={saving} onChange={e=>change('dictionary_provider',e.target.value)}><option value="youdao_dict">{tr("有道词典 · 音标与释义")}</option><option value="microsoft">{tr("微软翻译 · 仅译文")}</option></select></label>

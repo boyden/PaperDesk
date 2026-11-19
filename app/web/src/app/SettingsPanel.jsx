@@ -1,18 +1,78 @@
+// Workspace settings (PD-GEN-009): a category list plus one routed sub-page at a time. Every control
+// lives on exactly one page; each form keeps its own save. Switching page, history Back/Forward and
+// leaving settings share one unsaved-draft guard (PD-GEN-004).
+import React,{useState,useEffect,useLayoutEffect,useRef,useCallback} from 'react';
 import {GeneralSettings} from './LanguageSettings.jsx';
 import {tr} from '../shared/i18n';
-import {settingsEditSubmission} from '../shared/settingsEditModel';
 import McpSettings from './McpSettings';
 import ExtensionSettings from './ExtensionSettings';
 import {TranslationSettings} from '../translation/TranslationSettings';
-import {ReadPaperMigrationReport} from './ReadPaperMigrationReport';
-import React,{useState,useEffect,useRef} from 'react';
-import {Check,Download,Sparkles,Send,LoaderCircle,ShieldCheck,Database,FileUp} from 'lucide-react';
-import {api,json} from '../shared/ui';
-export function SettingsPanel({ notify, reload,onRegisterLeaveGuard }) {
-  const [s, setS] = useState(null), [saving, setSaving] = useState(false), [restoring, setRestoring] = useState(false);
-  const file = useRef(),settingsBaseline=useRef(null);
-  useEffect(() => { api('/settings').then(value=>{settingsBaseline.current=value;setS(value);}).catch(e => notify(e.message)); }, []);
-  if (!s) return <div className="settings-layout"><GeneralSettings/><div className="loading"><LoaderCircle className="spin" />{tr(" 加载设置")}</div></div>;
-  const set = (k, v) => setS({ ...s, [k]: v });
-  return <div className="settings-layout"><GeneralSettings/><section className="settings-card"><div className="section-heading"><Sparkles size={20} /><div><h3>{tr("AI 与翻译")}</h3><p>{tr("阅读、笔记和文献管理无需模型即可使用。")}</p></div></div><form onSubmit={async e => { e.preventDefault(); setSaving(true); try { const actual=await api('/settings',json(settingsEditSubmission(settingsBaseline.current,s,['provider','base_url','model','context_chars']),'PUT'));settingsBaseline.current=actual;setS(actual); notify(tr("模型设置已保存")); } catch (e) { notify(e.message); } finally { setSaving(false); } }}><label className="field">{tr("模型服务")}<select value={s.provider} onChange={e => { const local = e.target.value === 'ollama'; setS({ ...s, provider: e.target.value, base_url: local ? 'http://127.0.0.1:11434/v1' : s.provider === 'ollama' ? '' : s.base_url, model: local ? 'qwen3-vl:4b' : '' }); }}><option value="ollama">{tr("Ollama · 本地模型")}</option><option value="compatible">{tr("OpenAI 兼容服务")}</option></select></label><label className="field">{tr("API 地址")}<input required value={s.base_url} onChange={e => set('base_url', e.target.value)} placeholder={tr("https://你的模型服务/v1")} /></label><div className="form-row"><label className="field">{tr("模型名称")}<input required value={s.model} onChange={e => set('model', e.target.value)} /></label><label className="field">{tr("上下文上限（字符）")}<input type="number" min="4000" max="200000" value={s.context_chars} onChange={e => set('context_chars', Number(e.target.value))} /></label></div><label className="field">{tr("API 密钥")}<input type="password" autoComplete="off" value={s.api_key || ''} onChange={e => set('api_key', e.target.value)} placeholder={s.has_key ? tr("已保存密钥；留空保留现有密钥") : tr("本地 Ollama 通常不需要密钥")} /></label>{s.has_key && <label className="checkbox"><input type="checkbox" checked={s.clear_key || false} onChange={e => set('clear_key', e.target.checked)} />{tr(" 清除已保存的密钥")}</label>}<div className="info-box"><ShieldCheck size={19} /><p>{tr("整页、全文翻译和 AI 提问使用远程服务时，会展示完整请求，由你点击 ")}<strong>Send</strong>{tr(" 确认。密钥仅保存在本机后端配置中。")}</p></div><button className="btn primary" disabled={saving}>{saving ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />}{tr("保存模型设置")}</button></form></section><div><TranslationSettings notify={notify} /><McpSettings notify={notify} /><ExtensionSettings /><section className="settings-card"><div className="section-heading"><Database size={20} /><div><h3>{tr("数据与备份")}</h3><p>{tr("开放格式，随时带走。")}</p></div></div><label className="field">{tr("数据目录")}<code className="data-path">{s.data_dir}</code></label><a href="/api/backup" className="btn full-width"><Download size={16} />{tr(" 导出完整备份")}</a><button className="btn full-width" disabled={restoring} onClick={() => file.current.click()}>{restoring ? <LoaderCircle className="spin" size={16} /> : <FileUp size={16} />}{tr(" 从备份合并恢复")}</button><input type="file" accept=".zip" ref={file} className="hidden" onChange={async e => { if (!e.target.files[0]) return; setRestoring(true); const form = new FormData(); form.append('file', e.target.files[0]); try { const r = await api('/restore', { method: 'POST', body: form }); notify(tr`恢复 ${r.imported} 篇，跳过 ${r.skipped} 篇已有文献`); await reload(); } catch (err) { notify(err.message); } finally { setRestoring(false); e.target.value = ''; } }} /><p className="fineprint">{tr("包含原始 PDF、文献信息、笔记和对话。恢复时保留现有文献；模型密钥不包含在备份内。")}</p><ReadPaperMigrationReport notify={notify} onRegisterLeaveGuard={onRegisterLeaveGuard}/></section><section className="settings-card setup-guide"><h3>{tr("第一次使用本地 AI？")}</h3><ol><li>{tr("安装并启动 Ollama。")}</li><li>{tr("在终端运行 ")}<code>ollama pull qwen3-vl:4b</code>{tr("，或选择适合你电脑的模型。")}</li><li>{tr("将模型名称填入左侧设置。")}</li></ol><p className="fineprint">{tr("首次下载模型需要网络和磁盘空间。模型未启动时，网站会明确提示连接失败。")}</p></section></div></div>;
+import {ModelSettings} from './ModelSettings';
+import {DataSettings} from './DataSettings';
+import {SETTINGS_CATEGORIES,settingsPath,readSettingsLocation,categoryChangeDecision} from '../shared/settingsPagesModel';
+import './settings-pages.css';
+
+export function SettingsPanel({notify,reload,onRegisterLeaveGuard}){
+  const [category,setCategory]=useState(()=>readSettingsLocation(window.location)?.category||'general');
+  const [pending,setPending]=useState(null),[saving,setSaving]=useState(false);
+  const drafts=useRef(new Map()),childGuard=useRef(null),categoryRef=useRef(category),confirmRef=useRef(null);
+  categoryRef.current=category;
+  const registerDraft=useCallback((id,value)=>{if(value)drafts.current.set(id,value);else drafts.current.delete(id);},[]);
+  const registerChildGuard=useCallback(value=>{childGuard.current=value;},[]);
+  const formDirty=useCallback(()=>[...drafts.current.values()].some(draft=>draft.dirty()),[]);
+  // Runs `action` now when nothing is unsaved; otherwise asks first. Returns without running it while asking.
+  const guard=useCallback(action=>{
+    if(formDirty()){setPending({action});return;}
+    if(childGuard.current)childGuard.current(action);else action();
+  },[formDirty]);
+  guard.address=()=>settingsPath(categoryRef.current);
+  useLayoutEffect(()=>{onRegisterLeaveGuard?.(guard);return()=>onRegisterLeaveGuard?.(null);},[onRegisterLeaveGuard,guard]);
+  const go=useCallback(target=>{
+    const path=settingsPath(target),same=window.location.pathname+window.location.search===path;
+    window.history[same?'replaceState':'pushState'](window.history.state,'',path);
+    setCategory(target);
+  },[]);
+  useEffect(()=>{
+    const onPop=()=>{
+      const next=readSettingsLocation(window.location);
+      if(!next||next.category===categoryRef.current)return;
+      let ran=false;
+      guard(()=>{ran=true;go(next.category);});
+      // Held for a decision: put the address back so it keeps describing the page that is shown.
+      if(!ran)window.history.pushState(window.history.state,'',settingsPath(categoryRef.current));
+    };
+    window.addEventListener('popstate',onPop);
+    return()=>window.removeEventListener('popstate',onPop);
+  },[guard,go]);
+  useEffect(()=>{
+    const warn=event=>{if(formDirty()){event.preventDefault();event.returnValue='';}};
+    window.addEventListener('beforeunload',warn);
+    return()=>window.removeEventListener('beforeunload',warn);
+  },[formDirty]);
+  useEffect(()=>{if(pending)confirmRef.current?.focus();},[pending]);
+  const select=target=>{if(categoryChangeDecision({current:category,target,formDirty:formDirty()})==='stay')return;guard(()=>go(target));};
+  const proceed=action=>{setPending(null);if(childGuard.current)childGuard.current(action);else action();};
+  async function saveAndLeave(){
+    setSaving(true);
+    try{for(const draft of [...drafts.current.values()])if(draft.dirty()&&!await draft.save())return;}finally{setSaving(false);}
+    proceed(pending.action);
+  }
+  const page={
+    general:<GeneralSettings/>,
+    model:<ModelSettings notify={notify} onRegisterDraft={registerDraft}/>,
+    translation:<TranslationSettings notify={notify} onRegisterDraft={registerDraft}/>,
+    mcp:<McpSettings notify={notify}/>,
+    extension:<ExtensionSettings/>,
+    data:<DataSettings notify={notify} reload={reload} onRegisterLeaveGuard={registerChildGuard}/>,
+  }[category];
+  return <div className="settings-workspace">
+    <nav className="settings-nav" aria-label={tr('设置分类')}>
+      <ul>{SETTINGS_CATEGORIES.map(item=><li key={item.id}><a href={settingsPath(item.id)} aria-current={category===item.id?'page':undefined} onClick={event=>{if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.button!==0)return;event.preventDefault();select(item.id);}}>{tr(item.label)}</a></li>)}</ul>
+    </nav>
+    <label className="settings-nav-select">{tr('设置分类')}<select value={category} onChange={event=>select(event.target.value)}>{SETTINGS_CATEGORIES.map(item=><option key={item.id} value={item.id}>{tr(item.label)}</option>)}</select></label>
+    <div className="settings-content">
+      {pending&&<div className="settings-draft-confirm" role="alertdialog" aria-label={tr('设置有未保存的修改')}><p>{tr('有未保存的修改，离开前如何处理？')}</p><div><button type="button" className="btn small primary" ref={confirmRef} disabled={saving} onClick={saveAndLeave}>{tr('保存并离开')}</button><button type="button" className="btn small" disabled={saving} onClick={()=>proceed(pending.action)}>{tr('放弃修改')}</button><button type="button" className="btn small" disabled={saving} onClick={()=>setPending(null)}>{tr('继续编辑')}</button></div></div>}
+      <div className="settings-page" key={category}>{page}</div>
+    </div>
+  </div>;
 }
