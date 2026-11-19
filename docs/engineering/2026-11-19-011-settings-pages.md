@@ -1,0 +1,68 @@
+# ENG-20261119-011：设置页拆为六个子页面
+
+- 日期与时区：2026-11-19，America/New_York。
+- 维护人／角色：开发工程师（ENG），Claude 开发子聊天，worktree 分支 `worktree-agent-a02647d305f2f58c4`。本记录只含开发自测，不是独立 QA。
+- 任务来源：HOF-20261119-003 r1（MSG-20261119-PM-019；交接文件 `docs/product/2026-11-19-003-settings-pages.md` 在本 worktree 基线中未提交，按任务说明实施）。需求 PD-GEN-009，关联 PD-GEN-004、PD-GEN-002。
+- 通信入口：固定 `docs/COMMUNICATION.md`；本人未改 COMMUNICATION、FEATURE_STATUS、PRODUCT_PROMPT、工程索引及使用说明。
+- 版本身份：提交 `5d07f17`（页面与草稿保护）、`414340b`（历史与测试）、本记录提交；QA 运行 ID `20261119-151303-126117-full`。
+
+## 通信回执
+
+- MSG-20261119-ENG-017，ENG → PM，回复 MSG-20261119-PM-019（HOF-20261119-003 / r1）。**未发送，仅共享文件落盘**；尚未登记到角色通信入口，由集成者登记。内容：接收 r1，已把设置拆为六个子页面并移动原控件，见下方迁移表；未做浏览器验证。
+
+## 路由
+
+| 子页 | 地址 |
+|---|---|
+| 通用（默认） | `/?view=settings`（旧入口原样保留；`section=general`、缺省或未知 section 均落到通用） |
+| AI 模型 | `/?view=settings&section=model` |
+| 翻译与查词 | `/?view=settings&section=translation` |
+| AI 连接（MCP） | `/?view=settings&section=mcp` |
+| 浏览器扩展 | `/?view=settings&section=extension` |
+| 数据与备份 | `/?view=settings&section=data` |
+
+地址只含页面 ID，不含任何设置值、密钥或草稿；页面标题不变。切换子页用 `pushState`，Back/Forward 由 `SettingsPanel` 的 `popstate` 处理；进入／离开设置由 `AppShell` 的 `popstate` 处理。
+
+## 实际实施
+
+- `shared/settingsPagesModel.js`：六类、地址读写、切页决定（stay／navigate／confirm）、表单是否有未保存提交的判定（复用 `settingsEditSubmission`，空密钥不算修改）。
+- `app/SettingsPanel.jsx`：改为布局＋分类导航（左侧 200 px 内的链接列表，当前页 `aria-current="page"`，普通点击走守卫，修饰键点击保留浏览器行为）；<700 px 导航收成顶部带标签的下拉；内容单列，最大 800 px 左对齐（`settings-pages.css`，删除旧两栏 `.settings-layout` 规则）。
+- 草稿保护（PD-GEN-004）：表单页通过 `onRegisterDraft` 报告“是否有未保存修改＋如何保存”；切换子页、Back/Forward、离开设置（侧栏、`AppShell` 历史返回）、刷新（`beforeunload`）共用同一守卫，出现“保存并离开／放弃修改／继续编辑”。保存失败留在原页保留草稿；Back/Forward 被拦时把地址推回当前页。数据页的迁移笔记编辑器守卫作为子守卫串在同一链上。此前模型与翻译表单本无草稿保护，现一并补上。
+- `ModelSettings.jsx`、`DataSettings.jsx` 为新文件，承接原“AI 与翻译”卡与“数据与备份”卡及本地 AI 指引；`TranslationSettings.jsx` 仅增加草稿登记与测试用 `initial` 种子，字段、保存请求与提示不变。`McpSettings`、`ExtensionSettings`、`ReadPaperMigrationReport` 内部未改，只挂载到各自页面。
+- `AppShell.jsx`：设置内再点齿轮为空操作（避免地址与页面不一致）；`popstate` 进入设置、历史返回离开设置走守卫。`usePaperRoute.js`：仅 query 变化（库→库）时保持原 route 对象，不因子页前进／后退重载文献库；文件夹树不卸载，返回文献库不重置展开与滚动。
+- 文案：本地 AI 指引“填入左侧设置”改“上方设置”（原“左侧”已不成立）；`en.json` 同步。后端与各表单保存协议未改。
+
+## 迁移表（原控件 → 新页面）
+
+| 原控件（原“工作台设置”页） | 新页面 |
+|---|---|
+| 界面语言（通用卡，即时保存） | 通用 |
+| 模型服务、API 地址、模型名称、上下文上限、API 密钥、清除已保存密钥、远程服务 Send 提示、保存模型设置 | AI 模型（标题改为“AI 模型”，原“AI 与翻译”） |
+| “第一次使用本地 AI？”指引 | AI 模型 |
+| 选中长段文字后、查词引擎、翻译引擎、显示高级引擎、翻译接口地址、引擎凭据与清除、目标语言、保存翻译设置 | 翻译与查词 |
+| AI 连接（MCP）卡 | AI 连接（MCP） |
+| 浏览器扩展卡 | 浏览器扩展 |
+| 数据目录、导出完整备份、从备份合并恢复 | 数据与备份 |
+| ReadPaper 迁移记录（明细在其内部展开，迁移笔记编辑弹层不变） | 数据与备份 |
+
+无控件被删除，无重复可编辑副本。
+
+## 验证
+
+| 命令／操作 | 结果 |
+|---|---|
+| `node --test tests/settings-pages.test.mjs`（路由↔分类含旧 `view=settings`、地址不含值、切页守卫决定与草稿判定、六页各含自身控件且不含他页控件、模型页标题与密钥框数量、导航与当前页标记） | PASS（7 项） |
+| `tests/language-settings.test.mjs`、`mcp-settings.test.mjs`、`extension-settings.test.mjs` | PASS |
+| 全量 `cd app && .venv/bin/python scripts/run_qa.py full` | PASS，运行 ID `20261119-151303-126117-full`（build、python、javascript 560 项、mcp 全部 PASS；证据 `archive/qa/runs/20261119-151303-126117-full/`） |
+| 真实浏览器：子页刷新直开、Back/Forward、有草稿时三选项、窄屏下拉、200%／320 px 无横向溢出、深色、返回文献库保留文件夹展开与滚动 | **NOT_RUN**（按要求不跑浏览器；上述行为仅由代码与单元／渲染测试覆盖） |
+
+## 数据、备份与恢复
+
+未访问 `app/data` 或 8421；无数据操作、无升级脚本；后端与设置协议未改。
+
+## 限制与下一步
+
+- 切换时的守卫、Back/Forward 地址回推、窄屏下拉、溢出均未经浏览器验证，QA 需实测；Back 被拦时用 `pushState` 推回，会截断前进历史。
+- 设置内无独立面包屑；设置页内再点齿轮不动。页面标题保持“PaperDesk · 本地文献库”。
+- 渲染测试为静态渲染，加载后的状态靠 `initial` 种子；点击、焦点与键盘路径未自动化。
+- 未做部署。
