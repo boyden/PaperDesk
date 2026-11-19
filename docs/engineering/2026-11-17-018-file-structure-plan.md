@@ -118,3 +118,10 @@ S2证据在archive/engineering/ENG-20261117-018/S2/，包含归档映射和独�
 - 对照本机先前准备 `archive/engineering/ENG-20261117-018/S4/preparation.md`（2026-11-17，只读准备）：已满足显式 context、路由不反向导入装配层、导入不写数据、静态回退最后注册、不新增全局别名/转发；未满足其“最小完整替换组”中的消除全部模块级 C 与线程/缓存注册表、`create_app` 作为 uvicorn factory（本次按任务要求保留 `backend.app:app`）、`tests/conftest.py` 统一实例夹具、双 App 交错/后台任务隔离测试。上述留作后续阶段，需根工程师确认范围与 MCP 文件所有权后实施。
 - 未运行独立 QA、真实提供方、窄窗/多语言浏览器矩阵；架构/手册/README 中指向 `app.py` 行号的现行链接按计划在 S5 更新，本阶段未改。
 - 恢复：按提交逆序 `git revert 7ecef00 c4a7a5d e947c52 4dbd362` 即回到 `20f4149` 结构；本阶段无正式数据操作或迁移，无需数据恢复。
+
+### S4 集成与部署 8421（2026-11-19，集成开发；用户“搞完之后自动build 部署”）
+
+- cherry-pick 无冲突：`8cf1dd4`（S4a）、`41c20e4`、`8e23b0e`（S4b）、`b3532da`（S4c）及记录 `d0109ac`/`bd1847c`。集成尖端（含阅读要点 `eafb66f`）全量回归 `archive/qa/runs/20261119-040835-142569-full` PASS。
+- 部署：`run.py stop/start` 用同一 `uvicorn backend.app:app` 入口重启。部署前后对正式服务做逐表摘要与 9 个只读接口响应摘要（`archive/engineering/ENG-20261117-018/S4/deploy-20261119/before.json`、`after.json`）：25 张表全部不变；接口响应除打开详情中按请求变化的 `opening_position.server_now` 时间戳外一致（两次连续请求对照确认该字段本身即逐次变化）。
+- 恢复：`git revert` 上述 S4 提交并重启；无数据操作。
+- 仍待：两应用同进程完全隔离（模块级 `C`）、S3 前端归组、S5 文档收尾。
