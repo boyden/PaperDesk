@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createAnalysisLoader, immediateAnalysisKinds, scheduleWhenIdle, analysisData, pollAnalysis, pause, ANALYSIS_KINDS, POLL_DELAYS} from '../web/src/reader/analysisLoader.js';
+import {createAnalysisLoader, immediateAnalysisKinds, scheduleWhenIdle, createAnalysisWait, pollAnalysis, pause, ANALYSIS_KINDS, POLL_DELAYS} from '../web/src/reader/analysisLoader.js';
 
 function manualSchedule() {
   const queue = [];
@@ -75,14 +75,104 @@ test('panels restored on figures/references and a restored pinned figure need da
   assert.deepEqual(immediateAnalysisKinds({tab: 'notes', sideOpen: false, pinnedFigureId: 'fig-1'}), ['figures']);
 });
 
-test('clicks use loaded data as is, otherwise wait for this load, and fall back on failure', async () => {
+function deferredLoader(kind = 'figures') {
+  const runs = [], order = [];
+  const loader = createAnalysisLoader({
+    loaders: {[kind]: () => new Promise((resolve, reject) => { runs.push({resolve, reject}); })},
+    prioritize: async name => { order.push('prioritize:' + name); },
+    schedule: manualSchedule(),
+  });
+  return {loader, runs, order};
+}
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('D1 ready: a click on loaded data uses it at once and shows no waiting state', async () => {
   const {calls, loaders} = counters();
   const loader = createAnalysisLoader({loaders, schedule: manualSchedule()});
-  assert.deepEqual(await analysisData(loader, 'figures', []), ['f1']);
-  assert.equal(await analysisData(loader, 'figures', 'current-state'), 'current-state');
+  await loader.ensure('figures');
+  const states = [];
+  const wait = createAnalysisWait({loader, onChange: state => states.push(state)});
+  assert.deepEqual(await wait.run({kind: 'figures', context: {type: 'figure', label: '2'}, current: 'current-state'}), {status: 'ready', data: 'current-state'});
+  assert.deepEqual(states, []);
   assert.equal(calls.figures, 1);
-  const failing = createAnalysisLoader({loaders: {references: async () => { throw new Error('down'); }}, schedule: manualSchedule()});
-  assert.deepEqual(await analysisData(failing, 'references', {items: []}), {items: []});
+});
+
+test('D1 pending: a click waits with its context, raises priority, then resolves with the loaded data', async () => {
+  const {loader, runs, order} = deferredLoader('figures');
+  const states = [];
+  const wait = createAnalysisWait({loader, onChange: state => states.push(state)});
+  const link = {type: 'figure', label: '3', table: false};
+  const outcome = wait.run({kind: 'figures', context: link, current: []});
+  assert.equal(wait.state.status, 'waiting');
+  assert.equal(wait.state.context, link, 'the click context is kept while waiting');
+  await settle();
+  assert.deepEqual(order, ['prioritize:figures']);
+  runs[0].resolve(['f3']);
+  assert.deepEqual(await outcome, {status: 'ready', data: ['f3']});
+  assert.equal(wait.state, null);
+  assert.deepEqual(states.map(state => state?.status ?? null), ['waiting', null]);
+});
+
+test('D1 cancel and a newer click drop the old result', async () => {
+  const {loader, runs} = deferredLoader('references');
+  const wait = createAnalysisWait({loader});
+  const cancelled = wait.run({kind: 'references', context: {type: 'reference', label: '[1]'}, current: {items: []}});
+  wait.cancel();
+  assert.equal(wait.state, null);
+  const first = wait.run({kind: 'references', context: {type: 'reference', label: '[2]'}, current: {items: []}});
+  const latest = wait.run({kind: 'references', context: {type: 'reference', label: '[3]'}, current: {items: []}});
+  assert.equal(wait.state.context.label, '[3]');
+  await settle();
+  runs[0].resolve({items: ['r1']});
+  assert.deepEqual(await cancelled, {status: 'stale'});
+  assert.deepEqual(await first, {status: 'stale'});
+  assert.deepEqual(await latest, {status: 'ready', data: {items: ['r1']}});
+});
+
+test('D1 failure is reported as a retryable failure, not as an unrecognized item, and retry reuses the click', async () => {
+  const {loader, runs, order} = deferredLoader('figures');
+  const wait = createAnalysisWait({loader});
+  const link = {type: 'figure', label: '4', table: true};
+  const failing = wait.run({kind: 'figures', context: link, current: []});
+  await settle();
+  runs[0].reject(Object.assign(new Error('分析超时'), {analysisFailed: true, retryable: true}));
+  assert.deepEqual(await failing, {status: 'failed'});
+  assert.equal(wait.state.status, 'failed');
+  assert.equal(wait.state.error, '分析超时');
+  assert.equal(wait.state.retryable, true);
+  assert.equal(wait.state.context, link);
+  const retry = wait.run({kind: 'figures', context: wait.state.context, current: []});
+  assert.equal(wait.state.status, 'waiting');
+  await settle();
+  assert.deepEqual(order, ['prioritize:figures', 'prioritize:figures'], 'retry asks the server again');
+  runs[1].resolve(['t4']);
+  assert.deepEqual(await retry, {status: 'ready', data: ['t4']});
+  const fatal = deferredLoader('figures');
+  const fatalWait = createAnalysisWait({loader: fatal.loader});
+  const done = fatalWait.run({kind: 'figures', context: link, current: []});
+  await settle();
+  fatal.runs[0].reject(Object.assign(new Error('PDF 无法解析'), {analysisFailed: true, retryable: false}));
+  await done;
+  assert.equal(fatalWait.state.retryable, false);
+});
+
+test('D1 paper switch: leaving the paper while waiting shows nothing', async () => {
+  const {loader} = deferredLoader('figures');
+  const states = [];
+  const wait = createAnalysisWait({loader, onChange: state => states.push(state)});
+  const outcome = wait.run({kind: 'figures', context: {type: 'figure', label: '1'}, current: []});
+  await settle();
+  loader.destroy();
+  assert.deepEqual(await outcome, {status: 'stale'});
+  assert.deepEqual(states.map(state => state?.status ?? null), ['waiting'], 'no failure or result is shown after leaving');
+});
+
+test('D1: figure and citation clicks never move the reading position', () => {
+  const source = readFileSync(new URL('../web/src/reader/ReaderPage.jsx', import.meta.url), 'utf8');
+  const start = source.indexOf('async function openLink(link)');
+  const body = source.slice(start, source.indexOf('function locateReference', start));
+  assert.ok(start > 0 && body.includes('analysisWait.current.run'), 'openLink waits through createAnalysisWait');
+  assert.ok(!/\bgo\(|jumpTo|goToDestination|locateReference/.test(body), body);
 });
 
 test('idle scheduling falls back to a timer and can be cancelled', async () => {

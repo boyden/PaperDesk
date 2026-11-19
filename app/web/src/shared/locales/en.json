@@ -1761,5 +1761,9 @@
   "下移": "Move down",
   "移到底部": "Move to bottom",
   "已在顶层": "Already at the top level",
-  "文件夹已变化，已重新加载，请重试": "The folders changed and were reloaded. Try again."
+  "文件夹已变化，已重新加载，请重试": "The folders changed and were reloaded. Try again.",
+  "图表分析失败，暂时无法打开 {0}：{1}": "Figure analysis failed, so {0} cannot be opened yet: {1}",
+  "参考文献分析失败，暂时无法显示 {0}：{1}": "Reference analysis failed, so {0} cannot be shown yet: {1}",
+  "正在准备图表 {0}，可继续阅读": "Preparing figure {0}; you can keep reading",
+  "正在识别参考文献 {0}，可继续阅读": "Recognizing reference {0}; you can keep reading"
 }

@@ -1,5 +1,5 @@
-import {createAnalysisLoader,immediateAnalysisKinds,analysisData,pollAnalysis} from './analysisLoader.js';
-import {AnalysisStatus} from './AnalysisStatus';
+import {createAnalysisLoader,createAnalysisWait,immediateAnalysisKinds,pollAnalysis} from './analysisLoader.js';
+import {AnalysisStatus,AnalysisWaitHint} from './AnalysisStatus';
 import {saveInlineFields} from '../library/inlinePaperEdit.js';
 import {InlineField} from '../library/InlineEdit.jsx';
 import {noteEditSubmission} from '../notes/noteEditSubmission';
@@ -121,6 +121,8 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate }) {
   // Figures/references are off the opening path (architecture 06 D1): idle after PDF ready, or when actually needed.
   if(!analysis.current)analysis.current=createAnalysisLoader({loaders:{figures:()=>loadFigures(),references:()=>loadReferences()},prioritize:kind=>api(`/papers/${p.id}/analysis/prioritize`,json({kind})),onError:e=>notify(e.message)});
   const retryAnalysis=kind=>analysis.current.ensure(kind,{priority:true}).catch(()=>{});
+  const [analysisWaitState,setAnalysisWaitState]=useState(null),analysisWait=useRef(null);
+  if(!analysisWait.current)analysisWait.current=createAnalysisWait({loader:analysis.current,onChange:setAnalysisWaitState});
   useEffect(()=>()=>analysis.current?.destroy(),[]);
   useEffect(()=>{for(const kind of immediateAnalysisKinds({tab,sideOpen:side,pinnedFigureId:layoutPreference.pinnedFigureId}))analysis.current.ensure(kind,{priority:true}).catch(()=>{});},[tab,side,layoutPreference.pinnedFigureId]);
   useEffect(()=>{loadTranslations().catch(e=>notify(e.message));refreshReaderSettings().then(s=>setLookupEngine(value=>value||s.dictionary_provider||'microsoft')).catch(e=>notify(e.message));},[]);
@@ -249,18 +251,19 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate }) {
   async function draw(value){setDrawTool('');if(value.geometry.type==='text'){compose({...value,kind:'text',color:markColor},'text');return;}try{await api('/notes',json({paper_id:p.id,...value,kind:'drawing',color:markColor,creation_token:crypto.randomUUID()}));await loadNotes();notify(tr("图形已保存，可撤销"));}catch(e){notify(e.message);}}
   // In-text clicks anchor a non-modal card at the citation (PD-REF-001); side-panel expands keep the dialog.
   function showReferences(items,anchor){if(anchor){setReferenceView(null);setReferenceCard({items,anchor});}else setReferenceView(items);}
+  // D1: clicks made before analysis finishes wait at the reading position; see createAnalysisWait.
   async function openLink(link){
+    if(link.type==='reference-items'){analysisWait.current.cancel();showReferences(link.items,link.anchor);return;}
+    const kind=link.type==='figure'?'figures':'references';
+    const outcome=await analysisWait.current.run({kind,context:link,current:kind==='figures'?figures:refs});
+    if(outcome.status!=='ready')return;
     if(link.type==='reference'){
       const labels=link.labels||parseReferenceLabels(link.label);
-      const current=await analysisData(analysis.current,'references',refs);
-      showReferences(labels.map(label=>current.items.find(r=>String(r.label)===String(label))||{label,text:tr("尚未识别这条参考文献。可以跳到文末查看。"),missing:true}),link.anchor);
+      showReferences(labels.map(label=>outcome.data.items.find(r=>String(r.label)===String(label))||{label,text:tr("尚未识别这条参考文献。可以跳到文末查看。"),missing:true}),link.anchor);
     }else if(link.type==='author-reference'){
-      const current=await analysisData(analysis.current,'references',refs);
-      const matched=current.items.filter(r=>link.referenceIds?.includes(r.id));if(matched.length)showReferences(matched,link.anchor);
-    }else if(link.type==='reference-items'){
-      showReferences(link.items,link.anchor);
+      const matched=outcome.data.items.filter(r=>link.referenceIds?.includes(r.id));if(matched.length)showReferences(matched,link.anchor);
     }else{
-      const list=await analysisData(analysis.current,'figures',figures);
+      const list=outcome.data;
       const match=list.find(f=>{const m=f.caption?.match(/(?:Fig(?:ure)?\.?|Table|图|表)\s*(\d+)/i);return m&&m[1]===link.label&&(/Table|表/i.test(m[0]))===link.table;});
       if(match)setFigureView(match,list);else{changeTab('figures');setSide(true);notify(tr("未能匹配该图表，请从图表列表查看"));}
     }
@@ -295,6 +298,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate }) {
     </div>}
     {closePositionError&&<div className="reading-resume-prompt reading-position-error" role="alert"><span>{tr('阅读位置保存失败，仍保留上次已保存的位置。')} {closePositionError}</span><button className="btn small" disabled={closingReader} onClick={performCloseReader}>{tr('重试并离开')}</button><button className="btn small" disabled={closingReader} onClick={()=>{leaveWithoutPosition.current=true;readingSession.current?.destroy();onClose();}}>{tr('仍然离开')}</button><button className="btn small" onClick={()=>setClosePositionError('')}>{tr('继续阅读')}</button></div>}
       {drawTool&&<div className="crop-hint">{drawTool==='text'?tr("点击页面放置文字"):tr("在页面拖动绘制")} <button onClick={()=>setDrawTool('')}>{tr("取消")}</button></div>}
+      {analysisWaitState&&<AnalysisWaitHint state={analysisWaitState} onCancel={()=>analysisWait.current.cancel()} onRetry={()=>openLink(analysisWaitState.context)}/>}
       {cropMode && <div className="crop-hint"><ScanLine size={16} />{figureCapture!==undefined?tr("拖动框选需要保存的图表区域"):tr("在任意页面拖动框选截图")} <button onClick={() => {setCropMode(false);setFigureCapture(undefined);}}>{tr("取消")}</button></div>}
     </div>
       <SelectionToolbar selection={selection} containerRef={readerRef} hidden={drawerOpen||cropMode||!!drawTool||panMode||!!requestPreview||!!noteModal||!!referenceView||!!figureView||selectionCardVisible}>

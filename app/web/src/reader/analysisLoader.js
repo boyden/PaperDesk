@@ -107,9 +107,46 @@ export function createAnalysisLoader({loaders, prioritize = async () => {}, onEr
   };
 }
 
-// Click handlers keep their original result: use loaded data as is, otherwise wait for this load once.
-export async function analysisData(loader, kind, current) {
-  if (loader.isLoaded(kind)) return current;
-  try { return await loader.ensure(kind, {priority: true}); }
-  catch { return current; }
+// PD-FIG-002 / PD-REF-001 (D1): a figure-number or citation click made while that analysis is
+// not finished waits where the reader is (no page jump, reading continues). Only the latest
+// click is kept; cancelling, a newer click or leaving the paper drops the result, and a
+// failure is reported as a failure that can be retried, never as "not recognized".
+// Leaving the paper settles a waiting click at once, even if a request is still in flight.
+function untilAborted(promise, signal) {
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(abortError());
+    signal.addEventListener('abort', stop, {once: true});
+    promise.then(value => { signal.removeEventListener('abort', stop); resolve(value); },
+      error => { signal.removeEventListener('abort', stop); reject(error); });
+  });
+}
+
+export function createAnalysisWait({loader, onChange = () => {}}) {
+  let token = 0, state = null;
+  const set = value => { state = value; onChange(value); };
+  return {
+    // Resolves {status: 'ready', data} (loaded data, or `current` when already loaded),
+    // or {status: 'failed'} / {status: 'stale'} when the click must not show anything.
+    async run({kind, context, current}) {
+      const id = ++token;
+      if (loader.isLoaded(kind)) {
+        if (state) set(null);
+        return {status: 'ready', data: current};
+      }
+      set({id, kind, context, status: 'waiting'});
+      try {
+        const data = await untilAborted(loader.ensure(kind, {priority: true}), loader.signal);
+        if (id !== token || loader.signal.aborted) return {status: 'stale'};
+        set(null);
+        return {status: 'ready', data};
+      } catch (error) {
+        if (id !== token || loader.signal.aborted || error.name === 'AbortError') return {status: 'stale'};
+        set({id, kind, context, status: 'failed', error: error.message, retryable: error.analysisFailed ? !!error.retryable : true});
+        return {status: 'failed'};
+      }
+    },
+    cancel() { token++; if (state) set(null); },
+    get state() { return state; },
+  };
 }

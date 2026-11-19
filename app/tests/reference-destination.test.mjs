@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {referenceAtDestination} from '../web/src/shared/referenceLinks.js';
-import {destinationFromHref,resolveDestination} from '../web/src/viewer/InternalLinks.js';
+import {destinationFromHref,resolveDestination,installReferenceLinks} from '../web/src/viewer/InternalLinks.js';
 
 // Two-column bibliography on page 17 (rects are [x, y, w, h] from the top-left).
 const refs=[
@@ -57,4 +57,45 @@ test('destinations resolve to normalized page positions', async () => {
   assert.deepEqual(await resolveDestination(doc,[3,{name:'FitH'},400]),{page:4,x:null,y:0.5});
   assert.deepEqual(await resolveDestination(doc,[3,{name:'Fit'}]),{page:4,x:null,y:null});
   assert.equal(await resolveDestination(doc,'missing'),null);
+});
+
+// D1 / PD-REF-001: only a PDF link whose target is a recognized bibliography entry opens a card;
+// any other link, and every link before references are known, keeps the PDF.js jump.
+function linkHarness(references){
+  const page={view:[0,0,600,800]},jumps=[],cards=[];
+  const doc={getDestination:async name=>({bib10:[{num:5},{name:'XYZ'},60,200,0],sec2:[{num:2},{name:'XYZ'},60,700,0]})[name]||null,getPageIndex:async ref=>ref.num===5?16:1,getPage:async()=>page};
+  let listener;
+  const container={addEventListener:(type,fn)=>{listener=fn;},removeEventListener:()=>{listener=null;},contains:()=>true};
+  const controller={container,pdfDocument:doc,linkService:{goToDestination:dest=>jumps.push(dest)}};
+  const remove=installReferenceLinks(controller,{getReferences:()=>references,onReferences:(items,link)=>cards.push({items,link})});
+  const click=href=>{
+    const link={getAttribute:()=>href},event={button:0,prevented:false,target:{closest:()=>link},preventDefault(){this.prevented=true;},stopPropagation(){}};
+    listener(event);return event;
+  };
+  return {click,jumps,cards,remove};
+}
+const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
+
+test('trusted citation link opens the card without jumping', async () => {
+  const h=linkHarness([{id:'ref-10',label:'10',page:17,rect:[0.09,0.752,0.4,0.009]}]);
+  assert.equal(h.click('#bib10').prevented,true);
+  await settle();
+  assert.deepEqual(h.cards.map(card=>card.items[0].id),['ref-10']);
+  assert.deepEqual(h.jumps,[]);
+  h.remove();
+});
+
+test('a non-citation link keeps its PDF jump', async () => {
+  const h=linkHarness([{id:'ref-10',label:'10',page:17,rect:[0.09,0.752,0.4,0.009]}]);
+  h.click('#sec2');
+  await settle();
+  assert.deepEqual(h.cards,[]);
+  assert.deepEqual(h.jumps,['sec2']);
+});
+
+test('before references are recognized a PDF link is not intercepted', () => {
+  const h=linkHarness([]);
+  assert.equal(h.click('#bib10').prevented,false,'PDF.js handles the click natively');
+  assert.deepEqual(h.cards,[]);
+  assert.deepEqual(h.jumps,[]);
 });
