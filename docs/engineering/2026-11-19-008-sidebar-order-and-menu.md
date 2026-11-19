@@ -79,5 +79,5 @@
 ## 2026-11-19 正式库一次性文件夹排序（用户直接要求）
 
 - 用户按截图要求把 44 个顶层文件夹改为指定顺序（Agent、MIRROR、Spatial Omics … Multiplex、Benchmark），一次性、无新功能。
-- 操作：先 SQLite 在线备份到 `archive/engineering/folder-reorder-20261119/library-before.sqlite3`；单事务对 44 个顶层文件夹写 `folder_order(folder_id, sort_order 0–43)`（与拖动排序同一表与写法）。核对：名称集合与截图完全一致（44 个，无重名/遗漏），写后读回顺序与截图一致，8421 `/api/library` 返回新顺序。子文件夹、论文归属、其他表未改。
-- 恢复：停服务后用上述备份替换 `app/data/library.sqlite3`，或仅将备份中的 `folder_order` 行写回。
+- 操作：按用户要求不做数据库备份（已删除临时备份副本）；单事务对 44 个顶层文件夹写 `folder_order(folder_id, sort_order 0–43)`（与拖动排序同一表与写法）。核对：名称集合与截图完全一致（44 个，无重名/遗漏），写后读回顺序与截图一致，8421 `/api/library` 返回新顺序。子文件夹、论文归属、其他表未改。
+- 恢复：无备份；如需调整，用文件夹拖动或右键菜单重新排序。
