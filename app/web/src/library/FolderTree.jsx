@@ -114,7 +114,7 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
     if(valid){event.preventDefault();event.dataTransfer.dropEffect='move';}else event.dataTransfer.dropEffect='none';
     event.stopPropagation();
     const label=!valid?(plan.noop?tr('已在该位置'):tr('不能放到这里')):inside?tr('移入 ')+folder.name:zone==='before'?tr('放在 ')+folder.name+tr(' 前'):tr('放在 ')+folder.name+tr(' 后');
-    if(inside||!valid)setHover(current=>current?.key===folder.id&&current.valid===valid&&current.label===label?current:{key:folder.id,valid,label});else setHover(null);
+    if(inside||!valid)setHover(current=>current?.key===folder.id&&current.valid===valid&&current.label===label?current:{key:folder.id,valid,label,folder:true});else setHover(null);
     setFslot(valid&&!inside?(current=>current?.key===folder.id&&current.line.side===zone&&current.label===label?current:{key:folder.id,line:folderInsertionLine(plan),label}):null);
     // Only the middle zone of a valid target auto-expands, after a steady 600 ms.
     const expandKey=valid&&inside?folder.id:null;
@@ -140,9 +140,10 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
       onDrop:event=>folderDrag(event)?folderDrop(event,folder):drop(event,folder)};
   };
   const insertLine=(folder,side,depth)=>fslot?.key===folder.id&&fslot.line?.side===side&&<div className="folder-insert-line" style={{'--indent':(8+depth*12)+'px'}} aria-hidden="true"/>;
-  const fslotHint=folder=>fslot?.key===folder.id&&<span className="drop-hint" role="status">{fslot.label}</span>;
+  // Folder drags show only the green line / target outline; the words stay for screen readers (PD-FLD-003 r20).
+  const fslotHint=folder=>fslot?.key===folder.id&&<span className="folder-slot-status" role="status">{fslot.label}</span>;
   const hoverClass=key=>hover?.key===key?(hover.valid?' drop-target':' drop-invalid'):'';
-  const hint=key=>hover?.key===key&&<span className={'drop-hint'+(hover.valid?'':' invalid')} role="status">{!hover.valid&&<Ban size={12}/>}{hover.label}</span>;
+  const hint=key=>hover?.key===key&&(hover.folder?<span className="folder-slot-status" role="status">{hover.label}</span>:<span className={'drop-hint'+(hover.valid?'':' invalid')} role="status">{!hover.valid&&<Ban size={12}/>}{hover.label}</span>);
 
   // ---- PD-FLD-007: insertion between papers of one list ----
   function planFor(event,scope,where){

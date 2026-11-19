@@ -53,3 +53,15 @@ test('dictionary result displays selectable IPA once and retains every meaning a
 test('translation-only response remains readable and does not fabricate IPA or a playback button',()=>{
   const html=renderToStaticMarkup(React.createElement(module.exports.DictionaryResult,{word:'optimizing',text:'进行优化'}));assert.match(html,/进行优化/);assert.doesNotMatch(html,/dictionary-phonetic|<button|<audio/);
 });
+
+test('dictionary card uses the compact type scale (PD-STC-006, HOF-20261119-005)',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const css=readFileSync(new URL('../web/src/translation/dictionary-result.css',import.meta.url),'utf8');
+  const jsx=readFileSync(new URL('../web/src/translation/SelectionTranslation.jsx',import.meta.url),'utf8');
+  assert.match(jsx,/\(dictionary\?' dictionary-card':''\)/);
+  assert.match(css,/\.dictionary-card \.selection-translation-content\{padding:10px 12px\}/);
+  assert.match(css,/\.dictionary-card \.dictionary-query\{[^}]*font-size:18px;line-height:24px;font-weight:600\}/);
+  assert.match(css,/\.dictionary-result \.markdown\{font-size:14px;line-height:20px\}/);
+  assert.match(css,/\.dictionary-ipa\{font:14px\/20px /);
+  assert.doesNotMatch(css,/\.dictionary-phonetic\{[^}]*background/);
+});

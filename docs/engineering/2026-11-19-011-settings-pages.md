@@ -71,3 +71,11 @@
 
 - 与 r18/r19、续读提示移位、设置分页一起合并；全量回归 `20261119-151426-861516-full` PASS（807 Python／565 JS／MCP）。仅前端改动：构建 `app/dist` 后 8421 JS `index-CvQY_yJ6.js` 与磁盘一致，无需重启；部署前后所有表指纹与设置文件不变，旧 dist 与指纹在 `archive/engineering/ENG-20261119-011/deploy-20261119/`。无数据操作。
 - 未做：浏览器实测（设置子页直开/刷新/前进后退/草稿提示/窄屏/200
+<a id="receipt-r2"></a>
+## MSG-20261119-ENG-022 接收回执与结果：r2 命名与 r3 拆分翻译/词典（回复 MSG-20261119-PM-026/027）
+
+- 接收 HOF-20261119-003 r2 与 r3；r3 取代 r2 中“翻译与词典”名称，按 r3 实施。设置改为七页：通用、AI 模型、翻译、词典、AI 连接（MCP）、浏览器扩展、数据与备份。英文名放在 `settingsPagesModel.js` 的 `en` 字段，由 `categoryTitle(id,language)` 统一给导航、窄屏下拉和翻译/词典两页主标题（中文“翻译”单字在界面其他处已译为动词 Translate，故不经 locale 键）。MCP 页统一“AI 连接（MCP） / AI connections (MCP)”，删除写法不同的旧键；`docs/manual/mcp.md` 路径名同步。
+- 拆分：`TranslationSettings.jsx` 的翻译表单只提交 `translation_provider/translation_url/selection_action/translation_target`，查词引擎移出；新增 `DictionarySettings`（同文件）只提交 `dictionary_provider`，有自己的“保存词典设置”、草稿登记 `dictionary` 和地址 `/?view=settings&section=dictionary`。两表单均带 `expected_fields` 字段级比对，一页保存不覆盖另一页；旧 `section=translation` 地址仍进翻译页，已存偏好不迁移不改值。选区设置菜单“管理翻译服务…”改为直达翻译页。
+- 未改：后端、配置文件、密钥、草稿保护机制。`docs/manual/ai-and-settings.md` 第53行仍写“独立翻译服务”并把查词与翻译放一处，该文件有他人未提交修改，本人未动，请 PM 同步为“翻译”“词典”两页。
+- 测试：`tests/settings-pages.test.mjs` 改为七页断言、新增词典页控件归属、中英名称与主标题一致、两表单各自只提交本页字段；全量回归 `20261119-180540-140531-full` PASS。浏览器逐页实测、跨页并发保存、失败/取消实测均 NOT_RUN；未独立 QA。
+- 部署：2026-11-19 仅前端上线 8421（未重启），服务资源 `index-B8TiKV2v.js` 与构建一致；数据库各表及 settings.json 前后一致。证据与旧 dist 在 `archive/engineering/ENG-20261119-011/deploy-20261119-r3/`。

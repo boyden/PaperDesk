@@ -517,8 +517,7 @@
   "用一个具体的问题，开启新的阅读。": "Start your next reading session with a specific question.",
   "加载设置": "Loading settings",
   "AI 模型": "AI model",
-  "AI 连接（MCP）": "AI connection (MCP)",
-  "翻译与查词": "Translation & lookup",
+  "AI 连接（MCP）": "AI connections (MCP)",
   "设置分类": "Settings categories",
   "设置有未保存的修改": "Settings have unsaved changes",
   "阅读、笔记和文献管理无需模型即可使用。": "Reading, notes and library management work without a model.",
@@ -549,7 +548,6 @@
   "，或选择适合你电脑的模型。": ", or choose a model suitable for your computer.",
   "将模型名称填入上方设置。": "Enter the model name in the settings above.",
   "首次下载模型需要网络和磁盘空间。模型未启动时，网站会明确提示连接失败。": "The first model download requires network access and disk space. The app will report a connection failure if the model is not running.",
-  "独立翻译服务": "Translation service",
   "在线翻译与本机 AI 问答分别配置。": "Configure online translation separately from local AI.",
   "翻译设置已保存": "Translation settings saved",
   "选中长段文字后": "After selecting a long passage",
@@ -1481,7 +1479,6 @@
   "删除标注": "Delete annotation",
   "文献标签最多 30 个，请减少后再保存": "A paper can have at most 30 tags. Remove some before saving.",
   "页码应为1–{0}之间的整数。": "Enter an integer page number from 1 to {0}.",
-  "AI连接（MCP）": "AI connections (MCP)",
   "MCP协议测试工具尚未安装": "The MCP protocol test is not installed.",
   "MCP协议测试未通过。": "The MCP protocol test did not pass.",
   "MCP协议连接测试失败，请检查依赖和服务": "MCP protocol testing failed. Check dependencies and the running service.",
@@ -1755,5 +1752,9 @@
   "文献归属已变化，已刷新": "Folder membership changed; refreshed",
   "文献归属已变化，已刷新，请重试": "Folder membership changed; refreshed, please retry",
   "已移出，文献现在在未分类": "Removed; the paper is now unfiled",
-  "已从“{0}”移出，其他文件夹保留": "Removed from “{0}”; other folders kept"
+  "已从“{0}”移出，其他文件夹保留": "Removed from “{0}”; other folders kept",
+  "词典设置已保存": "Dictionary settings saved",
+  "保存词典设置": "Save dictionary settings",
+  "阅读时划选单词或短语，点“查词”使用这里的默认引擎；查词卡片顶栏也可临时换一个。": "Select a word or phrase while reading and click “Look up” to use the default engine set here; you can switch engines for one lookup from the card’s top bar.",
+  "有道词典返回音标与释义；微软只返回译文。两者均为联网服务，无需在此填写密钥。": "Youdao Dictionary returns pronunciation and definitions; Microsoft returns a translation only. Both are online services and need no key here."
 }

@@ -62,8 +62,8 @@ export default function McpSettings(){
   const ready=state?.enabled&&state?.available&&state?.node_available;
   const patchConnection=connection=>setState(value=>({...value,connections:value.connections.map(item=>item.id===connection.id?connection:item)}));
   const date=value=>typeof value==='number'&&value>0?new Date(value*1000).toLocaleString():tr('尚无工具调用');
-  return <section className="settings-card mcp-settings" aria-label={tr('AI连接（MCP）')}>
-    <div className="section-heading"><Plug size={20}/><div><h3>{tr('AI连接（MCP）')}</h3><p>{tr('已交付读取、阅读器控制、本地整理（资料、文件夹、笔记、默认来源）、导出与取消任务、从允许目录导入PDF，以及单独允许后由AI发起的翻译任务。')}</p></div></div>
+  return <section className="settings-card mcp-settings" aria-label={tr('AI 连接（MCP）')}>
+    <div className="section-heading"><Plug size={20}/><div><h3>{tr('AI 连接（MCP）')}</h3><p>{tr('已交付读取、阅读器控制、本地整理（资料、文件夹、笔记、默认来源）、导出与取消任务、从允许目录导入PDF，以及单独允许后由AI发起的翻译任务。')}</p></div></div>
     <p className="info-box">{tr('客户端可读取授权资料，其模型可能处理这些内容。')}</p>
     <p className="fineprint">{tr('通用 stdio 提供 command、args、env；请按客户端要求配置，不保证所有客户端可直接粘贴。')}</p>
     <details className="mcp-tool-list"><summary>{tr('已交付的读取工具')}</summary><ul>{MCP_READ_TOOLS.map(tool=><li key={tool}><code>{tool}</code></li>)}</ul></details>

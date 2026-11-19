@@ -101,3 +101,11 @@ test('all drag sources use the shared session and folder moves are confirmed, no
   assert.doesNotMatch(tree,/api\('\/folders\//,'the tree never writes a folder move directly');
   assert.match(tree,/reparent\.request\(/);assert.match(read('library/FolderMoveConfirm.jsx'),/原位置：/);
 });
+
+test('folder drags show no visible hint bar: slot and target words are screen-reader only (r20)',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const src=readFileSync(new URL('../web/src/library/FolderTree.jsx',import.meta.url),'utf8');
+  assert.match(src,/const fslotHint=folder=>fslot\?\.key===folder\.id&&<span className="folder-slot-status" role="status">/);
+  assert.match(src,/hover\.folder\?<span className="folder-slot-status" role="status">/);
+  assert.match(src,/\{key:folder\.id,valid,label,folder:true\}/);
+});

@@ -1,13 +1,20 @@
-// PD-GEN-009: settings is six sub-pages, each with a stable address. `/?view=settings` stays the
+// PD-GEN-009: settings is seven sub-pages, each with a stable address. `/?view=settings` stays the
 // General entry. Only the page id is ever in the address: never values, keys or draft text.
+// `en` is the English name: '翻译' alone already means the verb "Translate" elsewhere in the UI.
 export const SETTINGS_CATEGORIES=[
-  {id:'general',label:'通用'},
-  {id:'model',label:'AI 模型'},
-  {id:'translation',label:'翻译与查词'},
-  {id:'mcp',label:'AI 连接（MCP）'},
-  {id:'extension',label:'浏览器扩展'},
-  {id:'data',label:'数据与备份'},
+  {id:'general',label:'通用',en:'General'},
+  {id:'model',label:'AI 模型',en:'AI model'},
+  {id:'translation',label:'翻译',en:'Translation'},
+  {id:'dictionary',label:'词典',en:'Dictionary'},
+  {id:'mcp',label:'AI 连接（MCP）',en:'AI connections (MCP)'},
+  {id:'extension',label:'浏览器扩展',en:'Browser extension'},
+  {id:'data',label:'数据与备份',en:'Data & backup'},
 ];
+/** The one name a category has: in the navigation, the narrow-screen select and as its page heading. */
+export function categoryTitle(id,language){
+  const item=SETTINGS_CATEGORIES.find(category=>category.id===id);
+  return item?(language==='en'?item.en:item.label):'';
+}
 const IDS=SETTINGS_CATEGORIES.map(category=>category.id);
 
 export function settingsPath(category){

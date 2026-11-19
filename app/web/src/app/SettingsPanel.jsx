@@ -3,13 +3,13 @@
 // leaving settings share one unsaved-draft guard (PD-GEN-004).
 import React,{useState,useEffect,useLayoutEffect,useRef,useCallback} from 'react';
 import {GeneralSettings} from './LanguageSettings.jsx';
-import {tr} from '../shared/i18n';
+import {tr,getLanguage} from '../shared/i18n';
 import McpSettings from './McpSettings';
 import ExtensionSettings from './ExtensionSettings';
-import {TranslationSettings} from '../translation/TranslationSettings';
+import {TranslationSettings,DictionarySettings} from '../translation/TranslationSettings';
 import {ModelSettings} from './ModelSettings';
 import {DataSettings} from './DataSettings';
-import {SETTINGS_CATEGORIES,settingsPath,readSettingsLocation,categoryChangeDecision} from '../shared/settingsPagesModel';
+import {SETTINGS_CATEGORIES,settingsPath,readSettingsLocation,categoryChangeDecision,categoryTitle} from '../shared/settingsPagesModel';
 import './settings-pages.css';
 
 export function SettingsPanel({notify,reload,onRegisterLeaveGuard}){
@@ -61,15 +61,16 @@ export function SettingsPanel({notify,reload,onRegisterLeaveGuard}){
     general:<GeneralSettings/>,
     model:<ModelSettings notify={notify} onRegisterDraft={registerDraft}/>,
     translation:<TranslationSettings notify={notify} onRegisterDraft={registerDraft}/>,
+    dictionary:<DictionarySettings notify={notify} onRegisterDraft={registerDraft}/>,
     mcp:<McpSettings notify={notify}/>,
     extension:<ExtensionSettings/>,
     data:<DataSettings notify={notify} reload={reload} onRegisterLeaveGuard={registerChildGuard}/>,
   }[category];
   return <div className="settings-workspace">
     <nav className="settings-nav" aria-label={tr('设置分类')}>
-      <ul>{SETTINGS_CATEGORIES.map(item=><li key={item.id}><a href={settingsPath(item.id)} aria-current={category===item.id?'page':undefined} onClick={event=>{if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.button!==0)return;event.preventDefault();select(item.id);}}>{tr(item.label)}</a></li>)}</ul>
+      <ul>{SETTINGS_CATEGORIES.map(item=><li key={item.id}><a href={settingsPath(item.id)} aria-current={category===item.id?'page':undefined} onClick={event=>{if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.button!==0)return;event.preventDefault();select(item.id);}}>{categoryTitle(item.id,getLanguage())}</a></li>)}</ul>
     </nav>
-    <label className="settings-nav-select">{tr('设置分类')}<select value={category} onChange={event=>select(event.target.value)}>{SETTINGS_CATEGORIES.map(item=><option key={item.id} value={item.id}>{tr(item.label)}</option>)}</select></label>
+    <label className="settings-nav-select">{tr('设置分类')}<select value={category} onChange={event=>select(event.target.value)}>{SETTINGS_CATEGORIES.map(item=><option key={item.id} value={item.id}>{categoryTitle(item.id,getLanguage())}</option>)}</select></label>
     <div className="settings-content">
       {pending&&<div className="settings-draft-confirm" role="alertdialog" aria-label={tr('设置有未保存的修改')}><p>{tr('有未保存的修改，离开前如何处理？')}</p><div><button type="button" className="btn small primary" ref={confirmRef} disabled={saving} onClick={saveAndLeave}>{tr('保存并离开')}</button><button type="button" className="btn small" disabled={saving} onClick={()=>proceed(pending.action)}>{tr('放弃修改')}</button><button type="button" className="btn small" disabled={saving} onClick={()=>setPending(null)}>{tr('继续编辑')}</button></div></div>}
       <div className="settings-page" key={category}>{page}</div>
