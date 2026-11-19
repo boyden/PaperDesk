@@ -1595,5 +1595,7 @@
   "调整 {0} 列宽": "Resize {0} column",
   "拖动调整列宽，双击恢复默认": "Drag to resize; double-click to reset",
   "重置列宽": "Reset column widths",
-  "列宽本次有效，下次打开可能不保留": "Column width applies now but may not be kept next time"
+  "列宽本次有效，下次打开可能不保留": "Column width applies now but may not be kept next time",
+  "通用": "General",
+  "本次已切换；浏览器未允许保存，下次打开可能恢复默认语言。": "Switched for now. The browser does not allow saving it, so the default language may return next time."
 }

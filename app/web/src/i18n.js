@@ -8,12 +8,27 @@ const listeners=new Set();
 const subscribe=fn=>{listeners.add(fn);return()=>listeners.delete(fn);};
 export const getLanguage=()=>language;
 export const useLanguage=()=>useSyncExternalStore(subscribe,getLanguage,()=> 'zh');
-export function setLanguage(value){
-  if(!['en','zh'].includes(value)||language===value)return;
+function apply(value){
+  if(!['en','zh'].includes(value)||language===value)return false;
   language=value;
-  try{globalThis.localStorage?.setItem(storageKey,value);}catch{}
   if(globalThis.document)document.documentElement.lang=value==='zh'?'zh-CN':'en';
   for(const fn of listeners)fn();
+  return true;
+}
+// Returns whether the browser kept the choice; switching works for this page even when storage is blocked (PD-GEN-002).
+export function setLanguage(value){
+  if(!['en','zh'].includes(value))return {changed:false,stored:false};
+  const changed=apply(value);
+  try{globalThis.localStorage?.setItem(storageKey,value);return {changed,stored:globalThis.localStorage?.getItem(storageKey)===value};}
+  catch{return {changed,stored:false};}
+}
+// Other open tabs of this origin follow a change; a tab regaining focus re-checks the saved value.
+export function syncLanguageFromStorage(){
+  try{const saved=globalThis.localStorage?.getItem(storageKey);if(['en','zh'].includes(saved))apply(saved);}catch{}
+}
+if(globalThis.window){
+  window.addEventListener('storage',event=>{if(event.key===storageKey&&['en','zh'].includes(event.newValue))apply(event.newValue);});
+  window.addEventListener('focus',syncLanguageFromStorage);
 }
 if(globalThis.document)document.documentElement.lang=language==='zh'?'zh-CN':'en';
 

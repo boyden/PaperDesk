@@ -64,7 +64,8 @@ test('reader matches unique objects for every menu category and preserves origin
     assert.match(html,new RegExp(`<small aria-live="polite">${ids.length}</small>`));
     assert.doesNotMatch(html,/class="side-heading"|class="note-filters"|<details|side-description|显示 \d+ 条/);
     assert.equal((html.match(/class="note-drag-handle"/g)||[]).length,ids.length);
-    assert.equal((html.match(/>编辑<\/button>/g)||[]).length,ids.length);
+    // Every note keeps one edit control: text button on cards, 14 px icon on compact vocabulary entries (PD-NTE-012).
+    assert.equal((html.match(/>编辑<\/button>/g)||[]).length+(html.match(/class="vocab-icon" aria-label="编辑笔记 /g)||[]).length,ids.length);
     const shared=filterReviewNotes(records,{section:category.section,kind:category.kind}).map(n=>n.id).sort();
     assert.deepEqual([...ids].sort(),shared);
   }

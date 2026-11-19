@@ -1,4 +1,5 @@
 import {noteEditSubmission} from './noteEditSubmission';
+import {VocabularyEntry} from './VocabularyEntry.jsx';
 import {paperPath} from './paperRoutes';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ArrowUpRight,FileText,NotebookPen,Pencil,Search} from 'lucide-react';
@@ -136,7 +137,7 @@ export function NotesReview({lib,onNotesChanged,onRegisterLeaveGuard}){
     {hint&&<p className="info-box" role="status">{hint}</p>}
     {(deletion||deleteError)&&<div className="note-delete-notice" role="status">{deletion&&<><span>{tr('已删除所选笔记')}</span><button type="button" className="btn small" disabled={deleteBusy||!deletion.seq} onClick={undoDeletion}>{tr('撤销此次删除')}</button>{!deletion.seq&&<span>{tr('无法核对此次删除，未提供撤销。')}</span>}</>}{deleteError&&<span role="alert" className="note-delete-error">{deleteError}</span>}</div>}
     {loading&&<p role="status">{tr('正在加载笔记…')}</p>}{error&&<p role="alert">{error}</p>}
-    {groups.map(({key,value,rows,date})=><section key={key} className="notes-review-group"><h3>{value===null?tr(group==='tags'?'无标签':'时间未知'):date?date.toLocaleDateString(locale):value} <small>{tr`本页 ${rows.length} 条`}</small></h3><div className="notes-grid">{rows.map(n=><article className="note-card" key={n.id}>
+    {groups.map(({key,value,rows,date})=><section key={key} className="notes-review-group"><h3>{value===null?tr(group==='tags'?'无标签':'时间未知'):date?date.toLocaleDateString(locale):value}</h3><div className="notes-grid">{rows.map(n=>n.kind==='vocabulary'?<article className="note-card vocab-card" key={n.id}><VocabularyEntry note={n} tags={noteTags(n)} onTag={t=>change('tag',t)} onEdit={editNote} onDelete={deleteNote} deleteDisabled={deleteBusy} sourceHref={n.paper_id?paperHref(n.paper_id,sourcePage(n)||undefined):null}/></article>:<article className="note-card" key={n.id}>
       <div className="note-heading"><span>{kindNames[section==='notes'&&n.kind==='highlight'&&hasPersonalThought(n)?'excerpt':n.kind]}</span><SourceButton note={n} paperHref={paperHref}/><button className="btn small" aria-label={tr`编辑笔记 ${n.content?.slice(0,24)||n.quote?.slice(0,24)||n.id}`} onClick={event=>editNote(n,event)}><Pencil size={13}/>{tr('编辑')}</button><NoteCardMenu note={n} disabled={deleteBusy} onDelete={deleteNote}/></div>
       {n.quote&&<blockquote>{n.quote}</blockquote>}{n.kind==='screenshot'&&n.rects?.[0]&&<img className="note-crop" src={cropURL(n.paper_id,n.page,n.rects[0])} alt={tr('截图笔记')}/>}<Markdown text={n.content}/>
       <div className="tag-list">{noteTags(n).map(t=><button className="tag" key={t} onClick={()=>change('tag',t)}>{t}</button>)}</div>
