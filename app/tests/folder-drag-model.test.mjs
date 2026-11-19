@@ -109,3 +109,9 @@ test('folder drags show no visible hint bar: slot and target words are screen-re
   assert.match(src,/hover\.folder\?<span className="folder-slot-status" role="status">/);
   assert.match(src,/\{key:folder\.id,valid,label,folder:true\}/);
 });
+
+test('folder row: count and More are apart (>=8px) and More keeps a 28x28 hit area (PD-FLD-001 r23)',()=>{
+  const css=readFileSync(new URL('../web/src/library/library-sidebar.css',import.meta.url),'utf8');
+  assert.match(css,/\.folder-edit\.icon-btn\{width:28px;height:28px;flex:0 0 28px;margin-left:4px;/);
+  assert.match(css,/\.folder-link>small\{flex-shrink:0;/);
+});
