@@ -108,3 +108,21 @@ test('capturing a figure region pauses the text selection like the crop shortcut
   const body=main.match(/function captureFigure\(figure\)\{[^\n]*?\}\n/)[0];
   assert.match(body,/setCropMode\(true\)/);assert.doesNotMatch(body,/setSelection\(/);
 });
+
+test('reading status is its own column after importance; the title cell no longer holds it (r12)', async () => {
+  const {OPTIONAL_COLUMNS}=inline;
+  assert.deepEqual(OPTIONAL_COLUMNS.map(([id])=>id),['tags','authors','year','journal','quartile','impact','importance','status','date']);
+  const table=readFileSync(new URL('../web/src/PaperTable.jsx',import.meta.url),'utf8');
+  assert.match(table,/<PlainHeader className="pt-state" label=\{tr\('阅读状态'\)\}/,'header is a plain label: clicking it never sorts');
+  assert.doesNotMatch(table,/pt-title-cell"><ReadingStatusMenu/);
+  assert.equal(inline.visibleColumns({},{quartileHasData:true,impactHasData:true}).status,true,'old preferences without the column show it');
+});
+
+test('the left bar has one interface-language entry with the two languages as radio items', async () => {
+  const menu=await load('LanguageMenu.jsx');
+  assert.deepEqual(menu.LANGUAGES,[['en','English'],['zh','简体中文']]);
+  const html=renderToStaticMarkup(React.createElement(menu.LanguageMenu));
+  assert.match(html,/aria-label="界面语言" aria-haspopup="menu" aria-expanded="false"/);
+  const nav=readFileSync(new URL('../web/src/LibraryNavigation.jsx',import.meta.url),'utf8');
+  assert.match(nav,/'全部笔记'\]\][^\n]*\n\s*<LanguageMenu\/>/,'directly after the All notes icon');
+});

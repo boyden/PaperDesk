@@ -30,3 +30,10 @@
 .app-shell[data-library-drawer="true"] .library-sidebar-resize{display:none}.app-shell[data-library-drawer="true"] .library-folder-toggle{display:inline-flex;flex-shrink:0}
 .app-shell[data-library-drawer="true"] .library-folder-backdrop{display:block;position:fixed;inset:0 0 0 44px;z-index:19;background:#0f172a26}
 @media(forced-colors:active){.library-navigation,.library-folder-panel,.library-aux-menu{border-color:CanvasText}.library-navigation-button.active{outline:1px solid Highlight}.library-sidebar-resize::after{background:ButtonText}}
+/* Interface-language entry under "All notes" (PD-GEN-002 r2): an action, not a fourth workspace. */
+.library-language-menu{width:180px}
+.library-language-menu>[role="menuitemradio"]{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:8px;border-radius:5px;text-align:left;color:inherit}
+.library-language-menu>[role="menuitemradio"]:hover,.library-language-menu>[role="menuitemradio"]:focus-visible{background:#f1f5f9;outline:none}
+.library-language-menu>[role="menuitemradio"][aria-checked="true"]{color:#1d4ed8;font-weight:600}
+.library-language-spacer{display:inline-block;width:15px}
+.library-language-notice{margin:4px 8px;color:#92400e;font-size:11px;line-height:1.4}

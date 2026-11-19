@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {COLUMN_MIN,RESIZABLE_COLUMNS,clampWidth,readColumnWidths,writeColumnWidths,defaultTitleWidth,frozenWidths,resizeColumn,resetColumn,tableWidth,keyboardWidth,WIDTH_STORAGE_KEY} from '../web/src/columnWidthModel.js';
 
 test('minimum widths follow PD-LIB-006 and stop instead of reversing or hiding', () => {
-  assert.deepEqual(COLUMN_MIN,{title:280,tags:120,authors:160,year:88,journal:160,quartile:88,impact:88,importance:128,date:128});
+  assert.deepEqual(COLUMN_MIN,{title:280,tags:120,authors:160,year:88,journal:160,quartile:88,impact:88,importance:128,status:120,date:128});
   assert.equal(clampWidth('year',20),88);assert.equal(clampWidth('year',-500),88);assert.equal(clampWidth('authors',203.6),204);
   assert.equal(clampWidth('title',99999),1600);assert.equal(clampWidth('date',NaN),128);
 });
@@ -43,5 +43,5 @@ test('single-column reset uses the adaptive default for the current width and ke
 test('keyboard steps are 8 px and 32 px with Shift; other keys are ignored', () => {
   assert.equal(keyboardWidth(100,'ArrowRight',false),108);assert.equal(keyboardWidth(100,'ArrowLeft',true),68);
   assert.equal(keyboardWidth(100,'Enter',false),null);
-  assert.deepEqual(RESIZABLE_COLUMNS,['title','tags','authors','year','journal','quartile','impact','importance','date']);
+  assert.deepEqual(RESIZABLE_COLUMNS,['title','tags','authors','year','journal','quartile','impact','importance','status','date']);
 });

@@ -41,8 +41,8 @@ function PlainHeader({className,label,column,width,resizer,children}){
   return <th className={className}>{label}{children}<ColumnResizer column={column} label={label} width={width} resizer={resizer}/></th>;
 }
 
-const COLUMN_CELL={title:'pt-title',tags:'pt-tags',authors:'pt-authors',year:'pt-year',journal:'pt-journal',quartile:'pt-quartile',impact:'pt-if',importance:'pt-importance',date:'pt-date'};
-const COLUMN_COL={title:'c-title',tags:'c-tags',authors:'c-authors',year:'c-year',journal:'c-journal',quartile:'c-quartile',impact:'c-if',importance:'c-importance',date:'c-date'};
+const COLUMN_CELL={title:'pt-title',tags:'pt-tags',authors:'pt-authors',year:'pt-year',journal:'pt-journal',quartile:'pt-quartile',impact:'pt-if',importance:'pt-importance',status:'pt-state',date:'pt-date'};
+const COLUMN_COL={title:'c-title',tags:'c-tags',authors:'c-authors',year:'c-year',journal:'c-journal',quartile:'c-quartile',impact:'c-if',importance:'c-importance',status:'c-state',date:'c-date'};
 
 // Pointer, keyboard and cancel handling for the resize handles. Only a released drag or a key commits.
 function useColumnResize({table,widths,visibleIds,onCommit}){
@@ -111,12 +111,13 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
       <PlainHeader className="pt-quartile" label={tr('分区')} {...head('quartile')}/>
       <SortHeader id="impact" label="IF" className="pt-if" sort={sort} dir={dir} onSort={onSort} {...head('impact')}/>
       <SortHeader id="importance" label={tr('重要度')} className="pt-importance" sort={sort} dir={dir} onSort={onSort} {...head('importance')}/>
+      <PlainHeader className="pt-state" label={tr('阅读状态')} {...head('status')}/>
       <SortHeader id={dateKey==='last_read_at'?'last_read':dateKey} label={dateKey==='last_read_at'?tr('最近阅读'):dateKey==='created'?tr('添加日期'):tr('更新日期')} className="pt-date" sort={sort} dir={dir} onSort={onSort} {...head('date')}/>
       <th className="pt-actions"><span className="sr-only">{tr('操作')}</span>{onColumnPreference&&<ColumnMenu visible={visible} isShown={id=>{const th=table.current?.querySelector('thead .'+COLUMN_CELL[id]);return !!th&&getComputedStyle(th).display!=='none';}} onToggle={(id,shown)=>onColumnPreference({...columnPreference,[id]:shown})} onResetWidths={onColumnWidths&&custom?()=>onColumnWidths({}):null}/>}</th>
     </tr></thead>
     <tbody>{rows.map(p=>{const checked=selected.includes(p.id);return <tr key={p.id} className={checked?'selected':''} draggable onDragStart={e=>beginPaperDrag(e,p.id,selected,count=>tr`移动 ${count} 篇`)}>
       <td className="pt-check"><input type="checkbox" aria-label={tr("选择文献：")+p.title} checked={checked} onChange={e=>toggle(p,e.target.checked)}/></td>
-      <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell"><ReadingStatusMenu compact showProgress paper={p} onChange={onStatus?status=>onStatus(p,status):undefined} notify={notify}/>{cell(p,'title','修改标题',{reveal:'row',multiline:true,display:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={p.title}>{p.title}</a>})}</div><TakeawayPreview value={p.takeaway} compact/>{(!p.filename||p.note_count>0)&&<div className="pt-meta">{!p.filename&&<span><FileText size={11}/>{tr('仅元数据')}</span>}{p.note_count>0&&<span><NotebookPen size={11}/>{p.note_count}</span>}</div>}</td>
+      <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell">{cell(p,'title','修改标题',{reveal:'row',multiline:true,display:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={p.title}>{p.title}</a>})}</div><TakeawayPreview value={p.takeaway} compact/>{(!p.filename||p.note_count>0)&&<div className="pt-meta">{!p.filename&&<span><FileText size={11}/>{tr('仅元数据')}</span>}{p.note_count>0&&<span><NotebookPen size={11}/>{p.note_count}</span>}</div>}</td>
       <td className="pt-tags"><div className="pt-tags-cell"><PaperTags tags={p.tags} onTag={onTag}/>{onTagChange&&<TagManager paper={p} allTags={allTags} onChange={change=>onTagChange(p,change)}/>}</div></td>
       <td className="pt-authors">{onSaveFields?<AuthorCell paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:<span title={(p.authors||[]).join('; ')}>{(p.authors||[]).slice(0,2).join('; ')}{(p.authors||[]).length>2?' +'+((p.authors||[]).length-2):''}</span>}</td>
       <td className="pt-year">{cell(p,'year','修改年份',{inputMode:'numeric'})}</td>
@@ -124,6 +125,7 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
       <td className="pt-quartile">{onSaveFields?<MetricsEditor paper={p} field="quartile" onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:p.quartile||''}</td>
       <td className="pt-if">{onSaveFields?<MetricsEditor paper={p} field="impact_factor" onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:<span title={p.metric_year?tr`${p.metric_year} 年数据，手工记录`:''}>{p.impact_factor||''}</span>}</td>
       <td className="pt-importance"><ImportanceStars value={p.importance||0} onChange={v=>onImportance(p,v)}/></td>
+      <td className="pt-state"><ReadingStatusMenu compact showProgress paper={p} onChange={onStatus?status=>onStatus(p,status):undefined} notify={notify}/></td>
       <td className="pt-date" title={tr`添加 ${formatDate(p.created)} · 更新 ${formatDate(p.updated)}`+' · '+tr('系统记录，只读')}>{formatDate(p[dateKey])}</td>
       <td className="pt-actions"><button type="button" className="icon-btn" aria-label={tr("编辑文献信息")} title={tr("编辑文献信息")} onClick={()=>onEdit(p)}><MoreHorizontal size={17}/></button></td>
     </tr>;})}</tbody>

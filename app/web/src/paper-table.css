@@ -51,12 +51,13 @@
 /* Hide secondary columns by the table's own width (the sidebar is resizable). Title always stays. */
 .paper-table-wrap{container-type:inline-size}
 /* Adaptive layout: each step hides a column once the title would fall below 240 px with default widths. */
-@container (max-width:1311px){.paper-table:not(.custom-widths):not(.pin-impact) .pt-if,.paper-table:not(.custom-widths):not(.pin-impact) col.c-if,.paper-table:not(.custom-widths):not(.pin-quartile) .pt-quartile,.paper-table:not(.custom-widths):not(.pin-quartile) col.c-quartile{display:none}}
-@container (max-width:1135px){.paper-table:not(.custom-widths):not(.pin-journal) .pt-journal,.paper-table:not(.custom-widths):not(.pin-journal) col.c-journal{display:none}}
-@container (max-width:975px){.paper-table:not(.custom-widths):not(.pin-tags) .pt-tags,.paper-table:not(.custom-widths):not(.pin-tags) col.c-tags{display:none}}
-@container (max-width:855px){.paper-table:not(.custom-widths):not(.pin-authors) .pt-authors,.paper-table:not(.custom-widths):not(.pin-authors) col.c-authors{display:none}}
-@container (max-width:695px){.paper-table:not(.custom-widths):not(.pin-importance) .pt-importance,.paper-table:not(.custom-widths):not(.pin-importance) col.c-importance,.paper-table:not(.custom-widths):not(.pin-date) .pt-date,.paper-table:not(.custom-widths):not(.pin-date) col.c-date{display:none}}
-@container (max-width:439px){.paper-table:not(.custom-widths):not(.pin-year) .pt-year,.paper-table:not(.custom-widths):not(.pin-year) col.c-year{display:none}}
+@container (max-width:1431px){.paper-table:not(.custom-widths):not(.pin-impact) .pt-if,.paper-table:not(.custom-widths):not(.pin-impact) col.c-if,.paper-table:not(.custom-widths):not(.pin-quartile) .pt-quartile,.paper-table:not(.custom-widths):not(.pin-quartile) col.c-quartile{display:none}}
+@container (max-width:1255px){.paper-table:not(.custom-widths):not(.pin-journal) .pt-journal,.paper-table:not(.custom-widths):not(.pin-journal) col.c-journal{display:none}}
+@container (max-width:1095px){.paper-table:not(.custom-widths):not(.pin-tags) .pt-tags,.paper-table:not(.custom-widths):not(.pin-tags) col.c-tags{display:none}}
+@container (max-width:975px){.paper-table:not(.custom-widths):not(.pin-authors) .pt-authors,.paper-table:not(.custom-widths):not(.pin-authors) col.c-authors{display:none}}
+@container (max-width:815px){.paper-table:not(.custom-widths):not(.pin-importance) .pt-importance,.paper-table:not(.custom-widths):not(.pin-importance) col.c-importance,.paper-table:not(.custom-widths):not(.pin-date) .pt-date,.paper-table:not(.custom-widths):not(.pin-date) col.c-date{display:none}}
+@container (max-width:471px){.paper-table:not(.custom-widths):not(.pin-status) .pt-state,.paper-table:not(.custom-widths):not(.pin-status) col.c-state{display:none}}
+@container (max-width:559px){.paper-table:not(.custom-widths):not(.pin-year) .pt-year,.paper-table:not(.custom-widths):not(.pin-year) col.c-year{display:none}}
 @media(max-width:600px){.pagination .page-range{width:100%}}
 .paper-takeaway{margin:5px 0 2px;color:#475569;font-size:12px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .metadata-title-preview{max-height:55vh;overflow:auto;padding:12px 12px 12px 28px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;line-height:1.6;white-space:normal;overflow-wrap:anywhere}
@@ -87,3 +88,6 @@
 .paper-table tbody tr.selected td.pt-check,.paper-table tbody tr.selected td.pt-actions{background:#eff5ff}
 .column-menu-reset{margin-top:4px;padding:6px;border-top:1px solid #e2e8f0;border-radius:0 0 6px 6px;text-align:left;font-size:13px;color:#2563eb}
 .column-menu-reset:disabled{color:#94a3b8;cursor:default}
+
+/* Reading status column (PD-LIB-006/011 r12): its own column after importance; header does not sort. */
+.paper-table td.pt-state{white-space:nowrap}
