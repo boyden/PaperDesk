@@ -473,7 +473,7 @@ function Reader({ initial, folders, onClose, notify, onUpdate }) {
   }
   async function runPreview(preview){
     setAiBusy(true);setRequestPreview(null);
-    try{await runReviewedRequest(preview,(path,body)=>api(path,json(body)),{approval:preview.remote?'Send':''});setMessages(await api('/papers/'+p.id+'/chats'));await loadTranslations();setQuestion('');setAiSelection('');setAiFigure(null);}
+    try{const result=await runReviewedRequest(preview,(path,body)=>api(path,json(body)),{approval:preview.remote?'Send':''});if(result?.partial)notify(tr`已完成 ${result.completed} / ${result.total} 段，其余未完成，未标记为成功；详情见翻译历史。`);setMessages(await api('/papers/'+p.id+'/chats'));await loadTranslations();setQuestion('');setAiSelection('');setAiFigure(null);}
     catch(e){notify(e.message);}finally{setAiBusy(false);}
   }
   function dismissSelectionCard(){setDismissedTranslation(selection?.key||'');setSelectionRequest(value=>value?{...value,closed:true}:null);setSelectionSettings(false);}

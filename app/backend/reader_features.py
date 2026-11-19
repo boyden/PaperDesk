@@ -15,6 +15,7 @@ from backend.pdf_coordinates import display_matrix, extracted_rect
 from backend import translation_history
 from backend import paper_authors
 from backend import selection_text
+from backend import reading_exports
 
 C = {}
 COLORS = {'yellow': '#facc15', 'blue': '#60a5fa', 'pink': '#f472b6', 'purple': '#a78bfa', 'orange': '#fb923c'}
@@ -481,12 +482,42 @@ def update_folder(c, fid, body):
     c.execute('UPDATE folders SET name=?,parent_id=? WHERE id=?', (name, parent, fid))
 
 
+EXPORT_REASONS = {
+    'unknown_page': '来源页码未知，未猜测页面',
+    'no_content': '没有可写入的区域或正文',
+    'failed': '无法生成此批注',
+    'partial_segments': '部分片段来源页无效，只写入有效页',
+    'markdown': 'Markdown 格式以源文本写入批注',
+    'formula': '公式以 TeX 源文本写入批注',
+    'image': '插图不能写入批注，只保留图片标记文字',
+}
+
+
 def annotate(doc, n):
-    if not 1 <= n['page'] <= len(doc):
-        return  # Explicitly unlocated history summaries have no PDF annotation.
+    """Write one note into the export copy; return (status, reason codes) for PD-EXP-001.
+
+    status is 'exported', 'simplified' or 'skipped'. Unknown pages are never guessed,
+    and a note that fails part-way leaves no partial annotations behind."""
+    created = []
+    try:
+        status, reasons, body = write_annotations(doc, n, created)
+    except Exception:
+        for annot in reversed(created):
+            annot.parent.delete_annot(annot)
+        return 'skipped', ['failed']
+    if status == 'skipped':
+        return status, reasons
+    reasons += reading_exports.pdf_comment_simplifications(body) if body else []
+    return ('simplified' if reasons else 'exported'), reasons
+
+
+def write_annotations(doc, n, created):
+    located = lambda number: type(number) is int and 1 <= number <= len(doc)
     color = tuple(int(COLORS.get(n['color'], '#facc15')[i:i+2], 16)/255 for i in (1, 3, 5))
     g = n.get('geometry', {})
     if g:
+        if not located(n['page']):
+            return 'skipped', ['unknown_page'], ''
         page = doc[n['page']-1]
         view_points = [fitz.Point(x*page.rect.width, y*page.rect.height) for x, y in g['points']]
         inverse = ~display_matrix(page)
@@ -506,25 +537,51 @@ def annotate(doc, n):
                 annot.set_line_ends(0, fitz.PDF_ANNOT_LE_CLOSED_ARROW)
         else:
             annot = page.add_circle_annot(box) if g['type'] == 'ellipse' else page.add_rect_annot(box)
+        created.append(annot)
         if g['type'] != 'text':
             annot.set_colors(stroke=color)
             annot.set_border(width=2)
         annot.set_info(content=n['content'])
         annot.update()
-        return
+        return 'exported', [], n['content']
     pieces = n.get('segments') or [{'page': n['page'], 'rects': n['rects']}]
-    for piece in pieces:
+    usable = [piece for piece in pieces if located(piece['page'])]
+    reasons = ['partial_segments'] if len(usable) < len(pieces) else []
+    for piece in usable:
         page = doc[piece['page']-1]
         for r in piece['rects']:
             rect = fitz.Rect(r[0]*page.rect.width, r[1]*page.rect.height, (r[0]+r[2])*page.rect.width, (r[1]+r[3])*page.rect.height)
             rect = extracted_rect(page, rect)
             annot = page.add_rect_annot(rect) if n['kind'] == 'screenshot' else page.add_highlight_annot(rect)
+            created.append(annot)
             annot.set_colors(stroke=color)
             annot.set_info(content=n['content'] or n['quote'])
             annot.update()
-    if not any(s['rects'] for s in pieces) and n['content']:
+    if not any(piece['rects'] for piece in pieces) and n['content']:
+        if not located(n['page']):
+            return 'skipped', ['unknown_page'], ''
         annot = doc[n['page']-1].add_text_annot((30, 30), n['content'])
+        created.append(annot)
         annot.update()
+    if not created:
+        return 'skipped', ['unknown_page' if not usable else 'no_content'], ''
+    return 'exported', reasons, n['content']
+
+
+def annotation_export(doc, notes):
+    """Annotate every note and report what was simplified or not written (PD-EXP-001)."""
+    report = {'total': len(notes), 'exported': 0, 'simplified': [], 'skipped': []}
+    for n in notes:
+        status, reasons = annotate(doc, n)
+        if status == 'exported':
+            report['exported'] += 1
+            continue
+        report[status].append({
+            'id': n['id'], 'kind': n['kind'], 'page': n['page'] if type(n['page']) is int and n['page'] > 0 else 0,
+            'excerpt': ' '.join(str(n['content'] or n['quote'] or '').split())[:80],
+            'in_notes_export': organized_note(n['kind'], n['content'], n['quote']),
+            'reasons': [{'code': code, 'label': EXPORT_REASONS[code]} for code in reasons]})
+    return report
 
 
 def save_translation(pid, page, original, translated, provider, batch, partial=False,

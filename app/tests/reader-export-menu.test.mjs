@@ -51,14 +51,15 @@ function harness(){
   function destroy(){for(const slot of slots)slot?.cleanup?.();}
   documentStub.activeElement=pdfFocus;render();return {render,props,items,trigger,destroy,call,dispatch,get node(){return node;},get button(){return React.Children.toArray(node.props.children)[0];},get popup(){return popupNode;}};
 }
-test('pointer opening preserves PDF selection and focus, exposes original five native links and both markers',t=>{
+test('pointer opening preserves PDF selection and focus, exposes four native links, the reviewed annotated PDF item and both markers',t=>{
   const h=harness();t.after(h.destroy);const down=h.call(h.button,'onPointerDown');assert.equal(down.defaultPrevented,true);
   h.call(h.button,'onClick');assert.equal(documentStub.activeElement,pdfFocus);assert.equal(selection.text,'Synthetic PDF selected text');
   assert.equal(h.node.props['data-reader-export-menu-open'],'true');assert.equal(h.popup.props['data-reader-export-menu-open'],'true');assert.equal(h.popup.props.style.visibility,'visible');
-  const links=React.Children.toArray(h.popup.props.children);assert.equal(links.length,5);
-  assert.deepEqual(links.map(link=>link.props.href),['original','md','html','pdf','bib'].map(key=>'/api/papers/abcdef/export/'+key));
-  assert.deepEqual(links.map(link=>link.props.children),['原始 PDF','Markdown 笔记','分享笔记 HTML','带标注的 PDF','BibTeX 引用']);
-  assert.ok(links.every(link=>link.type==='a'&&link.props.role==='menuitem'&&link.props.tabIndex===-1));assert.deepEqual(network,[]);
+  const items=React.Children.toArray(h.popup.props.children),links=items.filter(item=>item.type==='a');assert.equal(items.length,5);
+  assert.deepEqual(links.map(link=>link.props.href),['original','md','html','bib'].map(key=>'/api/papers/abcdef/export/'+key));
+  assert.deepEqual(links.map(link=>link.props.children),['原始 PDF','Markdown 笔记','分享笔记 HTML','BibTeX 引用']);
+  assert.equal(items[3].type,'button');assert.equal(items[3].props.href,undefined);assert.deepEqual(items[3].props.children,['带标注的 PDF','…']);
+  assert.ok(items.every(item=>item.props.role==='menuitem'&&item.props.tabIndex===-1));assert.deepEqual(network,[]);
   h.call(h.button,'onClick');assert.equal(h.popup,undefined);assert.equal(documentStub.activeElement,h.trigger);assert.deepEqual(network,[]);
 });
 test('keyboard opening focuses first or last only after placement; arrows wrap and Home/End select edges',t=>{
@@ -92,5 +93,13 @@ test('native link activation closes the menu and does not prevent the original d
 });
 test('a different paper resets the menu closed and changes only later native link identity',t=>{
   const h=harness();t.after(h.destroy);h.call(h.button,'onClick');h.props.paperId='ghijkl';h.render();assert.equal(h.popup,undefined);h.call(h.button,'onClick');
-  assert.ok(React.Children.toArray(h.popup.props.children).every(link=>link.props.href.startsWith('/api/papers/ghijkl/export/')));assert.deepEqual(network,[]);
+  assert.ok(React.Children.toArray(h.popup.props.children).filter(item=>item.type==='a').every(link=>link.props.href.startsWith('/api/papers/ghijkl/export/')));assert.deepEqual(network,[]);
+});
+test('annotated PDF item closes the menu and opens the export list instead of downloading directly',t=>{
+  const h=harness();t.after(h.destroy);h.call(h.button,'onClick');const item=React.Children.toArray(h.popup.props.children)[3];h.call(item,'onClick');
+  assert.equal(h.popup,undefined);assert.equal(documentStub.activeElement,h.trigger);
+  const review=React.Children.toArray(h.node.props.children).find(child=>child.props?.paperId==='abcdef'&&child.props.onClose);assert.ok(review,'export list dialog requested');
+  review.props.onClose();h.render();assert.equal(React.Children.toArray(h.node.props.children).find(child=>child.props?.onClose),undefined);
+  h.call(h.button,'onClick');React.Children.toArray(h.popup.props.children)[3].props.onClick();h.render();h.props.paperId='ghijkl';h.render();
+  assert.equal(React.Children.toArray(h.node.props.children).find(child=>child.props?.onClose),undefined,'a different paper drops the previous paper list');assert.deepEqual(network,[]);
 });

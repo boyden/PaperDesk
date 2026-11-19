@@ -2,6 +2,7 @@ import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ChevronDown,Download} from 'lucide-react';
 import {tr} from './i18n';
+import {AnnotatedPdfExport} from './AnnotatedPdfExport';
 import './reader-export-menu.css';
 
 const formats=[['original','原始 PDF'],['md','Markdown 笔记'],['html','分享笔记 HTML'],['pdf','带标注的 PDF'],['bib','BibTeX 引用']];
@@ -13,13 +14,13 @@ export function readerExportMenuPosition(anchor,bounds,size){
 }
 
 export function ReaderExportMenu({paperId}){
-  const [open,setOpen]=useState(false),[position,setPosition]=useState(null);
+  const [open,setOpen]=useState(false),[position,setPosition]=useState(null),[annotatedReview,setAnnotatedReview]=useState(false);
   const root=useRef(null),trigger=useRef(null),popup=useRef(null),pendingFocus=useRef(null),menuId=useId();
   function close(restore=true){setOpen(false);setPosition(null);pendingFocus.current=null;if(restore)trigger.current?.focus({preventScroll:true});}
   function show(focus=null){pendingFocus.current=focus;setPosition(null);setOpen(true);}
   function focusItem(item){item?.focus({preventScroll:true});item?.scrollIntoView?.({block:'nearest',inline:'nearest'});}
   function preserveSelection(event){if(event.button===0)event.preventDefault();}
-  useEffect(()=>{close(false);},[paperId]);
+  useEffect(()=>{close(false);setAnnotatedReview(false);},[paperId]);
   useLayoutEffect(()=>{
     if(!open)return;
     const place=()=>{
@@ -53,7 +54,11 @@ export function ReaderExportMenu({paperId}){
       <Download size={15}/>{tr(' 导出 ')}<ChevronDown size={12}/>
     </button>
     {open&&createPortal(<div ref={popup} id={menuId} role="menu" aria-label={tr('导出')} className="reader-export-popup" data-reader-export-menu-open="true" onPointerDown={preserveSelection} onKeyDown={menuKeys} style={position?{...position,visibility:'visible'}:{left:0,top:0,width:210,visibility:'hidden'}}>
-      {formats.map(([key,label])=><a key={key} role="menuitem" tabIndex={-1} href={`/api/papers/${paperId}/export/${key}`} onClick={()=>close()} onAuxClick={event=>{if(event.button===1)close();}}>{tr(label)}</a>)}
+      {formats.map(([key,label])=>key==='pdf'
+        // The annotated copy first lists simplified/unwritten notes (PD-EXP-001), then offers the download.
+        ?<button key={key} type="button" role="menuitem" tabIndex={-1} onClick={()=>{close();setAnnotatedReview(true);}}>{tr(label)}…</button>
+        :<a key={key} role="menuitem" tabIndex={-1} href={`/api/papers/${paperId}/export/${key}`} onClick={()=>close()} onAuxClick={event=>{if(event.button===1)close();}}>{tr(label)}</a>)}
     </div>,document.body)}
+    {annotatedReview&&<AnnotatedPdfExport paperId={paperId} onClose={()=>setAnnotatedReview(false)}/>}
   </div>;
 }

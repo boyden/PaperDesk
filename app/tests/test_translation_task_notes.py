@@ -40,9 +40,16 @@ def test_model_target_matches_preview_payload_execution_and_history(paper, servi
     assert prepared.status_code == 200, prepared.text
     preview = prepared.json()
     assert preview['review']['target'] == label and preview['review']['target_code'] == target
-    assert label in preview['payload']['messages'][0]['content']
+    # Page/full model tasks are reviewed as every separate request they send (PD-AI-004).
+    sent = [preview['payload']] if scope == 'translate_selection' else [r['json'] for r in preview['payload']['requests']]
+    assert sent and all(label in payload['messages'][0]['content'] for payload in sent)
     assert '为中文' not in str(preview['payload'])
-    assert [s['text'] for s in preview['review']['sections']] == [m['content'] for m in preview['payload']['messages']]
+    sections = [s['text'] for s in preview['review']['sections']]
+    if scope == 'translate_selection':
+        assert sections == [m['content'] for m in preview['payload']['messages']]
+    else:
+        assert all(payload['messages'][0]['content'] == sections[0] for payload in sent)
+        assert sections[1:] == [payload['messages'][1]['content'] for payload in sent]
     with patch.object(backend.httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.post.return_value = model_response('stop')
@@ -51,7 +58,7 @@ def test_model_target_matches_preview_payload_execution_and_history(paper, servi
         transport.assert_not_called()
         result = client.post('/api/ai/run', json={'token': preview['token'], **({'action':'translate_selection'} if scope=='translate_selection' else {'approval':'Send'})})
         assert result.status_code == 200, result.text
-        assert session.post.call_args.kwargs['json'] == preview['payload']
+        assert [call.kwargs['json'] for call in session.post.call_args_list] == sent
     history = client.get(f"/api/papers/{paper['id']}/translations").json()
     saved = next(row for row in history if row['batch'] == preview['token'])
     assert saved['target'] == target and saved['source_provider'] == 'compatible'

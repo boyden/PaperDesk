@@ -71,6 +71,31 @@ def markdown_html(value, for_pdf=False):
     return parser.render(str(value))
 
 
+PLAIN_COMMENT_TOKENS = {'paragraph_open', 'paragraph_close', 'inline', 'text', 'text_special', 'softbreak', 'hardbreak'}
+
+
+def pdf_comment_simplifications(value):
+    """What a plain-text PDF comment cannot keep from a note body (PD-EXP-001).
+
+    Returns the ordered subset of 'markdown', 'formula' and 'image'. The note body is
+    written unchanged; this only states which parts a PDF reader shows as source text."""
+    text = str(value or '')
+    found = set()
+    if re.search(r'\$\$[\s\S]+?\$\$|\$[^$\n]+\$', text):
+        found.add('formula')
+
+    def visit(tokens):
+        for token in tokens:
+            if token.type == 'image':
+                found.add('image')
+            elif token.type not in PLAIN_COMMENT_TOKENS:
+                found.add('markdown')
+            if token.children:
+                visit(token.children)
+    visit(MarkdownIt('commonmark', {'html': False, 'breaks': True}).enable('table').enable('strikethrough').parse(text))
+    return [code for code in ('markdown', 'formula', 'image') if code in found]
+
+
 def note_document(title, body):
     return '''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

@@ -4,3 +4,6 @@
 .reader-export-popup>[role="menuitem"]:hover,.reader-export-popup>[role="menuitem"]:focus-visible{background:var(--brand-soft,#eff6ff);color:var(--brand-ink,#1d4ed8)}.reader-export-popup>[role="menuitem"]:focus-visible{outline:2px solid var(--brand-focus,#2563eb);outline-offset:-2px}
 @media(max-width:700px){.reader-export-menu>.reader-export-trigger{font-size:0;padding:8px}.reader-export-trigger>svg:last-child{display:none}}
 @media(forced-colors:active){.reader-export-popup{border-color:ButtonText}.reader-export-popup>[role="menuitem"]:focus-visible{outline-color:Highlight}}
+.reader-export-popup>button[role="menuitem"]{width:100%;border:0;background:none;font:inherit;text-align:left;cursor:pointer}
+.annotated-pdf-export ul{margin:8px 0 14px;padding-left:18px}.annotated-pdf-export li{margin:6px 0;overflow-wrap:anywhere}.annotated-pdf-export li small{display:block;color:#64748b}
+.annotated-pdf-excerpt{display:block;color:#475569}.annotated-pdf-export h3{font-size:14px;margin:14px 0 4px}.annotated-pdf-notes-export a{margin-left:10px}.annotated-pdf-notes-export small{display:block;color:#64748b;margin-top:4px}
