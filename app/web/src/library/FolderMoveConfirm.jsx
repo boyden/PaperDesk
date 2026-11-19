@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom';
 import {tr} from '../shared/i18n';
 import {Modal,api,json} from '../shared/ui';
 import {folderMovePlan,createFolderMutation} from './libraryFolderActions';
-import {folderDropState,folderPath} from './folderDragModel.js';
+import {folderMoveSummary} from './sidebarOrderModel.js';
 import './folder-actions.css';
 
 export function useFolderMove({folders,papers,reload,notify}){
@@ -47,26 +47,39 @@ export function FolderMoveConfirm({plan,onConfirm,onCancel,busy=false,error='',c
 }
 
 // Moving a folder to another parent (or the top level) is confirmed first with its old and new path (PD-FLD-003).
+// One write carries the new parent and the sibling position; a same-parent reorder saves on drop, a parent change confirms first.
+// `plan` comes from folderInsertionPlan; a stale tree (409) is reloaded rather than mis-written.
 export function useFolderReparent({folders,reload,notify,onMoved}){
-  const [plan,setPlan]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
-  function request(folderId,targetId){
-    if(plan||busy)return false;
-    const state=folderDropState(folders,folderId,targetId);
-    if(!state.valid){if(state.reason==='unchanged')notify(tr('文件夹已在该位置'));return false;}
-    setError('');setPlan({folderId,targetId,from:state.from,to:state.to});return true;
+  const [plan,setPlan]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),writing=useRef(false);
+  async function write(next){
+    const body={parent_id:next.parentId,before_id:next.beforeId,expected_parent:next.fromParentId,expected_order:next.expected};
+    await api('/folders/'+next.dragId+'/order',json(body));
+    onMoved?.(next);
+    try{await reload();}catch(e){notify(e.message);}
+  }
+  async function request(next){
+    if(plan||busy||writing.current||!next?.valid||next.noop)return false;
+    if(next.reparent){setError('');setPlan({...next,...folderMoveSummary(folders,next)});return true;}
+    writing.current=true;
+    try{await write(next);}
+    catch(e){if(e?.status===409){notify(tr('文件夹已变化，已重新加载'));try{await reload();}catch{}}else notify(e.message);}
+    finally{writing.current=false;}
+    return true;
   }
   function cancel(){if(!busy)setPlan(null);}
   async function confirm(){
     if(!plan||busy)return;
-    const state=folderDropState(folders,plan.folderId,plan.targetId);
-    if(!state.valid){setError(tr(state.reason==='missing'?'文件夹已不存在，请刷新后重试':'不能移动到自身或其子文件夹'));return;}
     setBusy(true);setError('');
-    try{await api('/folders/'+plan.folderId,json({parent_id:plan.targetId},'PATCH'));setPlan(null);onMoved?.(plan);notify(tr('已移动到 ')+(plan.targetId?folderPath(folders,plan.targetId):tr('顶层')));try{await reload();}catch(e){notify(e.message);}}
-    catch(e){setError(e.message);}
+    try{await write(plan);setPlan(null);notify(tr('已移动到 ')+plan.to);}
+    catch(e){
+      if(e?.status===409){setPlan(null);notify(tr('文件夹已变化，已重新加载'));try{await reload();}catch{}}
+      else setError(e.message);
+    }
     finally{setBusy(false);}
   }
   return {request,dialog:plan&&createPortal(<Modal title={tr('移动文件夹')} onClose={cancel}><div className="folder-move-confirm">
     <p>{tr('原位置：')}<strong>{plan.from}</strong></p><p>{tr('新位置：')}<strong>{plan.to}</strong></p>
+    <p>{tr('目标位置：')}<strong>{plan.zone==='inside'?tr('作为最后一个子文件夹'):plan.beforeName?tr('排在“')+plan.beforeName+tr('”之前'):tr('排在同级末尾')}</strong></p>
     <p className="fineprint">{tr('子文件夹和论文归属随之移动，不会删除任何论文。')}</p>
     {error&&<p className="folder-action-error" role="alert">{error}</p>}
     <footer><button type="button" className="btn" disabled={busy} onClick={cancel} autoFocus>{tr('取消')}</button><button type="button" className="btn primary" disabled={busy} onClick={confirm}>{busy?tr('处理中…'):tr('确认移动')}</button></footer>

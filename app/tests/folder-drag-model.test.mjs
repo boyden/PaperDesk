@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {folderDropState,folderPath,isDescendant,edgeScrollStep,dragKind,beginPaperDrag,beginFolderDrag,currentDrag,endDrag,subscribeDrag,HOVER_EXPAND_MS,EDGE_PX,EDGE_DELAY_MS} from '../web/src/library/folderDragModel.js';
+import {dropZone,folderInsertionLine,folderInsertionPlan,folderMoveSummary} from '../web/src/library/sidebarOrderModel.js';
+import {folderPath,isDescendant,edgeScrollStep,dragKind,beginPaperDrag,beginFolderDrag,currentDrag,endDrag,subscribeDrag,HOVER_EXPAND_MS,EDGE_PX,EDGE_DELAY_MS} from '../web/src/library/folderDragModel.js';
 
 const folders=[{id:'a',name:'A',parent_id:null},{id:'b',name:'B',parent_id:'a'},{id:'c',name:'C',parent_id:'b'},{id:'d',name:'D',parent_id:null}];
 const transfer=()=>{const data={};return {data,effectAllowed:'',setData:(type,value)=>{data[type]=value;},setDragImage:()=>{}};};
@@ -12,14 +13,57 @@ test('folder paths and descendants follow parent links without looping', () => {
   assert.equal(folderPath([{id:'x',name:'X',parent_id:'y'},{id:'y',name:'Y',parent_id:'x'}],'x'),'Y / X');
 });
 
-test('a folder cannot drop into itself, its descendants or where it already is; top level is a real target', () => {
-  assert.deepEqual(folderDropState(folders,'a','c'),{valid:false,reason:'descendant'});
-  assert.deepEqual(folderDropState(folders,'a','a'),{valid:false,reason:'descendant'});
-  assert.deepEqual(folderDropState(folders,'b','a'),{valid:false,reason:'unchanged'});
-  assert.deepEqual(folderDropState(folders,'d',null),{valid:false,reason:'unchanged'});
-  assert.deepEqual(folderDropState(folders,'c',null),{valid:true,from:'A / B / C',to:'C'});
-  assert.deepEqual(folderDropState(folders,'c','d'),{valid:true,from:'A / B / C',to:'D / C'});
-  assert.equal(folderDropState(folders,'c','gone').reason,'missing');
+const plan=(dragId,where)=>folderInsertionPlan({folders,dragId,where});
+
+test('25/50/25 drop zones on a folder row', () => {
+  const rect={top:100,height:40};
+  assert.equal(dropZone(rect,100),'before');assert.equal(dropZone(rect,109.9),'before');
+  assert.equal(dropZone(rect,110),'inside');assert.equal(dropZone(rect,120),'inside');assert.equal(dropZone(rect,130),'inside');
+  assert.equal(dropZone(rect,130.1),'after');assert.equal(dropZone(rect,139.9),'after');
+});
+
+test('a folder cannot be placed beside, before, after or inside itself or its descendants', () => {
+  for(const zone of ['before','inside','after']){
+    assert.equal(plan('a',{rowId:'a',zone}).valid,false);
+    assert.deepEqual(plan('a',{rowId:'c',zone}),{valid:false,reason:'descendant'});
+  }
+  assert.equal(plan('c',{rowId:'gone',zone:'inside'}).reason,'missing');
+  assert.equal(plan('gone',{root:true}).reason,'missing');
+});
+
+test('inside appends as the last child; before/after become siblings at the shown position', () => {
+  const inside=plan('d',{rowId:'a',zone:'inside'});
+  assert.deepEqual([inside.valid,inside.parentId,inside.beforeId,inside.reparent,inside.expected,inside.result],[true,'a',null,true,['b'],['b','d']]);
+  const before=plan('c',{rowId:'a',zone:'before'});
+  assert.deepEqual([before.parentId,before.beforeId,before.reparent,before.expected,before.result],[null,'a',true,['a','d'],['c','a','d']]);
+  const after=plan('c',{rowId:'a',zone:'after'});  // behind A (and its whole expanded subtree), before D
+  assert.deepEqual([after.parentId,after.beforeId,after.result],[null,'d',['a','c','d']]);
+  const last=plan('c',{rowId:'d',zone:'after'});
+  assert.deepEqual([last.beforeId,last.result],[null,['a','d','c']]);
+});
+
+test('same-parent reorder is a change; the unchanged position is a no-op without a write', () => {
+  assert.equal(plan('d',{rowId:'a',zone:'before'}).noop,false);
+  assert.equal(plan('d',{rowId:'a',zone:'before'}).reparent,false);
+  assert.equal(plan('a',{rowId:'d',zone:'before'}).noop,true);   // already right before D
+  assert.equal(plan('d',{rowId:'a',zone:'after'}).noop,true);    // already right after A
+  assert.equal(plan('d',{root:true}).noop,true);                 // D is already the last top-level folder
+  assert.equal(plan('a',{root:true}).noop,false);
+  assert.equal(plan('b',{rowId:'a',zone:'inside'}).noop,true);   // only child, already last
+  assert.equal(plan('c',{root:true}).reparent,true);
+});
+
+test('the green line sits at the target row, only for a real change, never for inside', () => {
+  assert.deepEqual(folderInsertionLine(plan('c',{rowId:'a',zone:'before'})),{rowId:'a',side:'before'});
+  assert.deepEqual(folderInsertionLine(plan('c',{rowId:'a',zone:'after'})),{rowId:'a',side:'after'});
+  assert.equal(folderInsertionLine(plan('c',{rowId:'a',zone:'inside'})),null);
+  assert.equal(folderInsertionLine(plan('d',{rowId:'a',zone:'after'})),null);
+  assert.equal(folderInsertionLine(plan('a',{rowId:'c',zone:'after'})),null);
+});
+
+test('the move summary names old path, new path and the sibling it goes before', () => {
+  assert.deepEqual(folderMoveSummary(folders,plan('c',{rowId:'d',zone:'before'})),{from:'A / B / C',to:'C',beforeName:'D'});
+  assert.deepEqual(folderMoveSummary(folders,plan('c',{rowId:'d',zone:'inside'})),{from:'A / B / C',to:'D / C',beforeName:null});
 });
 
 test('edge scrolling only starts inside the 24 px band and grows towards the edge', () => {

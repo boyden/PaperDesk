@@ -6,10 +6,10 @@ import {copyPaperLink,paperPath} from '../shared/paperRoutes';
 import {InlineField} from './InlineEdit';
 import {PaperContextMenu} from './PaperContextMenu';
 import {foldersAfterRemoval} from './paperMenuModel.js';
-import {dropHalf,insertionLine,insertionPlan,orderedMovedIds} from './sidebarOrderModel.js';
+import {dropHalf,dropZone,folderInsertionLine,folderInsertionPlan,insertionLine,insertionPlan,orderedMovedIds} from './sidebarOrderModel.js';
 import {folderIds} from './libraryFolderActions';
 import {useFolderMove,useFolderReparent} from './FolderMoveConfirm';
-import {HOVER_EXPAND_MS,EDGE_DELAY_MS,beginFolderDrag,beginPaperDrag,currentDrag,dragKind,edgeScrollStep,endDrag,folderDropState,folderPath,subscribeDrag} from './folderDragModel.js';
+import {HOVER_EXPAND_MS,EDGE_DELAY_MS,beginFolderDrag,beginPaperDrag,currentDrag,dragKind,edgeScrollStep,endDrag,folderPath,subscribeDrag} from './folderDragModel.js';
 export {folderIds} from './libraryFolderActions';
 
 export const paperDragLabel=count=>tr`移动 ${count} 篇`;
@@ -17,10 +17,10 @@ const folderDragLabel=name=>tr('移动文件夹 ')+name;
 
 export function FolderTree({folders,papers,order={},view,selected,onNavigate,onPaperOpen,onEdit,reload,notify,emptyAction,onImportFiles,onSaveFields,onDelete,onCreateFolder}){
   const [expanded,setExpanded]=useState(new Set());
-  const [drag,setDrag]=useState(null),[hover,setHover]=useState(null),[slot,setSlot]=useState(null),[menu,setMenu]=useState(null),[renaming,setRenaming]=useState(null);
+  const [drag,setDrag]=useState(null),[hover,setHover]=useState(null),[slot,setSlot]=useState(null),[fslot,setFslot]=useState(null),[menu,setMenu]=useState(null),[renaming,setRenaming]=useState(null);
   const arranging=useRef(false);
   const moving=useFolderMove({folders,papers,reload,notify});
-  const reparent=useFolderReparent({folders,reload,notify,onMoved:plan=>{if(plan.targetId)keepOpen(plan.targetId);}});
+  const reparent=useFolderReparent({folders,reload,notify,onMoved:plan=>{for(let id=plan.parentId;id;id=folders.find(f=>f.id===id)?.parent_id)keepOpen(id);}});
   const tree=useRef(null),autoOpened=useRef(new Set()),hoverTimer=useRef(null),hoverTarget=useRef(null),edge=useRef({step:0,timer:null,frame:null});
   const byFolder=new Map(),unfiled=[],byId=new Map(papers.map(paper=>[paper.id,paper]));
   for(const paper of papers){
@@ -39,7 +39,7 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
   function finishDrag(){
     clearTimeout(hoverTimer.current);hoverTarget.current=null;stopEdge();
     if(autoOpened.current.size){const opened=new Set(autoOpened.current);setExpanded(prev=>new Set([...prev].filter(id=>!opened.has(id))));}
-    autoOpened.current=new Set();setHover(null);setSlot(null);setDrag(null);
+    autoOpened.current=new Set();setHover(null);setSlot(null);setFslot(null);setDrag(null);
   }
   useEffect(()=>subscribeDrag(value=>{if(value)setDrag(value);else finishDrag();}),[]);
   useEffect(()=>{const end=()=>endDrag();document.addEventListener('dragend',end);document.addEventListener('drop',end);return()=>{document.removeEventListener('dragend',end);document.removeEventListener('drop',end);};},[]);
@@ -53,7 +53,11 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
   }
   function stateFor(target,active){
     if(!active)return {valid:false};
-    if(active.kind==='folder')return target==='unfiled'?{valid:false,reason:'not-folder-target'}:folderDropState(folders,active.folderId,target==='root'?null:target.id);
+    if(active.kind==='folder'){
+      if(target!=='root')return {valid:false,reason:'not-folder-target'};
+      const plan=folderInsertionPlan({folders,dragId:active.folderId,where:{root:true}});
+      return {valid:plan.valid&&!plan.noop,reason:plan.noop?'unchanged':plan.reason,label:tr('移到顶层末尾'),plan};
+    }
     if(target==='root')return {valid:false};
     if(active.kind==='files'){if(target==='unfiled')return {valid:false};return {valid:true,to:folderPath(folders,target.id),label:tr`导入到 ${target.name}，${active.count||''} 个文件`};}
     return {valid:true,to:target==='unfiled'?tr('未分类'):folderPath(folders,target.id),label:target==='unfiled'?tr`移动 ${active.count} 篇到未分类`:tr`移动 ${active.count} 篇到 ${folderPath(folders,target.id)}`};
@@ -83,18 +87,60 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
     edge.current.timer=setTimeout(()=>{edge.current.timer=null;const tick=()=>{if(!edge.current.step||!tree.current)return;tree.current.scrollTop+=edge.current.step;edge.current.frame=requestAnimationFrame(tick);};tick();},EDGE_DELAY_MS);
   }
   function drop(event,target){
-    const active=sessionFor(event);
-    if(!active||!stateFor(target,active).valid)return;
+    const active=sessionFor(event),state=active&&stateFor(target,active);
+    if(!state?.valid)return;
     event.preventDefault();event.stopPropagation();
     const targetId=target==='root'||target==='unfiled'?null:target.id;
     if(targetId){keepOpen(targetId);for(let parent=folders.find(f=>f.id===targetId)?.parent_id;parent;parent=folders.find(f=>f.id===parent)?.parent_id)keepOpen(parent);}
     if(active.kind==='files'){onImportFiles?.(event.dataTransfer.files,targetId);}
-    else if(active.kind==='folder'){reparent.request(active.folderId,targetId);}
+    else if(active.kind==='folder'){reparent.request(state.plan);}
     else if(active.ids?.length){moving.requestMove([...active.ids],targetId||'');}
     else{const pid=event.dataTransfer.getData('application/paperdesk-paper');if(pid)moving.requestMove([pid],targetId||'');}
     endDrag();
   }
   const dropProps=target=>({onDragOver:event=>over(event,target),onDragEnter:event=>over(event,target),onDragLeave:leave,onDrop:event=>drop(event,target)});
+
+  // ---- PD-FLD-003: a folder dragged over a folder row: top 25% before, middle 50% inside, bottom 25% after ----
+  function folderPlanAt(event,folder){
+    const active=sessionFor(event);
+    if(!active||active.kind!=='folder'||!active.folderId)return null;
+    const zone=dropZone(event.currentTarget.getBoundingClientRect(),event.clientY);
+    return {zone,plan:folderInsertionPlan({folders,dragId:active.folderId,where:{rowId:folder.id,zone}})};
+  }
+  function folderOver(event,folder){
+    const found=folderPlanAt(event,folder);
+    if(!found)return;
+    const {plan,zone}=found,valid=plan.valid&&!plan.noop,inside=zone==='inside';
+    if(valid){event.preventDefault();event.dataTransfer.dropEffect='move';}else event.dataTransfer.dropEffect='none';
+    event.stopPropagation();
+    const label=!valid?(plan.noop?tr('已在该位置'):tr('不能放到这里')):inside?tr('移入 ')+folder.name:zone==='before'?tr('放在 ')+folder.name+tr(' 前'):tr('放在 ')+folder.name+tr(' 后');
+    if(inside||!valid)setHover(current=>current?.key===folder.id&&current.valid===valid&&current.label===label?current:{key:folder.id,valid,label});else setHover(null);
+    setFslot(valid&&!inside?(current=>current?.key===folder.id&&current.line.side===zone&&current.label===label?current:{key:folder.id,line:folderInsertionLine(plan),label}):null);
+    // Only the middle zone of a valid target auto-expands, after a steady 600 ms.
+    const expandKey=valid&&inside?folder.id:null;
+    if(hoverTarget.current!==expandKey){
+      hoverTarget.current=expandKey;clearTimeout(hoverTimer.current);
+      if(expandKey&&!expanded.has(folder.id)&&(folders.some(f=>f.parent_id===folder.id)||byFolder.has(folder.id)))
+        hoverTimer.current=setTimeout(()=>{autoOpened.current.add(folder.id);setExpanded(prev=>new Set(prev).add(folder.id));},HOVER_EXPAND_MS);
+    }
+  }
+  function folderDrop(event,folder){
+    const found=folderPlanAt(event,folder);
+    if(!found)return;
+    event.preventDefault();event.stopPropagation();
+    const {plan}=found;
+    if(plan.valid&&!plan.noop)for(let id=plan.parentId;id;id=folders.find(f=>f.id===id)?.parent_id)keepOpen(id);
+    endDrag();
+    if(plan.valid&&!plan.noop)reparent.request(plan);
+  }
+  const folderRowProps=folder=>{
+    const folderDrag=event=>dragKind(event.dataTransfer.types)==='folder';
+    return {onDragOver:event=>folderDrag(event)?folderOver(event,folder):over(event,folder),onDragEnter:event=>folderDrag(event)?folderOver(event,folder):over(event,folder),
+      onDragLeave:event=>{leave(event);if(!event.currentTarget.contains(event.relatedTarget))setFslot(current=>current?.key===folder.id?null:current);},
+      onDrop:event=>folderDrag(event)?folderDrop(event,folder):drop(event,folder)};
+  };
+  const insertLine=(folder,side,depth)=>fslot?.key===folder.id&&fslot.line?.side===side&&<div className="folder-insert-line" style={{'--indent':(8+depth*12)+'px'}} aria-hidden="true"/>;
+  const fslotHint=folder=>fslot?.key===folder.id&&<span className="drop-hint" role="status">{fslot.label}</span>;
   const hoverClass=key=>hover?.key===key?(hover.valid?' drop-target':' drop-invalid'):'';
   const hint=key=>hover?.key===key&&<span className={'drop-hint'+(hover.valid?'':' invalid')} role="status">{!hover.valid&&<Ban size={12}/>}{hover.label}</span>;
 
@@ -208,12 +254,12 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
     return folders.filter(f=>(f.parent_id||null)===parent&&!ancestors.includes(f.id)).map(folder=>{
       const members=byFolder.get(folder.id)||[];
       const hasChildren=folders.some(f=>f.parent_id===folder.id)||members.length>0,open=expanded.has(folder.id);
-      return <React.Fragment key={folder.id}><div className={'folder-tree-row '+(view==='folder:'+folder.id?'active':'')+hoverClass(folder.id)} style={{paddingLeft:8+ancestors.length*12}} {...dropProps(folder)}>
+      return <React.Fragment key={folder.id}>{insertLine(folder,'before',ancestors.length)}<div className={'folder-tree-row '+(view==='folder:'+folder.id?'active':'')+hoverClass(folder.id)} style={{paddingLeft:8+ancestors.length*12}} {...folderRowProps(folder)}>
         {hasChildren?<button className="folder-toggle" aria-label={tr(open?'收起文件夹':'展开文件夹')+' '+folder.name} aria-expanded={open} onClick={()=>setExpanded(prev=>{const next=new Set(prev);open?next.delete(folder.id):next.add(folder.id);autoOpened.current.delete(folder.id);return next;})}>{open?<ChevronDown size={13}/>:<ChevronRight size={13}/>}</button>:<span className="folder-toggle"/>}
         <button className="folder-link" draggable onDragStart={event=>beginFolderDrag(event,folder,folderDragLabel)} onContextMenu={e=>{e.preventDefault();onEdit(folder);}} onClick={()=>onNavigate('folder:'+folder.id)} title={folder.name}><Folder size={16}/><span>{folder.name}</span><small>{members.length}</small></button>
         <button className="folder-edit icon-btn" aria-label={tr('整理文件夹')+' '+folder.name} onClick={()=>onEdit(folder)}><MoreHorizontal size={14}/></button>
-        {hint(folder.id)}
-      </div>{open&&<>{children(folder.id,[...ancestors,folder.id])}{paperRows(folder.id,ancestors.length+1)}</>}</React.Fragment>;
+        {hint(folder.id)}{fslotHint(folder)}
+      </div>{open&&<>{children(folder.id,[...ancestors,folder.id])}{paperRows(folder.id,ancestors.length+1)}</>}{insertLine(folder,'after',ancestors.length)}</React.Fragment>;
     });
   }
   // Root and unfiled targets exist only while a matching drag is in progress; they add no permanent rows.

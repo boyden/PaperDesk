@@ -17,16 +17,6 @@ export function isDescendant(folders,ancestorId,id){
   return false;
 }
 
-// targetId null means the top level. Same parent is reported as "unchanged", never written twice.
-export function folderDropState(folders,folderId,targetId){
-  const folder=folders.find(item=>item.id===folderId);
-  if(!folder)return {valid:false,reason:'missing'};
-  if(targetId!==null&&!folders.some(item=>item.id===targetId))return {valid:false,reason:'missing'};
-  if(targetId===folderId||targetId!==null&&isDescendant(folders,folderId,targetId))return {valid:false,reason:'descendant'};
-  if((folder.parent_id||null)===targetId)return {valid:false,reason:'unchanged'};
-  return {valid:true,from:folderPath(folders,folderId),to:(targetId?folderPath(folders,targetId)+' / ':'')+folder.name};
-}
-
 // Positive scrolls down, negative up, 0 outside the edge band. Speed grows towards the edge.
 export function edgeScrollStep(pointerY,rect,edge=EDGE_PX,max=MAX_SCROLL_STEP){
   if(pointerY<rect.top||pointerY>rect.bottom)return 0;

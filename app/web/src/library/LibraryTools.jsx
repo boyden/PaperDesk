@@ -4,6 +4,8 @@ import {api,json,Modal} from '../shared/ui';
 import {pageSelection,togglePageSelection} from './libraryList';
 import {folderDeleteSummary,createFolderMutation} from './libraryFolderActions';
 import {useFolderMove} from './FolderMoveConfirm';
+import {folderPath,isDescendant} from './folderDragModel.js';
+import {siblingIds} from './sidebarOrderModel.js';
 import './folder-actions.css';
 export function BulkToolbar({selected,setSelected,rows,pageRows=rows,folders,reload,notify,layout='list'}){
   const [tag,setTag]=useState(''),[busy,setBusy]=useState(false);
@@ -32,6 +34,16 @@ export function FolderEditor({folder,folders,papers,onDeleted,onClose,reload,not
   const [name,setName]=useState(folder.name),[parent,setParent]=useState(folder.parent_id||''),[deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[committed,setCommitted]=useState('');
   const operation=useRef(null),deleteButton=useRef(null),cancelDelete=useRef(null),wasDeleting=useRef(false),summary=folderDeleteSummary(folder,folders,papers);
   useEffect(()=>{if(deleting&&!committed)cancelDelete.current?.focus({preventScroll:true});else if(wasDeleting.current&&!committed)deleteButton.current?.focus({preventScroll:true});wasDeleting.current=deleting&&!committed;},[deleting,committed]);
+  // Keyboard alternative to dragging: one step among siblings, saved at once (same write as the drop).
+  const siblings=siblingIds(folders,folder.parent_id);
+  async function shift(step){
+    const at=siblings.indexOf(folder.id),to=at+step;
+    if(at<0||to<0||to>=siblings.length||busy)return;
+    setBusy(true);setError('');
+    try{await api('/folders/'+folder.id+'/order',json({parent_id:folder.parent_id||null,before_id:step<0?siblings[to]:(siblings[to+1]??null),expected_parent:folder.parent_id||null,expected_order:siblings}));await reload();notify(tr('已调整同级顺序'));}
+    catch(error){setError(error?.status===409?tr('文件夹已变化，请关闭后重新打开'):tr(error.message));if(error?.status===409)reload().catch(()=>{});}
+    finally{setBusy(false);}
+  }
   function cancel(){if(operation.current?.busy)return;if(deleting&&!committed)setDeleting(false);else onClose();}
   async function execute(kind){
     if(operation.current?.busy)return;
@@ -41,7 +53,8 @@ export function FolderEditor({folder,folders,papers,onDeleted,onClose,reload,not
     catch(error){setError(operation.current.written?tr(kind==='delete'?'文件夹已删除，但列表暂未刷新。请重试刷新。':'文件夹已保存，但列表暂未刷新。请重试刷新。'):tr(error.message));}
     finally{setBusy(false);}
   }
-  return <Modal title={tr("整理文件夹")} onClose={cancel}><form className="folder-editor" onSubmit={event=>{event.preventDefault();if(!deleting)execute('save');}}><fieldset disabled={busy||deleting||!!committed}><label className="field">{tr("名称")}<input required value={name} onChange={e=>setName(e.target.value)}/></label><label className="field">{tr("上级文件夹")}<select value={parent} onChange={e=>setParent(e.target.value)}><option value="">{tr("顶层")}</option>{folders.filter(f=>f.id!==folder.id).map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><p className="fineprint">{tr("也可拖动文献到左侧文件夹，或拖动文件夹调整层级。")}</p></fieldset>
+  return <Modal title={tr("整理文件夹")} onClose={cancel}><form className="folder-editor" onSubmit={event=>{event.preventDefault();if(!deleting)execute('save');}}><fieldset disabled={busy||deleting||!!committed}><label className="field">{tr("名称")}<input required value={name} onChange={e=>setName(e.target.value)}/></label><label className="field">{tr("上级文件夹")}<select value={parent} onChange={e=>setParent(e.target.value)}><option value="">{tr("顶层")}</option>{folders.filter(f=>f.id!==folder.id&&!isDescendant(folders,folder.id,f.id)).map(f=><option key={f.id} value={f.id}>{folderPath(folders,f.id)}</option>)}</select></label>
+    <div className="folder-shift" role="group" aria-label={tr('同级顺序')}><button type="button" className="btn" disabled={!siblings.length||siblings[0]===folder.id} onClick={()=>shift(-1)}>{tr('同级上移')}</button><button type="button" className="btn" disabled={!siblings.length||siblings[siblings.length-1]===folder.id} onClick={()=>shift(1)}>{tr('同级下移')}</button></div><p className="fineprint">{tr("也可拖动文献到左侧文件夹，或拖动文件夹调整层级。")}</p></fieldset>
     {deleting&&!committed&&<FolderDeleteConfirm folder={folder} summary={summary} busy={busy} cancelRef={cancelDelete} onCancel={()=>setDeleting(false)} onConfirm={()=>execute('delete')}/>}
     {error&&<p role="alert" className="folder-action-error">{error}</p>}
     {committed?<footer><button type="button" className="btn" disabled={busy} onClick={onClose}>{tr('关闭')}</button><button type="button" className="btn primary" disabled={busy} onClick={()=>execute(committed)}>{busy?tr('处理中…'):tr('重试刷新')}</button></footer>:!deleting&&<footer><button ref={deleteButton} type="button" className="btn text-danger" disabled={busy} onClick={()=>{setError('');setDeleting(true);}}>{tr('删除文件夹')}</button><button type="button" className="btn" disabled={busy} onClick={cancel}>{tr('取消')}</button><button type="submit" className="btn primary" disabled={busy}>{busy?tr('保存中…'):tr('保存')}</button></footer>}

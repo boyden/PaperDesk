@@ -20,6 +20,10 @@
 .folder-paper-row.insert-before::after,.folder-paper-zone.insert-here::after{top:-7px}.folder-paper-row.insert-after::after{bottom:-7px}
 .folder-paper-row.insert-invalid,.folder-paper-zone.insert-invalid{cursor:no-drop}
 .folder-paper-row.insert-invalid .folder-paper-link{opacity:.55}
+/* PD-FLD-003: the same green line and plus for a folder drag, indented to the sibling level (--indent). */
+.folder-insert-line{position:relative;height:0;pointer-events:none;z-index:5}
+.folder-insert-line::before{content:"";position:absolute;left:var(--indent,8px);right:22px;top:-1px;height:2px;border-radius:1px;background:var(--insert-line)}
+.folder-insert-line::after{content:"+";position:absolute;right:6px;top:-7px;width:14px;height:14px;border-radius:50%;background:var(--insert-line);color:#fff;font:700 12px/14px system-ui,sans-serif;text-align:center}
 /* Zero-height zones before the first and after the last paper; their hit area overlaps the neighbouring row edge. */
 .folder-paper-zone{position:relative;height:0}.folder-paper-zone .zone-hit{position:absolute;left:0;right:0;top:-6px;height:12px}
 .folder-paper-zone.empty{height:auto}.folder-paper-zone.empty .zone-hit{top:0;bottom:0;height:auto}
