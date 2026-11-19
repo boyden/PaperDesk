@@ -53,3 +53,11 @@ export function referenceAtDestination(references,page,x,y,reach=0.03){
   }
   return best||inside;
 }
+
+// Link state of one reference card (PD-REF-001): 'missing' = entry not recognised,
+// 'unlinked' = recognised but the source gives no definite link and nothing local
+// matches (a search entry is not a link), 'linked' otherwise.
+export function referenceLinkState(item){
+  if(!item||item.missing)return 'missing';
+  return (item.links||[]).length||(item.local_matches||[]).length?'linked':'unlinked';
+}

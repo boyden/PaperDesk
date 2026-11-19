@@ -1,4 +1,5 @@
 import {paperPath} from '../shared/paperRoutes';
+import {referenceLinkState} from '../shared/referenceLinks';
 import {tr} from '../shared/i18n';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
@@ -20,14 +21,20 @@ export function ReferenceCard({item,onLocate,notify=()=>{},onExpand,compact=fals
         {links.slice(0,compact?1:4).map((link,i)=><a className={'btn small '+(i===0?'reference-primary':'')} key={link.url} href={link.url} target="_blank" rel="noopener noreferrer" title={link.source||tr("参考文献提供的链接")}><ExternalLink size={13}/>{i===0?tr("打开文章"):link.label||tr("打开原始链接")}</a>)}
         {item.search_url&&<a className="btn small" href={item.search_url} target="_blank" rel="noopener noreferrer"><Search size={13}/>{tr("检索文章")}</a>}
       </div>
-      {!links.length&&!(item.local_matches||[]).length&&<p className="reference-hint">{tr("原文未提供可确定的文章链接，可检索标题或查看原文。")}</p>}
+      {referenceLinkState(item)==='unlinked'&&<p className="reference-state">{tr("原文无链接")}</p>}
     </>}
     <div className="reference-secondary">{onExpand&&<button onClick={()=>onExpand(item)}>{tr("查看引文卡片")}</button>}{item.page&&<button onClick={()=>onLocate?.(item)}>{tr("定位参考文献")}</button>}{!item.missing&&<button onClick={()=>navigator.clipboard.writeText(item.text).then(()=>notify(tr("原始引文已复制"))).catch(()=>notify(tr("复制失败，可展开原文手动复制")))}><Copy size={12}/>{tr("复制引文")}</button>}</div>
   </article>;
 }
 
+// The shared reason for unlinked entries is stated once per list (PD-REF-001);
+// each card only carries the short "no link in source" state.
+export function ReferenceNoLinkNote({items,className='reference-hint'}){
+  return (items||[]).some(item=>referenceLinkState(item)==='unlinked')?<p className={className}>{tr("原文未提供可确定的文章链接，可检索标题或查看原文。")}</p>:null;
+}
+
 export function ReferencePopup({items,onClose,onLocate,notify}){
-  return <Modal title={tr("参考文献")} onClose={onClose} wide><div className="reference-popup-list">{items.map((item,i)=><ReferenceCard key={item.id||item.label||i} item={item} onLocate={onLocate} notify={notify}/>)}</div><p className="fineprint">{tr("来自 PDF 原文与链接。标题和作者由本机整理，尚未在线核验；不确定时以原文为准。")}</p></Modal>;
+  return <Modal title={tr("参考文献")} onClose={onClose} wide><div className="reference-popup-list">{items.map((item,i)=><ReferenceCard key={item.id||item.label||i} item={item} onLocate={onLocate} notify={notify}/>)}</div><ReferenceNoLinkNote items={items} className="fineprint"/><p className="fineprint">{tr("来自 PDF 原文与链接。标题和作者由本机整理，尚未在线核验；不确定时以原文为准。")}</p></Modal>;
 }
 
 function scrollParent(node){
@@ -67,6 +74,7 @@ export function ReferencePopover({items,anchor,onClose,onLocate,notify}){
   return createPortal(<div ref={box} className="reference-popover" role="dialog" aria-label={tr("参考文献")} style={style}>
     <header><strong>{tr("参考文献")}{items.length>1&&<small>{items.length}</small>}</strong><button className="icon-btn" aria-label={tr("关闭")} onClick={()=>close.current()}><X size={15}/></button></header>
     <div className="reference-popover-list">{items.map((item,i)=><ReferenceCard key={item.id||item.label||i} item={item} onLocate={onLocate} notify={notify}/>)}</div>
+    <ReferenceNoLinkNote items={items} className="fineprint"/>
     <p className="fineprint">{tr("来自 PDF 原文与链接。标题和作者由本机整理，尚未在线核验；不确定时以原文为准。")}</p>
   </div>,document.body);
 }

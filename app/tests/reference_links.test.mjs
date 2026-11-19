@@ -21,3 +21,24 @@ test('author years resolve only bibliography matches and preserve ambiguity',()=
   assert.deepEqual(referenceLinkForWord(w,5,refs).referenceIds,['c']);
   assert.equal(referenceLinkForWord(words(['Unknown','(2024)']),0,refs),null);
 });
+test('card link state separates unrecognised, unlinked and linked entries',async()=>{
+  const {referenceLinkState}=await import('../web/src/shared/referenceLinks.js');
+  assert.equal(referenceLinkState({label:'4',missing:true}),'missing');
+  assert.equal(referenceLinkState({label:'1',text:'A. Paper. 2020.',links:[]}),'unlinked');
+  assert.equal(referenceLinkState({label:'2',text:'B',search_url:'https://search.example'}),'unlinked','a search entry is not a source link');
+  assert.equal(referenceLinkState({label:'3',links:[{url:'https://doi.org/10.1/x'}]}),'linked');
+  assert.equal(referenceLinkState({label:'5',links:[],local_matches:[{id:'P1'}]}),'linked');
+});
+test('the no-link explanation appears once per list while each card keeps a short state and its actions',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const src=await readFile(new URL('../web/src/reader/ReferenceCards.jsx',import.meta.url),'utf8');
+  const page=await readFile(new URL('../web/src/reader/ReaderPage.jsx',import.meta.url),'utf8');
+  const full='原文未提供可确定的文章链接，可检索标题或查看原文。';
+  const card=src.slice(src.indexOf('export function ReferenceCard('),src.indexOf('export function ReferenceNoLinkNote'));
+  assert.ok(!card.includes(`>{tr("${full}")}<`),'full explanation is not a per-card paragraph');
+  assert.ok(card.includes('reference-state')&&card.includes('原文无链接'),'unlinked cards keep a short state');
+  for(const action of ['检索文章','参考文献原文','复制引文','定位参考文献'])assert.ok(card.includes(action),action+' stays on each card');
+  assert.equal(src.split(full).length-1,1,'one shared note component carries the full explanation');
+  assert.equal((src.match(/<ReferenceNoLinkNote /g)||[]).length,2,'popup and popover show it once');
+  assert.ok(page.includes('<ReferenceNoLinkNote items={refs.items}'),'reference panel shows it once');
+});
