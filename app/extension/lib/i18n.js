@@ -8,7 +8,7 @@ const EN = {
   '检查此页': 'Check this page',
   'PaperDesk Importer · 有导入失败': 'PaperDesk Importer · an import failed', 'PaperDesk Importer · {0} 项进行中': 'PaperDesk Importer · {0} in progress',
   '发现': 'Found', '排队': 'Queued', '获取中': 'Fetching', '导入中': 'Importing', '成功': 'Imported', '已存在': 'Already in library', '失败': 'Failed', '已取消': 'Cancelled',
-  '导入': 'Import', '取消': 'Cancel', '重试': 'Retry', '打开论文': 'Open paper', '加入文件夹…': 'Add to folder…', '已加入文件夹': 'Added to folder',
+  '导入': 'Import', '取消': 'Cancel', '重试': 'Retry', '打开论文': 'Open paper', '加入文件夹': 'Add to folders',
   '已打开的PDF': 'Opened PDF', '下载': 'Download', '论文页链接': 'Paper page link',
   '请输入本机PaperDesk地址，例如 http://127.0.0.1:8421': 'Enter the local PaperDesk address, e.g. http://127.0.0.1:8421',
   '无法连接PaperDesk，请确认它正在运行且地址正确。': 'Cannot reach PaperDesk. Check that it is running and the address is right.',
@@ -40,6 +40,11 @@ const EN = {
   '在PaperDesk“设置 → 浏览器扩展”中点“生成配对码”，填入下方后点“连接”。': 'In PaperDesk open Settings → Browser extension, click “Generate pairing code”, enter it below and click “Connect”.',
   '综合出版商': 'Publishers', '医学与生命科学': 'Medicine and life sciences', '论文仓储与预印本': 'Repositories and preprints', '计算机与工程': 'Computing and engineering',
   '会议论文平台': 'Conference proceedings', '我添加的站点': 'Sites you added', '其他已允许站点': 'Other allowed sites', '所有 HTTPS 站点': 'All HTTPS sites', '所有 HTTP 站点': 'All HTTP sites',
+  // folder picker
+  '已加入': 'Added', '待加入': 'To be added', '已在 {0} 个文件夹': 'In {0} folder(s)', '加入 {0} 个文件夹': 'Add to {0} folder(s)', '重试加入 {0} 个文件夹': 'Retry adding to {0} folder(s)',
+  '正在加入…': 'Adding…', '搜索文件夹': 'Search folders', '没有匹配的文件夹。': 'No matching folders.', 'PaperDesk中还没有文件夹，请先在文献库创建。': 'PaperDesk has no folders yet; create one in the library first.',
+  '读取文件夹失败': 'Could not read folders', '加入失败，未改变已有文件夹，你的选择已保留，可重试。': 'Adding failed. Existing folders are unchanged and your choices are kept; you can retry.',
+  '已加入的文件夹需在文献库中移出。': 'Remove a paper from a folder in the library.', '展开': 'Expand', '收起': 'Collapse',
   // reasons
   'PaperDesk未运行或无法连接，恢复后自动重试。': 'PaperDesk is not running or not reachable; retries automatically.',
   'PaperDesk处理出错，稍后自动重试。': 'PaperDesk had an error; retries automatically.',

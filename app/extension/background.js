@@ -368,21 +368,15 @@ const handlers = {
     if (!state.connection?.secret) return {found: 0, reason: 'unpaired'};
     return checkTab(tabId, url);
   },
-  async folders() {
+  // Folder membership always comes from PaperDesk (the task's own import request_id identifies the paper there);
+  // the worker keeps no copy of it.
+  async membership({id}) {
     await load();
-    try { return await client().folders(); } catch (error) { return {error: error.kind || 'offline', detail: error.detail || ''}; }
+    try { return {ok: true, ...await client().membership(id)}; } catch (error) { return {error: error.kind || 'offline', detail: error.detail || ''}; }
   },
-  async addToFolder({id, folderId}) {
+  async addFolders({id, folderIds}) {
     await load();
-    try {
-      const result = await client().addToFolder(id, folderId);
-      await mutate(current => {
-        current.tasks = current.tasks.map(task => task.id === id ? {...task, folderIds: result.folder_ids} : task);
-      });
-      return {ok: true, folderIds: result.folder_ids};
-    } catch (error) {
-      return {error: error.kind || 'offline', detail: error.detail || ''};
-    }
+    try { return {ok: true, ...await client().addFolders(id, folderIds)}; } catch (error) { return {error: error.kind || 'offline', detail: error.detail || ''}; }
   },
   async open({id}) {
     await load();

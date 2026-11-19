@@ -4,6 +4,7 @@ import {t} from './lib/i18n.js';
 import {DEFAULT_SERVER} from './lib/paperdesk.js';
 import * as M from './lib/popup-model.js';
 import * as S from './lib/sites.js';
+import * as F from './lib/folder-picker.js';
 import {reasonText, SOURCE_LABEL, statusText} from './lib/labels.js';
 
 const app = document.getElementById('app');
@@ -12,7 +13,9 @@ const send = message => chrome.runtime.sendMessage(message);
 
 let screen = 'home', pairFrom = 'home';
 let view = {connection: null, tasks: []}, tab = null, sitePerm = 'denied';
-let notice = '', busy = false, folders = null;
+let notice = '', busy = false;
+// Folder pickers by task id (one per task, bound to that task's paper_id) and the last fresh membership read per task.
+const pickers = new Map(), known = new Map();
 let userSites = [], perms = {}, sites = [], extra = [], query = '', confirming = null;
 const openGroups = new Set([S.USER_GROUP.id]);
 
@@ -87,9 +90,8 @@ async function go(next, from = screen) {
   screen = next;
   notice = '';
   confirming = null;
-  if (next === 'tasks' && !folders && view.connection?.paired && view.tasks.some(task => task.paper)) {
-    send({type: 'folders'}).then(result => { folders = result?.folders || null; render(); });
-  }
+  pickers.clear();
+  if (next === 'tasks') loadKnown();
   await refresh();
 }
 
@@ -118,11 +120,90 @@ function renderTop() {
     el('div', {class: 'brand'}, el('h1', {}, t(title))));
 }
 
-function folderPicker(task) {
-  if (!folders?.length) return null;
-  return el('select', {'aria-label': t('加入文件夹…'), disabled: busy, onchange: event => {
-    if (event.target.value) act({type: 'addToFolder', id: task.id, folderId: event.target.value}, result => { notice = result?.ok ? t('已加入文件夹') : result?.detail || ''; });
-  }}, el('option', {value: ''}, t('加入文件夹…')), folders.map(folder => el('option', {value: folder.id}, folder.name)));
+// Folder picker (PD-EXT-002): every open and every row mark comes from a fresh PaperDesk read, never a local copy.
+
+/** Reads the real membership of each finished paper for the single ✓ on its row. */
+async function loadKnown() {
+  if (!view.connection?.paired) return;
+  await Promise.all(view.tasks.filter(task => task.paper?.id).map(async task => {
+    const read = await send({type: 'membership', id: task.id});
+    if (read?.ok && read.paper?.id === task.paper.id) known.set(task.id, {paperId: read.paper.id, count: read.folder_ids.length});
+    else if (read?.error === 'rejected') known.delete(task.id);
+  }));
+  render();
+}
+
+const rememberRead = (task, read) => known.set(task.id, {paperId: read.paper.id, count: read.folder_ids.length});
+
+async function openPicker(task) {
+  if (pickers.has(task.id)) { pickers.delete(task.id); render(); return; }
+  const read = await send({type: 'membership', id: task.id});
+  if (read?.ok && read.paper?.id === task.paper?.id) {
+    rememberRead(task, read);
+    pickers.set(task.id, {state: F.openPicker(task.id, read), query: '', expanded: new Set(), failed: ''});
+  } else {
+    pickers.set(task.id, {state: null, query: '', expanded: new Set(), failed: read?.detail || t('读取文件夹失败')});
+  }
+  render();
+}
+
+async function savePicker(task) {
+  const entry = pickers.get(task.id);
+  if (!entry?.state || !F.canSubmit(entry.state)) return;
+  const sent = entry.state;
+  entry.state = F.startSave(sent);
+  render();
+  const result = await send({type: 'addFolders', id: task.id, folderIds: sent.pending});
+  const current = pickers.get(task.id);
+  if (!current?.state) return;
+  if (result?.ok && result.paper?.id === sent.paperId) {
+    current.state = F.applyRead(current.state, result);
+    rememberRead(task, result);
+  } else {
+    current.state = F.failSave(current.state, result?.detail || t('加入失败，未改变已有文件夹，你的选择已保留，可重试。'));
+  }
+  render();
+}
+
+const doneMark = () => el('span', {class: 'ok-mark', role: 'img', 'aria-label': t('已加入'), title: t('已加入')}, '✓');
+
+function pickerNode(task) {
+  const entry = pickers.get(task.id);
+  const box = el('div', {class: 'picker', role: 'group', 'aria-label': t('加入文件夹'), onkeydown: event => { if (event.key === 'Escape') { event.stopPropagation(); pickers.delete(task.id); render(); } }});
+  if (!entry.state) {
+    box.append(el('p', {class: 'reason'}, entry.failed), el('div', {class: 'row'}, el('button', {onclick: () => { pickers.delete(task.id); openPicker(task); }}, t('重试')),
+      el('button', {onclick: () => send({type: 'open'})}, t('打开文献库'))));
+    return box;
+  }
+  const state = entry.state;
+  const list = el('ul', {class: 'ftree'});
+  const footer = el('div', {class: 'pfoot'});
+  const draw = () => {
+    const rows = F.visibleRows(state.folders, {query: entry.query, expanded: entry.expanded});
+    list.replaceChildren(...(rows.length ? rows.map(row => {
+      const mode = F.rowState(state, row.id);
+      const box = el('input', {type: 'checkbox', checked: mode !== 'none', disabled: mode === 'confirmed' || state.status === 'saving', 'aria-label': row.path + (mode === 'confirmed' ? ' · ' + t('已加入') : mode === 'pending' ? ' · ' + t('待加入') : ''),
+        onchange: () => { entry.state = F.toggle(entry.state, row.id); render(); }});
+      return el('li', {class: 'frow', style: `padding-left:${row.depth * 14}px`},
+        row.hasChildren && !entry.query ? el('button', {class: 'link twist', 'aria-expanded': String(entry.expanded.has(row.id)), title: t(entry.expanded.has(row.id) ? '收起' : '展开'),
+          onclick: () => { entry.expanded.has(row.id) ? entry.expanded.delete(row.id) : entry.expanded.add(row.id); draw(); }}, entry.expanded.has(row.id) ? '▾' : '▸') : el('span', {class: 'twist'}),
+        el('label', {class: 'fname', title: row.path}, box, el('span', {class: 'ellipsis'}, row.name),
+          entry.query && row.path !== row.name && el('span', {class: 'fine ellipsis'}, row.path),
+          mode === 'confirmed' && doneMark(), mode === 'pending' && el('span', {class: 'pending'}, t('待加入'))));
+    }) : [el('li', {class: 'empty'}, t(state.folders.length ? '没有匹配的文件夹。' : 'PaperDesk中还没有文件夹，请先在文献库创建。'))]));
+  };
+  draw();
+  const count = state.pending.length;
+  footer.append(
+    state.error && el('p', {class: 'reason', role: 'alert'}, state.error),
+    el('div', {class: 'line'}, el('span', {class: 'fine'}, t('已在 {0} 个文件夹', state.confirmed.length)),
+      el('div', {class: 'row'},
+        el('button', {onclick: () => { pickers.delete(task.id); render(); }}, t('取消')),
+        el('button', {class: 'primary', disabled: !F.canSubmit(state), onclick: () => savePicker(task)},
+          state.status === 'saving' ? t('正在加入…') : t(state.status === 'failed' ? '重试加入 {0} 个文件夹' : '加入 {0} 个文件夹', count)))));
+  box.append(state.folders.length > 6 && el('input', {type: 'search', value: entry.query, placeholder: t('搜索文件夹'), 'aria-label': t('搜索文件夹'), autocomplete: 'off', spellcheck: 'false',
+    oninput: event => { entry.query = event.target.value; draw(); }}), list, footer);
+  return box;
 }
 
 function taskRow(task, {withFolders = false} = {}) {
@@ -145,13 +226,16 @@ function taskRow(task, {withFolders = false} = {}) {
     ? el('button', {class: 'name', title: title + ' · ' + t('打开论文'), onclick: () => send({type: 'open', id: task.id})}, title)
     : el('span', {class: 'name', title: task.url}, title);
   return el('li', {class: 'task ' + task.status, 'data-status': task.status},
-    el('div', {class: 'task-head'}, name, el('span', {class: 'badge ' + task.status}, statusText(task))),
+    el('div', {class: 'task-head'}, name, withFolders && known.get(task.id)?.count > 0 && known.get(task.id).paperId === task.paper?.id
+      && el('button', {class: 'ok-mark', 'aria-label': t('已加入'), title: t('已加入'), onclick: () => openPicker(task)}, '✓'),
+    el('span', {class: 'badge ' + task.status}, statusText(task))),
     el('div', {class: 'fine ellipsis', title: task.url}, [task.host, t(SOURCE_LABEL[task.source] || '')].filter(Boolean).join(' · ')),
     ['fetching', 'importing'].includes(task.status) && el('progress', {'aria-label': statusText(task)}),
     reason && el('p', {class: 'reason'}, reason),
     task.status === 'importing' && el('p', {class: 'fine'}, t('已提交，无法撤回')),
-    (actions.length || (withFolders && task.paper?.short_id && folders?.length)) && el('div', {class: 'row'},
-      actions.map(action => buttons[action]()), withFolders && task.paper?.short_id && folderPicker(task)));
+    (actions.length || (withFolders && task.paper?.id)) && el('div', {class: 'row'},
+      actions.map(action => buttons[action]()), withFolders && task.paper?.id && el('button', {'aria-expanded': String(pickers.has(task.id)), disabled: busy, onclick: () => openPicker(task)}, t('加入文件夹'))),
+    withFolders && pickers.has(task.id) && pickerNode(task));
 }
 
 function clearButton() {

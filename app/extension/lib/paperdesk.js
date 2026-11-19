@@ -62,7 +62,7 @@ export function createClient({server, secret = '', fetchImpl = globalThis.fetch,
       form.append('file', new Blob([bytes], {type: 'application/pdf'}), filename);
       return call('imports', {form});
     },
-    folders: () => call('folders', {json: {}}),
-    addToFolder: (requestId, folderId) => call('imports/folder', {json: {request_id: requestId, folder_id: folderId}}),
+    membership: requestId => call('imports/membership', {json: {request_id: requestId}}),
+    addFolders: (requestId, folderIds) => call('imports/folders', {json: {request_id: requestId, folder_ids: folderIds}}),
   };
 }
