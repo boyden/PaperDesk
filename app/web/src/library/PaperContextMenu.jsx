@@ -79,7 +79,6 @@ export function PaperContextMenu({paper,scopeId,folders,anchor,onClose,onAction,
   function leaveSub(){setSubOpen(false);moveItem.current?.focus({preventScroll:true});}
   return createPortal(<div className="paper-menu-layer" onKeyDown={keys} onContextMenu={event=>event.preventDefault()}>
     <div ref={menu} className="paper-menu" role="menu" aria-label={paper.title} style={pos?{left:pos.left,top:pos.top,maxHeight:pos.maxHeight,visibility:'visible'}:{left:0,top:0,visibility:'hidden'}}>
-      <div className="paper-menu-title" role="presentation">{paper.title}</div>
       {items.map(item=>item.separator?<div key={item.id} role="separator" className="paper-menu-separator"/>:<button key={item.id} ref={item.id==='move'?moveItem:undefined} type="button" role="menuitem" tabIndex={-1} className={'paper-menu-item'+(item.danger?' danger':'')} aria-haspopup={item.submenu?'dialog':undefined} aria-expanded={item.submenu?subOpen:undefined}
         onMouseEnter={event=>{event.currentTarget.focus({preventScroll:true});if(item.id!=='move')setSubOpen(false);}}
         onClick={()=>item.submenu?setSubOpen(true):onAction(item.id)}>{tr(item.label)}{item.submenu&&<ChevronRight size={13}/>}</button>)}

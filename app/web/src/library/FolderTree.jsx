@@ -192,7 +192,8 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
     const at=event=>typeof where==='function'?where(event):where,over=event=>slotOver(event,scope,at(event),key);
     return {onDragOver:over,onDragEnter:over,onDragLeave:event=>{if(!event.currentTarget.contains(event.relatedTarget))setSlot(current=>current?.key===key?null:current);},onDrop:event=>slotDrop(event,scope,at(event))};
   };
-  const slotHint=key=>slot?.key===key&&<span className={'drop-hint'+(slot.valid?'':' invalid')} role="status">{!slot.valid&&<Ban size={12}/>}{slot.label}</span>;
+  // r19: paper-reorder feedback is the green line and plus only; the text stays for screen readers and takes no space.
+  const slotHint=key=>slot?.key===key&&<span className="folder-slot-status" role="status">{slot.label}</span>;
 
   // ---- PD-FLD-008: menu for one paper ----
   const rowKey=(scope,id)=>scope+'|'+id;

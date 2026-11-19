@@ -32,3 +32,4 @@
 .folder-paper-more.icon-btn{width:22px;height:25px;flex:0 0 22px;opacity:0}.folder-paper-row:hover .folder-paper-more,.folder-paper-more:focus-visible{opacity:1}
 @media (hover:none){.folder-paper-more.icon-btn{opacity:1}}
 .folder-paper-row.editing{gap:7px;padding-right:6px;min-height:34px}.folder-paper-row.editing .inline-edit{flex:1;min-width:0}.folder-paper-row.editing .inline-edit-input{width:100%;font-size:12px}
+.folder-slot-status{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
