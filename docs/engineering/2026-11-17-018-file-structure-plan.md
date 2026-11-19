@@ -80,8 +80,8 @@ S2证据在archive/engineering/ENG-20261117-018/S2/，包含归档映射和独�
 ### S4结果：后端缩小装配入口
 
 - 日期／角色：2026-11-19，America/New_York；Claude 兼任开发工程师（ENG），在独立 worktree 分支 `worktree-agent-a30d75dc90026459c` 实施，未合并、未推送、未部署。自测，非独立 QA。
-- 基线：`20f4149`（当时集成顶点）。本地提交：`4dbd362` S4a 提取 context；`e947c52` S4a 补正 ReadPaper 导入脚本；`c4a7a5d` S4b 领域路由与装配。纯结构调整：路由方法/路径/状态码、响应、schema、数据目录及 `run.py`/启动脚本的 `uvicorn backend.app:app` 入口均不变。
-- 结果：`app/backend/app.py` 由 1637 行降为 101 行，只负责 `create_app(ctx)`：生命周期（分析进程启停）、本机中间件、注册领域路由和已有模块 install、最后注册论文深链接与静态 `/` 回退。模块级 `ctx`/`app` 只在装配层创建一次。
+- 基线：`20f4149`（当时集成顶点）。本地提交：`4dbd362` S4a 提取 context；`e947c52` S4a 补正 ReadPaper 导入脚本；`c4a7a5d` S4b 领域路由与装配；`7ecef00` S4c 初始化移入应用启动。结构调整：路由方法/路径/状态码、响应、schema、数据目录及 `run.py`/启动脚本的 `uvicorn backend.app:app` 入口均不变；唯一时序变化是建目录/建表/一次性升级从导入时移到 uvicorn 启动阶段（仍在开始服务前）。
+- 结果：`app/backend/app.py` 由 1637 行降为 103 行，只负责 `create_app(ctx)`：启动（初始化数据目录与 schema、分析进程）与关闭、本机中间件、注册领域路由和已有模块 install、最后注册论文深链接与静态 `/` 回退。模块级 `ctx`/`app` 只在装配层创建一次，导入本模块不写任何数据。
 
 #### 结构与职责
 
@@ -100,20 +100,21 @@ S2证据在archive/engineering/ENG-20261117-018/S2/，包含归档映射和独�
 
 #### 旧→新路径与测试补丁目标
 
-逐项 JSON 映射：`archive/engineering/ENG-20261117-018/S4/s4a/mapping.json`、`S4/s4b/mapping.json`。要点：`DATA/FILES/DB/SETTINGS/LOCK/PREVIEWS/ANALYSIS` → `ctx.data/files/db/settings_path/lock/previews/analysis`；`connect/initialize/get_settings/paper/pdf_path/pdf` → `ctx` 方法；各路由函数按上表进入 `api/*`，函数名不变。测试改为补丁 `backend.app.ctx` 属性，`httpx/time/zipfile` 直接补丁其模块对象，`ENGINES` 从 `backend.translations`、`SELECTION_TRANSLATION_SYSTEM` 从 `backend.api.translation`、`features/library_rows` 从各自模块导入；`app.py` 不保留测试别名。`app/scripts/import_readpaper.py` 原从 `backend.app` 导入 `connect`，改为对 `--data-dir` 建 `AppContext` 并执行同样初始化。新增 `tests/test_app_assembly.py`：导入 context/路由不建数据目录、不加载 `backend.app`；两个临时数据目录经各自路由导入、设置、预览令牌互不串扰。
+逐项 JSON 映射：`archive/engineering/ENG-20261117-018/S4/s4a/mapping.json`、`S4/s4b/mapping.json`。要点：`DATA/FILES/DB/SETTINGS/LOCK/PREVIEWS/ANALYSIS` → `ctx.data/files/db/settings_path/lock/previews/analysis`；`connect/initialize/get_settings/paper/pdf_path/pdf` → `ctx` 方法；各路由函数按上表进入 `api/*`，函数名不变。测试改为补丁 `backend.app.ctx` 属性，`httpx/time/zipfile` 直接补丁其模块对象，`ENGINES` 从 `backend.translations`、`SELECTION_TRANSLATION_SYSTEM` 从 `backend.api.translation`、`features/library_rows` 从各自模块导入；`app.py` 不保留测试别名。`app/scripts/import_readpaper.py` 原从 `backend.app` 导入 `connect`，改为对 `--data-dir` 建 `AppContext` 并执行同样初始化。新增 `tests/test_app_assembly.py`：子进程中导入 context/路由不加载 `backend.app`，再导入 `backend.app` 也不建数据目录，只有进入应用启动才创建库与 pdfs；两个临时数据目录经各自路由导入、设置、预览令牌互不串扰。S4c 后共享测试客户端不经过 lifespan，`tests/test_workflows.py` 在导入后显式 `ctx.initialize()` 其临时库。
 
 #### 验证命令与结果
 
 - 基线：`cd app && .venv/bin/python scripts/run_qa.py full` → `20261119-034704-448070-full` PASS（724 Python/473 JS/MCP/构建）。
-- S4a：同命令 `20261119-035335-581034-full` PASS（724 Python）。S4b：`20261119-040105-716311-full` PASS（726 Python 含新增 2 项、473 JS、24 MCP、assets/build）。另每步直接 `pytest tests/`（临时 `PAPERDESK_DATA`、网络守卫）全通过；`ruff --select F` 后端无未定义/未用名称。
+- S4a：同命令 `20261119-035335-581034-full` PASS（724 Python）。S4b：`20261119-040105-716311-full` PASS（726 Python 含新增 2 项、473 JS、24 MCP、assets/build）。S4c（最终源码 `7ecef00`）：`20261119-040613-999538-full` PASS（726 Python、473 JS、24 MCP、assets/build）。另每步直接 `pytest tests/`（临时 `PAPERDESK_DATA`、网络守卫）全通过；`ruff --select F` 后端无未定义/未用名称；`tools/docgraph` 10 项单测与 `node --check` 通过。
 - 路由：`S4/tools/routes.py` 对比 88 条路由的路径/方法/名称集合与中间件顺序一致；注册顺序因按领域分组而不同，但对 418,554 个（方法, 路径）样本的首个匹配路由与基线完全一致。
 - 响应：`S4/tools/golden.py` 在临时库按固定 uuid/令牌跑 111 个请求（含错误码、跨站/外部 Host 拒绝、静态/深链接、备份恢复、分析结果、安装模块路由），`compare.py` 与基线比较无差异；仅屏蔽基线自身两次运行也会变化的注释 PDF 导出字节与示例 PDF 哈希。`/openapi.json` 解析后相等，原始字节仅路径顺序不同（文档页已禁用，非产品接口）。
-- 启动：在 8445 端口用与 `run.py` 相同的 `uvicorn backend.app:app` 命令及临时数据目录启动，`S4/s4b/smoke.py` 19 项 HTTP 检查全过；内置浏览器打开首页与 `/papers/<short_id>` 深链接正常渲染 PDF（截图 `S4/s4b/browser-8445-*.jpg`；前端构建取本机现有 dist，未在本分支重建）；随后 `run.py status/stop` 对该数据目录工作正常。未触碰 8421 与正式 `app/data`。
+- 启动：在 8445 端口用与 `run.py` 相同的 `uvicorn backend.app:app` 命令及临时数据目录启动，`S4/s4b/smoke.py` 19 项 HTTP 检查全过；内置浏览器打开首页与 `/papers/<short_id>` 深链接正常渲染 PDF（截图 `S4/s4b/browser-8445-*.jpg`；前端构建取本机现有 dist，未在本分支重建）；随后 `run.py status/stop` 对该数据目录工作正常。S4c 后以全新临时数据目录重复 8445 启动、19 项检查与 `run.py status/stop`，全部通过（`S4/s4c/`）；路由转储只导入 `backend.app`，数据目录未被创建；响应对比仍 111 项无差异。未触碰 8421 与正式 `app/data`；未用 `run.py start` 演练，以免其 `ensure_ollama` 启动本机 Ollama。
 
-证据在本 worktree 的 `archive/engineering/ENG-20261117-018/S4/`（baseline、s4a、s4b、tools）及 `archive/qa/runs/` 对应目录；archive 不随 Git，集成时需按此路径另行复制。
+证据在 `archive/engineering/ENG-20261117-018/S4/`（baseline、s4a、s4b、s4c、tools）及 worktree `archive/qa/runs/` 对应目录；已复制到主 checkout 同路径（不随 Git）。
 
 #### 限制与后续
 
-- 两实例隔离只覆盖 `context` 与 `api/*` 路由；仍用模块级 `C` 的 `reader_features/translation_jobs/figure_catalog/reading_exports/readpaper_report` 每进程只绑定最后一次 install 的依赖，同进程第二次 `create_app` 会改写它们。`mcp_writes` 直接调用 `reader_features` 模块函数，改为按实例注入需与 MCP 开发协调，留作后续（可作为 S4c）。
+- 两实例隔离只覆盖 `context` 与 `api/*` 路由；仍用模块级 `C` 的 `reader_features/translation_jobs/figure_catalog/reading_exports/readpaper_report` 每进程只绑定最后一次 install 的依赖，同进程第二次 `create_app` 会改写它们；`translation_jobs` 的线程注册/锁与 `figure_catalog` 的缓存/锁仍是进程级。`mcp_writes` 直接调用 `reader_features` 模块函数，改为按实例注入需与 MCP 开发协调。因此**不宣称同进程双 App 完全隔离**。
+- 对照本机先前准备 `archive/engineering/ENG-20261117-018/S4/preparation.md`（2026-11-17，只读准备）：已满足显式 context、路由不反向导入装配层、导入不写数据、静态回退最后注册、不新增全局别名/转发；未满足其“最小完整替换组”中的消除全部模块级 C 与线程/缓存注册表、`create_app` 作为 uvicorn factory（本次按任务要求保留 `backend.app:app`）、`tests/conftest.py` 统一实例夹具、双 App 交错/后台任务隔离测试。上述留作后续阶段，需根工程师确认范围与 MCP 文件所有权后实施。
 - 未运行独立 QA、真实提供方、窄窗/多语言浏览器矩阵；架构/手册/README 中指向 `app.py` 行号的现行链接按计划在 S5 更新，本阶段未改。
-- 恢复：按提交逆序 `git revert c4a7a5d e947c52 4dbd362` 即回到 `20f4149` 结构；本阶段无正式数据操作或迁移，无需数据恢复。
+- 恢复：按提交逆序 `git revert 7ecef00 c4a7a5d e947c52 4dbd362` 即回到 `20f4149` 结构；本阶段无正式数据操作或迁移，无需数据恢复。
