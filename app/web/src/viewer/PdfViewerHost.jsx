@@ -11,11 +11,11 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 
 /** React owns these containers; PDF.js exclusively owns their page descendants. */
 export const PdfViewerHost = forwardRef(function PdfViewerHost({pid, initialPage = 1, initialOffset = 0, zoom = 100,
-  onController, onReady, onPage, onError, onReadingActivity, className = ''}, ref) {
+  onController, onReady, onPage, onError, onReadingActivity, onZoom, className = ''}, ref) {
   const container = useRef(null), viewerElement = useRef(null), controller = useRef(null);
   const callbacks = useRef({});
   const [progress,setProgress]=useState(null),[slow,setSlow]=useState(false);
-  callbacks.current = {onController, onReady, onPage, onError, onReadingActivity};
+  callbacks.current = {onZoom, onController, onReady, onPage, onError, onReadingActivity};
   const [error, setError] = useState(''), [loading, setLoading] = useState(true), [attempt, setAttempt] = useState(0);
   useImperativeHandle(ref, () => ({get controller() { return controller.current; },
     jumpTo: (...args) => controller.current?.jumpTo(...args), position: () => controller.current?.position() || null,
@@ -25,7 +25,7 @@ export const PdfViewerHost = forwardRef(function PdfViewerHost({pid, initialPage
     const slowTimer=setTimeout(()=>setSlow(true),15000);
     let instance;
     try { instance = new PdfViewerController({container: container.current, viewerElement: viewerElement.current, zoom,
-      onProgress: setProgress,
+      onProgress: setProgress, onZoom: value => callbacks.current.onZoom?.(value),
       onReady: doc => { clearTimeout(slowTimer);setLoading(false); callbacks.current.onReady?.(doc); },
       onPage: page => callbacks.current.onPage?.(page),
       onReadingActivity: activity => callbacks.current.onReadingActivity?.(activity),
@@ -38,7 +38,8 @@ export const PdfViewerHost = forwardRef(function PdfViewerHost({pid, initialPage
     instance.load(pid, {page: initialPage, fraction: initialOffset});
     return () => { removeReadingActivity();clearTimeout(slowTimer);controller.current = null; callbacks.current.onController?.(null); void instance.dispose(); };
   }, [pid, attempt]);
-  useEffect(() => { controller.current?.setZoom(zoom); }, [zoom]);
+  // A gesture already applied its zoom and reported it; skip the echo of the same value.
+  useEffect(() => { if (controller.current && controller.current.zoom !== zoom) controller.current.setZoom(zoom); }, [zoom]);
   return <div className={`paperdesk-viewer-host ${className}`} data-viewer-engine="pdfjs-viewer">
     <div ref={container} className="paperdesk-viewer-scroll pdf-scroll" tabIndex={0} aria-label={tr("PDF 连续阅读区")}>
       <div ref={viewerElement} className="pdfViewer" />

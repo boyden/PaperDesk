@@ -2,12 +2,16 @@ import {getDocument, AnnotationMode, AnnotationEditorType} from 'pdfjs-dist/buil
 import {PDFViewer, EventBus, PDFLinkService, PDFFindController, DownloadManager, LinkTarget} from 'pdfjs-dist/web/pdf_viewer.mjs';
 import {pageContentBounds, pageNumberToIndex, pageIndexToNumber} from './CoordinateAdapter.js';
 import {adaptDocumentTextLayers} from './TextLayerAdapter.js';
+import {wheelZoomKind, wheelZoomTarget, anchoredScroll, roundZoom} from './GestureZoom.js';
+
+// Wheel zoom over these controls keeps the browser default.
+const GESTURE_IGNORE = 'input,textarea,select,[role="dialog"],[role="menu"],[contenteditable="true"]';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, Number(value) || 0));
 
 /** Owns one official PDF.js viewer. All business-facing page numbers are 1-based. */
 export class PdfViewerController {
-  constructor({container, viewerElement, zoom = 100, onPage, onReady, onError, onProgress, onReadingActivity, loadTimeout = 60000, dependencies = {}}) {
+  constructor({container, viewerElement, zoom = 100, onPage, onReady, onError, onProgress, onReadingActivity, onZoom, loadTimeout = 60000, dependencies = {}}) {
     const api = {PDFViewer, EventBus, PDFLinkService, PDFFindController, DownloadManager, getDocument, ...dependencies};
     this.container = container;
     this.viewerElement = viewerElement;
@@ -16,9 +20,12 @@ export class PdfViewerController {
     this.onError = onError;
     this.onProgress = onProgress;
     this.onReadingActivity = onReadingActivity;
+    this.onZoom = onZoom;
     this.loadTimeout = loadTimeout;
-    this.zoom = clamp(zoom, 25, 400);
+    this.zoom = roundZoom(clamp(zoom, 25, 400));
     this.ready = false;
+    this.gesture = null;
+    this.gestureFrame = null;
     this.disposed = false;
     this.generation = 0;
     this.loadingTask = null;
@@ -43,6 +50,9 @@ export class PdfViewerController {
     this.resizeFrame = null;
     this.scrollListener = () => this.schedulePosition();
     container.addEventListener('scroll', this.scrollListener, {passive: true, signal: this.abort.signal});
+    // Non-passive on purpose: preventDefault stops Chrome's whole-page zoom, but only
+    // for wheel events inside this scroll area.
+    container.addEventListener('wheel', event => this.onWheel(event), {passive: false, signal: this.abort.signal});
     this.lastWidth = container.clientWidth;
     this.resizeObserver = new ResizeObserver(() => {
       const width = container.clientWidth;
@@ -76,6 +86,7 @@ export class PdfViewerController {
     const loadAbort = this.loadAbort = new AbortController();
     const cancelled = new Promise(resolve => loadAbort.signal.addEventListener('abort', () => resolve(null), {once: true}));
     this.ready = false;
+    this.gesture = null;
     this.pendingPosition = {page, fraction};
     const previous = this.loadingTask;
     this.loadingTask = null;
@@ -171,12 +182,46 @@ export class PdfViewerController {
   }
 
   setZoom(zoom) {
-    this.zoom = clamp(zoom, 25, 400);
+    this.zoom = roundZoom(clamp(zoom, 25, 400));
     if (!this.ready) return;
     const anchor = this.position();
     this.ready = false;
     this.applyZoom(anchor?.page);
     if (anchor) this.scrollToPosition(anchor);
+    this.ready = true;
+    this.schedulePosition();
+  }
+
+  onWheel(event) {
+    if (this.disposed || !wheelZoomKind(event) || event.target?.closest?.(GESTURE_IGNORE)) return;
+    event.preventDefault();
+    if (!this.ready) return;
+    // Coalesce into one scale update per animation frame; clamped at every step.
+    const base = this.gesture?.zoom ?? this.zoom;
+    this.gesture = {zoom: wheelZoomTarget(base, event), x: event.clientX, y: event.clientY};
+    if (!this.gestureFrame) this.gestureFrame = requestAnimationFrame(() => { this.gestureFrame = null; this.flushGesture(); });
+  }
+
+  flushGesture() {
+    const gesture = this.gesture;
+    this.gesture = null;
+    if (!gesture || !this.ready || this.disposed || gesture.zoom === this.zoom) return;
+    this.zoomAt(gesture.zoom, gesture.x, gesture.y);
+    this.onZoom?.(this.zoom);
+  }
+
+  // Same scale path as setZoom, but the pointer's content point stays put. Not reading activity.
+  zoomAt(zoom, clientX, clientY) {
+    const box = this.container.getBoundingClientRect();
+    const x = Number.isFinite(clientX) ? clientX - box.left : box.width / 2, y = Number.isFinite(clientY) ? clientY - box.top : box.height / 2;
+    const oldScale = this.viewer.currentScale, left = this.container.scrollLeft, top = this.container.scrollTop;
+    this.zoom = roundZoom(clamp(zoom, 25, 400));
+    this.ready = false;
+    this.applyZoom();
+    const ratio = this.viewer.currentScale / oldScale;
+    this.container.scrollLeft = anchoredScroll(left, x, ratio, this.container.scrollWidth - this.container.clientWidth);
+    this.container.scrollTop = anchoredScroll(top, y, ratio, this.container.scrollHeight - this.container.clientHeight);
+    this.viewer.update();
     this.ready = true;
     this.schedulePosition();
   }
@@ -318,6 +363,8 @@ export class PdfViewerController {
     this.clearSearchFlash?.();
     cancelAnimationFrame(this.scrollFrame);
     cancelAnimationFrame(this.resizeFrame);
+    cancelAnimationFrame(this.gestureFrame);
+    this.gesture = null;
     this.resizeObserver.disconnect();
     // PDFViewer has no public destroy(). setDocument(null) cancels rendering,
     // clears pages and document listeners; abortSignal removes lifetime listeners

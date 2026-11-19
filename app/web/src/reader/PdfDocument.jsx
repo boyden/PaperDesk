@@ -11,7 +11,7 @@ export {Drawing} from '../viewer/OverlayManager';
 export const PdfDocument=forwardRef(function PdfDocument(props,ref){
   const {pid,initialPage,initialOffset=0,zoom,notes,figures,references=[],search='',onSearchResults,
     cropMode,drawTool,markColor,selection,panMode=false,onClearSelection,onPage,onLayout,onSelection,
-    onCrop,onFigure,onLink,onBlank,onDraw,onNote,onReadingActivity,flash}=props;
+    onCrop,onFigure,onLink,onBlank,onDraw,onNote,onReadingActivity,onZoom,flash}=props;
   const [controller,setController]=useState(null),[ready,setReady]=useState(0);
   const bridge=useRef(null),adapter=useRef(null),latest=useRef(props);latest.current=props;
   const onReady=useCallback(doc=>{setReady(n=>n+1);latest.current.onReady?.(doc);},[]);
@@ -55,7 +55,7 @@ export const PdfDocument=forwardRef(function PdfDocument(props,ref){
   useImperativeHandle(ref,()=>({jumpTo:(...args)=>controller?.jumpTo(...args),position:()=>controller?.position()||null,
     focus:()=>controller?.focus(),panBy:dx=>controller?.panBy(dx),search:query=>bridge.current?.search(query),
     goToSearchResult:result=>bridge.current?.goToSearchResult(result),findAgain:previous=>bridge.current?.findAgain(previous)}),[controller]);
-  return <><PdfViewerHost pid={pid} initialPage={initialPage} initialOffset={initialOffset} zoom={zoom}
+  return <><PdfViewerHost pid={pid} initialPage={initialPage} initialOffset={initialOffset} zoom={zoom} onZoom={onZoom}
     onController={setController} onReady={onReady} onPage={onPage} onReadingActivity={onReadingActivity}/>
     <OverlayManager {...{controller,notes,figures,selection,flash,cropMode,drawTool,markColor,panMode}}
       onCrop={value=>{controller?.readingActivity('annotation');onCrop?.(value);}}

@@ -44,6 +44,19 @@ function fixture() {
   return {controller,container,tasks,errors,ready,pages,activities,frames,frame,doc,cleanup};
 }
 
+test('ctrl+wheel zooms through the shared scale path once per frame; plain wheel is untouched and no reading activity',async()=>{
+  const f=fixture();try{
+    const loading=f.controller.load('paper',{page:2,fraction:.3});f.tasks[0].resolve(f.doc());await ticks();await f.frame();await loading;
+    const zooms=[];f.controller.onZoom=z=>zooms.push(z);Object.assign(f.container,{scrollLeft:0,scrollWidth:600,clientHeight:500,scrollHeight:5000});
+    const send=init=>{const e=Object.assign(new Event('wheel',{cancelable:true}),{deltaMode:0,clientX:300,clientY:100,...init});f.container.dispatchEvent(e);return e;};
+    assert.equal(send({ctrlKey:false,deltaY:-100}).defaultPrevented,false);await f.frame();assert.deepEqual(zooms,[]);
+    assert.equal(send({ctrlKey:true,deltaY:-100}).defaultPrevented,true);assert.equal(send({ctrlKey:true,deltaY:-100}).defaultPrevented,true);
+    assert.equal(f.controller.zoom,100);await f.frame();
+    assert.deepEqual(zooms,[120]);assert.equal(f.controller.zoom,120);assert.equal(f.controller.viewer.currentScale,1.2);
+    assert.deepEqual(f.activities,[]);
+  }finally{await f.cleanup();}
+});
+
 test('saved normalized offset cannot be observed until every page size and restoration frame settle',async()=>{
   const f=fixture();try{
     const sizes=deferred(),loading=f.controller.load('paper',{page:3,fraction:.37});
