@@ -65,3 +65,28 @@
 - 2026-11-19 用户要求改名：扩展名称统一为“PaperDesk Importer”（manifest、面板、设置卡片，中英文相同；`8698234`），回归 `20261119-135321-332935-full` PASS，前端已部署8421，数据表指纹不变。
 
 - 2026-11-19 用户要求状态角标移入图标正方形右下角：Chrome 自带角标位置不可调，改为 `setIcon` 在图标内右下角画圆点（蓝=进行中，红=有失败，白边），数量与失败写入工具栏提示文字；提交 `abeb8df`，回归 `20261119-135602-384567-full` PASS；预览 `archive/engineering/ENG-20261119-006/icon-dot-preview.png`。未在真实 Chrome 工具栏查看。仅扩展改动，8421 无需部署。
+
+## HOF-20261119-001 / r2–r4：弹窗与设置重构、常用站点清单（2026-11-19）
+
+- 回执 MSG-20261119-ENG-010（回复 MSG-20261119-PM-012、MSG-20261119-PM-013、MSG-20261119-PM-014）：已按 PD-EXT-002、PD-EXT-004 实现并开发自测，待 QA；未发送，仅共享文件落盘。角色：开发工程师（本聊天为子代理，自测不是独立 QA）。
+- 提交：`fbfaf29`（站点表与弹窗状态逻辑及测试）、`f5bb5a6`（弹窗、任务列表、设置页、i18n、worker `probe`、网页设置卡片文案）。
+
+### 本人实际改动
+- 弹窗 `popup.html/css/js` 重写：360 px，44 px 标题栏（左品牌图标+名称，右连接状态+设置齿轮）；首页为当前站点（单行）+ 按状态变化的一个按钮（“允许此站点”/“已允许”）、“检查此页”、最近 3 条任务（标题最多 2 行、状态、成功项点标题打开论文、失败重试、排队/获取中取消、清除已完成不删论文）、“查看全部”、底部“打开文献库”；无任务显示规定空状态文案；未配对/已撤销显示连接入口，离线显示原因与“重试”。首页不再有说明段落、站点按钮组、配对按钮组。检查此页发现的候选在“此页发现的PDF”中逐条“导入”。
+- 扩展设置页（齿轮进入，返回键回首页，再次打开默认首页）：导入（自动开关+“自动导入实际打开或下载的PDF”）、站点（搜索、可折叠分组、逐站“允许”/“移除授权”确认、“添加当前站点”）、连接与关于（状态、打开PaperDesk配对=`/?view=settings`、重新配对、断开需确认、实际本机地址、扩展版本、站点表版本）。
+- 新增 `lib/sites.js`：随版本发布的站点表（`SITES_VERSION` 2026-11-19.1）。每项：稳定 `id`、展示名 `name`、`publisher`、`group`（综合出版商/医学与生命科学/论文仓储与预印本/计算机与工程/会议论文平台）、精确 `host` 与 `match`（`https://<host>/*`，无子域或全站）、`maintained`、`evidence`（站点官方根地址，仅证明平台存在）、`status`（全部为 `unverified`）、`aliases`（会议简称，不含年份）。共 32 项：10/9/4/2/7；CVPR/ICCV→CVF+IEEE Xplore，ECCV→CVF+Springer，MICCAI→Springer，ICML/AISTATS/MIDL→PMLR，ICLR→OpenReview，NeurIPS→NeurIPS+OpenReview，ACL/EMNLP/NAACL→ACL Anthology，AAAI、IJCAI 各一项，每域名只一项。
+- 权限：每项“允许”只对该站点调用 `chrome.permissions.request`；状态每次由 `chrome.permissions.contains/getAll` 读取（设置打开、窗口聚焦、`permissions.onAdded/onRemoved` 时刷新）；表外已授权来源（含旧版“所有网站”授权）列入“其他已允许站点”可移除；回环地址不显示。用户添加的 HTTPS 站点存 `chrome.storage.local.userSites`（只存 host/时间），worker 只写 connection/tasks，表升级不触碰用户授权、添加站点、连接、任务和自动开关；表中后来新增同一域名时只显示一次且视为内置。扩展不自行申请任何权限，manifest 未改。
+- 跨域 PDF 目标未授权：任务失败原因改为“文件位于 {host}，尚未允许访问该站点。授权后可重试。”，行内按钮“允许 {host} 并重试”仅请求该主机，同意后记入用户站点并重试。
+- worker 新增 `probe`（弹窗“重试”）：询问一次 PaperDesk，成功则状态置为正常并解除等待。未改变导入、去重、仅打开/下载自动导入、检查此页后逐条导入的行为。
+- 网页设置卡片安装步骤第 4 条原写“允许此网站（或允许所有网站）”，已不符，改为“允许此站点…逐个允许常用站点…不提供一次允许所有网站”，en.json 同步。`lib/i18n.js` 增删对应中英文条目，已核对界面所有文案均有英文。
+
+### 验证
+- 新增 `tests/extension-sites.test.mjs`（表结构/无重复域名/全部未验证、搜索与别名、分组、用户站点去重、权限状态刷新且只读、表外授权）与 `tests/extension-popup-model.test.mjs`（最近 3 条、操作按钮、跨域授权目标、连接与站点状态）；`extension-worker.test.mjs` 增“允许 PDF 主机后重试、probe、userSites 不被 worker 覆盖”。`node --test tests/extension-*.test.mjs` 42 项通过。
+- 全量回归：`cd app && .venv/bin/python scripts/run_qa.py full` 一次，运行 ID `20261119-145058-482451-full`，Result: PASS（assets/build/python/javascript/mcp 均 PASS）。日志在本工作树 `archive/qa/runs/`（忽略目录）。
+- 源码指纹：分支 `worktree-agent-ac5e3f735fe3586cc` 提交 `f5bb5a6`（本记录提交前）。
+
+### NOT_RUN / 限制
+- 未做任何真实浏览器或无头 Chrome 运行：弹窗/设置页实际布局（360 px、最窄宽度、深色/浅色、中英文截图）、`chrome.permissions.request` 弹窗在弹窗页内的实际行为（Chrome 可能在授权提示时关闭弹窗，授权结果仍由重开后读取浏览器状态体现）、外部撤权后刷新均 NOT_RUN。
+- 32 个站点全部未实测（授权允许/拒绝/撤销、PDF 直链/下载/检查此页/登录/跨域、不同年份、浏览器与扩展版本记录）：全部显示“未验证”，NOT_RUN；Nature、ScienceDirect、SpringerLink、Wiley、PMC、arXiv、CVF、PMLR、NeurIPS、OpenReview 的优先验证待 QA。
+- 表中 `evidence` 为站点根地址，不是该站点可导入的证据；会议别名按 PM 清单及 CVPR/ICCV（IEEE）、ECCV（Springer）、NeurIPS（OpenReview）三处平台事实补充，需 PM 复核。
+- 工作树未触及 8421 与主检出 `app/data`；未推送；依赖符号链接已在收尾移除。
