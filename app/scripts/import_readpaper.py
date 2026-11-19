@@ -2,7 +2,6 @@
 """Local-only additive restore. Requires explicit data directory and --apply."""
 import argparse
 import json
-import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -15,9 +14,10 @@ p.add_argument('--apply', action='store_true')
 a = p.parse_args()
 if not a.apply:
     p.error('Inspect the export and back up the target database before using --apply')
-os.environ['PAPERDESK_DATA'] = str(a.data_dir.resolve())
-from backend.app import connect
+from backend.context import AppContext
 from backend.readpaper_import import merge_export
-with connect() as c:
+ctx = AppContext(Path(__file__).resolve().parents[1], a.data_dir)
+ctx.initialize()
+with ctx.connect() as c:
     result=merge_export(c,a.archive,a.data_dir,lambda value:print(json.dumps(value),flush=True))
 print(json.dumps(result,indent=2))
