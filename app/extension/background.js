@@ -309,6 +309,25 @@ const handlers = {
     await mutate(current => { current.connection = null; });
     return {ok: true};
   },
+  // The popup's "重试" for an unreachable PaperDesk: asks once now and lets waiting tasks run again if it answers.
+  async probe() {
+    await load();
+    if (!state.connection?.secret) return {error: 'unpaired'};
+    try {
+      await client().connection();
+    } catch (error) {
+      if (!(error instanceof PaperDeskError)) throw error;
+      if (error.kind === 'revoked' || error.kind === 'unpaired') await connectionLost(error);
+      else await mutate(current => { if (current.connection) current.connection = {...current.connection, status: 'offline'}; });
+      return {error: error.kind};
+    }
+    await mutate(current => {
+      current.connection = {...current.connection, status: 'ok'};
+      current.tasks = current.tasks.map(task => task.status === 'queued' ? T.move(task, 'queued', {reason: '', notBefore: 0}) : task);
+    });
+    pump();
+    return {ok: true};
+  },
   async setAutoImport({value}) {
     await mutate(current => { if (current.connection) current.connection = {...current.connection, autoImport: value === true}; });
     return {ok: true};

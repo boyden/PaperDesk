@@ -58,7 +58,7 @@ export default function ExtensionSettings(){
           <li>{tr('在Chrome地址栏打开')} <code>chrome://extensions</code>{tr('，打开右上角“开发者模式”。')}</li>
           <li>{tr('点“加载已解压的扩展程序”，选择此目录：')}<span className="extension-path"><code>{state.extension.path}</code><button type="button" className="btn small" onClick={()=>navigator.clipboard?.writeText(state.extension.path).then(()=>setMessage(tr('目录已复制。')),()=>setMessage(tr('自动复制失败，请手动选择目录文字。')))}><Copy size={13}/>{tr('复制')}</button></span></li>
           <li>{tr('点工具栏中的PaperDesk图标，按面板提示用下方配对码连接；首次连接时可选择是否自动导入（默认开启）。')}</li>
-          <li>{tr('在扩展面板为需要的网站点“允许此网站”（或“允许所有网站”）。未允许的网站不会被读取。')}</li>
+          <li>{tr('在扩展面板点“允许此站点”，或在扩展设置的“站点”中逐个允许常用站点。未允许的网站不会被读取，也不提供一次允许所有网站。')}</li>
         </ol>
         <p className="fineprint">{tr('扩展目录移动后，Chrome会把它当作新扩展，需要重新配对。只支持Chrome桌面版；不保证所有网站可用，不绕过登录或付费限制。')}</p>
       </details>

@@ -1,5 +1,6 @@
 // Visible status and reason text for one task (PD-EXT-002: each state and actionable reason is shown).
 import {t} from './i18n.js';
+import {hostOf} from './tasks.js';
 
 export const STATUS_LABEL = {
   discovered: '发现', queued: '排队', fetching: '获取中', importing: '导入中',
@@ -15,7 +16,7 @@ export const REASONS = {
   no_receipt: '未收到PaperDesk回执，将先核对是否已导入再重试。',
   revoked: '连接已在PaperDesk中撤销，请重新配对。',
   unpaired: '尚未连接PaperDesk。',
-  no_permission: '未允许访问此网站，请在上方允许后重试。',
+  no_permission: '文件位于 {0}，尚未允许访问该站点。授权后可重试。',
   login: '网站要求登录或拒绝访问（HTTP {0}）。请在浏览器中登录后重试，或下载后在PaperDesk手动导入。',
   not_found: '网站上找不到该文件（HTTP {0}）。',
   http: '网站返回错误（HTTP {0}）。',
@@ -36,5 +37,6 @@ export function reasonText(task) {
   if (!task.reason || task.reason === 'cancelled') return '';
   if (task.reason === 'rejected') return task.detail || '';
   const template = REASONS[task.reason];
-  return template ? t(template, task.detail || '') : task.reason;
+  const detail = task.reason === 'no_permission' ? hostOf(task.url) : task.detail || '';
+  return template ? t(template, detail) : task.reason;
 }

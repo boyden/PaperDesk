@@ -217,6 +217,20 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     assert.equal(paperdesk.fetched.includes('https://allowed.example/article/10.pdf'), false);
   });
 
+  await t.test('allowing the PDF host then retrying imports it; probe revives an unreachable PaperDesk; user sites are untouched by worker writes', async () => {
+    storage.userSites = [{host: 'papers.example.org', added: 1}];
+    chrome.permissions.granted.add('https://denied.example/*');
+    await send({type: 'retry', id: task('https://denied.example/x.pdf').id});
+    await until(() => task('https://denied.example/x.pdf')?.status === 'imported', 'import after allowing the host');
+    paperdesk.offline = true;
+    assert.equal((await send({type: 'probe'})).error, 'offline');
+    assert.equal((await send({type: 'state'})).connection.status, 'offline');
+    paperdesk.offline = false;
+    assert.deepEqual(await send({type: 'probe'}), {ok: true});
+    assert.equal((await send({type: 'state'})).connection.status, 'ok');
+    assert.deepEqual(storage.userSites, [{host: 'papers.example.org', added: 1}]);
+  });
+
   await t.test('revocation stops submissions and keeps the task waiting for a new pairing', async () => {
     paperdesk.revoked = true;
     pdfLoaded('https://allowed.example/e.pdf');

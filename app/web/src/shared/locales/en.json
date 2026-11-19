@@ -1696,7 +1696,7 @@
   "在Chrome地址栏打开": "In the Chrome address bar open",
   "你点“检查此页”时读取该页写明的PDF地址（citation_pdf_url），列出后由你逐条导入": "When you click “Check this page”, read the PDF address the page declares (citation_pdf_url) and list it for you to import",
   "在扩展面板中输入此码。只能使用一次，有效至": "Enter this code in the extension panel. It works once and expires at",
-  "在扩展面板为需要的网站点“允许此网站”（或“允许所有网站”）。未允许的网站不会被读取。": "In the extension panel, click “Allow this site” (or “Allow all sites”) for the sites you need. Sites you have not allowed are never read.",
+  "在扩展面板点“允许此站点”，或在扩展设置的“站点”中逐个允许常用站点。未允许的网站不会被读取，也不提供一次允许所有网站。": "In the extension panel click “Allow this site”, or allow common sites one by one under Sites in the extension settings. Sites you have not allowed are never read, and there is no allow-all option.",
   "安装扩展（Chrome桌面版）": "Install the extension (desktop Chrome)",
   "安装时即有的网站访问：": "Site access granted at install: ",
   "尚无扩展连接。": "No extension connections yet.",
