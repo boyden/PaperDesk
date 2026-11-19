@@ -199,7 +199,7 @@ def test_get_operation_is_per_connection_and_expired_keys_are_tombstones_not_ree
     _, other_auth = pair(mcp.client, 'organize', name='Other client', enable=False)
     failed(mcp.call('get_operation', {'operation_id': first['operation_id']}, other_auth), 'NOT_FOUND')
     # The same request_id on another connection is an independent operation.
-    assert mcp.call('create_folder', {'request_id': 'ledger-folder-01', 'name': 'Ledger'}, other_auth)['operation_id'] != first['operation_id']
+    assert mcp.call('create_folder', {'request_id': 'ledger-folder-01', 'name': 'Ledger other'}, other_auth)['operation_id'] != first['operation_id']
     folders = mcp.count('folders')
     import backend.mcp_writes as writes
     later = writes.time.time() + writes.RETENTION_SECONDS + 1
