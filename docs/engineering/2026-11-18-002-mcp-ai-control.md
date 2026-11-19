@@ -188,3 +188,10 @@
 - cherry-pick 为 `b5fe9b0`、`9c72149`，无冲突；集成全量回归 `archive/qa/runs/20261119-073425-357754-full` PASS。
 - 部署 8421（仅后端，前端未变）：部署前后逐表摘要、只读接口摘要与 settings.json 字节对照见 `archive/engineering/ENG-20261118-002/deploy-batch5-20261119/`。原有表全部不变，仅新增空表 `mcp_tasks`、`mcp_artifacts`；settings.json 未变；接口仅打开详情 `server_now` 时间戳不同。正式库无 MCP 连接，未执行导入/导出任务。
 - 待前端集成（等 S3 前端归组完成后做）：设置页 MCP 连接的“允许导入的目录”输入（`import_roots`），以及已交付工具列表补 `import_pdf`、`export`、`cancel_operation`。
+
+## 第五批前端：设置页导入目录与工具清单（2026-11-19，Claude 兼任开发）
+
+- 改动（`929ad45`）：`app/web/src/app/McpSettings.jsx` 连接“编辑”在“整理资料”权限下显示“允许导入的目录”多行框（每行一个本机绝对路径，留空即不能导入），与名称、权限同一次带 `expected_revision` 的 PATCH 保存 `import_roots`；选“读取”时不发送目录（服务端保留原值但不开放 import_pdf）。服务端四条目录校验文案加入可显示白名单。连接卡在整理权限下显示已允许目录或“未设置（不能导入PDF）”。工具清单新增任务工具（export、cancel_operation，两种权限）与导入工具（import_pdf）；顶部交付说明与权限说明改为当前状态（删去“阅读器控制尚未交付”等过时句）。`mcp-settings.css` 加目录框/目录列表样式，`en.json` 同步英文。`tests/mcp-settings.test.mjs` 更新清单数、文案、目录显示和 PATCH 正文，并加 `importRootsFromText` 解析测试。
+- 隔离浏览器自测（S3 后源码临时工作树 + 空 `PAPERDESK_DATA`，127.0.0.1:8436）：启用 MCP、新建整理连接后卡片显示“未设置”；填相对路径保存得到“导入目录必须是本机绝对路径”且表单保留；改为隔离目录后保存，卡片显示该目录，协议测试通过并列出 33 个工具含 `paperdesk_import_pdf`；改为“读取”保存后再测，`paperdesk_import_pdf` 与写入工具消失、`paperdesk_export` 仍在，目录行隐藏；再编辑切回整理时框内回显原目录。证据（服务日志、去密钥的连接文件、回归日志）在 `archive/engineering/ENG-20261118-002/settings-ui-20261119/`。未经该界面在隔离库实际导入 PDF（导入流程已由第五批集成脚本覆盖）。
+- 回归 `20261119-130832-810367-full` PASS（747 Python／481 JS／MCP）；随 S3 一并部署 8421，部署证据见 ENG-20261117-018“S3 集成与部署”。正式库仍无 MCP 连接，未在正式设置中创建或修改连接。
+- 仍未做：翻译任务、批准变更（prepare/commit）、图表图片资源、页面推送与最近操作视图、MCP 手册页；未在真实 AI 客户端验收，未独立 QA。

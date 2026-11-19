@@ -167,3 +167,11 @@ S2证据在archive/engineering/ENG-20261117-018/S2/，包含归档映射和独�
 - 现行文档中指向旧前端路径的链接（`docs/architecture/02-module-boundaries.md`、`03-data-and-flows.md`、`docs/manual/library.md` 等）按计划在 S5 更新；工程/产品/QA 历史记录保留当时路径。
 - 未运行独立 QA、真实提供方、200% 缩放、触控板与完整多语言矩阵；中英文切换只覆盖 i18n 单测与字符串集合对比。
 - 恢复：`git revert c0c7058 afe888e a00d7f0 113d9b0` 回到 `c28bacb` 结构；无数据操作。
+
+### S3 集成与部署（2026-11-19，Claude 兼任开发）
+
+- 集成：S3 在 `c28bacb` 上的五个提交 cherry-pick 到 MCP 第五批之后的 `9542758`，无冲突，新提交依次为 `e44f6a6`（S3a）、`0ada15c`（S3b）、`b38d66f`（S3c）、`3f0a1de`（S3d）、`f52bc0f`（本记录 S3 段）；上文 `113d9b0`…`631c47e` 为子任务分支原哈希，分支与工作树已删除。第五批只改后端与 `tests/test_mcp_tasks.py`，与 S3 无文件重叠。
+- 集成后全量回归 `20261119-130452-722990-full` PASS（747 Python／480 JS／MCP／assets／build）。随后补 MCP 设置页导入目录（`929ad45`，见 ENG-20261118-002），回归 `20261119-130832-810367-full` PASS（747／481）。
+- 部署 8421（仅前端，后端与第五批部署相同未重启）：`npm run build` 更新 `app/dist`，实际 JS `index-B6o2UNTF.js` 与磁盘 SHA-256 一致，页面加载 50 行文献、控制台无错误。部署前快照 `library-before.sqlite3`、`settings-before.json`、旧 `dist-before/` 及前后指纹在 `archive/engineering/ENG-20261117-018/deploy-S3-20261119/`：28 表全部字段指纹前后一致，设置文件逐字节相同；只读接口仅首页（新资源哈希）与 `/api/papers/{id}`（每次请求的 `opening_position.server_now`）不同。无数据操作。
+- 恢复：把 `deploy-S3-20261119/dist-before/` 复制回 `app/dist`，或 `git revert 929ad45 f52bc0f 3f0a1de b38d66f 0ada15c e44f6a6` 后重新构建。
+- 仍未做：S5（现行文档旧前端路径、全局样式拆分评估）；独立 QA。
