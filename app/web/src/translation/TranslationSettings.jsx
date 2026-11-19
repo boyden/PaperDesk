@@ -1,6 +1,6 @@
 import {tr} from '../shared/i18n';
 import {settingsEditSubmission} from '../shared/settingsEditModel';
-import React,{useState,useEffect,useLayoutEffect,useRef} from 'react';
+import React,{useState,useEffect,useLayoutEffect,useRef,useId} from 'react';
 import {BookOpen,Check,Languages,LoaderCircle} from 'lucide-react';
 import {api,json} from '../shared/ui';
 import {draftDirty,categoryTitle} from '../shared/settingsPagesModel';
@@ -9,6 +9,11 @@ import {getLanguage} from '../shared/i18n';
 // fields with the values it displayed (expected_fields), so saving one never overwrites the other.
 const TRANSLATION_FIELDS=['translation_provider','translation_url','selection_action','translation_target'];
 const DICTIONARY_FIELDS=['dictionary_provider'];
+// Options carry only the service name; the selected engine's capability is one line below the control.
+export const DICTIONARY_ENGINES=[
+  {id:'youdao_dict',name:'有道词典',capability:'提供音标和释义，联网查询。'},
+  {id:'microsoft',name:'微软翻译',capability:'提供译文，不保证音标或词典释义，联网查询。'},
+];
 export function TranslationSettings({ notify, onRegisterDraft, initial=null }) {
   const translationBaseline=useRef(initial),latest=useRef({dirty:false,save:async()=>true});
   const fromSettings = s => ({ translation_provider:s.translation_provider, translation_url:s.translation_url, translation_target:s.translation_target,
@@ -77,11 +82,13 @@ export function DictionarySettings({notify,onRegisterDraft,initial=null}){
   }
   latest.current={dirty:!!config&&draftDirty(settingsEditSubmission(baseline.current,config,DICTIONARY_FIELDS)),save};
   useLayoutEffect(()=>{onRegisterDraft?.('dictionary',{dirty:()=>latest.current.dirty,save:()=>latest.current.save()});return()=>onRegisterDraft?.('dictionary',null);},[onRegisterDraft]);
+  const capabilityId=useId();
   if(!config)return null;
+  const capability=DICTIONARY_ENGINES.find(engine=>engine.id===config.dictionary_provider)?.capability;
   return <section className="settings-card"><div className="section-heading"><BookOpen size={20}/><div><h3>{categoryTitle('dictionary',getLanguage())}</h3><p>{tr('阅读时划选单词或短语，点“查词”使用这里的默认引擎；查词卡片顶栏也可临时换一个。')}</p></div></div>
     <form onSubmit={e=>{e.preventDefault();save();}}>
-      <label className="field">{tr('查词引擎')}<select aria-label={tr('查词引擎')} value={config.dictionary_provider} disabled={saving} onChange={e=>setConfig({...config,dictionary_provider:e.target.value})}><option value="youdao_dict">{tr('有道词典 · 音标与释义')}</option><option value="microsoft">{tr('微软翻译 · 仅译文')}</option></select></label>
-      <p className="fineprint">{tr('有道词典返回音标与释义；微软只返回译文。两者均为联网服务，无需在此填写密钥。')}</p>
+      <label className="field">{tr('查词引擎')}<select className="select-fit" aria-label={tr('查词引擎')} aria-describedby={capabilityId} value={config.dictionary_provider} disabled={saving} onChange={e=>setConfig({...config,dictionary_provider:e.target.value})}>{DICTIONARY_ENGINES.map(engine=><option key={engine.id} value={engine.id}>{tr(engine.name)}</option>)}</select></label>
+      {capability&&<p id={capabilityId} className="fineprint">{tr(capability)}</p>}
       <button className="btn primary" disabled={saving}>{saving?<LoaderCircle size={16} className="spin"/>:<Check size={16}/>}{tr('保存词典设置')}</button>
     </form></section>;
 }

@@ -68,7 +68,7 @@ const markers={
   general:['界面语言'],
   model:['模型服务','API 地址','模型名称','上下文上限（字符）','API 密钥','保存模型设置','第一次使用本地 AI？'],
   translation:['翻译引擎','选中长段文字后','保存翻译设置'],
-  dictionary:['查词引擎','有道词典 · 音标与释义','保存词典设置'],
+  dictionary:['查词引擎','有道词典','保存词典设置'],
   mcp:['paperdesk_list_papers'],
   extension:['PaperDesk Importer'],
   data:['数据目录','导出完整备份','从备份合并恢复','ReadPaper 迁移记录'],
@@ -114,4 +114,18 @@ test('translation and dictionary forms each submit only their own fields', () =>
   const base={...settings,dictionary_provider:'youdao_dict'};
   assert.deepEqual(settingsEditSubmission(base,{...base,dictionary_provider:'microsoft'},['dictionary_provider']),{dictionary_provider:'microsoft',expected_fields:{dictionary_provider:'youdao_dict'}});
   assert.deepEqual(settingsEditSubmission(base,{...base,translation_target:'en'},['translation_provider','translation_url','selection_action','translation_target']),{translation_target:'en',expected_fields:{translation_target:'zh'}});
+});
+
+test('dictionary engine options show names only; one capability line follows the saved choice', () => {
+  const render=provider=>renderToStaticMarkup(React.createElement(DictionarySettings,{initial:{...settings,dictionary_provider:provider},notify(){}}));
+  for(const [provider,shown,hidden] of [['microsoft','提供译文，不保证音标或词典释义，联网查询。','提供音标和释义，联网查询。'],['youdao_dict','提供音标和释义，联网查询。','提供译文，不保证音标或词典释义，联网查询。']]){
+    const html=render(provider);
+    const options=[...html.matchAll(/<option value="([^"]+)"[^>]*>([^<]*)<\/option>/g)].map(m=>[m[1],m[2]]);
+    assert.deepEqual(options,[['youdao_dict','有道词典'],['microsoft','微软翻译']]);
+    assert.match(html,new RegExp(`<option value="${provider}" selected="">`));
+    assert.equal((html.match(/class="fineprint"/g)||[]).length,1);
+    assert.ok(html.includes(shown)&&!html.includes(hidden),provider);
+    const id=html.match(/aria-describedby="([^"]+)"/)[1];
+    assert.ok(html.includes(`<p id="${id}" class="fineprint">${shown}</p>`));
+  }
 });

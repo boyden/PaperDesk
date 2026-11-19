@@ -553,8 +553,6 @@
   "选中长段文字后": "After selecting a long passage",
   "自动翻译只处理选中的文字；译文可编辑并一键加入笔记。": "Automatic translation processes only selected text. Edit the translation and add it to notes with one click.",
   "查词引擎": "Dictionary engine",
-  "有道词典 · 音标与释义": "Youdao Dictionary · Pronunciation & definitions",
-  "微软翻译 · 仅译文": "Microsoft Translator · Translation only",
   "翻译引擎": "Translation engine",
   "翻译接口完整地址": "Full translation API endpoint",
   "此引擎已保存凭据；留空保留": "Credentials saved for this engine; leave blank to keep them",
@@ -1755,6 +1753,7 @@
   "已从“{0}”移出，其他文件夹保留": "Removed from “{0}”; other folders kept",
   "词典设置已保存": "Dictionary settings saved",
   "保存词典设置": "Save dictionary settings",
-  "阅读时划选单词或短语，点“查词”使用这里的默认引擎；查词卡片顶栏也可临时换一个。": "Select a word or phrase while reading and click “Look up” to use the default engine set here; you can switch engines for one lookup from the card’s top bar.",
-  "有道词典返回音标与释义；微软只返回译文。两者均为联网服务，无需在此填写密钥。": "Youdao Dictionary returns pronunciation and definitions; Microsoft returns a translation only. Both are online services and need no key here."
+  "阅读时划选单词或短语，点“查词”使用这里的默认引擎；查词卡片顶栏也可临时换一个。": "Select a word or phrase while reading and click “Dictionary” to use the default engine set here; you can switch engines for one lookup from the card’s top bar.",
+  "提供音标和释义，联网查询。": "Gives pronunciation and definitions. Remote service.",
+  "提供译文，不保证音标或词典释义，联网查询。": "Gives a translation; pronunciation and definitions are not guaranteed. Remote service."
 }
