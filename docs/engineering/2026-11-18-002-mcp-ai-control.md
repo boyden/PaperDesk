@@ -105,3 +105,38 @@
 
 - cherry-pick 为 `03a34a1`（en.json 键并集）；与 P2 合并后 `list_figures`/`get_figure`/`list_references` 改读后台分析结果（`6354df9`），未完成时返回可重试 `APP_UNAVAILABLE`；`update_paper.authors` 在当前数组作者模型下可用。全量回归 `archive/qa/runs/20261119-025430-605953-full` PASS（含 MCP 测试）。
 - 已部署 8421（同 ENG-20261119-001 部署记录）：新增空表 `mcp_operations`，其余表不变。正式数据目录当前没有 MCP 连接状态文件（无已配对连接），无需迁移；新建连接时在设置中选择“读取与阅读器控制”或“读取、控制并整理资料”，只有后者有写入工具。未在真实 AI 客户端验收，未做独立 QA；阅读器控制等余项见上节。
+
+## 2026-11-19 第四批：阅读器控制（PD-MCP-006，M5）与默认来源偏好（Claude 子任务兼任开发）
+
+接续 HOF-20261118-002，沿本编号追加。基线 `20f4149`，独立 worktree 分支 `worktree-agent-ab4728f5166f00ab9`；完成后按协调要求 rebase 到集成点 `e756ce2`（HOF-012 S4 已拆 `app.py`）并重跑全量回归。未推送、未合并；正式 8421 与 `app/data` 未触碰。自测不是独立 QA。
+
+### 实际改动
+
+- **新模块 `backend/mcp_readers.py`（ReaderHub）**：阅读器页面（本源同源 Fetch Metadata + Origin 校验、禁带 Authorization）`POST /api/mcp/readers` 注册得 `reader_id` 与本标签令牌（`X-PaperDesk-Reader`），`/state` 上报视口、`/poll` 异步长轮询（25 秒，MCP 关闭时立即返回 `enabled:false`，页面 30 秒后再问）、`/commands/{operation_id}` 提交 `waiting|start|receipt`、`/close`（pagehide 时 keepalive）。阅读器只在内存，在线 = 正在轮询或 35 秒内有联系；一个 Reader 挂载 = 一个 reader_id，换篇/刷新即新 ID。路由由 `mcp_access.install` 注册，app.py 未加路由。
+- **命令与台账**：`open_reader/navigate_reader/set_reader_layout` 必带 request_id，写入同一 `mcp_operations`（status=`command`，30 天墓碑规则不变）并在同一事务写新表 `mcp_reader_commands`（`CREATE TABLE IF NOT EXISTS`，由 `mcp_writes.migrate` 建）。状态：`pending`（30 秒内须被页面领取，领取记 `claimed_at`，之后 60 秒内须获准开始）→ `waiting_user`（编辑器有未存草稿，最长 10 分钟）→ `running`（服务端复核连接仍有效、上下文未变后批准开始）→ `succeeded`（仅凭页面回执）| `failed`（`COMMAND_EXPIRED`/`CONTEXT_CHANGED`/`UI_UNAVAILABLE` 标签关闭/`UI_FAILED`/`UI_OPEN_BLOCKED`）| `cancelled`（用户取消或连接撤销/MCP 关闭）| `execution_unknown`（开始后 60 秒无回执；迟到回执更新同一操作为成功并标 `late_receipt`；`get_operation(refresh=true)` 只按页面最新上报状态对账，不重派）。同键重试只读该操作当前状态，同键改载荷 `REQUEST_ID_REUSED`。工具调用即返回 `status:pending/operation_id/expires_at`，AI 轮询 `get_operation`。
+- **context_revision** = 哈希(reader_id、paper_id、页码、缩放、左右栏开关、左右宽度、右栏标签)。navigate/layout 须带 `expected_context_revision`，创建时不符即 `CONTEXT_CHANGED`（不入台账）；命令携带 expected 状态，页面应用前再比一次，服务端 start 时第三次比对。用户在途翻页/缩放会使命令失败而不是覆盖用户位置。
+- **工具**（两种权限均可用，"读取与阅读器控制"即含）：`list_readers`（注册顺序，无默认目标，不含选区）、`get_reader`（视口/布局/context_revision；仅 `include_selection=true` 返回选区快照：selection_revision、原文、每段在已存页文中按原样或空白宽松匹配出的 `page-text` source_ref——可直接给 create_note，匹配不到为 null 且 `complete:false`，同页多处取第一处并给 `occurrences_on_page`）、`open_reader`（paper_id + page|source_ref；服务器只用操作系统默认浏览器打开本源 `/papers/{短号}[?page=N]` 并附一次性 `mcp_open` 令牌，新标签注册时认领、页面立即从地址栏删除令牌；打不开返回 `UI_OPEN_BLOCKED` 与 reader_url/open_url；不给页码走原 30 天打开策略）、`navigate_reader`（page 或 source_ref 二选一，source_ref 复用 create_note 的同一来源解析，note-source 有区域时定位并闪烁该区域，否则页级）、`set_reader_layout`（patch 白名单 zoom 40–400 或 fit_width=true、left_open/right_open、left_width 180–360、right_width 280–480、right_tab 六选一）。
+- **前端**：`web/src/mcpReaderLink.js`（注册/上报/长轮询/逐条串行处理/超时）、`web/src/McpReaderControl.jsx`（hook 与等待提示条），Reader 内仅加 host 适配（复用 `jumpTo`、布局偏好与 `guardEditors`）、`readerReady` 一处调用与一个提示条。MCP 跳页不调用 `markReading`，不写阅读位置/时长/30 天起点（真实浏览器核对 page/read_offset/last_read_at 均未变）；页面以“AI连接已将阅读器移到第 N 页/已调整阅读器布局”提示来源。切换或关闭右栏时走原草稿保护：编辑器三选一给“保存并离开/放弃修改/继续编辑”，同时固定提示条提供“继续执行/取消AI请求”；用户选继续编辑则命令保持 waiting_user，直到再点继续、取消或 10 分钟过期。设置页新增阅读器控制工具组与更新后的交付说明（含英文）。
+- **偏好（PD-MCP-004 余项）**：新模块 `backend/mcp_preferences.py`。`get_preferences`（两种权限）只回 translation_provider/translation_target/dictionary_provider/selection_action、可选服务名称与可用性及 revision，不含地址/密钥/模型/数据目录；`update_preferences`（整理权限，带 request_id 与 expected_revision）只收这四字段，经网页同一设置事务校验保存，不触发查询。为此把 `api/settings.py` 中路由内闭包 `settings_read/settings_save_transaction` 提为模块级 `read_settings(ctx)`/`save_settings(ctx, body)`，路由改调它们；app.py 只在 `mcp_access.install` 依赖字典加 `get_settings`/`save_settings` 两个键。设置写在 settings.json，台账行随后在 SQLite 提交，二者不是同一事务（极端情况下设置已存而台账未写，重试会以 CONFLICT 提示重读）。
+- **协议变化**：工具结果 `status` 扩为 succeeded/pending/waiting_user/running/execution_unknown/failed/cancelled（failed/cancelled 必有 error、无 data）；`get_operation` 的 data 增加可选 `error`、`command`，`result` 可为 null；`get_status.limitations` 增 `reader_control` 说明，`unimplemented` 去掉 reader_control 与 preferences。
+
+### 验证
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| 新增 `tests/test_mcp_readers.py` | 10 PASS：发现/无阅读器 UI_UNAVAILABLE 不阻数据工具、同源与逐标签令牌、两标签分列、选区仅显式返回且 ref 可建摘录、过期上下文零台账、回执前不成功/另一标签不变/重试同 ID/改载荷冲突、应用前复核 CONTEXT_CHANGED、草稿等待取消与继续、关闭标签 UI_UNAVAILABLE、布局白名单、领取超时/开始后未知/按页面状态对账、open_reader 令牌一次性、打开失败 UI_OPEN_BLOCKED 可重放、撤销连接取消、MCP 关闭停轮询 | 随共同回归 |
+| `test_mcp_writes.py` 新增偏好用例 | 允许字段、无地址密钥、只读连接拒写、五类非法 patch、网页设置可见、重试同操作、旧 revision CONFLICT（隔离 settings.json） | 随共同回归 |
+| 前端 `tests/mcp-reader-link.test.mjs` | 6 PASS：令牌取走并清地址、上下文/守卫规则、批准后才应用并回执、改变/拒绝不应用、草稿等待取消与继续、open 待 PDF 就绪、MCP 关闭只空转 | 随共同回归 |
+| 侧车 | `bridge.test` 新增阅读器 schema 反例与 pending/cancelled 输出契约，`readers.test.mjs` 官方 SDK stdio 发现与 pending 结果；26 PASS | 随共同回归 |
+| 共同回归（rebase 到 `e756ce2` 后）`20261119-041256-576801-full` | assets/build/python(737)/javascript(480)/mcp(26) 全 PASS | `archive/engineering/ENG-20261118-002/batch4-claude/20261119-041256-576801-full/` |
+| 隔离真实服务 8444 + 官方 SDK stdio + 应用内浏览器（合成 demo 库，`BROWSER` 指向记录 URL 的替身） | 真实阅读器标签注册→navigate 第 3 页成功（回执页码 3，阅读位置/时间未写）→layout 打开右栏+图表+125% 成功→有笔记草稿时切栏变 waiting_user，编辑器三选与提示条同时出现，点“取消AI请求”得 cancelled 且草稿保留；再请求后点“放弃修改”→成功；刷新标签使等待中命令得 UI_UNAVAILABLE；open_reader 生成 `…?page=2&mcp_open=…`，在新标签打开后成功并返回新 reader_id、地址栏令牌已清；在新标签 navigate 后旧标签 context_revision 不变；rebase 后再跑 navigate/get_preferences/只读连接 update_preferences=PERMISSION_DENIED | `batch4-claude/e2e-calls.jsonl`、`opened-urls.txt`、`server8444*.log` |
+
+实测中发现并修复：①等待提示条原在 PDF 覆盖层内，被浮动笔记编辑器遮住→改为阅读器级固定条（z-index 高于编辑器）；②页面卸载不跑 React 清理→加 pagehide 关闭；③隐藏标签不触发 requestAnimationFrame 导致命令停在 running→改用定时器等待渲染。调整的既有断言：`bridge.test` 目录清单加 7 个工具、"未来工具"示例改为仍未交付的 import_pdf；`mcp-settings.test` 改新文案与 16 读/5 阅读器/9 写。
+
+### 未做／限制
+
+- 真实浏览器中未能用自动拖选产生 PDF 选区，`include_selection` 只经后端与前端单测验证；未做 200%/360px/英文界面的提示条目视，未做 bfcache 返回页面后的重新注册（返回后需刷新）。
+- MCP 打开新标签后，阅读器沿原规则在 PDF 就绪时把“未读”改为“在读”；是否应视为人的阅读状态待 PM 确认（本批未改）。
+- 打开标签依赖本机默认浏览器；用户实际使用 `localhost` 源时，新标签为 `127.0.0.1` 源，按浏览器源隔离的本地布局偏好不共享。
+- 仍未交付：`import_pdf`、`export`、`prepare/execute/retry_translation`、`cancel_operation`、`prepare_change/commit_change`、图表图像资源、PD-MCP-010 在线变更推送与“最近操作”视图、用户手册 MCP 子页、真实宿主客户端验收与独立 QA。
+- 正式 8421 未更新、未配置真实 AI 客户端、无外发。恢复：回退本批提交；新表 `mcp_reader_commands` 为增量建表，回退后残留无害。

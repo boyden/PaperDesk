@@ -11,9 +11,9 @@ def mcp(tmp_path, monkeypatch):
     from backend import app as backend
     data = tmp_path / 'isolated data'
     (data / 'pdfs').mkdir(parents=True)
-    monkeypatch.setattr(backend, 'DB', data / 'library.sqlite3')
-    monkeypatch.setattr(backend, 'FILES', data / 'pdfs')
-    backend.initialize()
+    monkeypatch.setattr(backend.ctx, 'db', data / 'library.sqlite3')
+    monkeypatch.setattr(backend.ctx, 'files', data / 'pdfs')
+    backend.ctx.initialize()
     access = backend.app.state.mcp_access
     monkeypatch.setattr(access, 'path', data / 'mcp-connections.json')
     monkeypatch.setattr(access, 'browser_sessions', {})
@@ -31,7 +31,7 @@ def mcp(tmp_path, monkeypatch):
         return response.json()
 
     def count(table):
-        with backend.connect() as c:
+        with backend.ctx.connect() as c:
             return c.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0]
 
     class Page:

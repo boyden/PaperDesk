@@ -81,7 +81,7 @@ def create_app(ctx):
                              'library_rows': library_rows, 'update_paper_transaction': update_paper_transaction,
                              'add_folder_transaction': library_folders.create, 'features': features,
                              'library_folders': library_folders, 'figure_catalog': figure_catalog,
-                             'reference_catalog': reference_catalog})
+                             'reference_catalog': reference_catalog, 'get_settings': ctx.get_settings, 'save_settings': lambda body: settings.save_settings(ctx, body)})
 
     dist = ctx.root / 'dist'
     if dist.exists():

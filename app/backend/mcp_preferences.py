@@ -13,7 +13,7 @@ SELECTION_ACTIONS = ('translate', 'toolbar')
 
 class Preferences:
     def __init__(self, *, settings, save, engines, availability, dictionary_providers):
-        """settings(): stored settings; save(body): app.settings_save_transaction (caller holds the app lock)."""
+        """settings(): stored settings; save(body): api.settings.save_settings (caller holds the app lock)."""
         self.settings, self.save, self.engines = settings, save, engines
         self.availability, self.dictionary_providers = availability, dictionary_providers
 

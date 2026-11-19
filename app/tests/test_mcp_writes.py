@@ -261,7 +261,7 @@ def test_object_reads_figures_references_attachments_translations_and_translatio
 
 
 def test_preferences_read_allowed_fields_and_update_through_settings_with_revision(mcp, tmp_path, monkeypatch):
-    monkeypatch.setattr(mcp.backend, 'SETTINGS', tmp_path / 'isolated settings.json')  # never the shared test settings
+    monkeypatch.setattr(mcp.backend.ctx, 'settings_path', tmp_path / 'isolated settings.json')  # never the shared test settings
     read_connection, read_auth = pair(mcp.client, 'read', name='Preference reader', enable=False)
     prefs = ok(mcp.call('get_preferences', {}, read_auth))
     assert set(prefs) == {'translation_provider', 'translation_target', 'dictionary_provider', 'selection_action', 'revision',

@@ -312,6 +312,7 @@ def install(app, ctx):
     from backend.mcp_writes import WriteTools
     from backend.mcp_readers import ReaderHub, install as install_readers
     from backend.mcp_preferences import Preferences
+    from backend.translations import DICTIONARY_PROVIDERS, ENGINES, service_availability
     from backend import translation_history
     from backend.mcp_reads import ReadError
 
@@ -336,8 +337,8 @@ def install(app, ctx):
             library = [dict(row) for row in c.execute('SELECT id,title,doi FROM papers')]
         return ctx['reference_catalog'].with_local_matches(parsed, library, pid)
 
-    preferences = Preferences(settings=ctx['get_settings'], save=ctx['settings_save_transaction'], engines=ctx['ENGINES'],
-                              availability=ctx['service_availability'], dictionary_providers=ctx['DICTIONARY_PROVIDERS'])
+    preferences = Preferences(settings=ctx['get_settings'], save=ctx['save_settings'], engines=ENGINES,
+                              availability=service_availability, dictionary_providers=DICTIONARY_PROVIDERS)
     reads = ReadTools(connect=ctx['connect'], library_rows=ctx['library_rows'],
                       memberships=ctx['library_folders'].memberships, unpack=ctx['unpack'],
                       figures=figures, references=references,
