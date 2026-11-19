@@ -67,11 +67,19 @@ const WRITE_NAMES = ['create_folder', 'create_note', 'delete_note', 'replay_note
 const READER_READ_NAMES = ['get_reader', 'list_readers'];
 const READER_COMMAND_NAMES = ['navigate_reader', 'open_reader', 'set_reader_layout'];
 const TASK_NAMES = ['cancel_operation', 'export', 'import_pdf'];
+const TRANSLATION_NAMES = ['execute_translation', 'prepare_translation', 'retry_translation'];
 
 test('catalog only has the delivered tools and actual authorized intersection, never future names', () => {
-  const tools = availableTools({...session, tools: ['paperdesk_get_paper', 'paperdesk_get_status', 'paperdesk_execute_translation', 'paperdesk_prepare_change', 'shell']});
+  const tools = availableTools({...session, tools: ['paperdesk_get_paper', 'paperdesk_get_status', 'paperdesk_commit_change', 'paperdesk_prepare_change', 'shell']});
   assert.deepEqual(tools.map(tool => tool.name), ['paperdesk_get_paper', 'paperdesk_get_status']);
-  assert.deepEqual([...CATALOG.keys()].sort(), [...READ_NAMES, ...READER_READ_NAMES, ...READER_COMMAND_NAMES, ...WRITE_NAMES, ...TASK_NAMES].sort());
+  assert.deepEqual([...CATALOG.keys()].sort(), [...READ_NAMES, ...READER_READ_NAMES, ...READER_COMMAND_NAMES, ...WRITE_NAMES, ...TASK_NAMES, ...TRANSLATION_NAMES].sort());
+  // prepare only builds a local snapshot; execute/retry may reach a remote service and are keyed by request_id.
+  assert.deepEqual(CATALOG.get('prepare_translation').tool.annotations, {readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false});
+  for (const name of ['execute_translation', 'retry_translation']) {
+    const {annotations, inputSchema} = CATALOG.get(name).tool;
+    assert.deepEqual(annotations, {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true}, name);
+    assert.ok(inputSchema.required.includes('request_id'), name);
+  }
   for (const name of TASK_NAMES) {
     const {annotations, inputSchema} = CATALOG.get(name).tool;
     // Tasks never delete or reach other hosts; import/export are keyed by request_id, cancel is naturally repeatable.

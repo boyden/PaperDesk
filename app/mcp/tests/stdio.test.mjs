@@ -76,7 +76,7 @@ test('forged approval and undeclared write tools never reach the backend', async
 
 test('permissions are rechecked on calls and discovery; unimplemented backend names stay hidden', async t => {
   const {client, backend} = await connection(t);
-  backend.state.tools = ['paperdesk_get_status', 'paperdesk_execute_translation'];
+  backend.state.tools = ['paperdesk_get_status', 'paperdesk_commit_change'];
   assert.deepEqual((await client.listTools()).tools.map(tool => tool.name), ['paperdesk_get_status']);
   const status = await client.callTool({name: 'paperdesk_get_status', arguments: {}});
   assert.deepEqual(status.structuredContent.data.tools, ['paperdesk_get_status']);

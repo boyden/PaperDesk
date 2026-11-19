@@ -52,7 +52,25 @@ const target = {page: pageNumber.optional(), source_ref: sourceRef.optional()};
 const TASK = {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false};
 const TASK_NOTE = ' Runs as a local task: the result is the task state (pending, running, succeeded; failed/cancelled carry an error with the partial result in details). Poll paperdesk_get_operation until it ends; paperdesk_cancel_operation stops it before the next unit. Send a new request_id (8-128 visible characters) per intended task; retrying the same request_id returns the same operation and never runs it twice.';
 const progress = z.object({done: z.number().int().nonnegative(), total: z.number().int().nonnegative(), cancel_requested: z.boolean()}).strict();
-const task = z.object({kind: z.enum(['import', 'export']), progress, task_status: z.string(), replayed: z.boolean().optional()}).passthrough();
+const task = z.object({kind: z.enum(['import', 'export', 'translation']), progress, task_status: z.string(), revision: z.string().optional(), replayed: z.boolean().optional()}).passthrough();
+// Translation tasks (PD-MCP-008): prepare shows exactly what would be sent; execute/retry may reach a remote service.
+const MODES = ['dictionary', 'translate_selection', 'translate_page', 'translate_full'];
+const PREPARE = {readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false};
+const TRANSLATE = {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true};
+const TRANSLATION_NOTE = ' Only for a translation the user asked for. Needs the "read, control and organize" permission and "allow translation tasks" ticked for this connection in PaperDesk settings.';
+const TRANSLATION_TASK_NOTE = ' Status: pending or running (poll paperdesk_get_operation; paperdesk_cancel_operation stops before the next unit), succeeded, failed or cancelled (partial results in error.details), or execution_unknown when a request may have reached the service without a confirmed answer; such a unit is never re-sent automatically. Each item gives its unit status and, once saved, the result_id for paperdesk_get_translation. Send a new request_id (8-128 visible characters) per intended run; retrying the same request_id returns the same operation and never sends twice.';
+const prepared = z.object({paper_id: id, mode: z.enum(MODES), snapshot_token: z.string().min(1), expires_at: z.number(), executed: z.literal(false),
+  service: z.object({id: z.string(), remote: z.boolean()}).passthrough(), target_language: z.string(), source_pages: z.array(pageNumber), skipped_pages: z.array(pageNumber),
+  characters: z.number().int().nonnegative(), requests_total: z.number().int().positive(), instructions: z.string().nullable(),
+  requests: z.array(z.object({index: z.number().int().positive(), page: z.number().int().nonnegative(), text: z.string()}).strict())}).passthrough();
+const translationInput = z.object({paper_id: id, mode: z.enum(MODES), source_refs: z.array(sourceRef).min(1).max(50).optional(),
+  page_range: z.object({start: pageNumber, end: pageNumber}).strict().optional(), target_language: z.string().regex(/^[A-Za-z-]{2,12}$/).optional(),
+  service: z.string().min(1).max(40).optional()}).strict()
+  .refine(value => ['dictionary', 'translate_selection'].includes(value.mode) ? value.source_refs !== undefined && value.page_range === undefined : value.source_refs === undefined,
+    'dictionary and translate_selection take source_refs (no page_range); translate_page and translate_full take no source_refs')
+  .refine(value => value.mode === 'translate_page' ? value.page_range !== undefined && value.page_range.start === value.page_range.end : value.mode !== 'translate_full' || value.page_range === undefined,
+    'translate_page needs page_range with start = end; translate_full takes no range')
+  .refine(value => value.mode !== 'dictionary' || value.source_refs?.length === 1, 'dictionary takes exactly one source ref');
 
 export const SESSION_SCHEMA = z.object({
   connection_id: id, scope_revision: z.string(), tools: z.array(z.string().regex(/^paperdesk_[a-z][a-z0-9_]*$/)),
@@ -99,10 +117,10 @@ const definitions = [
     list(z.object({result_id: id, batch: z.string(), mode: z.string(), completeness_known: z.boolean()}).passthrough(), owner)],
   ['get_translation', 'Read one stored translation result of this paper with complete original and translated text, sources, provider and completeness. Never calls a provider.',
     z.object({paper_id: id, result_id: id}).strict(), z.object({...owner, translation: z.object({result_id: id, original: z.string(), translated: z.string()}).passthrough(), revision: z.string()}).strict()],
-  ['get_operation', 'Read one of this connection\'s operations by operation_id. Writes are committed synchronously, so a found write is final. Imports and exports report pending, running, cancelling, succeeded, failed or cancelled with progress and their (partial) result. Reader commands report pending, waiting_user, running, succeeded, failed, cancelled or execution_unknown, with the reader receipt as result once succeeded. refresh=true only re-reads the reader to reconcile execution_unknown; it never re-executes or re-applies anything.',
+  ['get_operation', 'Read one of this connection\'s operations by operation_id. Writes are committed synchronously, so a found write is final. Imports, exports and translations report pending, running, cancelling, succeeded, failed or cancelled with progress, revision and their (partial) result; a translation whose request may have reached its service without a confirmed answer is execution_unknown and is never re-sent automatically. Reader commands report pending, waiting_user, running, succeeded, failed, cancelled or execution_unknown, with the reader receipt as result once succeeded. refresh=true only re-reads the reader to reconcile execution_unknown; it never re-executes or re-applies anything.',
     z.object({operation_id: id, refresh: z.boolean().optional()}).strict(),
     z.object({operation_id: id, tool: z.string(), request_id: z.string(), status: z.string(), committed: z.boolean(), created: z.number(), expires_at: z.number(),
-      result: object.nullable(), error: error.nullable().optional(), command: object.optional(), progress: progress.optional()}).strict(), READ],
+      result: object.nullable(), error: error.nullable().optional(), command: object.optional(), progress: progress.optional(), revision: z.string().optional()}).strict(), READ],
   ['get_preferences', 'Read the default translation source, target language, dictionary source and the action after selecting text, with the available choices and a revision for update_preferences. Service addresses, keys and model settings are never returned.',
     z.object({}).strict(), z.object({translation_provider: z.string(), translation_target: z.string(), dictionary_provider: z.string(), selection_action: z.string(),
       revision: z.string(), translation_providers: z.array(object), dictionary_providers: z.array(object), selection_actions: z.array(z.string())}).strict()],
@@ -164,10 +182,16 @@ const definitions = [
       .refine(value => (value.kind === 'bilingual_pdf') === (value.batch !== undefined), 'batch is required for bilingual_pdf and not accepted otherwise')
       .refine(value => (value.kind === 'table_csv') === (value.figure_id !== undefined), 'figure_id is required for table_csv and not accepted otherwise'),
     task, TASK],
-  ['cancel_operation', 'Ask PaperDesk to cancel one of this connection\'s operations and report its true state: a task not yet started is cancelled; a running import or export stops before the next unit and keeps finished items (operation_status cancelling, then cancelled via get_operation); a reader command is cancelled only before the reader starts applying it; completed writes are already committed and cannot be undone by cancelling.',
+  ['cancel_operation', 'Ask PaperDesk to cancel one of this connection\'s operations and report its true state: a task not yet started is cancelled; a running import, export or translation stops before the next unit and keeps finished items (operation_status cancelling, then cancelled via get_operation, or execution_unknown if the translation request in flight got no confirmed answer); a reader command is cancelled only before the reader starts applying it; completed writes are already committed and cannot be undone by cancelling.',
     z.object({operation_id: id}).strict(),
     z.object({operation_id: id, operation_kind: z.string(), operation_status: z.string(), cancelled: z.boolean(), stopping: z.boolean(), message: z.string()}).strict(),
     {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false}],
+  ['prepare_translation', 'Prepare one translation without sending anything. mode: dictionary (exactly one source_ref to a word or short phrase, at most 8 words), translate_selection (source_refs from read_pages, search_text, get_note or get_reader selection; line breaks are sent as spaces), translate_page (page_range with start = end) or translate_full (no range: PaperDesk expands the whole paper and reports source_pages and skipped_pages). Optional service (choices in get_preferences; default is the user\'s default) and target_language (default from settings); an unusable service is refused, never switched. Returns the actual service, whether it is local or remote, the complete text of every request and a snapshot_token valid for 15 minutes. Ordinary questions are not translations.' + TRANSLATION_NOTE,
+    translationInput, prepared, PREPARE],
+  ['execute_translation', 'Run a prepared translation exactly as prepare_translation showed it. Local and remote services are called directly: no PaperDesk preview, Send click or open reader page is needed. Results are saved to the paper\'s translation history like translations made in PaperDesk. A snapshot runs at most once; settings changed since prepare return CONFLICT and nothing is sent.' + TRANSLATION_NOTE + TRANSLATION_TASK_NOTE,
+    z.object({request_id: requestId, snapshot_token: z.string().min(1).max(128)}).strict(), task, TRANSLATE],
+  ['retry_translation', 'Explicitly retry an ended translation operation with its original service, language and source (they cannot be changed; changed settings return CONFLICT). expected_revision is the revision from get_operation. scope failed_units sends only units that failed or never started and reuses the successful results in the same batch; whole_request translates everything again into a new batch. Units with an unknown outcome are never re-sent: failed_units skips them, and whole_request is refused (CONFIRMATION_REQUIRED) while any exist. Returns a new operation_id whose result has retry_of.' + TRANSLATION_NOTE + TRANSLATION_TASK_NOTE,
+    z.object({request_id: requestId, operation_id: id, expected_revision: z.string().min(1), scope: z.enum(['failed_units', 'whole_request'])}).strict(), task, TRANSLATE],
 ];
 
 export const RESOURCE_TEMPLATES = [

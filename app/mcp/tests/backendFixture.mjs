@@ -65,6 +65,23 @@ export async function backendFixture() {
         data: name === 'export' ? {kind: 'export', export_kind: args.kind, paper_ids: args.paper_ids, artifact, progress: {done: 1, total: 1, cancel_requested: false}, task_status: 'succeeded', replayed: false}
           : {kind: 'import', items: [{index: 0, name: 'a.pdf', status: 'pending'}], progress: {done: 0, total: 1, cancel_requested: false}, task_status: 'running', replayed: false}})); return;
     }
+    if (name === 'prepare_translation') {
+      response.end(JSON.stringify(envelope({paper_id: args.paper_id, mode: args.mode, snapshot_token: 'snapshot-1', expires_at: 900, executed: false,
+        service: {id: 'microsoft', remote: true}, target_language: 'zh', source_pages: [1], skipped_pages: [], characters: [...PAGE_TEXT].length,
+        requests_total: 1, instructions: null, requests: [{index: 1, page: 1, text: PAGE_TEXT}]}))); return;
+    }
+    if (name === 'execute_translation' || name === 'retry_translation' || (name === 'get_operation' && args.operation_id === 'operation-translation-1')) {
+      const status = state.translationStatus ?? 'running';
+      const result = {kind: 'translation', mode: 'translate_page', batch: 'batch-1', retry_of: name === 'retry_translation' ? args.operation_id : null,
+        items: [{seq: 0, page: 1, characters: 5, status: status === 'running' ? 'running' : 'unknown'}]};
+      const progress = {done: 0, total: 1, cancel_requested: false};
+      if (name === 'get_operation') {
+        response.end(JSON.stringify(envelope({operation_id: args.operation_id, tool: 'paperdesk_execute_translation', request_id: 'translate-request-1', status, committed: false,
+          created: 1, expires_at: 2, result, error: status === 'execution_unknown' ? {code: 'EXECUTION_UNKNOWN', message: 'Unknown outcome.', retryable: false} : null, progress, revision: 'revision-2'}))); return;
+      }
+      response.end(JSON.stringify({ok: true, status, operation_id: 'operation-translation-1', error: null,
+        data: {...result, progress, task_status: status, revision: 'revision-1', replayed: false}})); return;
+    }
     if (name === 'cancel_operation') {
       response.end(JSON.stringify(envelope({operation_id: args.operation_id, operation_kind: 'import', operation_status: 'cancelling', cancelled: false, stopping: true, message: 'Stopping.'}))); return;
     }

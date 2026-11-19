@@ -16,21 +16,25 @@ from fastapi.responses import JSONResponse
 
 from backend.mcp_reads import READ_TOOLS
 from backend.mcp_readers import READER_TOOLS
-from backend.mcp_tasks import IMPORT_TOOLS, TASK_TOOLS, normalize_roots
+from backend.mcp_tasks import IMPORT_TOOLS, TASK_TOOLS, TRANSLATION_TOOLS, normalize_roots, translation_allowed
 from backend.mcp_writes import OPERATION_TOOLS, WRITE_TOOLS
 
 TOOLS = READ_TOOLS + READER_TOOLS + OPERATION_TOOLS + WRITE_TOOLS + TASK_TOOLS
-SHARED_TASK_TOOLS = tuple(tool for tool in TASK_TOOLS if tool not in IMPORT_TOOLS)  # export, cancel_operation
+SHARED_TASK_TOOLS = tuple(tool for tool in TASK_TOOLS if tool not in IMPORT_TOOLS + TRANSLATION_TOOLS)  # export, cancel_operation
 # Permission chosen by the user in settings: "read" (read and reader control) or "organize" (also local writes).
 PERMISSIONS = {'read': ['read'], 'organize': ['read', 'organize']}
+# Connection fields added after the first release, with the value an older saved connection gets once.
+UPGRADE_DEFAULTS = {'import_roots': [], 'allow_translation': False}
 
 
 def connection_tools(connection):
     """Delivered tools this connection may discover and call; reader control, exports and cancel come with read,
-    writes only with organize, and import_pdf only with organize plus at least one import directory."""
+    writes only with organize, import_pdf only with organize plus at least one import directory, and translation
+    tasks only with organize plus "allow translation tasks"."""
     organize = 'organize' in connection['scopes']
     return (READ_TOOLS + READER_TOOLS + OPERATION_TOOLS + SHARED_TASK_TOOLS + (WRITE_TOOLS if organize else ())
-            + (IMPORT_TOOLS if organize and connection.get('import_roots') else ()))
+            + (IMPORT_TOOLS if organize and connection.get('import_roots') else ())
+            + (TRANSLATION_TOOLS if translation_allowed(connection) else ()))
 
 
 class McpAccess:
@@ -52,17 +56,19 @@ class McpAccess:
         if not self.path.exists():
             return {'enabled': False, 'installation_id': uuid.uuid4().hex, 'connections': []}
         try:
-            state = json.loads(self.path.read_text())
+            original = self.path.read_bytes()
+            state = json.loads(original)
         except (ValueError, OSError):
             raise HTTPException(503, 'MCP连接配置损坏，请保留文件并检查')
-        # One-time upgrade: connections saved before import directories existed have none.
+        # One-time upgrade: connections saved before import directories / translation tasks existed get none.
         upgrade = isinstance(state, dict) and isinstance(state.get('connections'), list) and any(
-            isinstance(c, dict) and 'import_roots' not in c for c in state['connections'])
+            isinstance(c, dict) and set(UPGRADE_DEFAULTS) - set(c) for c in state['connections'])
         if upgrade:
             for c in state['connections']:
                 if isinstance(c, dict):
-                    c.setdefault('import_roots', [])
-        required = {'id', 'name', 'revoked', 'scope_revision', 'scopes', 'secret', 'last_call', 'last_error', 'connected', 'import_roots'}
+                    for key, value in UPGRADE_DEFAULTS.items():
+                        c.setdefault(key, json.loads(json.dumps(value)))
+        required = {'id', 'name', 'revoked', 'scope_revision', 'scopes', 'secret', 'last_call', 'last_error', 'connected'} | set(UPGRADE_DEFAULTS)
         valid = (isinstance(state, dict) and type(state.get('enabled')) is bool
                  and isinstance(state.get('installation_id'), str) and bool(state['installation_id'])
                  and isinstance(state.get('connections'), list))
@@ -72,10 +78,18 @@ class McpAccess:
                         and type(c['revoked']) is bool and type(c['connected']) is bool
                         and c['scopes'] in PERMISSIONS.values()
                         and isinstance(c['import_roots'], list) and all(isinstance(r, str) for r in c['import_roots'])
+                        and type(c['allow_translation']) is bool
                         for c in state['connections'])
         if not valid:
             raise HTTPException(503, 'MCP连接配置损坏，请保留文件并检查')
         if upgrade:
+            # Recovery point: the exact previous file (it holds pairing secrets, so owner-only like the original).
+            recovery = self.path.with_name('mcp-connections.before-upgrade-%s.json' % time.strftime('%Y%m%d-%H%M%S'))
+            fd = os.open(recovery, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, 'wb') as output:
+                output.write(original)
+                output.flush()
+                os.fsync(output.fileno())
             self._save(state)
         return state
 
@@ -129,7 +143,7 @@ class McpAccess:
 
     @staticmethod
     def _public(connection):
-        return {key: connection.get(key) for key in ('id', 'name', 'revoked', 'scope_revision', 'last_call', 'last_error', 'connected', 'scopes', 'import_roots')}
+        return {key: connection.get(key) for key in ('id', 'name', 'revoked', 'scope_revision', 'last_call', 'last_error', 'connected', 'scopes', 'import_roots', 'allow_translation')}
 
     def _runtime(self, state, connection):
         return {'installation_id': state['installation_id'], 'server_version': self.server_version,
@@ -180,6 +194,12 @@ class McpAccess:
         return {'enabled': state['enabled']}
 
     @staticmethod
+    def _allow_translation(body):
+        if type(body.get('allow_translation')) is not bool:
+            raise HTTPException(400, '允许翻译任务的设置不正确')
+        return body['allow_translation']
+
+    @staticmethod
     def _permission(body):
         if body.get('permission') not in PERMISSIONS:
             raise HTTPException(400, '请选择连接权限')
@@ -187,23 +207,25 @@ class McpAccess:
 
     def create(self, request, body):
         self._admin(request)
-        self._strict(body, ['name', 'permission', 'import_roots'], ['name', 'permission'])
+        self._strict(body, ['name', 'permission', 'import_roots', 'allow_translation'], ['name', 'permission'])
         with self.lock:
             state = self._load()
             if not state['enabled']:
                 raise HTTPException(409, '请先启用MCP连接')
             connection = {'id': uuid.uuid4().hex, 'name': self._name(state, body), 'revoked': False,
                           'scope_revision': uuid.uuid4().hex, 'scopes': self._permission(body), 'secret': secrets.token_urlsafe(40),
-                          'last_call': None, 'last_error': '', 'connected': False, 'import_roots': normalize_roots(body.get('import_roots', []))}
+                          'last_call': None, 'last_error': '', 'connected': False, 'import_roots': normalize_roots(body.get('import_roots', [])),
+                          'allow_translation': self._allow_translation(body) if 'allow_translation' in body else False}
             state['connections'].append(connection)
             self._save(state)
             return self._public(connection)
 
     def modify(self, request, identifier, body, revoke=False):
         self._admin(request)
-        # Editing saves name, permission and (when sent) import directories together: narrowing applies to the next
-        # call and to files a running import has not read yet; widening only by this explicit save.
-        self._strict(body, ['expected_revision'] if revoke else ['expected_revision', 'name', 'permission', 'import_roots'],
+        # Editing saves name, permission and (when sent) import directories and "allow translation tasks" together:
+        # narrowing applies to the next call, to files a running import has not read yet and to translation units not
+        # yet started; widening only by this explicit save.
+        self._strict(body, ['expected_revision'] if revoke else ['expected_revision', 'name', 'permission', 'import_roots', 'allow_translation'],
                      ['expected_revision'] if revoke else ['expected_revision', 'name', 'permission'])
         with self.lock:
             state = self._load()
@@ -219,6 +241,8 @@ class McpAccess:
                 c['scopes'] = self._permission(body)
                 if 'import_roots' in body:
                     c['import_roots'] = normalize_roots(body['import_roots'])
+                if 'allow_translation' in body:
+                    c['allow_translation'] = self._allow_translation(body)
             c['scope_revision'] = uuid.uuid4().hex
             self._save(state)
             return self._public(c)
@@ -338,6 +362,7 @@ def install(app, ctx):
     from backend.mcp_writes import WriteTools
     from backend.mcp_readers import ReaderHub, install as install_readers
     from backend.mcp_tasks import TaskTools
+    from backend.mcp_translations import TranslationTasks
     from backend.mcp_preferences import Preferences
     from backend.translations import DICTIONARY_PROVIDERS, ENGINES, service_availability
     from backend import translation_history
@@ -403,6 +428,9 @@ def install(app, ctx):
                                             papers=papers, folders_exist=folders_exist, connection=current_connection,
                                             exports_dir=Path(ctx['DATA']) / 'mcp-exports')
     access.tasks.readers = access.readers
+    access.tasks.translations = TranslationTasks(access.tasks, plan=ctx['translation_plan'], settings=ctx['translation_settings'],
+                                                 current_settings=ctx['get_settings'], paper=ctx['paper'],
+                                                 sources=lambda c, pid, refs: writes._sources(c, {'id': pid}, refs))
     install_readers(app, access, access.readers)
     app.state.mcp_access = access
 

@@ -1,7 +1,8 @@
-"""MCP background tasks: import_pdf (PD-MCP-004), export artifacts (PD-MCP-007) and cancel_operation (PD-MCP-008).
+"""MCP background tasks: import_pdf (PD-MCP-004), export artifacts (PD-MCP-007), cancel_operation and translation tasks (PD-MCP-008).
 
 A task is an MCP operation (same mcp_operations ledger and request_id rules, ledger status 'task') whose live state
-lives in mcp_tasks: pending -> running -> (cancelling) -> succeeded | failed | cancelled. Imports reuse the web's own
+lives in mcp_tasks: pending -> running -> (cancelling) -> succeeded | failed | cancelled, and execution_unknown when a
+translation unit may have reached its service without a confirmed answer (mcp_translations). Imports reuse the web's own
 paper_import.ingest and commit every file together with its progress entry, so after a restart the report is exact.
 Exports reuse the web's export functions; the bytes are stored as a connection-owned artifact in PaperDesk's own
 export directory and read back through paperdesk://artifacts/ resources. Nothing here reaches another computer.
@@ -21,9 +22,11 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from backend.mcp_reads import ReadError
+from backend.mcp_reads import ReadError, revision
 
-TASK_TOOLS = ('import_pdf', 'export', 'cancel_operation')
+# Translation tasks are offered only to "organize" connections on which the user allowed translation tasks.
+TRANSLATION_TOOLS = ('prepare_translation', 'execute_translation', 'retry_translation')
+TASK_TOOLS = ('import_pdf', 'export', 'cancel_operation') + TRANSLATION_TOOLS
 # import_pdf is offered only to "organize" connections that the user gave at least one import directory.
 IMPORT_TOOLS = ('import_pdf',)
 EXPORT_KINDS = ('original_pdf', 'annotated_pdf', 'notes_markdown', 'notes_html', 'bibtex', 'ris', 'bilingual_pdf', 'table_csv')
@@ -33,6 +36,7 @@ ARTIFACT_SECONDS, RETENTION_SECONDS = 24 * 3600, 30 * 86400
 PART_BYTES, ARTIFACT_MAXIMUM = 8 * 1024 * 1024, 128 * 1024 * 1024
 WAIT_SECONDS = 1.5  # a short task answers in the call itself; longer ones are polled with get_operation
 ACTIVE = ('pending', 'running', 'cancelling')
+ENDED = ('succeeded', 'failed', 'cancelled', 'execution_unknown')
 TASKS = '''CREATE TABLE IF NOT EXISTS mcp_tasks(operation_id TEXT PRIMARY KEY, connection_id TEXT NOT NULL, kind TEXT NOT NULL,
     status TEXT NOT NULL, total INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, cancel_requested INTEGER NOT NULL DEFAULT 0,
     result_json TEXT NOT NULL, error_json TEXT, created REAL NOT NULL, updated REAL NOT NULL, finished_at REAL)'''
@@ -45,24 +49,42 @@ ARGUMENTS = {
     'import_pdf': ({'request_id', 'paths', 'folder_ids', 'attach_to'}, ('request_id', 'paths')),
     'export': ({'request_id', 'kind', 'paper_ids', 'batch', 'figure_id'}, ('request_id', 'kind', 'paper_ids')),
     'cancel_operation': ({'operation_id'}, ('operation_id',)),
+    'prepare_translation': ({'paper_id', 'mode', 'source_refs', 'page_range', 'target_language', 'service'}, ('paper_id', 'mode')),
+    'execute_translation': ({'request_id', 'snapshot_token'}, ('request_id', 'snapshot_token')),
+    'retry_translation': ({'request_id', 'operation_id', 'expected_revision', 'scope'}, ('request_id', 'operation_id', 'expected_revision', 'scope')),
 }
 
 
+def translation_allowed(connection):
+    """The user chose "organize" and ticked "allow translation tasks" for this connection in settings."""
+    return bool(connection) and 'organize' in connection.get('scopes', []) and connection.get('allow_translation') is True
+
+
 def migrate(c):
+    from backend import mcp_translations
     c.execute(TASKS)
     c.execute(ARTIFACTS)
+    mcp_translations.migrate(c)
     # Tasks run inside this process. At startup an unfinished one was interrupted: files already imported stay
-    # (each committed with its report entry); unprocessed files are reported as not started, never as done.
+    # (each committed with its report entry); unprocessed files are reported as not started, never as done. A
+    # translation request that was in flight may have reached its service: execution_unknown, never re-sent.
     now = time.time()
-    for row in c.execute("SELECT operation_id,result_json FROM mcp_tasks WHERE status IN ('pending','running','cancelling')").fetchall():
+    for row in c.execute("SELECT operation_id,kind,result_json FROM mcp_tasks WHERE status IN ('pending','running','cancelling')").fetchall():
         result = json.loads(row['result_json'])
-        for item in result.get('items', []):
-            if item['status'] == 'pending':
-                item['status'] = 'not_started'
+        unknown = False
+        if row['kind'] == 'translation':
+            unknown = mcp_translations.interrupted(c, row['operation_id'], result)
+        else:
+            for item in result.get('items', []):
+                if item['status'] == 'pending':
+                    item['status'] = 'not_started'
         error = {'code': 'APP_UNAVAILABLE', 'message': 'PaperDesk stopped before this task finished. Completed items are kept; the rest were not processed. Use a new request_id to continue.',
                  'retryable': True, 'details': {'reason': 'INTERRUPTED'}}
-        c.execute("UPDATE mcp_tasks SET status='failed',result_json=?,error_json=?,updated=?,finished_at=? WHERE operation_id=?",
-                  (json.dumps(_summarized(result), ensure_ascii=False), json.dumps(error), now, now, row['operation_id']))
+        if unknown:
+            error = {'code': 'EXECUTION_UNKNOWN', 'message': 'PaperDesk stopped while a translation request was in flight; whether the service processed it is unknown, so it is not re-sent automatically. Completed results are kept.',
+                     'retryable': False, 'details': {'reason': 'INTERRUPTED'}}
+        c.execute('UPDATE mcp_tasks SET status=?,result_json=?,error_json=?,updated=?,finished_at=? WHERE operation_id=?',
+                  ('execution_unknown' if unknown else 'failed', json.dumps(_summarized(result), ensure_ascii=False), json.dumps(error), now, now, row['operation_id']))
 
 
 def _invalid(field, message):
@@ -156,6 +178,7 @@ class TaskTools:
         self.connect, self.lock, self.ingest, self.export_function = connect, lock, ingest, export
         self.papers, self.folders_exist, self.connection, self.exports = papers, folders_exist, connection, Path(exports_dir)
         self.readers = None  # mcp_readers.ReaderHub for cancelling reader commands, attached by mcp_access.install
+        self.translations = None  # mcp_translations.TranslationTasks, attached by mcp_access.install
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='paperdesk-mcp-task')
         self.events = {}
         self.mutex = threading.Lock()
@@ -167,6 +190,8 @@ class TaskTools:
                 raise ReadError('PERMISSION_DENIED', 'This tool is not delivered or not authorized for this connection.')
             if name in IMPORT_TOOLS and ('organize' not in connection.get('scopes', []) or not connection.get('import_roots')):
                 raise ReadError('PERMISSION_DENIED', 'Importing needs the "read, control and organize" permission and an import directory chosen in PaperDesk settings.')
+            if name in TRANSLATION_TOOLS and not translation_allowed(connection):
+                raise ReadError('PERMISSION_DENIED', 'Translation tasks need the "read, control and organize" permission and "allow translation tasks" ticked for this connection in PaperDesk settings.')
             allowed, required = ARGUMENTS[name]
             if not isinstance(args, dict) or set(args) - allowed:
                 raise ReadError('VALIDATION_ERROR', 'Unknown argument or non-object arguments.', details={'unsupported': sorted(set(args) - allowed) if isinstance(args, dict) else None})
@@ -175,6 +200,8 @@ class TaskTools:
                     raise _invalid(field, f'{field} is required.')
             if name == 'cancel_operation':
                 return self._cancel(args['operation_id'], connection)
+            if name in TRANSLATION_TOOLS:
+                return self.translations.call(name, args, connection)
             return self._start(name, args, connection)
         except ReadError as error:
             return {'ok': False, 'status': 'failed', 'data': None, 'error': _error(error)}
@@ -313,7 +340,7 @@ class TaskTools:
             values['result_json'] = json.dumps(_summarized(result), ensure_ascii=False)
         if error is not None:
             values['error_json'] = json.dumps(_error(error))
-        if values.get('status') in ('succeeded', 'failed', 'cancelled'):
+        if values.get('status') in ENDED:
             values['finished_at'] = values['updated']
         c.execute('UPDATE mcp_tasks SET ' + ','.join(key + '=?' for key in values) + ' WHERE operation_id=?', (*values.values(), operation_id))
         return self._row(c, operation_id)
@@ -336,14 +363,15 @@ class TaskTools:
             finally:
                 c.close()
 
-    def _stop_reason(self, operation_id, connection_id, scope):
-        """Why the task must stop before its next unit: a cancel request, or the connection lost its permission."""
+    def _stop_reason(self, operation_id, connection_id, allowed):
+        """Why the task must stop before its next unit: a cancel request, or the connection lost its permission
+        (allowed(connection) is false, or it was revoked / MCP turned off)."""
         with self.connect() as c:
             row = self._row(c, operation_id)
         if row['cancel_requested']:
             return ReadError('CANCELLED', 'Cancelled by the MCP client. Completed items are kept; the rest were not processed.')
         connection = self.connection(connection_id)
-        if connection is None or scope not in connection['scopes']:
+        if connection is None or not allowed(connection):
             return ReadError('CANCELLED', 'The MCP connection was revoked, narrowed or MCP was turned off. Completed items are kept; the rest were not processed.')
         return None
 
@@ -366,7 +394,7 @@ class TaskTools:
         if not self._begin(operation_id):
             return
         for index, path in enumerate(work['paths']):
-            stop = self._stop_reason(operation_id, connection_id, 'organize')
+            stop = self._stop_reason(operation_id, connection_id, lambda c: 'organize' in c['scopes'])
             if stop is not None:
                 return self._finish_stopped(operation_id, stop)
             # Narrowed directories apply to every file not yet read (PD-MCP-001).
@@ -452,7 +480,7 @@ class TaskTools:
         folder = self.exports / artifact_id
         folder.mkdir(parents=True, mode=0o700)
         (folder / export.filename).write_bytes(content)
-        stop = self._stop_reason(operation_id, connection_id, 'read')
+        stop = self._stop_reason(operation_id, connection_id, lambda c: 'read' in c['scopes'])
         with self.lock:
             c = self.connect()
             try:
@@ -501,11 +529,18 @@ class TaskTools:
                 shutil.rmtree(folder, ignore_errors=True)
 
     # ------------------------------------------------------------------ views, cancel, artifacts
-    def _shape(self, row):
+    @staticmethod
+    def _shape(row):
         result = json.loads(row['result_json'])
         error = json.loads(row['error_json']) if row['error_json'] else None
         progress = {'done': row['done'], 'total': row['total'], 'cancel_requested': bool(row['cancel_requested'])}
         return result, error, progress
+
+    @classmethod
+    def revision(cls, row):
+        """Opaque identity of a task's current state; retry_translation compares it as expected_revision."""
+        result, error, progress = cls._shape(row)
+        return revision({'status': row['status'], 'progress': progress, 'result': result, 'error': error})
 
     def view(self, operation_id, replayed=None):
         """Tool-shaped result of a task in its current state."""
@@ -513,10 +548,12 @@ class TaskTools:
             row = self._row(c, operation_id)
         result, error, progress = self._shape(row)
         if row['status'] in ('failed', 'cancelled'):
-            details = (error.get('details') or {}) | {'operation_id': operation_id, 'progress': progress, 'partial_result': result}
+            details = (error.get('details') or {}) | {'operation_id': operation_id, 'progress': progress, 'partial_result': result, 'revision': self.revision(row)}
             return {'ok': False, 'status': row['status'], 'operation_id': operation_id, 'data': None, 'error': error | {'details': details}}
         status = 'running' if row['status'] == 'cancelling' else row['status']
-        data = result | {'progress': progress, 'task_status': row['status']}
+        data = result | {'progress': progress, 'task_status': row['status'], 'revision': self.revision(row)}
+        if row['status'] == 'execution_unknown' and error:
+            data['unknown'] = error  # why the outcome cannot be confirmed; nothing is re-sent automatically
         if replayed is not None:
             data['replayed'] = replayed
         return {'ok': True, 'status': status, 'operation_id': operation_id, 'data': data, 'error': None}
@@ -526,7 +563,8 @@ class TaskTools:
         with self.connect() as c:
             row = self._row(c, operation_id)
         result, error, progress = self._shape(row)
-        return {'status': row['status'], 'committed': row['status'] == 'succeeded', 'result': result, 'error': error, 'progress': progress}
+        return {'status': row['status'], 'committed': row['status'] == 'succeeded', 'result': result, 'error': error, 'progress': progress,
+                'revision': self.revision(row)}
 
     def _cancel(self, operation_id, connection):
         if not isinstance(operation_id, str) or not 1 <= len(operation_id) <= 128:
@@ -562,6 +600,8 @@ class TaskTools:
                 'succeeded': 'Already completed and committed; cancelling cannot undo it.', 'failed': 'Already ended without success.',
                 'running': 'The reader is already applying this command; it cannot be recalled. Poll get_operation.',
                 'execution_unknown': 'The reader started this command and its outcome is unknown; it cannot be recalled. Use get_operation with refresh=true.'}
+        if kind == 'translation':
+            note['execution_unknown'] = 'A translation request of this task may have reached its service without a confirmed answer; it cannot be recalled and is not re-sent automatically.'
         return {'ok': True, 'status': 'succeeded', 'data': {'operation_id': operation_id, 'operation_kind': kind, 'operation_status': status,
                 'cancelled': status == 'cancelled', 'stopping': status == 'cancelling', 'message': note.get(status, 'Current state: ' + status)}, 'error': None}
 
