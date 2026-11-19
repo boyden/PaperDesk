@@ -1591,5 +1591,9 @@
   "移动文件夹": "Move folder",
   "原位置：": "From: ",
   "新位置：": "To: ",
-  "子文件夹和论文归属随之移动，不会删除任何论文。": "Subfolders and paper memberships move with it. No paper is deleted."
+  "子文件夹和论文归属随之移动，不会删除任何论文。": "Subfolders and paper memberships move with it. No paper is deleted.",
+  "调整 {0} 列宽": "Resize {0} column",
+  "拖动调整列宽，双击恢复默认": "Drag to resize; double-click to reset",
+  "重置列宽": "Reset column widths",
+  "列宽本次有效，下次打开可能不保留": "Column width applies now but may not be kept next time"
 }

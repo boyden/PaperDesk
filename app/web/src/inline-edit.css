@@ -1,11 +1,18 @@
-.inline-edit{position:relative;display:inline-flex;align-items:flex-start;gap:4px;min-width:0;max-width:100%}
-.inline-edit-pencil,.inline-edit-add{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:2px;min-width:28px;min-height:28px;padding:0 4px;border-radius:6px;color:#64748b;background:none;border:0;cursor:pointer}
+.inline-edit{position:relative;display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%}
+/* List entries (PD-LIB-004): 12 px glyph in a 24x24 transparent hit area, 4 px from the text, no border or plate. */
+.inline-edit-pencil,.inline-edit-add{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:2px;width:24px;height:24px;padding:0;border-radius:5px;color:#64748b;background:none;border:0;cursor:pointer}
+.inline-edit-add{width:auto;min-width:24px;padding:0 4px;font-size:12px;color:#94a3b8}
 .inline-edit-pencil:hover,.inline-edit-add:hover{background:#eef2ff;color:#2563eb}
-.inline-edit-pencil:focus-visible,.inline-edit-add:focus-visible{outline:2px solid #2563eb;outline-offset:1px}
-.inline-edit-add{font-size:12px;color:#94a3b8}
-/* Non-title cells show the pencil on hover or keyboard focus; the title pencil is always visible. */
-.paper-table td .inline-edit:not(.always) .inline-edit-pencil{opacity:0}
-.paper-table tr:hover td .inline-edit .inline-edit-pencil,.paper-table td .inline-edit:focus-within .inline-edit-pencil,.paper-table td .inline-edit .inline-edit-pencil:focus-visible{opacity:1}
+.inline-edit-pencil:focus-visible,.inline-edit-add:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}
+/* Shown and hidden through opacity only: no layout shift, and Tab still reaches the hidden entry. */
+.paper-table .inline-edit.reveal-row>.inline-edit-pencil,.paper-table .inline-edit.reveal-cell>.inline-edit-pencil{opacity:0}
+.paper-table tbody tr:hover .inline-edit.reveal-row>.inline-edit-pencil,.paper-table tbody tr:focus-within .inline-edit.reveal-row>.inline-edit-pencil,
+.paper-table td:hover .inline-edit.reveal-cell>.inline-edit-pencil,.paper-table .inline-edit.reveal-cell:focus-within>.inline-edit-pencil,
+.paper-table .inline-edit-pencil:focus-visible{opacity:1}
+@media (hover:none){.paper-table .inline-edit.reveal-row>.inline-edit-pencil,.paper-table .inline-edit.reveal-cell>.inline-edit-pencil{opacity:1}}
+/* Text gives way (ellipsis); the entry keeps its 24 px inside the cell. */
+.paper-table td .inline-edit:not(.editing){display:flex;max-width:100%}
+.paper-table td .inline-edit-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .inline-edit.editing{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%}
 .inline-edit-input{width:100%;min-width:120px;box-sizing:border-box;border:1px solid #93c5fd;border-radius:6px;padding:4px 6px;font-size:13px;line-height:1.4;resize:vertical;background:#fff;color:#1f2937}
 .inline-edit-input[aria-invalid="true"]{border-color:#dc2626}
@@ -32,8 +39,10 @@
 .column-menu-list label{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;font-size:13px;color:#334155;cursor:pointer}
 .column-menu-list label:hover{background:#f1f5f9}
 .paper-table.hide-tags .pt-tags,.paper-table.hide-tags col.c-tags,.paper-table.hide-authors .pt-authors,.paper-table.hide-authors col.c-authors,.paper-table.hide-year .pt-year,.paper-table.hide-year col.c-year,.paper-table.hide-journal .pt-journal,.paper-table.hide-journal col.c-journal,.paper-table.hide-quartile .pt-quartile,.paper-table.hide-quartile col.c-quartile,.paper-table.hide-impact .pt-if,.paper-table.hide-impact col.c-if,.paper-table.hide-importance .pt-importance,.paper-table.hide-importance col.c-importance,.paper-table.hide-date .pt-date,.paper-table.hide-date col.c-date{display:none}
-.pt-title-cell .inline-edit{flex:1;align-items:flex-start}
-.pt-title-cell .inline-edit>a{flex:1;min-width:0}
+.pt-title-cell .inline-edit{flex:1;align-items:flex-start;min-width:0}
+/* Title icon sits right after the actual title text; a long title shrinks before the icon does. */
+.pt-title-cell .inline-edit>a{flex:0 1 auto;min-width:0}
+.pt-title-cell .inline-edit>.inline-edit-pencil{margin-top:-3px}
 .pt-title-cell .inline-edit.editing{flex:1}
 /* Reader top bar: title and its pencil are one group centred between the side actions (PD-RDR-002). */
 .reader-header .reader-heading.reader-title-center{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center}
@@ -43,3 +52,11 @@
 .reader-title-center .inline-edit-input{flex:1;min-width:0;white-space:nowrap}
 .reader-title-center .inline-edit-error,.reader-title-center .inline-edit-conflict{position:absolute;top:100%;left:0;right:0;margin-top:4px;z-index:50;background:#fff}
 .reader-title-center .inline-edit-error{border:1px solid #fecaca;border-radius:6px;padding:4px 8px}
+
+.reader-title-center .inline-edit-pencil{width:28px;height:28px}
+/* Tags give way before the manage button: visible tags truncate, "+" keeps its 24 px inside the cell. */
+.pt-tags-cell{display:flex;align-items:center;gap:4px;min-width:0}
+.pt-tags-cell>.paper-tags-inline{display:flex;align-items:center;gap:3px;min-width:0;overflow:hidden}
+.pt-tags-cell>.paper-tags-inline>.tag{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
+.pt-tags-cell>.paper-tags-inline>.pt-tags-more{flex:none}
+.pt-tags-cell>.tag-manage{flex:none}

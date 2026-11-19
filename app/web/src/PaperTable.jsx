@@ -1,4 +1,4 @@
-import React,{useEffect,useRef} from 'react';
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {MoreHorizontal,FileText,NotebookPen,ChevronUp,ChevronDown,ChevronLeft,ChevronRight} from 'lucide-react';
 import {tr,getLanguage} from './i18n';
 import {ReadingStatusMenu} from './ReadingStatusMenu.jsx';
@@ -8,6 +8,7 @@ import {TakeawayPreview} from './TakeawayField';
 import {PaperTags} from './PaperTags';
 import {InlineField,MetricsEditor,TagManager,ColumnMenu,visibleColumns} from './InlineEdit.jsx';
 import {beginPaperDrag} from './folderDragModel.js';
+import {COLUMN_MIN,COLUMN_MAX,COLUMN_DEFAULT,FIXED_COLUMNS,RESIZABLE_COLUMNS,frozenWidths,resizeColumn,resetColumn,tableWidth,keyboardWidth} from './columnWidthModel.js';
 import './paper-table.css';
 
 export {sortPapers,pageSlice,defaultDirection,PAGE_SIZES} from './libraryList';
@@ -22,12 +23,53 @@ export function ImportanceStars({value=0,onChange,disabled}){
   return <span className="importance-input" role="group" aria-label={tr('重要度')}>{[1,2,3,4,5].map(n=><button key={n} type="button" disabled={disabled} className={n<=value?'on':''} aria-pressed={n<=value} aria-label={tr`重要度 ${n} 星`} title={n===value?tr('再次点击清除重要度'):tr`设为 ${n} 星`} onClick={e=>{e.stopPropagation();onChange(n===value?0:n);}}>★</button>)}</span>;
 }
 
-function SortHeader({id,label,sort,dir,onSort,className}){
-  const active=sort===id;
-  return <th className={className} aria-sort={active?(dir==='asc'?'ascending':'descending'):'none'}><button type="button" className={'sort-head '+(active?'active':'')} onClick={()=>onSort(id)}>{label}{active?(dir==='asc'?<ChevronUp size={13}/>:<ChevronDown size={13}/>):<ChevronDown size={13} className="sort-idle"/>}</button></th>;
+// 8 px handle on the header's right edge (PD-LIB-006). It never sorts and never starts a row drag.
+function ColumnResizer({column,label,width,resizer}){
+  if(!resizer)return null;
+  return <span role="separator" aria-orientation="vertical" aria-label={tr`调整 ${label} 列宽`} aria-valuemin={COLUMN_MIN[column]} aria-valuemax={COLUMN_MAX} aria-valuenow={width?Math.round(width):undefined} tabIndex={0} title={tr('拖动调整列宽，双击恢复默认')}
+    className={'col-resizer'+(resizer.active===column?' active':'')} onPointerDown={event=>resizer.start(event,column)} onPointerMove={resizer.move} onPointerUp={resizer.end} onPointerCancel={resizer.cancel} onLostPointerCapture={resizer.lost}
+    onDoubleClick={event=>{event.stopPropagation();resizer.reset(column);}} onClick={event=>event.stopPropagation()} onKeyDown={event=>resizer.key(event,column)} draggable={false}/>;
 }
 
-export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,onSort,onEdit,onImportance,onTag,onStatus,notify,onSaveFields,onTagChange,onLatest,allTags=[],columnPreference={},onColumnPreference}){
+function SortHeader({id,label,sort,dir,onSort,className,column,width,resizer}){
+  const active=sort===id;
+  return <th className={className} aria-sort={active?(dir==='asc'?'ascending':'descending'):'none'}><button type="button" className={'sort-head '+(active?'active':'')} onClick={()=>onSort(id)}>{label}{active?(dir==='asc'?<ChevronUp size={13}/>:<ChevronDown size={13}/>):<ChevronDown size={13} className="sort-idle"/>}</button><ColumnResizer column={column} label={label} width={width} resizer={resizer}/></th>;
+}
+
+function PlainHeader({className,label,column,width,resizer,children}){
+  return <th className={className}>{label}{children}<ColumnResizer column={column} label={label} width={width} resizer={resizer}/></th>;
+}
+
+const COLUMN_CELL={title:'pt-title',tags:'pt-tags',authors:'pt-authors',year:'pt-year',journal:'pt-journal',quartile:'pt-quartile',impact:'pt-if',importance:'pt-importance',date:'pt-date'};
+const COLUMN_COL={title:'c-title',tags:'c-tags',authors:'c-authors',year:'c-year',journal:'c-journal',quartile:'c-quartile',impact:'c-if',importance:'c-importance',date:'c-date'};
+
+// Pointer, keyboard and cancel handling for the resize handles. Only a released drag or a key commits.
+function useColumnResize({table,widths,visibleIds,onCommit}){
+  const [live,setLive]=useState(null),drag=useRef(null);
+  const measure=()=>Object.fromEntries(visibleIds.map(id=>[id,table.current?.querySelector('thead .'+COLUMN_CELL[id])?.getBoundingClientRect().width||0]));
+  // Saved widths win; any visible column without one is frozen at its measured width.
+  const base=()=>frozenWidths(widths,measure(),visibleIds);
+  const available=()=>table.current?.parentElement?.clientWidth||0;
+  function cancel(){if(!drag.current)return;drag.current.cleanup();drag.current=null;setLive(null);}
+  function start(event,column){
+    if(event.button!==0||!onCommit)return;
+    event.preventDefault();event.stopPropagation();
+    const startWidths=base();
+    try{event.currentTarget.setPointerCapture?.(event.pointerId);}catch{/* no active pointer (e.g. synthetic input): window listeners still end the drag */}
+    const escape=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel();}};
+    const blur=()=>cancel();
+    window.addEventListener('keydown',escape,true);window.addEventListener('blur',blur);
+    drag.current={column,startX:event.clientX,startWidths,cleanup:()=>{window.removeEventListener('keydown',escape,true);window.removeEventListener('blur',blur);}};
+    setLive(startWidths);
+  }
+  function move(event){const d=drag.current;if(!d)return;setLive(resizeColumn(d.startWidths,d.column,d.startWidths[d.column]+event.clientX-d.startX));}
+  function end(event){const d=drag.current;if(!d)return;drag.current=null;d.cleanup();const next=resizeColumn(d.startWidths,d.column,d.startWidths[d.column]+event.clientX-d.startX);setLive(null);onCommit(next);}
+  return {live,active:drag.current?.column||null,start,move,end,cancel,lost:cancel,
+    reset(column){onCommit?.(resetColumn(base(),column,available(),visibleIds));},
+    key(event,column){const current=base(),next=keyboardWidth(current[column],event.key,event.shiftKey);if(next==null)return;event.preventDefault();event.stopPropagation();onCommit?.(resizeColumn(current,column,next));}};
+}
+
+export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,onSort,onEdit,onImportance,onTag,onStatus,notify,onSaveFields,onTagChange,onLatest,allTags=[],columnPreference={},onColumnPreference,columnWidths={},onColumnWidths}){
   const dateKey=sort==='last_read'?'last_read_at':sort==='created'?'created':'updated';
   const toggle=(p,checked)=>setSelected(current=>togglePageSelection(current,[p],checked));
   const headerCheck=useRef(null),pageState=pageSelection(rows,selected);
@@ -35,27 +77,46 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
   const quartile=metricRows.some(p=>String(p.quartile||'').trim()),impact=metricRows.some(p=>String(p.impact_factor||'').trim());
   const visible=visibleColumns(columnPreference,{quartileHasData:quartile,impactHasData:impact});
   const hidden=Object.entries(visible).filter(([,shown])=>!shown).map(([id])=>' hide-'+id).join('');
+  // Columns the user explicitly chose to show are never auto-hidden by the adaptive layout.
+  const pinned=Object.entries(columnPreference).filter(([,shown])=>shown===true).map(([id])=>' pin-'+id).join('');
+  const table=useRef(null),shownIds=RESIZABLE_COLUMNS.filter(id=>id==='title'||visible[id]);
+  // Columns actually laid out: in fixed-width mode only those with a width, the title, or an explicit choice.
+  const visibleIds=Object.keys(columnWidths).length?shownIds.filter(id=>id==='title'||id in columnWidths||columnPreference[id]===true):shownIds;
+  const resizer=useColumnResize({table,widths:columnWidths,visibleIds,onCommit:onColumnWidths});
+  const widths=resizer.live||columnWidths,custom=Object.keys(widths).length>0;
+  // With fixed widths the adaptive auto-hide is off: a column the layout had hidden (no frozen width)
+  // stays hidden unless the user explicitly shows it, which then uses its default width.
+  const frozenHidden=custom?RESIZABLE_COLUMNS.filter(id=>id!=='title'&&visible[id]&&!(id in widths)&&columnPreference[id]!==true).map(id=>' hide-'+id).join(''):'';
+  const colStyle=id=>custom&&widths[id]?{width:widths[id]}:undefined;
+  const head=id=>({column:id,width:widths[id],resizer:onColumnWidths?resizer:null});
+  // Adaptive mode: the title keeps at least 240 px; extra columns the user chose make the table scroll inside.
+  useLayoutEffect(()=>{
+    const node=table.current;if(!node)return;
+    if(custom){node.style.minWidth='';return;}
+    const shown=RESIZABLE_COLUMNS.filter(id=>id!=='title'&&(()=>{const th=node.querySelector('thead .'+COLUMN_CELL[id]);return th&&getComputedStyle(th).display!=='none';})());
+    node.style.minWidth=shown.reduce((sum,id)=>sum+COLUMN_DEFAULT[id],240+FIXED_COLUMNS.check+FIXED_COLUMNS.actions)+'px';
+  });
   const save=(p,values,options)=>onSaveFields(p,values,options);
-  const cell=(p,field,label,props={})=>onSaveFields?<InlineField value={p[field]} display={props.display??<span>{p[field]}</span>} editLabel={label} onSave={(values,options)=>save(p,typeof values==='string'?{[field]:values}:values,options)} onLatest={onLatest} {...props}/>:(props.display??p[field]);
-  return <div className="paper-table-wrap"><table className={'paper-table'+hidden}>
-    <colgroup><col className="c-check"/><col className="c-title"/><col className="c-tags"/><col className="c-authors"/><col className="c-year"/><col className="c-journal"/><col className="c-quartile"/><col className="c-if"/><col className="c-importance"/><col className="c-date"/><col className="c-actions"/></colgroup>
+  const cell=(p,field,label,props={})=>onSaveFields?<InlineField value={p[field]} display={props.display??<span className="inline-edit-text" title={String(p[field]??'')}>{p[field]}</span>} editLabel={label} onSave={(values,options)=>save(p,typeof values==='string'?{[field]:values}:values,options)} onLatest={onLatest} {...props}/>:(props.display??p[field]);
+  return <div className="paper-table-wrap"><table ref={table} className={'paper-table'+hidden+frozenHidden+pinned+(custom?' custom-widths':'')+(resizer.live?' resizing':'')} style={custom?{width:tableWidth(widths,visibleIds)}:undefined}>
+    <colgroup><col className="c-check"/>{RESIZABLE_COLUMNS.map(id=><col key={id} className={COLUMN_COL[id]} style={colStyle(id)}/>)}<col className="c-actions"/></colgroup>
     <thead><tr>
       <th className="pt-check"><input ref={headerCheck} type="checkbox" aria-label={tr('选择当前页')} checked={pageState.all} disabled={!rows.length} onChange={e=>setSelected(current=>togglePageSelection(current,rows,e.target.checked))}/></th>
-      <SortHeader id="title" label={tr('标题')} className="pt-title" sort={sort} dir={dir} onSort={onSort}/>
-      <th className="pt-tags">{tr('标签')}</th>
-      <SortHeader id="authors" label={tr('作者')} className="pt-authors" sort={sort} dir={dir} onSort={onSort}/>
-      <SortHeader id="year" label={tr('年份')} className="pt-year" sort={sort} dir={dir} onSort={onSort}/>
-      <th className="pt-journal">{tr('期刊 / 来源')}</th>
-      <th className="pt-quartile">{tr('分区')}</th>
-      <SortHeader id="impact" label="IF" className="pt-if" sort={sort} dir={dir} onSort={onSort}/>
-      <SortHeader id="importance" label={tr('重要度')} className="pt-importance" sort={sort} dir={dir} onSort={onSort}/>
-      <SortHeader id={dateKey==='last_read_at'?'last_read':dateKey} label={dateKey==='last_read_at'?tr('最近阅读'):dateKey==='created'?tr('添加日期'):tr('更新日期')} className="pt-date" sort={sort} dir={dir} onSort={onSort}/>
-      <th className="pt-actions"><span className="sr-only">{tr('操作')}</span>{onColumnPreference&&<ColumnMenu visible={visible} onToggle={(id,shown)=>onColumnPreference({...columnPreference,[id]:shown})}/>}</th>
+      <SortHeader id="title" label={tr('标题')} className="pt-title" sort={sort} dir={dir} onSort={onSort} {...head('title')}/>
+      <PlainHeader className="pt-tags" label={tr('标签')} {...head('tags')}/>
+      <SortHeader id="authors" label={tr('作者')} className="pt-authors" sort={sort} dir={dir} onSort={onSort} {...head('authors')}/>
+      <SortHeader id="year" label={tr('年份')} className="pt-year" sort={sort} dir={dir} onSort={onSort} {...head('year')}/>
+      <PlainHeader className="pt-journal" label={tr('期刊 / 来源')} {...head('journal')}/>
+      <PlainHeader className="pt-quartile" label={tr('分区')} {...head('quartile')}/>
+      <SortHeader id="impact" label="IF" className="pt-if" sort={sort} dir={dir} onSort={onSort} {...head('impact')}/>
+      <SortHeader id="importance" label={tr('重要度')} className="pt-importance" sort={sort} dir={dir} onSort={onSort} {...head('importance')}/>
+      <SortHeader id={dateKey==='last_read_at'?'last_read':dateKey} label={dateKey==='last_read_at'?tr('最近阅读'):dateKey==='created'?tr('添加日期'):tr('更新日期')} className="pt-date" sort={sort} dir={dir} onSort={onSort} {...head('date')}/>
+      <th className="pt-actions"><span className="sr-only">{tr('操作')}</span>{onColumnPreference&&<ColumnMenu visible={visible} isShown={id=>{const th=table.current?.querySelector('thead .'+COLUMN_CELL[id]);return !!th&&getComputedStyle(th).display!=='none';}} onToggle={(id,shown)=>onColumnPreference({...columnPreference,[id]:shown})} onResetWidths={onColumnWidths&&custom?()=>onColumnWidths({}):null}/>}</th>
     </tr></thead>
     <tbody>{rows.map(p=>{const checked=selected.includes(p.id);return <tr key={p.id} className={checked?'selected':''} draggable onDragStart={e=>beginPaperDrag(e,p.id,selected,count=>tr`移动 ${count} 篇`)}>
       <td className="pt-check"><input type="checkbox" aria-label={tr("选择文献：")+p.title} checked={checked} onChange={e=>toggle(p,e.target.checked)}/></td>
-      <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell"><ReadingStatusMenu compact paper={p} onChange={onStatus?status=>onStatus(p,status):undefined} notify={notify}/>{cell(p,'title','修改标题',{alwaysVisible:true,multiline:true,display:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={p.title}>{p.title}</a>})}</div><TakeawayPreview value={p.takeaway} compact/>{p.last_read_at>0&&<div className="pt-meta">{Math.round(p.reading_progress||0)}% · {tr('第 ')}{p.page}/{p.pages}{tr(' 页')}</div>}{(!p.filename||p.note_count>0)&&<div className="pt-meta">{!p.filename&&<span><FileText size={11}/>{tr('仅元数据')}</span>}{p.note_count>0&&<span><NotebookPen size={11}/>{p.note_count}</span>}</div>}</td>
-      <td className="pt-tags"><PaperTags tags={p.tags} onTag={onTag}/>{onTagChange&&<TagManager paper={p} allTags={allTags} onChange={change=>onTagChange(p,change)}/>}</td>
+      <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell"><ReadingStatusMenu compact paper={p} onChange={onStatus?status=>onStatus(p,status):undefined} notify={notify}/>{cell(p,'title','修改标题',{reveal:'row',multiline:true,display:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={p.title}>{p.title}</a>})}</div><TakeawayPreview value={p.takeaway} compact/>{p.last_read_at>0&&<div className="pt-meta">{Math.round(p.reading_progress||0)}% · {tr('第 ')}{p.page}/{p.pages}{tr(' 页')}</div>}{(!p.filename||p.note_count>0)&&<div className="pt-meta">{!p.filename&&<span><FileText size={11}/>{tr('仅元数据')}</span>}{p.note_count>0&&<span><NotebookPen size={11}/>{p.note_count}</span>}</div>}</td>
+      <td className="pt-tags"><div className="pt-tags-cell"><PaperTags tags={p.tags} onTag={onTag}/>{onTagChange&&<TagManager paper={p} allTags={allTags} onChange={change=>onTagChange(p,change)}/>}</div></td>
       <td className="pt-authors" title={p.authors||''}>{cell(p,'authors','修改作者',{emptyLabel:'添加作者'})}</td>
       <td className="pt-year">{cell(p,'year','修改年份',{inputMode:'numeric'})}</td>
       <td className="pt-journal" title={p.journal||''}>{p.demo?tr('示例文献'):cell(p,'journal','修改期刊')}</td>

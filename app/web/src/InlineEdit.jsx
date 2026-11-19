@@ -51,7 +51,8 @@ function useInlineSave(onSave,onDone){
   return {saving,error,setError,conflict,setConflict,commit};
 }
 
-export function InlineField({value,display,label,editLabel,onSave,onLatest,multiline=false,inputMode,alwaysVisible=false,className='',emptyLabel,readerTitle=false}){
+// reveal: 'row' (title: shown while the row is hovered or focused), 'cell' (only this cell), 'always' (reader top bar).
+export function InlineField({value,display,label,editLabel,onSave,onLatest,multiline=false,inputMode,reveal='cell',className='',emptyLabel,readerTitle=false}){
   const [editing,setEditing]=useState(false),[draft,setDraft]=useState(''),trigger=useRef(null),input=useRef(null),composing=useRef(false);
   const state=useInlineSave(values=>onSave(values),()=>setEditing(false));
   const empty=!String(value??'').trim();
@@ -73,9 +74,9 @@ export function InlineField({value,display,label,editLabel,onSave,onLatest,multi
     {state.error&&<span className="inline-edit-error" role="alert">{tr(state.error)}</span>}
     {state.conflict&&<ConflictPanel conflicts={state.conflict.conflicts} busy={state.saving} onLatest={()=>{cancel();onLatest?.(state.conflict.latest);}} onMine={()=>state.commit(draft,state.conflict.latest)}/>}
   </span>;
-  return <span className={'inline-edit '+(alwaysVisible?'always ':'')+className}>
+  return <span className={'inline-edit reveal-'+(readerTitle?'always':reveal)+' '+className}>
     {empty&&!readerTitle?null:display}
-    <button ref={trigger} type="button" data-inline-edit-trigger="" className={empty&&!readerTitle?'inline-edit-add':'inline-edit-pencil'} aria-label={tr(editLabel)} title={tr(editLabel)} onClick={open}>{empty&&!readerTitle?<><Plus size={13}/>{tr(emptyLabel||'添加')}</>:<Pencil size={16}/>}</button>
+    <button ref={trigger} type="button" data-inline-edit-trigger="" className={empty&&!readerTitle?'inline-edit-add':'inline-edit-pencil'} aria-label={tr(editLabel)} title={tr(editLabel)} onClick={open}>{empty&&!readerTitle?<><Plus size={12}/>{tr(emptyLabel||'添加')}</>:<Pencil size={readerTitle?16:12}/>}</button>
   </span>;
 }
 
@@ -90,9 +91,9 @@ export function MetricsEditor({paper,field,onSave,onLatest}){
   const value=String(paper[field]??'');
   const keys=event=>{event.stopPropagation();if(event.nativeEvent.isComposing)return;if(event.key==='Escape'){event.preventDefault();close();}else if(event.key==='Enter'){event.preventDefault();state.commit(draft);}};
   const input=(key,label,props)=><label key={key}>{tr(label)}<input name={key} value={draft[key]??''} disabled={state.saving} onChange={event=>setDraft(current=>({...current,[key]:event.target.value}))} {...props}/></label>;
-  return <span className="inline-edit metrics">
-    {value&&<span title={paper.metric_year?tr`${paper.metric_year} 年数据，手工记录`:''}>{value}</span>}
-    <button ref={trigger} type="button" data-inline-edit-trigger="" className={value?'inline-edit-pencil':'inline-edit-add'} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?id:undefined} aria-label={tr(field==='quartile'?'修改分区':'修改影响因子')} title={tr(field==='quartile'?'修改分区':'修改影响因子')} onClick={start}>{value?<Pencil size={16}/>:<><Plus size={13}/>{tr('添加')}</>}</button>
+  return <span className="inline-edit metrics reveal-cell">
+    {value&&<span className="inline-edit-text" title={paper.metric_year?tr`${paper.metric_year} 年数据，手工记录`:''}>{value}</span>}
+    <button ref={trigger} type="button" data-inline-edit-trigger="" className={value?'inline-edit-pencil':'inline-edit-add'} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?id:undefined} aria-label={tr(field==='quartile'?'修改分区':'修改影响因子')} title={tr(field==='quartile'?'修改分区':'修改影响因子')} onClick={start}>{value?<Pencil size={12}/>:<><Plus size={12}/>{tr('添加')}</>}</button>
     {open&&createPortal(<section id={id} ref={popup} className="inline-edit-popover" style={popoverStyle(position)} role="dialog" aria-label={tr('期刊指标')} onKeyDown={keys} onClick={event=>event.stopPropagation()} onPointerDown={event=>event.stopPropagation()} onDragStart={event=>{event.preventDefault();event.stopPropagation();}}>
       <div className="inline-edit-grid">{input('impact_factor','影响因子',{inputMode:'decimal'})}{input('quartile','分区')}{input('metric_year','指标年份',{inputMode:'numeric'})}</div>
       <div className="inline-edit-actions"><button type="button" className="btn" disabled={state.saving} onClick={close}>{tr('取消')}</button><button type="button" className="btn primary" disabled={state.saving} onClick={()=>state.commit(draft)}>{state.saving?tr('保存中…'):tr('保存')}</button></div>
@@ -152,9 +153,16 @@ export function visibleColumns(preference,{quartileHasData,impactHasData}){
   return Object.fromEntries(OPTIONAL_COLUMNS.map(([id])=>[id,id in preference?preference[id]:(id in automatic?automatic[id]:true)]));
 }
 
-export function ColumnMenu({visible,onToggle}){
-  const [open,setOpen]=useState(false),menu=useRef(null),trigger=useRef(null),list=useRef(null),id=useId();
+// Checkboxes show what is actually on screen (a column the adaptive layout hid is unchecked),
+// so checking it pins the column visible instead of silently turning it off.
+export function ColumnMenu({visible,onToggle,onResetWidths,isShown}){
+  const [open,setOpen]=useState(false),[checked,setChecked]=useState({}),menu=useRef(null),trigger=useRef(null),list=useRef(null),id=useId();
+  useLayoutEffect(()=>{
+    if(!open)return;
+    const next=Object.fromEntries(OPTIONAL_COLUMNS.map(([key])=>[key,isShown?isShown(key):!!visible[key]]));
+    setChecked(current=>JSON.stringify(current)===JSON.stringify(next)?current:next);
+  });
   const position=useAnchoredPopover(open,trigger,list);
   useEffect(()=>{if(!open)return;const outside=event=>{if(!menu.current?.contains(event.target)&&!list.current?.contains(event.target))setOpen(false);};const escape=event=>{if(event.key==='Escape'){event.stopPropagation();setOpen(false);trigger.current?.focus({preventScroll:true});}};document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',escape,true);return()=>{document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape,true);};},[open]);
-  return <span className="column-menu" ref={menu}><button ref={trigger} type="button" className="icon-btn" aria-haspopup="true" aria-expanded={open} aria-controls={open?id:undefined} aria-label={tr('显示列')} title={tr('显示列')} onClick={()=>setOpen(value=>!value)}><Columns3 size={15}/></button>{open&&createPortal(<div id={id} ref={list} className="column-menu-list" style={popoverStyle(position)} role="group" aria-label={tr('显示列')}>{OPTIONAL_COLUMNS.map(([key,label])=><label key={key}><input type="checkbox" aria-label={tr(label)} checked={!!visible[key]} onChange={event=>onToggle(key,event.target.checked)}/>{tr(label)}</label>)}</div>,document.body)}</span>;
+  return <span className="column-menu" ref={menu}><button ref={trigger} type="button" className="icon-btn" aria-haspopup="true" aria-expanded={open} aria-controls={open?id:undefined} aria-label={tr('显示列')} title={tr('显示列')} onClick={()=>setOpen(value=>!value)}><Columns3 size={15}/></button>{open&&createPortal(<div id={id} ref={list} className="column-menu-list" style={popoverStyle(position)} role="group" aria-label={tr('显示列')}>{OPTIONAL_COLUMNS.map(([key,label])=><label key={key}><input type="checkbox" aria-label={tr(label)} checked={!!(key in checked?checked[key]:visible[key])} onChange={event=>onToggle(key,event.target.checked)}/>{tr(label)}</label>)}<button type="button" className="column-menu-reset" disabled={!onResetWidths} onClick={()=>{onResetWidths?.();setOpen(false);trigger.current?.focus({preventScroll:true});}}>{tr('重置列宽')}</button></div>,document.body)}</span>;
 }

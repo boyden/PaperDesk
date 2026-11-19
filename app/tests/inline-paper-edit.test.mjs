@@ -81,13 +81,18 @@ test('tags are added or removed on top of the latest set, case-insensitive dupli
   assert.equal((await saveTagChange({paper,add:'NEW',load:api.load,save:api.save})).status,'unchanged');
 });
 
-test('title pencil is always rendered next to the link; empty cells offer an add button; dates have no pencil', () => {
-  const html=renderToStaticMarkup(React.createElement(ui.InlineField,{value:'T',editLabel:'修改标题',alwaysVisible:true,display:React.createElement('a',{href:'/papers/x'},'T'),onSave:async()=>({})}));
-  assert.match(html,/href="\/papers\/x"/);assert.match(html,/aria-label="修改标题"/);assert.match(html,/inline-edit always/);
+test('list entries are compact (12 px glyph) and revealed per row or per cell; the reader keeps 16 px', () => {
+  const field=props=>renderToStaticMarkup(React.createElement(ui.InlineField,{value:'T',editLabel:'修改标题',onSave:async()=>({}),...props}));
+  const title=field({reveal:'row',display:React.createElement('a',{href:'/papers/x'},'T')});
+  assert.match(title,/href="\/papers\/x"/);assert.match(title,/aria-label="修改标题"/);assert.match(title,/inline-edit reveal-row/);assert.match(title,/width="12"/);
+  assert.doesNotMatch(title,/reveal-always/,'the list title is no longer always shown');
+  assert.match(field({}),/inline-edit reveal-cell/);
+  const reader=field({readerTitle:true,display:React.createElement('strong',null,'T')});
+  assert.match(reader,/reveal-always/);assert.match(reader,/width="16"/);
   const empty=renderToStaticMarkup(React.createElement(ui.InlineField,{value:'',editLabel:'修改作者',emptyLabel:'添加作者',onSave:async()=>({})}));
   assert.match(empty,/inline-edit-add/);assert.match(empty,/添加作者/);
   const metrics=renderToStaticMarkup(React.createElement(ui.MetricsEditor,{paper:{impact_factor:'',quartile:''},field:'impact_factor',onSave:async()=>({})}));
-  assert.match(metrics,/inline-edit-add/);
+  assert.match(metrics,/inline-edit-add/);assert.match(metrics,/reveal-cell/);
 });
 
 test('empty metric columns hide by default but an explicit column choice wins and persists', () => {
