@@ -1,0 +1,51 @@
+# ENG-20261119-006：浏览器扩展自动识别并导入PDF（首批）
+
+- 日期与时区：2026-11-19，America/New_York。
+- 维护人／角色：开发工程师（ENG），Claude 开发子聊天，worktree 分支 `worktree-agent-afe5df09c399cfe57`（起点 `118c6f4`）。本记录只含开发自测，不是独立 QA。
+- 任务来源：用户要求实现；[HOF-20261119-001 / r1](../product/2026-11-19-001-browser-pdf-import.md#hof-20261119-001)（MSG-20261119-PM-007）。需求 PD-EXT-001～003、PD-LIB-001（读取主 checkout 未提交的最新 PRD 副本）。
+- 通信入口：固定 `docs/COMMUNICATION.md`；本人未改 COMMUNICATION、FEATURE_STATUS、工程索引、PRD 及使用说明。
+- 版本身份：`da9df50`（后端）、`1644602`（扩展）、`61fe6db`（设置界面）及本记录提交。
+
+## 实际实施
+
+| 改动 | 文件 | 结果 |
+|---|---|---|
+| 设置页管理会话（同源 Fetch Metadata＋HttpOnly cookie＋内存 CSRF，拒绝带 Authorization） | `app/backend/settings_admin.py`（新） | 供扩展配对使用；MCP 仍用 `mcp_access` 内同等检查（本次禁止改 MCP 文件），待后续迁到此模块 |
+| 配对与导入：设置生成一次性配对码（8位、10分钟、5次错码作废、只存内存）；扩展从 `chrome-extension://<id>` 来源兑换，服务端绑定该来源并只回一次密钥（仅存 SHA-256，`extension-connections.json` 0600，不入备份）；同来源重配撤销旧连接；撤销后 403 | `app/backend/extension_access.py`（新）、`app/backend/api/extension.py`（新） | 新数据表 `extension_imports(connection_id,request_id→paper_id,status)`，随 `context.initialize` 建表 |
+| 导入走同一 `paper_import.ingest`（80 MB/1500页/哈希去重/无文件夹/不改已有论文）；先验 `%PDF-` 签名；request_id 结果在导入事务内记账，回包丢失可 `imports/lookup` 对账或原 id 重发而不重复导入；论文删除后记账级联消失 | 同上 | 返回 imported/existing＋id/short_id/title；失败返回原因 |
+| 文件夹：仅本连接导入过的论文、用户显式“加入”（只增不替换） | `POST /api/extension/v1/folders`、`/imports/folder` | — |
+| 中间件：仅 `/api/extension/v1/*` 且来源为合法扩展 ID 时免跨站拒绝；不发 CORS 头；扩展 API 响应 no-store | `app/backend/app.py` | 普通网页、其他路径不受影响 |
+| Chrome MV3 扩展“PaperDesk 导入助手”：识别 frame 内 PDF 响应、用户下载、已允许站点论文页的 `citation_pdf_url`（无时才用 `link rel=alternate type=application/pdf`）；扩展上下文带浏览器自身站点凭据获取字节，不向 PaperDesk 发 cookie；`%PDF-`/80 MB 前置检查；持久有界任务表（100条）与状态机，重启/回包丢失先对账；PaperDesk 离线 alarm 重试；角标；自动导入开关默认开；面板：配对、站点权限、任务、重试/取消、打开确切论文/文献库、加入文件夹 | `app/extension/`（新） | 图标由 `scripts/build_brand_assets.py` 从现有品牌 SVG 生成 |
+| 设置卡片：安装步骤与目录、实际权限及用途、生成/作废配对码、连接列表与撤销 | `app/web/src/app/ExtensionSettings.jsx`、`extension-settings.css`、`SettingsPanel.jsx`、`locales/en.json` | — |
+| `run_qa.py` 暂存 `extension/` 目录，使扩展单测进入 full | `app/scripts/run_qa.py` | — |
+
+实际权限：`permissions` = storage、webRequest、downloads、scripting、alarms、activeTab；`host_permissions` = `http://127.0.0.1/*`、`http://localhost/*`（连接本机 PaperDesk，亦使本机网页默认可读）；`optional_host_permissions` = `http://*/*`、`https://*/*`（面板中按站点或“允许所有网站”运行时请求）。无 content_scripts、key、远程代码。
+
+## 验证与证据
+
+| 命令／操作 | 环境 | 结果 | 证据 |
+|---|---|---|---|
+| `cd app && .venv/bin/python scripts/run_qa.py full`，运行 ID `20261119-134139-223857-full`（与三个代码提交同一源码） | 临时库、网络守卫 | PASS：assets、build、Python 764 passed、JS 510/510、MCP 29/29 | worktree `archive/qa/runs/20261119-134139-223857-full/` |
+| 新增 `test_browser_extension.py`（17项：配对/错码/过期、管理会话、来源与密钥拒绝、撤销、幂等与对账、跨URL去重、既有论文不变、无文件夹与显式加入、HTML/损坏/加密、大小/页数、损坏配置文件）；`extension-*.test.mjs`（识别、签名、状态机、获取、客户端、假 chrome 驱动的 worker、设置客户端与清单） | 同上 | PASS | `app/tests/` |
+| 真实浏览器：Chrome 157.0.8103.79 headless，CDP pipe `Extensions.loadUnpacked`；隔离 PaperDesk 8456＋本机替身站点（localhost:8457 已允许、papers.test 未允许） | 临时库（scratchpad），无外网 | 22/22 PASS（含直链、论文页、下载、HTML冒充、重定向、损坏、加密、同字节不同URL、两标签、需登录、无权限、自身、关闭自动导入、PaperDesk停启、浏览器重启、撤销） | `archive/engineering/ENG-20261119-006/browser/`（截图、`browser-results.json`、日志）；脚本 `…/harness/` |
+| 运行时站点授权弹窗、真实出版商网站、`file://`/内置受限页、超 80 MB 真文件、Chrome 非 headless 工具栏点击 | — | NOT_RUN | — |
+
+注：浏览器矩阵在协调方要求收窄测试前已运行；本记录如实保留，不扩展。
+
+## 数据、备份与恢复
+
+未访问 `app/data` 或 8421，未外发。新增数据：数据目录 `extension-connections.json`（密钥哈希）与表 `extension_imports`；回退＝还原本人提交，删除该 JSON 及表不影响论文。
+
+## 限制与下一步
+
+- MCP 管理会话尚未改用 `settings_admin.py`（同职责两份实现，需在 MCP 并行工作结束后统一）；前端管理客户端同理。
+- 未打包扩展的 ID 由目录路径决定，移动目录需重新配对；重配后旧连接的 request_id 记账不可跨连接对账，回退为哈希去重报“已存在”。
+- 获取中可取消，已提交（导入中）不能撤回，界面如实显示。
+- 授予“允许所有网站”后，访问任何带 `citation_pdf_url` 的论文页都会自动导入一次（按 PD-EXT-001 文字实施），可能需产品确认是否只对用户打开的 PDF 自动导入。
+- 待 QA：PD-EXT-003 所列真实公开论文页、权限拒绝/授予、安装文档与独立验收。
+
+## 协作与交接
+
+- 本次接收：HOF-20261119-001 / r1。回执 MSG-20261119-ENG-007（回复 MSG-20261119-PM-007）：已按首批范围实现并开发自测，待 QA；未发送，仅共享文件落盘。
+- 交产品经理：上节论文页自动导入范围；“加入文件夹”为只增。
+- 交测试工程师：入口为设置“浏览器扩展”卡片、`app/extension/` 未打包安装、`/api/extension/*`；固定身份为上列提交及 QA 运行 ID。
