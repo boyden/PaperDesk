@@ -119,3 +119,12 @@
 - 交测试工程师：无新候选；HOF-20261117-004 仍待 QA 接收。
 - 交付状态：评估完成，待架构师复核；无候选、无实施。
 - 建议队列结果文本：“ENG-20261119-004 已评估：ENG-009 改动随 `c382500` 入库且 HEAD 保留；当前 Git 集成人为 Claude 开发聊天；五项遗留中文件夹双模型（含导入只写旧列缺口）M、恢复列交集推测 M/L、笔记来源 M–L（待架构规格）仍需实施，旧设置密钥无需迁移仅删 4 行，UUID/短号地址解析已统一；建议 M0→M1→M3→M4→M5；待架构师复核”。
+
+## 2026-11-19 M0/M1 实施与部署（集成开发；用户“继续做 都做完”“搞完之后自动build 部署”）
+
+- 提交 `56dd9ad`。M0：`get_settings` 只丢弃设置文件中残留的单引擎 `translation_key`，不再并入 `translation_keys`；`paper_ids.migrate` 启动时只给缺短号或与保留表不一致的论文分配，健康库不再每次重写 1184 行。
+- M1（按本记录建议的输入边界实施，待架构师复核确认）：`paper_folders` 为唯一归属存储。导入到文件夹在同事务写关联表并在响应返回 `folder_ids`（修复本记录复现的缺口）；资料 PATCH 与 `/api/papers/bulk-update` 只收 `folder_ids` 数组，标量 `folder_id` 返回 400；`memberships` 单读、`replace`/删文件夹/ReadPaper 导入不再写旧列；前端三处回退及移动确认改为 `folder_ids`。一次升级 `schema_upgrades.folder_single_source`：恢复点→旧列值未在关联表的插为首个归属→逐篇集合核对→`DROP COLUMN folder_id`→台账；指向已删文件夹的旧值记入报告。旧备份包恢复时把包内 `papers.folder_id` 一次性转为归属（文件夹存在时）。
+- 测试：新增 `tests/test_folder_single_source.py`（升级合并/删列/一次性、导入写归属、标量拒绝、旧包恢复同时转换文件夹与作者），更新两条旧用例；全量回归 `archive/qa/runs/20261119-024613-855354-full` PASS（Python 692、JS 461、MCP 21）。
+- 部署 8421：部署前在线备份与“每篇显示的文件夹集合”指纹 `archive/engineering/ENG-20261119-004/deploy-m0-m1-20261119/`；启动升级恢复点 `app/data/before-folder-single-source-20261119-024705.sqlite3`。结果：`added_memberships` 0、`dangling_old_values` 0；1184 篇显示文件夹集合 0 变化，接口不再含 `folder_id`；papers 其余列摘要不变；页面资源 `index-D6_cGxfO.js` 与磁盘一致。
+- 恢复：停服务，用部署目录的 `library-before.sqlite3` 覆盖正式库并回退到 `56dd9ad` 之前（旧代码依赖该列，须同时回退）。
+- 未做：M2–M6；浏览器内真实拖放移动的正式库操作（只做了自动测试）。
