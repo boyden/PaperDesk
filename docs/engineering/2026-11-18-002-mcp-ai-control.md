@@ -182,3 +182,9 @@
 - `mcp_tasks`/`mcp_artifacts` 随 `library.sqlite3` 进入普通备份（含导出范围摘要、带标注报告的 80 字摘录，不含路径与秘密）；产物文件不进备份。
 - 仍未交付：翻译任务工具、`prepare_change/commit_change`（M7）、图表图像资源、PD-MCP-010 在线变更推送与“最近操作”视图、用户手册 MCP 子页、真实宿主客户端验收与独立 QA。
 - 正式 8421 未更新、未配置真实 AI 客户端、无外发。恢复：回退本批提交；新表为增量建表，回退后残留无害；`mcp-connections.json` 多出的 `import_roots` 键在旧版本只是被忽略（旧校验只查缺失字段），无需处理。
+
+### 第五批集成与部署（2026-11-19，集成开发）
+
+- cherry-pick 为 `b5fe9b0`、`9c72149`，无冲突；集成全量回归 `archive/qa/runs/20261119-073425-357754-full` PASS。
+- 部署 8421（仅后端，前端未变）：部署前后逐表摘要、只读接口摘要与 settings.json 字节对照见 `archive/engineering/ENG-20261118-002/deploy-batch5-20261119/`。原有表全部不变，仅新增空表 `mcp_tasks`、`mcp_artifacts`；settings.json 未变；接口仅打开详情 `server_now` 时间戳不同。正式库无 MCP 连接，未执行导入/导出任务。
+- 待前端集成（等 S3 前端归组完成后做）：设置页 MCP 连接的“允许导入的目录”输入（`import_roots`），以及已交付工具列表补 `import_pdf`、`export`、`cancel_operation`。
