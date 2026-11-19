@@ -5,6 +5,7 @@ import {BookOpen,Check,Languages,LoaderCircle} from 'lucide-react';
 import {api,json} from '../shared/ui';
 import {draftDirty,categoryTitle} from '../shared/settingsPagesModel';
 import {getLanguage} from '../shared/i18n';
+import {SettingsAdvanced} from '../app/SettingsAdvanced';
 // PD-GEN-009: Translation and Dictionary are separate pages with separate forms. Each sends only its own
 // fields with the values it displayed (expected_fields), so saving one never overwrites the other.
 const TRANSLATION_FIELDS=['translation_provider','translation_url','selection_action','translation_target'];
@@ -14,13 +15,27 @@ export const DICTIONARY_ENGINES=[
   {id:'youdao_dict',name:'有道词典',capability:'提供音标和释义，联网查询。'},
   {id:'microsoft',name:'微软翻译',capability:'提供译文，不保证音标或词典释义，联网查询。'},
 ];
+/** PD-NET-004: what the "高级" disclosure must not hide: an empty required address opens it; a custom address is shown. */
+export function translationAdvanced(config){
+  const engine=config.translation_engines[config.translation_provider]||{};
+  if(config.translation_provider==='model')return {attention:false,custom:[]};
+  return {attention:!String(config.translation_url||'').trim(),custom:config.translation_url&&config.translation_url!==engine.url?[[tr('翻译接口完整地址'),config.translation_url]]:[]};
+}
+/** The one next step shown under the chosen service. */
+export function translationNextStep(config){
+  const engine=config.translation_engines[config.translation_provider]||{};
+  if(config.translation_provider==='model')return tr('使用“AI 模型”页配置的服务翻译；在该页更换服务或模型。');
+  if(!String(config.translation_url||'').trim())return tr('下一步：在“高级”中填写翻译接口地址。');
+  if(engine.required_key&&!config.has_translation_key&&!String(config.translation_key||'').trim())return tr('下一步：填写此服务的凭据后保存。');
+  return tr('保存后，新的选区翻译使用此服务；整页和全文翻译会先展示发送预览。');
+}
 export function TranslationSettings({ notify, onRegisterDraft, initial=null }) {
   const translationBaseline=useRef(initial),latest=useRef({dirty:false,save:async()=>true});
   const fromSettings = s => ({ translation_provider:s.translation_provider, translation_url:s.translation_url, translation_target:s.translation_target,
     selection_action:s.selection_action||'translate',
     translation_profiles:s.translation_profiles, translation_engines:s.translation_engines, has_translation_key:s.has_translation_key, translation_key:'', clear_translation_key:false });
   // `initial` only seeds the form (used by render tests); the page itself always loads from the server.
-  const [config, setConfig] = useState(() => initial ? fromSettings(initial) : null), [saving, setSaving] = useState(false), [advanced,setAdvanced]=useState(false);
+  const [config, setConfig] = useState(() => initial ? fromSettings(initial) : null), [saving, setSaving] = useState(false), [advanced,setAdvanced]=useState(false), [advancedOpen,setAdvancedOpen]=useState(false);
   useEffect(() => { if (initial) return; api('/settings').then(s => {translationBaseline.current=s;setConfig(fromSettings(s));}).catch(e => notify(e.message)); }, []);
   async function save() {
     if (saving || !config) return false;
@@ -29,7 +44,7 @@ export function TranslationSettings({ notify, onRegisterDraft, initial=null }) {
       const r=await api('/settings',json(settingsEditSubmission(translationBaseline.current,config,TRANSLATION_FIELDS),'PUT'));
       translationBaseline.current=r;
       setConfig(fromSettings(r)); notify(tr("翻译设置已保存")); return true;
-    } catch (e) { notify(e.message); return false; } finally { setSaving(false); }
+    } catch (e) { setAdvancedOpen(true); notify(e.message); return false; } finally { setSaving(false); }
   }
   latest.current={dirty:!!config&&draftDirty(settingsEditSubmission(translationBaseline.current,config,TRANSLATION_FIELDS)),save};
   useLayoutEffect(() => { onRegisterDraft?.('translation',{dirty:()=>latest.current.dirty,save:()=>latest.current.save()}); return () => onRegisterDraft?.('translation',null); }, [onRegisterDraft]);
@@ -42,26 +57,28 @@ export function TranslationSettings({ notify, onRegisterDraft, initial=null }) {
     setConfig({ ...config, translation_provider:provider, translation_url:profile?.url || next.url || config.translation_url,
       translation_target:target, translation_key:'', has_translation_key:profile?.has_key || false, clear_translation_key:false });
   };
-  return <section className="settings-card"><div className="section-heading"><Languages size={20} /><div><h3>{categoryTitle('translation',getLanguage())}</h3><p>{tr("在线翻译与本机 AI 问答分别配置。")}</p></div></div>
-    <form onSubmit={e => { e.preventDefault(); save(); }}>
-      <label className="field">{tr("选中长段文字后")}<select aria-label={tr("选中长段文字后")} value={config.selection_action} disabled={saving} onChange={e=>change('selection_action',e.target.value)}><option value="translate">{tr("打开翻译卡片")}</option><option value="toolbar">{tr("仅显示工具栏")}</option></select></label>
-      <p className="fineprint">{tr("选中长段文字后，使用设置中的默认来源打开翻译卡片；只处理选区，译文可编辑并保存为笔记。")}</p>
+  const attention=translationAdvanced(config);
+  return <section className="settings-card"><div className="section-heading"><Languages size={20} /><div><h3>{categoryTitle('translation',getLanguage())}</h3></div></div>
+    <form onSubmit={e => { e.preventDefault(); save(); }} onInvalidCapture={()=>setAdvancedOpen(true)}>
       <label className="field">{tr("翻译引擎")}<select aria-label={tr("翻译引擎")} value={config.translation_provider} disabled={saving} onChange={e => selectEngine(e.target.value)}>
         {Object.entries(config.translation_engines).filter(([id,entry])=>!entry.dictionary&&(advanced||['microsoft','model','deepl',config.translation_provider].includes(id))).map(([id,entry])=><option value={id} key={id}>{tr(entry.name)}</option>)}
       </select></label>
-      <label className="checkbox"><input type="checkbox" checked={advanced} onChange={e=>setAdvanced(e.target.checked)}/>{tr('显示高级翻译引擎')}</label>
+      <p className="settings-next">{translationNextStep(config)}</p>
       {config.translation_provider !== 'model' && <>
-        <label className="field">{tr("翻译接口完整地址")}<input required readOnly={!engine.custom_url} value={config.translation_url} onChange={e => setConfig({...config, translation_url:e.target.value, translation_key:'', has_translation_key:false})} /></label>
-        {engine.key_label ? <><label className="field">{tr(engine.key_label)}<input type="password" autoComplete="off" value={config.translation_key} onChange={e => setConfig({...config, translation_key:e.target.value, clear_translation_key:false})} placeholder={config.has_translation_key ? tr("此引擎已保存凭据；留空保留") : engine.required_key ? tr("填写此引擎的凭据") : tr("实例无需密钥时可留空")} /></label>
-          {config.has_translation_key && <label className="checkbox"><input type="checkbox" checked={config.clear_translation_key} onChange={e => change('clear_translation_key',e.target.checked)} />{tr("清除此引擎的凭据")}</label>}
-          <p className="fineprint">{tr("凭据按引擎保存在本机，切换引擎不会清除已保存的凭据。")}</p>
-        </> : <p className="fineprint">{tr("此接口无需填写专用密钥。")}</p>}
         {engine.dictionary || engine.automatic_target ? <p className="fineprint">{engine.dictionary ? tr("用于中英单词与短语释义。阅读时划选文字，点击“查词”即可使用，无需切换默认翻译引擎。") : tr("此接口由有道自动判断翻译方向，不指定目标语言。")}</p> :
           <label className="field">{tr("目标语言")}<select aria-label={tr("翻译目标语言")} value={config.translation_target} onChange={e => change('translation_target',e.target.value)}>
             {[['zh',tr("中文")],['en','English'],['ja',tr("日本語")],['de','Deutsch'],['fr','Français']].filter(([id]) => !engine.languages || engine.languages.includes(id)).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
           </select></label>}
-        <p className="fineprint">{tr("开启后选中的长段文字会交给所选引擎翻译；点击查词或选区翻译即可直接处理。整页、全文及 AI 提问仍会先展示发送预览。服务不可用时可切换引擎或本机模型。")}</p>
+        {engine.key_label ? <><label className="field">{tr(engine.key_label)}<input type="password" autoComplete="off" value={config.translation_key} onChange={e => setConfig({...config, translation_key:e.target.value, clear_translation_key:false})} placeholder={config.has_translation_key ? tr("此引擎已保存凭据；留空保留") : engine.required_key ? tr("填写此引擎的凭据") : tr("实例无需密钥时可留空")} /></label>
+          {config.has_translation_key && <label className="checkbox"><input type="checkbox" checked={config.clear_translation_key} onChange={e => change('clear_translation_key',e.target.checked)} />{tr("清除此引擎的凭据")}</label>}
+          <p className="fineprint">{tr("凭据按引擎保存在本机，切换引擎不会清除已保存的凭据。")}</p>
+        </> : null}
       </>}
+      <label className="field">{tr("选中长段文字后")}<select aria-label={tr("选中长段文字后")} value={config.selection_action} disabled={saving} onChange={e=>change('selection_action',e.target.value)}><option value="translate">{tr("打开翻译卡片")}</option><option value="toolbar">{tr("仅显示工具栏")}</option></select></label>
+      <SettingsAdvanced open={advancedOpen} attention={attention.attention} custom={attention.custom} onToggle={setAdvancedOpen}>
+        {config.translation_provider !== 'model' && <label className="field">{tr("翻译接口完整地址")}<input required readOnly={!engine.custom_url} value={config.translation_url} onChange={e => setConfig({...config, translation_url:e.target.value, translation_key:'', has_translation_key:false})} /></label>}
+        <label className="checkbox"><input type="checkbox" checked={advanced} onChange={e=>setAdvanced(e.target.checked)}/>{tr('显示高级翻译引擎')}</label>
+      </SettingsAdvanced>
       <button className="btn primary" disabled={saving}>{saving ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}{tr("保存翻译设置")}</button>
     </form></section>;
 }

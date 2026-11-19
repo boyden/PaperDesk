@@ -68,3 +68,13 @@ test('server error text is shown only when known; other details never reach the 
   await assert.rejects(client.request('/admin'), error => !error.message.includes('SYNTHETIC'));
   assert.equal(extensionId('chrome-extension://' + 'a'.repeat(32)), 'a'.repeat(32));
 });
+
+test('install steps describe the current site grant: one "允许常用站点" step plus "添加当前站点"', () => {
+  const page = readFileSync(new URL('../web/src/app/ExtensionSettings.jsx', import.meta.url), 'utf8');
+  const popup = readFileSync(new URL('popup.js', extensionDir), 'utf8');
+  for (const label of ['允许常用站点', '添加当前站点']) {
+    assert.ok(page.includes('“' + label + '”'), 'settings names ' + label);
+    assert.ok(popup.includes("t('" + label + "')"), 'extension has ' + label);
+  }
+  assert.doesNotMatch(page, /逐个允许/);
+});

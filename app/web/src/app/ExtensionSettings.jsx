@@ -58,14 +58,14 @@ export default function ExtensionSettings(){
           <li>{tr('在Chrome地址栏打开')} <code>chrome://extensions</code>{tr('，打开右上角“开发者模式”。')}</li>
           <li>{tr('点“加载已解压的扩展程序”，选择此目录：')}<span className="extension-path"><code>{state.extension.path}</code><button type="button" className="btn small" onClick={()=>navigator.clipboard?.writeText(state.extension.path).then(()=>setMessage(tr('目录已复制。')),()=>setMessage(tr('自动复制失败，请手动选择目录文字。')))}><Copy size={13}/>{tr('复制')}</button></span></li>
           <li>{tr('点工具栏中的PaperDesk图标，按面板提示用下方配对码连接；首次连接时可选择是否自动导入（默认开启）。')}</li>
-          <li>{tr('在扩展面板点“允许此站点”，或在扩展设置的“站点”中逐个允许常用站点。未允许的网站不会被读取，也不提供一次允许所有网站。')}</li>
+          <li>{tr('连接后，在扩展面板点“允许常用站点”，一次授权默认开启的常用站点；其他网站打开后，在扩展的“站点”中点“添加当前站点”。未授权的网站不会被读取，扩展也不请求访问所有网站。')}</li>
         </ol>
         <p className="fineprint">{tr('扩展目录移动后，Chrome会把它当作新扩展，需要重新配对。只支持Chrome桌面版；不保证所有网站可用，不绕过登录或付费限制。')}</p>
       </details>
       {manifest?<details className="extension-permissions"><summary>{tr('扩展权限')}{manifest.version?' · v'+manifest.version:''}</summary>
         <ul>{(manifest.permissions||[]).map(name=><li key={name}><code>{name}</code> — {tr(PERMISSION_PURPOSES[name]||'—')}</li>)}</ul>
         <p className="fineprint">{tr('安装时即有的网站访问：')}{(manifest.host_permissions||[]).map(p=><code key={p}>{p}</code>)}{tr('（仅用于连接本机PaperDesk及本机网页）')}</p>
-        <p className="fineprint">{tr('需你在扩展中逐个允许的网站访问：')}{(manifest.optional_host_permissions||[]).map(p=><code key={p}>{p}</code>)}</p>
+        <p className="fineprint">{tr('需你在扩展中授权后才可用的网站访问：')}{(manifest.optional_host_permissions||[]).map(p=><code key={p}>{p}</code>)}</p>
       </details>:<p className="extension-error">{tr('未找到扩展文件，请检查安装目录。')}</p>}
       <div className="extension-pairing">
         {code?<div className="extension-code" role="status"><span>{tr('配对码')}</span><strong>{code.code}</strong><span className="fineprint">{tr('在扩展面板中输入此码。只能使用一次，有效至')} {date(code.expires_at)}</span>

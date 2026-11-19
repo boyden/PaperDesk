@@ -50,10 +50,10 @@ test('draft guard on a category switch: stay, go on, or ask when a form holds un
 const require=createRequire(new URL('../package.json',import.meta.url));
 const store={};
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=String(v);}}});
-const entry=`export {SettingsPanel} from './app/SettingsPanel.jsx';export {ModelSettings} from './app/ModelSettings.jsx';export {TranslationSettings,DictionarySettings} from './translation/TranslationSettings.jsx';`;
+const entry=`export {SettingsPanel} from './app/SettingsPanel.jsx';export {ModelSettings,modelAdvanced} from './app/ModelSettings.jsx';export {TranslationSettings,DictionarySettings,translationAdvanced} from './translation/TranslationSettings.jsx';`;
 const built=await build({stdin:{contents:entry,resolveDir:fileURLToPath(new URL('../web/src/',import.meta.url)),loader:'js'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty','.jsx':'jsx'},jsx:'transform',logLevel:'silent'});
 const mod={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(require,mod,mod.exports);
-const {SettingsPanel,ModelSettings,TranslationSettings,DictionarySettings}=mod.exports;
+const {SettingsPanel,ModelSettings,TranslationSettings,DictionarySettings,modelAdvanced,translationAdvanced}=mod.exports;
 
 const settings={provider:'compatible',base_url:'https://x/v1',model:'m',context_chars:20000,has_key:true,settings_revision:'r',data_dir:'/d',
   translation_provider:'microsoft',translation_url:'https://t',translation_target:'zh',dictionary_provider:'microsoft',selection_action:'translate',translation_profiles:{},has_translation_key:false,
@@ -128,4 +128,39 @@ test('dictionary engine options show names only; one capability line follows the
     const id=html.match(/aria-describedby="([^"]+)"/)[1];
     assert.ok(html.includes(`<p id="${id}" class="fineprint">${shown}</p>`));
   }
+});
+
+// --- PD-NET-004: service and next step first; technical fields behind "高级" ------------------------
+const advancedBlock=html=>html.match(/<details class="settings-advanced"[^>]*>[\s\S]*?<\/details>/)?.[0]||'';
+const engines={...settings.translation_engines,libretranslate:{name:'LibreTranslate API',url:'https://libretranslate.com/translate',key_label:'API 密钥（按实例需要）',custom_url:true}};
+
+test('model page: address and context limit sit in a collapsed, editable "高级"; custom values stay visible', () => {
+  const render=values=>renderToStaticMarkup(React.createElement(ModelSettings,{initial:{...settings,...values},notify(){}}));
+  const local=render({provider:'ollama',base_url:'http://127.0.0.1:11434/v1',context_chars:24000,has_key:false});
+  const block=advancedBlock(local);
+  assert.ok(block&&!/<details[^>]*open/.test(block),'collapsed by default');
+  for(const label of ['API 地址','上下文上限（字符）'])assert.ok(block.includes(label),label);
+  assert.ok(!/<summary[^>]*>[\s\S]*<code>/.test(block),'nothing custom to show for the defaults');
+  assert.ok(local.indexOf('模型名称')<local.indexOf('<details'),'service, model and next step come first');
+  assert.match(local,/class="settings-next">下一步：确认 Ollama 已运行/);
+  const remote=render({});
+  assert.match(advancedBlock(remote),/<summary>高级<span class="settings-advanced-custom"><span>API 地址 <code>https:\/\/x\/v1<\/code><\/span><span>上下文上限（字符） <code>20000<\/code><\/span>/);
+  assert.equal((remote.match(/type="password"/g)||[]).length,1,'key stays outside "高级"');
+  assert.match(render({base_url:''}),/<details class="settings-advanced" open="">/,'an empty required address opens it');
+  assert.equal(modelAdvanced({...settings,context_chars:999}).attention,true);
+  assert.equal(modelAdvanced({...settings,provider:'ollama',base_url:'http://127.0.0.1:11434/v1',context_chars:24000}).custom.length,0);
+});
+
+test('translation page: service and next step first; endpoint behind "高级"; custom or missing endpoint not hidden', () => {
+  const render=values=>renderToStaticMarkup(React.createElement(TranslationSettings,{initial:{...settings,translation_engines:engines,...values},notify(){}}));
+  const html=render({translation_url:'https://t'});
+  const block=advancedBlock(html);
+  assert.ok(block.includes('翻译接口完整地址')&&!/<details[^>]*open/.test(block));
+  assert.ok(html.indexOf('翻译引擎')<html.indexOf('settings-next')&&html.indexOf('settings-next')<html.indexOf('<details'));
+  for(const gone of ['在线翻译与本机 AI 问答分别配置。','只处理选区，译文可编辑','开启后选中的长段文字','此接口无需填写专用密钥'])assert.ok(!html.includes(gone),gone);
+  const custom=render({translation_provider:'libretranslate',translation_url:'https://my.example/translate',has_translation_key:true});
+  assert.match(advancedBlock(custom),/<summary>高级<span class="settings-advanced-custom"><span>翻译接口完整地址 <code>https:\/\/my.example\/translate<\/code>/);
+  assert.match(custom,/placeholder="此引擎已保存凭据；留空保留"/,'credential entry stays visible with keep-on-empty');
+  assert.match(render({translation_provider:'libretranslate',translation_url:''}),/<details class="settings-advanced" open="">/);
+  assert.deepEqual(translationAdvanced({...settings,translation_engines:engines,translation_provider:'model'}),{attention:false,custom:[]});
 });

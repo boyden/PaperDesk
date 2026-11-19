@@ -14,3 +14,11 @@
 .settings-draft-confirm button{margin:3px 6px 3px 0}
 @container settings (max-width:640px){.settings-workspace{display:block;margin-top:24px}.settings-nav{display:none}.settings-nav-select{display:grid;gap:6px;margin-bottom:20px;font-size:13px}.settings-nav-select select{width:100%;min-height:40px}}
 @container settings (max-width:480px){.settings-content .form-row{flex-direction:column;gap:0}}
+/* PD-NET-004: service and next step first; technical fields behind "高级", still editable. */
+.settings-next{font-size:11px;line-height:1.8;color:#475569;margin:-8px 0 16px}
+.settings-advanced{margin:20px 0;border-top:1px solid #e5e6e7;padding-top:12px}
+.settings-advanced>summary{cursor:pointer;font-size:11px;color:#475569;width:fit-content;max-width:100%}
+.settings-advanced>summary:focus-visible{outline:2px solid var(--brand-focus);outline-offset:3px}
+.settings-advanced-custom{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:10px;color:#64748b;overflow-wrap:anywhere}
+.settings-advanced-custom code{font-size:10px;padding:1px 4px;background:#f1f2f3;border-radius:3px}
+.settings-advanced .field:first-of-type{margin-top:12px}
