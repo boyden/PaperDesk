@@ -12,7 +12,7 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
-from api_contract_helpers import create_note, update_settings, update_note
+from api_contract_helpers import analysis, create_note, figure_items, update_settings, update_note
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 TEMP = tempfile.TemporaryDirectory()
@@ -61,7 +61,7 @@ def test_complete_reading_and_backup_workflow():
     annotated = client.get(f'/api/papers/{pid}/export/pdf')
     with pymupdf.open(stream=annotated.content, filetype='pdf') as doc:
         assert list(doc[0].annots())[0].info['content'] == '**Verified** note $x^2$'
-    figs = client.get(f'/api/papers/{pid}/figures').json()
+    figs = figure_items(client, pid)
     assert len(figs) == 1
     assert figs[0]['page'] == 2
     x,y,w,h = figs[0]['rect']
@@ -70,7 +70,7 @@ def test_complete_reading_and_backup_workflow():
     pixels = pymupdf.Pixmap(enlarged.content)
     assert max(pixels.width,pixels.height) <= 2401
     assert min(pixels.width,pixels.height) > 100
-    refs = client.get(f'/api/papers/{pid}/references').json()
+    refs = analysis(client, pid, 'references')
     assert len(refs['items']) == 2
     backup = client.get('/api/backup')
     assert backup.status_code == 200
@@ -164,7 +164,7 @@ def test_metadata_only_record_can_attach_pdf():
 def test_figure_request_and_screenshot_exports():
     demo_paper = next(p for p in client.get('/api/library').json()['papers'] if p['demo'])
     pid = demo_paper['id']
-    figure = client.get(f'/api/papers/{pid}/figures').json()[0]
+    figure = figure_items(client, pid)[0]
     preview = client.post('/api/ai/preview', json={'paper_id': pid, 'question': 'Explain this figure', 'figure': figure})
     assert preview.status_code == 200, preview.text
     data = preview.json()

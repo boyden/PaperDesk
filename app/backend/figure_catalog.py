@@ -1,23 +1,22 @@
 """Local raster/vector/table catalog with durable manual corrections."""
-import copy
 import csv
 import hashlib
 import io
 import json
 import math
 import re
-import threading
 import time
 import uuid
 
 import pymupdf as fitz
 from fastapi import HTTPException
 from fastapi.responses import Response
+from backend.analysis_jobs import pending_response
 from backend.pdf_coordinates import extracted_bounds, extracted_rect, normalized_rect
 
 C = {}
-_CACHE = {}
-_LOCK = threading.RLock()
+# Bump when automatic results change for the same PDF; old cache entries then stop matching.
+ALGORITHM = 'figures-1'
 CAPTION = re.compile(r'^\s*(?:Fig(?:ure)?\.?|Table|图|表)\s*[\dIVX]+', re.I)
 
 
@@ -138,86 +137,107 @@ def _unrotated_tables(page, clip=None):
         return []
 
 
-def _item(pid, number, page, rect, kind, source, cells=None):
+def _item(number, page, rect, kind, source, cells=None):
+    # Paper-independent: identical PDF bytes share one cached result (06 D5).
     rect = rect & extracted_bounds(page)
     norm = [round(value, 6) for value in normalized_rect(page, rect)]
-    key = json.dumps([pid, number, kind, norm], separators=(',', ':'))
-    return {'id': 'auto_' + hashlib.sha256(key.encode()).hexdigest()[:24], 'page': number,
-            'rect': norm, 'kind': kind, 'source': source, 'cells': cells or [],
-            'caption': _caption(page, rect, kind == 'table'), 'manual': False, 'corrected': False}
+    return {'page': number, 'rect': norm, 'kind': kind, 'source': source, 'cells': cells or [],
+            'caption': _caption(page, rect, kind == 'table')}
 
 
-def automatic_figures(pid):
+def _automatic_id(pid, item):
+    # Same formula as before the cache existed, so stored corrections keep matching.
+    key = json.dumps([pid, item['page'], item['kind'], item['rect']], separators=(',', ':'))
+    return 'auto_' + hashlib.sha256(key.encode()).hexdigest()[:24]
+
+
+def scan(doc, progress):
+    """Analysis-process task: every automatic figure/table of one open PDF."""
+    result = []
+    total = len(doc)
+    for number, page in enumerate(doc, 1):
+        tables = _tables(page)
+        page_items = [_item(number, page, rect, 'table', source, cells) for rect, cells, source in tables]
+        candidates = []
+        for image in page.get_image_info():
+            rect = fitz.Rect(image['bbox']) & extracted_bounds(page)
+            if rect.width >= 60 and rect.height >= 40:
+                candidates.append((rect, 'raster'))
+        drawings = page.get_drawings()
+        if drawings:
+            for rect in page.cluster_drawings(clip=extracted_bounds(page), drawings=drawings, x_tolerance=10, y_tolerance=10):
+                rect = rect & extracted_bounds(page)
+                # Exclude short rules and page frames; keep vector diagrams without raster images.
+                if rect.width >= 50 and rect.height >= 35 and rect.width*rect.height < page.rect.width*page.rect.height*.85:
+                    candidates.append((rect, 'vector'))
+        accepted = []
+        for rect, source in sorted(candidates, key=lambda x: x[0].width*x[0].height, reverse=True):
+            if any(_ratio(rect, tr) > .65 for tr, _, _ in tables):
+                continue
+            if any(_ratio(rect, previous) > .85 for previous in accepted):
+                continue
+            accepted.append(rect)
+            caption = _caption(page,rect)
+            # Reunite adjacent panels that share a figure caption.
+            joined = False
+            if caption:
+                for index, old in enumerate(page_items):
+                    if old['kind']!='image' or old['caption']!=caption:
+                        continue
+                    x,y,w,h = old['rect']
+                    prior = extracted_rect(page, fitz.Rect(x*page.rect.width,y*page.rect.height,(x+w)*page.rect.width,(y+h)*page.rect.height))
+                    dx=max(rect.x0-prior.x1,prior.x0-rect.x1,0)
+                    dy=max(rect.y0-prior.y1,prior.y0-rect.y1,0)
+                    if dx<=36 and dy<=36:
+                        page_items[index]=_item(number,page,rect|prior,'image',source if source==old['source'] else 'mixed')
+                        joined=True
+                        break
+            if not joined:
+                page_items.append(_item(number, page, rect, 'image', source))
+        result.extend(sorted(page_items, key=lambda v: (v['rect'][1], v['rect'][0])))
+        progress(number, total)
+    return result
+
+
+def automatic_state(pid, priority='reading'):
     paper = C['paper'](pid)
-    key = (pid, paper['sha256'])
-    with _LOCK:
-        if key in _CACHE:
-            return copy.deepcopy(_CACHE[key])
-        result = []
-        with C['pdf'](pid) as doc:
-            for number, page in enumerate(doc, 1):
-                tables = _tables(page)
-                page_items = [_item(pid, number, page, rect, 'table', source, cells) for rect, cells, source in tables]
-                candidates = []
-                for image in page.get_image_info():
-                    rect = fitz.Rect(image['bbox']) & extracted_bounds(page)
-                    if rect.width >= 60 and rect.height >= 40:
-                        candidates.append((rect, 'raster'))
-                drawings = page.get_drawings()
-                if drawings:
-                    for rect in page.cluster_drawings(clip=extracted_bounds(page), drawings=drawings, x_tolerance=10, y_tolerance=10):
-                        rect = rect & extracted_bounds(page)
-                        # Exclude short rules and page frames; keep vector diagrams without raster images.
-                        if rect.width >= 50 and rect.height >= 35 and rect.width*rect.height < page.rect.width*page.rect.height*.85:
-                            candidates.append((rect, 'vector'))
-                accepted = []
-                for rect, source in sorted(candidates, key=lambda x: x[0].width*x[0].height, reverse=True):
-                    if any(_ratio(rect, tr) > .65 for tr, _, _ in tables):
-                        continue
-                    if any(_ratio(rect, previous) > .85 for previous in accepted):
-                        continue
-                    accepted.append(rect)
-                    caption = _caption(page,rect)
-                    # Reunite adjacent panels that share a figure caption.
-                    joined = False
-                    if caption:
-                        for index, old in enumerate(page_items):
-                            if old['kind']!='image' or old['caption']!=caption:
-                                continue
-                            x,y,w,h = old['rect']
-                            prior = extracted_rect(page, fitz.Rect(x*page.rect.width,y*page.rect.height,(x+w)*page.rect.width,(y+h)*page.rect.height))
-                            dx=max(rect.x0-prior.x1,prior.x0-rect.x1,0)
-                            dy=max(rect.y0-prior.y1,prior.y0-rect.y1,0)
-                            if dx<=36 and dy<=36:
-                                page_items[index]=_item(pid,number,page,rect|prior,'image',source if source==old['source'] else 'mixed')
-                                joined=True
-                                break
-                    if not joined:
-                        page_items.append(_item(pid, number, page, rect, 'image', source))
-                result.extend(sorted(page_items, key=lambda v: (v['rect'][1], v['rect'][0])))
-        if len(_CACHE) >= 16:
-            _CACHE.pop(next(iter(_CACHE)))
-        _CACHE[key] = copy.deepcopy(result)
-        return result
+    return C['ANALYSIS'].request('figures', paper['sha256'], C['pdf_path'](paper), priority)
 
 
-def get_figures(pid, include_hidden=False):
-    result = automatic_figures(pid)
+def _stored(row):
+    # A stored region is a complete copy: manual regions, or corrected/hidden automatic ones.
+    manual = row['source'] == 'manual'
+    return {'id': row['id'], 'page': row['page'], 'rect': json.loads(row['rect']), 'caption': row['caption'],
+            'kind': row['kind'], 'source': row['source'], 'cells': json.loads(row['cells']),
+            'hidden': row['hidden'], 'manual': manual, 'corrected': not manual}
+
+
+def _sorted(items):
+    return sorted(items, key=lambda v: (v['page'], v['rect'][1], v['rect'][0]))
+
+
+def _overlay(pid, automatic):
+    """Visible list: automatic results with manual corrections, hidden flags and manual regions applied."""
+    result = [{**item, 'id': _automatic_id(pid, item), 'hidden': 0, 'manual': False, 'corrected': False} for item in automatic]
     with C['connect']() as c:
-        stored = {r['id']: dict(r) for r in c.execute('SELECT * FROM figure_regions WHERE paper_id=?', (pid,))}
+        stored = {r['id']: _stored(r) for r in c.execute('SELECT * FROM figure_regions WHERE paper_id=?', (pid,))}
     automatic_ids = {v['id'] for v in result}
-    for item in result:
-        if item['id'] in stored:
-            row = stored[item['id']]
-            item.update({k: row[k] for k in ('page', 'caption', 'kind', 'source', 'hidden')})
-            item.update(rect=json.loads(row['rect']), cells=json.loads(row['cells']), corrected=True)
-    for fid, row in stored.items():
-        if fid not in automatic_ids and row['source'] == 'manual':
-            result.append({'id': fid, 'page': row['page'], 'rect': json.loads(row['rect']),
-                           'caption': row['caption'], 'kind': row['kind'], 'source': row['source'],
-                           'cells': json.loads(row['cells']), 'hidden': row['hidden'], 'manual': True,
-                           'corrected': False})
-    return sorted((v for v in result if include_hidden or not v.get('hidden')), key=lambda v: (v['page'], v['rect'][1], v['rect'][0]))
+    result = [stored.get(item['id'], item) for item in result]
+    result.extend(item for fid, item in stored.items() if fid not in automatic_ids and item['manual'])
+    return _sorted(v for v in result if not v['hidden'])
+
+
+def _visible_figure(pid, fid):
+    """One visible figure. Manual regions never wait for automatic analysis."""
+    with C['connect']() as c:
+        row = c.execute('SELECT * FROM figure_regions WHERE paper_id=? AND id=?', (pid, fid)).fetchone()
+    if row is not None and row['source'] == 'manual':
+        return None if row['hidden'] else _stored(row)
+    state = automatic_state(pid)
+    if state['status'] != 'complete':
+        # Automatic figures are edited from a loaded list; this only happens after cache loss.
+        raise HTTPException(409, '图表识别尚未完成，请稍后重试')
+    return next((v for v in _overlay(pid, state['result']) if v['id'] == fid), None)
 
 
 def _region(body, paper):
@@ -241,7 +261,7 @@ def _save(pid, body):
     page, rect, kind, caption = _region(body, paper)
     fid = body.get('id')
     if fid:
-        known = next((v for v in get_figures(pid) if v['id'] == fid), None)
+        known = _visible_figure(pid, fid)
         if not known:
             raise HTTPException(404, '图表不存在或已隐藏')
         source = known['source']
@@ -249,7 +269,7 @@ def _save(pid, body):
         fid, source = 'manual_' + uuid.uuid4().hex, 'manual'
     cells = []
     if kind == 'table':
-        with _LOCK, C['pdf'](pid) as doc:
+        with C['pdf'](pid) as doc:
             p = doc[page-1]
             clip = fitz.Rect(rect[0]*p.rect.width, rect[1]*p.rect.height,
                              (rect[0]+rect[2])*p.rect.width, (rect[1]+rect[3])*p.rect.height)
@@ -263,7 +283,9 @@ def _save(pid, body):
           VALUES(?,?,?,?,?,?,?,?,0,?,?) ON CONFLICT(id) DO UPDATE SET page=excluded.page,rect=excluded.rect,
           caption=excluded.caption,kind=excluded.kind,cells=excluded.cells,hidden=0,updated=excluded.updated''',
           (fid, pid, page, json.dumps(rect), caption, kind, source, json.dumps(cells, ensure_ascii=False), now, now))
-    return next(v for v in get_figures(pid) if v['id'] == fid)
+    # Same shape as the list entry; a new manual region never waits for automatic analysis.
+    return {'id': fid, 'page': page, 'rect': rect, 'caption': caption, 'kind': kind, 'source': source,
+            'cells': cells, 'hidden': 0, 'manual': source == 'manual', 'corrected': source != 'manual'}
 
 
 def _spreadsheet_value(value):
@@ -274,14 +296,25 @@ def _spreadsheet_value(value):
 def install(app, context):
     C.update(context)
 
+    @app.get('/api/papers/{pid}/figures')
+    def figures(pid: str):
+        # 06 D4: complete list, or 202 while the analysis process works on it.
+        state = automatic_state(pid)
+        if state['status'] != 'complete':
+            return pending_response(state)
+        return {'status': 'complete', 'items': _overlay(pid, state['result'])}
+
     @app.post('/api/papers/{pid}/figures')
     def save_figure(pid: str, body: dict):
         return _save(pid, body)
 
     @app.get('/api/papers/{pid}/figures/hidden')
     def hidden_figures(pid: str):
+        # Hidden regions are complete copies in the library, so this never waits for analysis.
         C['paper'](pid)
-        items = [item for item in get_figures(pid, include_hidden=True) if item.get('hidden')]
+        with C['connect']() as c:
+            rows = c.execute('SELECT * FROM figure_regions WHERE paper_id=? AND hidden=1', (pid,)).fetchall()
+        items = _sorted(_stored(row) for row in rows)
         return {'count': len(items), 'items': items}
 
     @app.post('/api/papers/{pid}/figures/restore')
@@ -299,7 +332,7 @@ def install(app, context):
 
     @app.delete('/api/papers/{pid}/figures/{fid}')
     def remove_figure(pid: str, fid: str):
-        figure = next((v for v in get_figures(pid) if v['id'] == fid), None)
+        figure = _visible_figure(pid, fid)
         if not figure:
             raise HTTPException(404, '图表不存在')
         if figure['manual']:
@@ -313,7 +346,7 @@ def install(app, context):
 
     @app.get('/api/papers/{pid}/figures/{fid}/table.csv')
     def table_csv(pid: str, fid: str):
-        figure = next((v for v in get_figures(pid) if v['id'] == fid), None)
+        figure = _visible_figure(pid, fid)
         if not figure or not figure['cells']:
             raise HTTPException(404, '没有可导出的表格单元格，请先核对或框选表格范围')
         out = io.StringIO(newline='')

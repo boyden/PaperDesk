@@ -15,6 +15,7 @@ import threading
 import time
 import uuid
 import zipfile
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
@@ -43,6 +44,7 @@ from backend import translation_jobs
 from backend import mcp_access
 from backend import schema_upgrades
 from backend import figure_catalog
+from backend import analysis_jobs
 from backend.translations import ENGINES, build_request, with_credentials, parse_response
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -55,7 +57,23 @@ SETTINGS = DATA / 'settings.json'
 LOCK = threading.RLock()
 PREVIEWS = {}
 DICTIONARY_PROVIDERS = ('microsoft', 'youdao_dict')
-app = FastAPI(title='PaperDesk Local', docs_url=None, redoc_url=None)
+# Full-PDF analysis runs in one separate process with a disposable cache (architecture 06, D3–D5).
+ANALYSIS = analysis_jobs.AnalysisService(DATA / 'analysis-cache.sqlite3', {
+    'figures': ('backend.figure_catalog', 'scan', figure_catalog.ALGORITHM, '{}'),
+    'references': ('backend.reference_catalog', 'parse', reference_catalog.ALGORITHM, '{}'),
+}, engine='pymupdf-' + fitz.VersionBind)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    ANALYSIS.start()
+    try:
+        yield
+    finally:
+        ANALYSIS.close()
+
+
+app = FastAPI(title='PaperDesk Local', docs_url=None, redoc_url=None, lifespan=lifespan)
 
 
 def connect():
@@ -141,12 +159,15 @@ def paper(pid):
     return dict(row)
 
 
-def pdf(pid):
-    p = paper(pid)
+def pdf_path(p):
     path = FILES / p['filename']
     if not p['filename'] or not path.is_file():
         raise HTTPException(404, '这条文献还没有 PDF，请先添加文件')
-    return fitz.open(path)
+    return path
+
+
+def pdf(pid):
+    return fitz.open(pdf_path(paper(pid)))
 
 
 def check_page(doc, number):
@@ -440,6 +461,8 @@ def delete_paper(pid: str):
         c.execute('DELETE FROM papers WHERE id=?', (pid,))
         if p['filename']:
             (FILES / p['filename']).unlink(missing_ok=True)
+    if p['sha256']:
+        ANALYSIS.forget(p['sha256'])
     return {'ok': True}
 
 
@@ -529,11 +552,6 @@ def global_search(q: str = ''):
     return [r['id'] for r in rows]
 
 
-@app.get('/api/papers/{pid}/figures')
-def figures(pid: str):
-    return figure_catalog.get_figures(pid)
-
-
 @app.get('/api/papers/{pid}/crop')
 def crop(pid: str, page: int, x: float, y: float, w: float, h: float, scale: float = 1.6):
     if min(x, y) < 0 or min(w, h) <= 0 or x + w > 1.001 or y + h > 1.001:
@@ -548,10 +566,27 @@ def crop(pid: str, page: int, x: float, y: float, w: float, h: float, scale: flo
 
 @app.get('/api/papers/{pid}/references')
 def references(pid: str):
+    # 06 D4: parsing runs in the analysis process; matching uses the library as it is now.
+    p = paper(pid)
+    state = ANALYSIS.request('references', p['sha256'], pdf_path(p))
+    if state['status'] != 'complete':
+        return analysis_jobs.pending_response(state)
     with connect() as c:
         library = [dict(row) for row in c.execute('SELECT id,title,doi FROM papers')]
-    with pdf(pid) as doc:
-        return reference_catalog.catalog(doc, library, pid)
+    return {'status': 'complete', **reference_catalog.with_local_matches(state['result'], library, pid)}
+
+
+@app.post('/api/papers/{pid}/analysis/prioritize')
+def prioritize_analysis(pid: str, body: dict):
+    # An explicit click moves the analysis ahead of others and retries a failed one.
+    kind = body.get('kind')
+    if kind not in ('figures', 'references'):
+        raise HTTPException(400, '请指定 figures 或 references')
+    p = paper(pid)
+    state = ANALYSIS.request(kind, p['sha256'], pdf_path(p), 'explicit')
+    if state['status'] == 'complete':
+        return {'status': 'complete'}
+    return analysis_jobs.pending_response(state)
 
 
 @app.get('/api/notes')

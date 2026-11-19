@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createAnalysisLoader, immediateAnalysisKinds, scheduleWhenIdle, analysisData, ANALYSIS_KINDS} from '../web/src/analysisLoader.js';
+import {createAnalysisLoader, immediateAnalysisKinds, scheduleWhenIdle, analysisData, pollAnalysis, pause, ANALYSIS_KINDS, POLL_DELAYS} from '../web/src/analysisLoader.js';
 
 function manualSchedule() {
   const queue = [];
@@ -94,6 +94,74 @@ test('idle scheduling falls back to a timer and can be cancelled', async () => {
   stop();
   await new Promise(resolve => setTimeout(resolve, 250));
   assert.equal(ran, 1);
+});
+
+test('polling backs off 1, 2, 4 then 5 s, reports progress and returns the complete body', async () => {
+  const replies = [{status: 'queued', done: 0, total: 0}, {status: 'running', done: 1, total: 9}, {status: 'running', done: 4, total: 9},
+    {status: 'running', done: 6, total: 9}, {status: 'running', done: 8, total: 9}, {status: 'complete', items: ['f1']}];
+  const delays = [], progress = [];
+  const result = await pollAnalysis({request: async () => replies.shift(), onProgress: body => progress.push(body.done), sleep: async ms => { delays.push(ms); }});
+  assert.deepEqual(result, {status: 'complete', items: ['f1']});
+  assert.deepEqual(delays, [1000, 2000, 4000, 5000, 5000]);
+  assert.deepEqual(POLL_DELAYS, [1000, 2000, 4000, 5000]);
+  assert.deepEqual(progress, [0, 1, 4, 6, 8]);
+});
+
+test('a failed analysis rejects with the server retry flag and is not polled again', async () => {
+  let calls = 0;
+  const error = await pollAnalysis({request: async () => { calls++; return {status: 'failed', retryable: true, error: '分析超时'}; }, sleep: async () => {}}).catch(e => e);
+  assert.equal(error.message, '分析超时');
+  assert.equal(error.analysisFailed, true);
+  assert.equal(error.retryable, true);
+  assert.equal(calls, 1);
+});
+
+test('leaving the paper stops polling during the back-off wait', async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const polling = pollAnalysis({request: async () => { calls++; return {status: 'running', done: 0, total: 3}; }, signal: controller.signal});
+  await new Promise(resolve => setTimeout(resolve, 20));
+  controller.abort();
+  await assert.rejects(polling, error => error.name === 'AbortError');
+  assert.equal(calls, 1);
+  await assert.rejects(pause(10, controller.signal), error => error.name === 'AbortError');
+});
+
+test('explicit needs ask the server to prioritize first, once per pending load', async () => {
+  const order = [];
+  let release;
+  const loader = createAnalysisLoader({
+    loaders: {figures: () => { order.push('load'); return new Promise(resolve => { release = resolve; }); }, references: async () => { order.push('refs'); return {items: []}; }},
+    prioritize: async kind => { order.push('prioritize:' + kind); },
+    schedule: manualSchedule(),
+  });
+  const first = loader.ensure('figures', {priority: true});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(order, ['prioritize:figures', 'load'], 'a retry reaches the server before the next poll');
+  assert.equal(loader.ensure('figures', {priority: true}), first);
+  assert.deepEqual(order, ['prioritize:figures', 'load', 'prioritize:figures'], 'a click while waiting raises the priority again');
+  release(['f1']);
+  await first;
+  loader.ensure('figures', {priority: true});
+  assert.equal(order.filter(step => step.startsWith('prioritize')).length, 2, 'loaded data needs no priority');
+  await loader.ensure('references');
+  assert.ok(!order.includes('prioritize:references'), 'the idle load keeps ordinary priority');
+});
+
+test('leaving the paper aborts the signal given to loaders without reporting an error', async () => {
+  const errors = [];
+  let seen;
+  const loader = createAnalysisLoader({
+    loaders: {figures: ({signal}) => { seen = signal; return pollAnalysis({request: async () => ({status: 'queued', done: 0, total: 0}), signal}); }},
+    onError: error => errors.push(error), schedule: manualSchedule(),
+  });
+  const pending = loader.ensure('figures');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  loader.destroy();
+  await assert.rejects(pending, error => error.name === 'AbortError');
+  assert.equal(seen.aborted, true);
+  assert.deepEqual(errors, []);
+  await assert.rejects(loader.ensure('figures'), error => error.name === 'AbortError');
 });
 
 test('the reader no longer requests figures or references when it mounts', () => {

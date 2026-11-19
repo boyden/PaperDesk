@@ -4,8 +4,9 @@ import uuid
 
 import pymupdf as fitz
 import pytest
-from backend.reference_catalog import catalog, safe_url, _metadata
+from backend.reference_catalog import parse, safe_url, with_local_matches, _metadata
 from test_workflows import client
+from api_contract_helpers import analysis
 
 
 def line(page,y,text,x=45,size=10):page.insert_text((x,y),text,fontsize=size)
@@ -20,7 +21,7 @@ def test_numbered_entries_wrapped_doi_and_appendix_stop():
     line(page,175,'[2] Jane Miller and Alex Green. Testing local references. Nature 1 (2023).')
     line(page,200,'Appendix')
     line(page,225,'[3] This is appendix text and must not become a reference.')
-    items=catalog(doc)['items'];doc.close()
+    items=parse(doc)['items'];doc.close()
     assert [v['label'] for v in items]==['1','2']
     assert items[0]['doi']=='10.48550/arXiv.2401.04088'
     assert items[0]['arxiv']=='2401.04088'
@@ -42,7 +43,7 @@ def test_two_columns_follow_column_order_and_separate_label_baseline():
     for number,y in [(3,80),(4,150),(5,220)]:
         line(page,y,f'{number}. Miller, A. et al. Right article {number}.',315)
         line(page,y+15,'Journal of Tests 12, 20 (2023).',330)
-    items=catalog(doc)['items'];doc.close()
+    items=parse(doc)['items'];doc.close()
     assert [v['label'] for v in items]==['1','2','3','4','5']
     assert 'Left article 1' in items[0]['text'] and 'Left article 2' not in items[0]['text']
     assert items[2]['rect'][0]>.5
@@ -60,7 +61,7 @@ def test_reference_continues_across_pages_and_link_annotation_matches_its_region
     # An unrelated publisher header link must not be attributed to reference 2.
     page.insert_link({'kind':fitz.LINK_URI,'from':fitz.Rect(45,10,280,25),'uri':'https://doi.org/10.9999/wrong'})
     doc=fitz.open(stream=doc.tobytes(),filetype='pdf')
-    items=catalog(doc)['items'];doc.close()
+    items=parse(doc)['items'];doc.close()
     assert len(items)==2 and {p['page'] for p in items[0]['positions']}=={1,2}
     assert items[0]['doi']=='10.1234/real-article'
     assert items[1]['doi']=='' and items[1]['links']==[]
@@ -72,7 +73,7 @@ def test_author_year_entries_and_exact_local_library_match():
     line(page,105,'Smith, J. (2024). The exact title of an important local article. Journal 2.')
     line(page,140,'Miller, A. (2023). Another independently verified title. Journal 3.')
     library=[{'id':'other','title':'The exact title of an important local article','doi':''}, {'id':'source','title':'Another independently verified title','doi':''}]
-    result=catalog(doc,library,'source');doc.close()
+    result=with_local_matches(parse(doc),library,'source');doc.close()
     assert result['style']=='author_year' and len(result['items'])==2
     item=result['items'][0]
     assert item['number'] is None and item['author_key']=='smith' and item['year']=='2024'
@@ -95,8 +96,7 @@ def test_endpoint_keeps_unlinked_references_uncertain_and_source_pdf_unchanged()
     assert response.status_code==200,response.text
     pid=response.json()['paper']['id']
     try:
-        response=client.get(f'/api/papers/{pid}/references');assert response.status_code==200,response.text
-        item=response.json()['items'][0]
+        item=analysis(client,pid,'references')['items'][0]
         assert item['url']=='' and item['doi']=='' and item['links']==[] and item['verified_online'] is False
         assert item['search_url'].startswith('https://scholar.google.com/scholar?q=')
         assert item['page']==1 and item['positions']

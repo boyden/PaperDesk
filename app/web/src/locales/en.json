@@ -1628,5 +1628,8 @@
   "暂无标签": "No tags yet",
   "没有匹配的标签": "No matching tags",
   "页数未知": "Page count unknown",
-  "{0} 条笔记": "{0} notes"
+  "{0} 条笔记": "{0} notes",
+  "· 排队中": "· Queued",
+  " · 已分析 {0}/{1} 页": " · {0}/{1} pages analysed",
+  "正在识别参考文献…": "Detecting references…"
 }

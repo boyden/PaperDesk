@@ -13,6 +13,8 @@ STOP = re.compile(r'^(?:[A-Z][.\s]+)?(?:appendix|appendices|acknowledg(?:e)?ment
 NUMBER = re.compile(r'^\s*(?:\[(\d{1,3})\]|(\d{1,3})[.)](?=\s|$))\s*')
 YEAR = re.compile(r'\b(?:19|20)\d{2}[a-z]?\b')
 DOI = re.compile(r'\b10\.\d{4,9}/[^\s<>"\]]+', re.I)
+# Bump when parsed entries change for the same PDF; old cache entries then stop matching.
+ALGORITHM = 'references-1'
 ARXIV = re.compile(r'(?:arxiv\s*:\s*|arxiv\.org/(?:abs|pdf)/|10\.48550/arxiv\.)(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?)', re.I)
 
 
@@ -167,9 +169,12 @@ def _author_start(text):
     return bool(re.match(r'^[A-Z][\w\-’\']+,\s+',text) and re.search(r'\((?:19|20)\d{2}[a-z]?\)',text))
 
 
-def catalog(doc, papers=(), source_pid=''):
-    pages=[_page_lines(page,i+1) for i,page in enumerate(doc)]
-    uri_pages=[_uri_links(page) for page in doc]
+def parse(doc, progress=lambda done, total: None):
+    """Analysis-process task: bibliography entries of one open PDF, without library matches."""
+    pages=[];uri_pages=[];total=len(doc)
+    for i,page in enumerate(doc):
+        pages.append(_page_lines(page,i+1));uri_pages.append(_uri_links(page))
+        progress(i+1,total)
     started=False;current=[];entries=[];style=None;stopped=False
     def finish():
         nonlocal current
@@ -212,18 +217,26 @@ def catalog(doc, papers=(), source_pid=''):
                 if intersection.width>0 and intersection.height>0:
                     uris.append(uri['url'])
         doi,arxiv,links=_links(text,uris)
-        matches=[]
-        for paper in papers:
-            if paper['id']==source_pid:continue
-            same_doi=doi and str(paper.get('doi','')).lower().removeprefix('https://doi.org/')==doi.lower()
-            same_title=meta['title'] and len(plain_key(meta['title']))>=25 and plain_key(paper.get('title',''))==plain_key(meta['title'])
-            if same_doi or same_title:matches.append({'id':paper['id'],'title':paper['title'],'match':'doi' if same_doi else 'title'})
         rid='ref-'+(label if number else hashlib.sha256(text.encode()).hexdigest()[:14])
         item={'id':rid,'label':label,'number':int(label) if number else None,'text':text,**meta,
               'doi':doi,'arxiv':arxiv,'links':links,'url':links[0]['url'] if links else '',
               'positions':positions,'page':positions[0]['page'],'rect':positions[0]['rect'],
-              'local_matches':matches,'verified_online':False}
+              'verified_online':False}
         item['search_url']='https://scholar.google.com/scholar?q='+quote(meta['title'] or NUMBER.sub('',text)[:250])
         items.append(item)
     return {'items':items,'method':'按 PDF 原文与链接整理；可打开已给出的 DOI、arXiv 或原始链接。' if items else '未识别到参考文献条目，可在原文中查找 References。',
             'style':style or 'unknown','offline':True}
+
+
+def with_local_matches(result, papers, source_pid):
+    """API-process step: match parsed entries against the current library (DOI or exact long title)."""
+    items=[]
+    for item in result['items']:
+        matches=[]
+        for paper in papers:
+            if paper['id']==source_pid:continue
+            same_doi=item['doi'] and str(paper.get('doi','')).lower().removeprefix('https://doi.org/')==item['doi'].lower()
+            same_title=item['title'] and len(plain_key(item['title']))>=25 and plain_key(paper.get('title',''))==plain_key(item['title'])
+            if same_doi or same_title:matches.append({'id':paper['id'],'title':paper['title'],'match':'doi' if same_doi else 'title'})
+        items.append({**item,'local_matches':matches})
+    return {**result,'items':items}

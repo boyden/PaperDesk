@@ -2,6 +2,7 @@ import {tr,localizeLabels} from './i18n';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowUpRight,Copy,Download,EyeOff,Maximize2,MoreHorizontal,Pin,Plus,ScanLine,Trash2} from 'lucide-react';
 import {api,json,cropURL,Empty,Modal} from './ui';
+import {AnalysisStatus} from './AnalysisStatus';
 import {createFigureDraft,figureLabel,splitFigureCaption,figureDraftDirty,figureDraftError,figureSavePayload,rectFromPoints,figureCloseAction,createFigureSaveSession} from './figureEditing';
 import './figure-catalog.css';
 
@@ -18,7 +19,7 @@ function FigureMenu({figure,onPin,onEdit,onReframe,onRemove,busy}){
   </details>;
 }
 
-export function FigureCatalog({pid,figures,onFigure,onLocate,onPin,onCapture,reload,notify,loading=false}){
+export function FigureCatalog({pid,figures,onFigure,onLocate,onPin,onCapture,reload,notify,loading=false,analysis=null,onRetry}){
   const [filter,setFilter]=useState('all'),[hidden,setHidden]=useState([]),[showHidden,setShowHidden]=useState(false),[busy,setBusy]=useState(false),[edit,setEdit]=useState(null),[deleting,setDeleting]=useState(null);
   const tableCount=figures.filter(f=>f.kind==='table').length;
   const visible=figures.filter(f=>filter==='all'||f.kind===filter);
@@ -27,7 +28,7 @@ export function FigureCatalog({pid,figures,onFigure,onLocate,onPin,onCapture,rel
   async function remove(f){setBusy(true);try{await api(`/papers/${pid}/figures/${f.id}`,{method:'DELETE'});await reload();setDeleting(null);notify(f.manual?tr("已删除手动图表"):tr("已隐藏，可恢复自动识别"));}catch(e){notify(e.message);}finally{setBusy(false);}}
   return <div className="figure-catalog"><div className="side-heading"><h3>{tr("图表与表格 ")}<small>{figures.length}</small></h3><button className="btn small" onClick={()=>onCapture(null)}><Plus size={14}/>{tr("添加")}</button></div>
     <p className="side-description">{tr("点击图表放大查看；在图表菜单中编辑、重新框选或隐藏。")}</p>
-    {loading&&<p className="ai-working" role="status">{tr("正在识别图表与表格…首次分析整篇 PDF 可能需要片刻。")}</p>}
+    <AnalysisStatus state={analysis} loading={loading} running={tr("正在识别图表与表格…首次分析整篇 PDF 可能需要片刻。")} onRetry={onRetry}/>
     <div className="catalog-filters" role="group" aria-label={tr("图表类别")}>{[['all',tr("全部"),figures.length],['image',tr("图片"),figures.length-tableCount],['table',tr("表格"),tableCount]].map(([key,label,count])=><button key={key} className={filter===key?'active':''} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{label} <small>{count}</small></button>)}</div>
     {!!hidden.length&&<button className="catalog-restore" aria-expanded={showHidden} disabled={busy} onClick={()=>setShowHidden(v=>!v)}>{tr("已隐藏图表")}（{hidden.length}）</button>}
     {showHidden&&hidden.length>0&&<section className="catalog-hidden-list" aria-label={tr("已隐藏图表")}><button className="btn small" disabled={busy} onClick={()=>restore(hidden.map(item=>item.id))}>{tr("恢复全部隐藏图表")}</button>{hidden.map(item=><article key={item.id}><img loading="lazy" src={cropURL(pid,item.page,item.rect)} alt={item.caption||tr("隐藏的图表")}/><p>{tr("第 ")}{item.page}{tr(" 页")} · {item.caption||tr("无图注")}</p><button className="btn small" disabled={busy} onClick={()=>restore([item.id])}>{tr("恢复此图表")}</button></article>)}</section>}
@@ -39,7 +40,7 @@ export function FigureCatalog({pid,figures,onFigure,onLocate,onPin,onCapture,rel
       <details className="catalog-figure-details"><summary>{tr("识别详情")}</summary><p>{tr("类型")}：{f.kind==='table'?tr("表格"):tr("图片 / 矢量图")}</p><p>{tr("识别方式")}：{sources[f.source]||f.source||tr("图表")}{f.corrected?tr(" · 已校正"):''}</p>{f.caption&&<p>{f.caption}</p>}</details>
       {deleting?.id===f.id&&<div className="inline-confirm">{tr("只删除此目录条目，原 PDF 和已有截图笔记会保留。确认删除？")}<button disabled={busy} onClick={()=>remove(f)}>{tr("确认删除")}</button><button onClick={()=>setDeleting(null)}>{tr("取消")}</button></div>}
     </article>)}
-    {!loading&&!visible.length&&<Empty icon={ScanLine} title={filter==='table'?tr("尚未识别到表格"):tr("暂无此类图表")} text={tr("点击添加，在 PDF 上框选图表区域。扫描表、无框表或复杂布局可能需要手动校正。")}/>}
+    {!loading&&analysis?.status!=='failed'&&!visible.length&&<Empty icon={ScanLine} title={filter==='table'?tr("尚未识别到表格"):tr("暂无此类图表")} text={tr("点击添加，在 PDF 上框选图表区域。扫描表、无框表或复杂布局可能需要手动校正。")}/>}
     {edit&&<FigureRegionEditor pid={pid} figure={edit} figures={figures} onClose={()=>setEdit(null)} onSaved={async()=>{await reload();setEdit(null);notify(tr("图表已保存"));}}/>}
   </div>;
 }

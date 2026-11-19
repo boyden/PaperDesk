@@ -4,7 +4,7 @@ import uuid
 
 import pymupdf as fitz
 import pytest
-from api_contract_helpers import create_note
+from api_contract_helpers import create_note, figure_items
 from test_workflows import client
 from backend.pdf_coordinates import display_matrix
 
@@ -60,8 +60,7 @@ def test_words_and_search_use_displayed_coordinates(rotated_paper):
 
 def test_rotated_figures_and_tables_match_display_and_crop(rotated_paper):
     p=rotated_paper;pid=p['id']
-    response=client.get(f'/api/papers/{pid}/figures');assert response.status_code==200,response.text
-    figures=response.json()
+    figures=figure_items(client,pid)
     table=next(f for f in figures if f['kind']=='table')
     assert table['cells']==p['cells']
     assert table['rect']==pytest.approx(rotate_normalized([.1,80/600,.65,90/600],p['rotation']),abs=.000002)
@@ -86,7 +85,7 @@ def test_manual_table_clip_inverse_rotation_and_persistence(rotated_paper):
     saved=response.json()
     assert saved['cells']==p['cells']
     assert saved['rect']==pytest.approx(rect)
-    found=next(v for v in client.get(f'/api/papers/{pid}/figures').json() if v['id']==saved['id'])
+    found=next(v for v in figure_items(client,pid) if v['id']==saved['id'])
     assert found['cells']==p['cells'] and found['caption']=='Manually corrected rotation'
 
 
@@ -104,7 +103,7 @@ def test_rotated_three_line_table(rotation):
     assert response.status_code==200,response.text
     pid=response.json()['paper']['id']
     try:
-        table=next(f for f in client.get(f'/api/papers/{pid}/figures').json() if f['kind']=='table')
+        table=next(f for f in figure_items(client,pid) if f['kind']=='table')
         assert table['source']=='ruled' and table['cells']==cells
         assert all(0<=v<=1 for v in table['rect'])
     finally:

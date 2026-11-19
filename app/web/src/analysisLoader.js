@@ -1,7 +1,10 @@
 // Architecture 06 D1: figure and reference analysis is never on the PDF opening path.
 // It starts after the target page is shown (browser idle), or immediately when the
 // reader actually needs it (panel open, pinned figure restored, figure/citation clicked).
+// D4: the server answers 202 while its analysis process works; the reader polls with
+// back-off and stops when it leaves the paper.
 export const ANALYSIS_KINDS = ['figures', 'references'];
+export const POLL_DELAYS = [1000, 2000, 4000, 5000];
 
 export function immediateAnalysisKinds({tab, sideOpen, pinnedFigureId}) {
   const kinds = new Set();
@@ -20,39 +23,84 @@ export function scheduleWhenIdle(run, {timeout = 2000, idle = globalThis.request
   return () => clearTimeout(handle);
 }
 
-export function createAnalysisLoader({loaders, onError = () => {}, schedule = scheduleWhenIdle}) {
-  const pending = new Map(), loaded = new Set();
-  let disposed = false, scheduled = false, cancel = null;
-  function ensure(kind) {
-    if (typeof loaders[kind] !== 'function') return Promise.reject(new Error('Unknown analysis kind: ' + kind));
-    if (pending.has(kind)) return pending.get(kind);
-    const promise = Promise.resolve().then(() => loaders[kind]()).then(value => {
+function abortError() {
+  const error = new Error('Analysis polling stopped');
+  error.name = 'AbortError';
+  return error;
+}
+
+export function pause(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(abortError());
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve(); }, ms);
+    function stop() { clearTimeout(timer); reject(abortError()); }
+    signal?.addEventListener('abort', stop, {once: true});
+  });
+}
+
+// Poll one analysis endpoint until it is complete. A failed analysis rejects with
+// `analysisFailed` and the server's `retryable` flag; it is not retried automatically.
+export async function pollAnalysis({request, signal, onProgress = () => {}, sleep = pause, delays = POLL_DELAYS}) {
+  for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) throw abortError();
+    const body = await request();
+    if (body.status === 'complete') return body;
+    if (body.status === 'failed') {
+      const error = new Error(body.error || 'Analysis failed');
+      error.analysisFailed = true;
+      error.retryable = !!body.retryable;
+      throw error;
+    }
+    onProgress(body);
+    await sleep(delays[Math.min(attempt, delays.length - 1)], signal);
+  }
+}
+
+export function createAnalysisLoader({loaders, prioritize = async () => {}, onError = () => {}, schedule = scheduleWhenIdle}) {
+  const pending = new Map(), loaded = new Set(), controller = new AbortController();
+  let scheduled = false, cancel = null;
+  const disposed = () => controller.signal.aborted;
+  function start(kind, ready) {
+    const promise = ready.then(() => loaders[kind]({signal: controller.signal})).then(value => {
       loaded.add(kind);
       return value;
     }, error => {
       // A failed request may be retried by the next trigger; report it once.
       pending.delete(kind);
-      if (!disposed) onError(error);
+      if (!disposed() && error.name !== 'AbortError') onError(error);
       throw error;
     });
     pending.set(kind, promise);
     return promise;
   }
+  // `priority` marks an explicit need (panel, pinned figure, click): the server moves it
+  // ahead of other analyses and retries it if it had failed.
+  function ensure(kind, {priority = false} = {}) {
+    if (typeof loaders[kind] !== 'function') return Promise.reject(new Error('Unknown analysis kind: ' + kind));
+    if (disposed()) return Promise.reject(abortError());
+    if (pending.has(kind)) {
+      if (priority && !loaded.has(kind)) prioritize(kind).catch(() => {});
+      return pending.get(kind);
+    }
+    // A retry must reach the server before the next poll, or it would read the old failure.
+    return start(kind, priority ? prioritize(kind).catch(() => {}) : Promise.resolve());
+  }
   return {
     ensure,
+    signal: controller.signal,
     isLoaded: kind => loaded.has(kind),
     requested: kind => pending.has(kind),
     afterReady() {
-      if (disposed || scheduled) return;
+      if (disposed() || scheduled) return;
       scheduled = true;
       cancel = schedule(() => {
         cancel = null;
-        if (disposed) return;
+        if (disposed()) return;
         for (const kind of ANALYSIS_KINDS) ensure(kind).catch(() => {});
       });
     },
     destroy() {
-      disposed = true;
+      controller.abort();
       cancel?.();
       cancel = null;
     },
@@ -62,6 +110,6 @@ export function createAnalysisLoader({loaders, onError = () => {}, schedule = sc
 // Click handlers keep their original result: use loaded data as is, otherwise wait for this load once.
 export async function analysisData(loader, kind, current) {
   if (loader.isLoaded(kind)) return current;
-  try { return await loader.ensure(kind); }
+  try { return await loader.ensure(kind, {priority: true}); }
   catch { return current; }
 }

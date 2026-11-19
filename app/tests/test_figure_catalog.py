@@ -11,6 +11,7 @@ from pathlib import Path
 import pymupdf as fitz
 import pytest
 from test_workflows import client, connect
+from api_contract_helpers import figure_items
 
 
 @pytest.fixture
@@ -47,9 +48,7 @@ def figure_paper():
 
 
 def figures(paper):
-    r = client.get('/api/papers/'+paper['id']+'/figures')
-    assert r.status_code == 200, r.text
-    return r.json()
+    return figure_items(client, paper['id'])
 
 
 def test_extracts_grid_cells_vector_and_raster_without_duplicate_table(figure_paper):

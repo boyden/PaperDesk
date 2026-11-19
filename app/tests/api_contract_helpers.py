@@ -3,6 +3,7 @@
 Protocol rejection, stale-baseline and task-note identity tests should call the
 client directly. These helpers never intercept requests from another test.
 """
+import time
 import uuid
 
 
@@ -54,3 +55,21 @@ def update_note(client, nid, changes, baseline=None):
     return client.patch('/api/notes/' + nid, json={
         **changes, 'expected_fields': {field: baseline[field] for field in changes},
     })
+
+
+def analysis(client, pid, kind, timeout=60):
+    """Poll an analysis endpoint (architecture 06 D4) until its complete body is available."""
+    deadline = time.monotonic() + timeout
+    while True:
+        response = client.get(f'/api/papers/{pid}/{kind}')
+        body = response.json()
+        if response.status_code == 200:
+            assert body['status'] == 'complete', body
+            return body
+        assert response.status_code == 202 and body['status'] in {'queued', 'running'}, response.text
+        assert time.monotonic() < deadline, f'{kind} analysis did not finish: {body}'
+        time.sleep(.05)
+
+
+def figure_items(client, pid):
+    return analysis(client, pid, 'figures')['items']
