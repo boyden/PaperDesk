@@ -14,6 +14,11 @@
 | [PD-GEN-006](../../docs/PRODUCT_PROMPT.md#pd-gen-006) | P1 | 输入、Esc 和模式的处理顺序 |
 | [PD-GEN-007](../../docs/PRODUCT_PROMPT.md#pd-gen-007) | P1 | 页面品牌标识与浏览器标签图标 |
 | [PD-GEN-008](../../docs/PRODUCT_PROMPT.md#pd-gen-008) | P1 | 品牌强调色与交互状态 |
+| [PD-EXT-001](../../docs/PRODUCT_PROMPT.md#pd-ext-001) | P1 | 浏览器发现PDF并自动导入 |
+| [PD-EXT-002](../../docs/PRODUCT_PROMPT.md#pd-ext-002) | P1 | 扩展弹窗、设置与任务反馈 |
+| [PD-EXT-003](../../docs/PRODUCT_PROMPT.md#pd-ext-003) | P1 | 扩展支持边界与发布验收 |
+| [PD-EXT-004](../../docs/PRODUCT_PROMPT.md#pd-ext-004) | P1 | 常用学术站点与授权管理 |
+| [PD-GEN-009](../../docs/PRODUCT_PROMPT.md#pd-gen-009) | P1 | 工作区设置分页面 |
 | [PD-LIB-001](../../docs/PRODUCT_PROMPT.md#pd-lib-001) | P0 | 导入多个 PDF |
 | [PD-LIB-002](../../docs/PRODUCT_PROMPT.md#pd-lib-002) | P1 | 导入磁盘文件夹 |
 | [PD-LIB-003](../../docs/PRODUCT_PROMPT.md#pd-lib-003) | P1 | 自动题录与缺失字段 |
@@ -24,16 +29,19 @@
 | [PD-LIB-008](../../docs/PRODUCT_PROMPT.md#pd-lib-008) | P1 | 本地搜索与筛选 |
 | [PD-LIB-009](../../docs/PRODUCT_PROMPT.md#pd-lib-009) | P1 | 分页与数量 |
 | [PD-LIB-010](../../docs/PRODUCT_PROMPT.md#pd-lib-010) | P1 | 选择当前页与全部结果 |
-| [PD-LIB-011](../../docs/PRODUCT_PROMPT.md#pd-lib-011) | P1 | 星标、重要度与阅读状态 |
+| [PD-LIB-011](../../docs/PRODUCT_PROMPT.md#pd-lib-011) | P1 | 重要度与阅读状态 |
 | [PD-LIB-012](../../docs/PRODUCT_PROMPT.md#pd-lib-012) | P1 | 批量整理 |
 | [PD-LIB-013](../../docs/PRODUCT_PROMPT.md#pd-lib-013) | P0 | 删除论文的确认 |
 | [PD-LIB-014](../../docs/PRODUCT_PROMPT.md#pd-lib-014) | P0 | 按标题批量补全空缺元数据 |
 | [PD-LIB-015](../../docs/PRODUCT_PROMPT.md#pd-lib-015) | P2 | 一句话结论或阅读理由 |
+| [PD-LIB-016](../../docs/PRODUCT_PROMPT.md#pd-lib-016) | P1 | 有序作者列表与逐人编辑 |
 | [PD-FLD-001](../../docs/PRODUCT_PROMPT.md#pd-fld-001) | P1 | 展开、筛选与直接计数 |
 | [PD-FLD-002](../../docs/PRODUCT_PROMPT.md#pd-fld-002) | P1 | 未分类区与面包屑 |
-| [PD-FLD-003](../../docs/PRODUCT_PROMPT.md#pd-fld-003) | P1 | 创建、改名与换父级 |
+| [PD-FLD-003](../../docs/PRODUCT_PROMPT.md#pd-fld-003) | P1 | 创建、改名、换父级与同级排序 |
 | [PD-FLD-004](../../docs/PRODUCT_PROMPT.md#pd-fld-004) | P1 | 删除文件夹 |
 | [PD-FLD-005](../../docs/PRODUCT_PROMPT.md#pd-fld-005) | P0 | 增减归属与移动的区别 |
+| [PD-FLD-007](../../docs/PRODUCT_PROMPT.md#pd-fld-007) | P1 | 侧栏论文拖动插入位置 |
+| [PD-FLD-008](../../docs/PRODUCT_PROMPT.md#pd-fld-008) | P1 | 侧栏论文右键操作 |
 | [PD-FLD-006](../../docs/PRODUCT_PROMPT.md#pd-fld-006) | P2 | 侧栏宽度与独立滚动 |
 | [PD-RDR-001](../../docs/PRODUCT_PROMPT.md#pd-rdr-001) | P0 | 打开与稳定文献地址 |
 | [PD-RDR-002](../../docs/PRODUCT_PROMPT.md#pd-rdr-002) | P1 | 默认布局与独立侧栏 |
@@ -75,6 +83,7 @@
 | [PD-NTE-009](../../docs/PRODUCT_PROMPT.md#pd-nte-009) | P1 | 排序、删除与撤销重做 |
 | [PD-NTE-010](../../docs/PRODUCT_PROMPT.md#pd-nte-010) | P2 | 全库笔记按时间或标签整理 |
 | [PD-NTE-011](../../docs/PRODUCT_PROMPT.md#pd-nte-011) | P1 | 带原文语境的生词回顾 |
+| [PD-NTE-012](../../docs/PRODUCT_PROMPT.md#pd-nte-012) | P1 | 生词笔记的紧凑显示 |
 | [PD-FIG-001](../../docs/PRODUCT_PROMPT.md#pd-fig-001) | P1 | 按真实图号组织图表 |
 | [PD-FIG-002](../../docs/PRODUCT_PROMPT.md#pd-fig-002) | P1 | 从正文与缩略图打开 |
 | [PD-FIG-003](../../docs/PRODUCT_PROMPT.md#pd-fig-003) | P1 | 浮窗默认尺寸与窗口移动 |
@@ -102,7 +111,7 @@
 | [PD-NET-002](../../docs/PRODUCT_PROMPT.md#pd-net-002) | P0 | 凭据、地址与本机边界 |
 | [PD-NET-003](../../docs/PRODUCT_PROMPT.md#pd-net-003) | P1 | 查词、默认翻译来源与模型设置 |
 | [PD-NET-004](../../docs/PRODUCT_PROMPT.md#pd-net-004) | P1 | 状态检查与高级配置 |
-| [PD-NET-005](../../docs/PRODUCT_PROMPT.md#pd-net-005) | P1 | 发现与收藏元数据 |
+| [PD-NET-005](../../docs/PRODUCT_PROMPT.md#pd-net-005) | P1 | 发现与加入题录 |
 | [PD-EXP-001](../../docs/PRODUCT_PROMPT.md#pd-exp-001) | P0 | 原文件与带标注 PDF |
 | [PD-EXP-002](../../docs/PRODUCT_PROMPT.md#pd-exp-002) | P1 | Markdown 和离线 HTML 笔记 |
 | [PD-EXP-003](../../docs/PRODUCT_PROMPT.md#pd-exp-003) | P1 | BibTeX、RIS 与简式引用 |
