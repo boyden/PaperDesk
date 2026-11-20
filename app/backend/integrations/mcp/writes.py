@@ -11,13 +11,12 @@ import time
 import uuid
 from urllib.parse import unquote
 
-from fastapi import HTTPException
-
 from backend.library import page_text as library_pages
 from backend.library import records as library_records
 from backend.notes import service as notes
+from backend.shared.errors import Conflict, DomainError
 from backend.translation import history as translation_history
-from backend.integrations.mcp.reads import (NOTE_COLORS, ReadError, _note, _paper, folder_revision,
+from backend.integrations.mcp.reads import (NOTE_COLORS, ReadError, domain_error, _note, _paper, folder_revision,
                                folders_revision, history_revision, note_revision, note_source_refs, page_ref, revision)
 
 WRITE_TOOLS = ('update_paper', 'create_folder', 'update_folder', 'set_paper_folders',
@@ -44,7 +43,6 @@ ARGUMENTS = {
 LEDGER = '''CREATE TABLE IF NOT EXISTS mcp_operations(operation_id TEXT PRIMARY KEY, connection_id TEXT NOT NULL,
     request_id TEXT NOT NULL, tool TEXT NOT NULL, payload_hash TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT,
     created REAL NOT NULL, expires REAL NOT NULL, UNIQUE(connection_id, request_id))'''
-HTTP_CODES = {400: 'VALIDATION_ERROR', 404: 'NOT_FOUND', 409: 'CONFLICT', 413: 'LIMIT_EXCEEDED'}
 
 
 def migrate(c):
@@ -186,9 +184,8 @@ class WriteTools:
             return {'ok': True, 'status': 'succeeded', 'operation_id': operation, 'data': data | {'replayed': False}, 'error': None}
         except ReadError as error:
             return _failed(error)
-        except HTTPException as error:
-            code = HTTP_CODES.get(error.status_code, 'VALIDATION_ERROR' if error.status_code < 500 else 'INTERNAL_ERROR')
-            return _failed(ReadError(code, str(error.detail), retryable=code == 'CONFLICT'))
+        except DomainError as error:
+            return _failed(domain_error(error))
         except Exception:
             # SQL errors may contain private paths/content; nothing was committed.
             return _failed(ReadError('INTERNAL_ERROR', 'Local write failed and was rolled back. Re-read before retrying.', retryable=True))
@@ -264,11 +261,9 @@ class WriteTools:
                 raise _invalid('patch.' + field, field + ' must be a string.')
         try:
             self.update_paper_transaction(c, paper['id'], {**patch, 'expected_fields': expected})
-        except HTTPException as error:
-            if error.status_code != 409:
-                raise
+        except Conflict as error:
             current = _paper(self._paper_row(c, paper['id']))
-            fields = str(error.detail).split('：', 1)[1].split('、') if '：' in str(error.detail) else sorted(patch)
+            fields = error.message.split('：', 1)[1].split('、') if '：' in error.message else sorted(patch)
             raise ReadError('CONFLICT', 'The paper changed since you read it. Re-read it, keep your draft and resubmit explicitly.', retryable=False,
                             details={'conflict_fields': fields, 'latest': {field: current.get(field) for field in patch}, 'latest_revision': revision(current)})
         current = _paper(self._paper_row(c, paper['id']))

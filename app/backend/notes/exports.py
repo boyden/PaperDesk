@@ -8,10 +8,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pymupdf as fitz
-from fastapi import HTTPException
-from fastapi.responses import FileResponse, Response
 from markdown_it import MarkdownIt
 from latex2mathml.converter import convert as mathml
+from backend.shared.errors import Unprocessable
 from backend.library import authors as paper_authors
 from backend.library import terms as paper_terms
 from backend.notes.rules import COLORS, organized_note
@@ -23,19 +22,14 @@ from backend.translation import history as translation_history
 
 @dataclass
 class Export:
-    """One generated download. The web route answers it as a response; MCP stores the same bytes as an artifact."""
+    """One generated download: an existing file (`path`) or bytes (`content`). The web routes answer it as a download
+    response (`download` in each routes.py); MCP stores the same bytes as an artifact."""
     filename: str
     media_type: str
     content: bytes = None
     path: Path = None  # an existing file served unchanged (original PDF)
     details: dict = field(default_factory=dict)  # actual scope and completeness of this export
     headers: dict = field(default_factory=dict)
-
-    def response(self):
-        if self.path is not None:
-            return FileResponse(self.path, media_type=self.media_type, filename=self.filename)
-        return Response(self.content, media_type=self.media_type,
-                        headers={'Content-Disposition': 'attachment; filename="' + self.filename + '"'} | self.headers)
 
     def data(self):
         return self.path.read_bytes() if self.path is not None else self.content
@@ -204,7 +198,7 @@ def bilingual_export(ctx, pid, batch):
             target_box = fitz.Rect(48, 66, 1142, 789) if snippets else text_box
             def rectfn(n, filled):
                 if n > 300:
-                    raise HTTPException(422, '译文版式过长或存在无法换行的内容，请拆分后导出')
+                    raise Unprocessable('译文版式过长或存在无法换行的内容，请拆分后导出')
                 return box, target_box, None
             with story.write_with_links(rectfn) as laid_out:
                 toc.append([1, label if snippets else '原文第 %d 页' % number, len(output)+1])

@@ -19,6 +19,7 @@ from backend.integrations.mcp.reads import READ_TOOLS
 from backend.integrations.mcp.readers import READER_TOOLS
 from backend.integrations.mcp.tasks import IMPORT_TOOLS, TASK_TOOLS, TRANSLATION_TOOLS, normalize_roots, translation_allowed
 from backend.integrations.mcp.writes import OPERATION_TOOLS, WRITE_TOOLS
+from backend.shared.errors import InvalidInput, Unavailable
 
 TOOLS = READ_TOOLS + READER_TOOLS + OPERATION_TOOLS + WRITE_TOOLS + TASK_TOOLS
 SHARED_TASK_TOOLS = tuple(tool for tool in TASK_TOOLS if tool not in IMPORT_TOOLS + TRANSLATION_TOOLS)  # export, cancel_operation
@@ -60,7 +61,7 @@ class McpAccess:
             original = self.path.read_bytes()
             state = json.loads(original)
         except (ValueError, OSError):
-            raise HTTPException(503, 'MCP连接配置损坏，请保留文件并检查')
+            raise Unavailable('MCP连接配置损坏，请保留文件并检查')
         # One-time upgrade: connections saved before import directories / translation tasks existed get none.
         upgrade = isinstance(state, dict) and isinstance(state.get('connections'), list) and any(
             isinstance(c, dict) and set(UPGRADE_DEFAULTS) - set(c) for c in state['connections'])
@@ -82,7 +83,7 @@ class McpAccess:
                         and type(c['allow_translation']) is bool
                         for c in state['connections'])
         if not valid:
-            raise HTTPException(503, 'MCP连接配置损坏，请保留文件并检查')
+            raise Unavailable('MCP连接配置损坏，请保留文件并检查')
         if upgrade:
             # Recovery point: the exact previous file (it holds pairing secrets, so owner-only like the original).
             recovery = self.path.with_name('mcp-connections.before-upgrade-%s.json' % time.strftime('%Y%m%d-%H%M%S'))
@@ -429,7 +430,7 @@ def build(ctx, save_settings):
     def current_connection(identifier):
         try:
             state = access._load()
-        except HTTPException:
+        except Unavailable:
             return None
         found = next((c for c in state['connections'] if c['id'] == identifier and not c['revoked']), None)
         return access._public(found) if state['enabled'] and found else None
@@ -447,7 +448,7 @@ def build(ctx, save_settings):
             return note_exports.bilingual_export(ctx, paper_ids[0], batch)
         if kind == 'table_csv':
             return ctx.figures.table_csv_export(paper_ids[0], figure_id)
-        raise HTTPException(400, 'Unsupported export kind')
+        raise InvalidInput('Unsupported export kind')
 
     access.tasks = writes.tasks = TaskTools(connect=ctx.connect, lock=ctx.lock,
                                             ingest=lambda raw, name, folders, attach_to, record: paper_import.ingest(ctx, raw, name, folders, attach_to, record=record),

@@ -7,8 +7,8 @@ import time
 import uuid
 
 import httpx
-from fastapi import HTTPException
 
+from backend.shared.errors import UpstreamFailed, UpstreamTimeout
 from backend.translation import history as translation_history
 from backend.translation.transports import ENGINES, parse_response, with_credentials
 
@@ -110,13 +110,13 @@ async def run_model_single(ctx, item, token):
             if truncated:
                 content += TRUNCATED_NOTE
     except httpx.ConnectError:
-        raise HTTPException(502, '无法连接模型。请先启动 Ollama 并下载所选模型，或在设置中填写可用的兼容服务。')
+        raise UpstreamFailed('无法连接模型。请先启动 Ollama 并下载所选模型，或在设置中填写可用的兼容服务。')
     except httpx.TimeoutException:
-        raise HTTPException(504, '模型响应超时；可缩小上下文或更换模型')
+        raise UpstreamTimeout('模型响应超时；可缩小上下文或更换模型')
     except httpx.HTTPStatusError as e:
-        raise HTTPException(502, '模型服务返回 HTTP ' + str(e.response.status_code) + '，请检查模型名称、密钥或服务额度')
+        raise UpstreamFailed('模型服务返回 HTTP ' + str(e.response.status_code) + '，请检查模型名称、密钥或服务额度')
     except (ValueError, KeyError, IndexError, TypeError):
-        raise HTTPException(502, '模型返回格式不兼容 OpenAI Chat Completions')
+        raise UpstreamFailed('模型返回格式不兼容 OpenAI Chat Completions')
     with ctx.connect() as c:
         record_chat(c, item['pid'], item['question'], content)
     if item.get('mode', '').startswith('translate'):
@@ -156,7 +156,7 @@ async def run_model_requests(ctx, item, token):
                     continue
             break
     if not results:
-        raise HTTPException(status, error)
+        raise (UpstreamTimeout if status == 504 else UpstreamFailed)(error)
     content = run_summary(results, total, error)
     with ctx.connect() as c:
         record_coverage(c, item['pid'], token, len(results), total)
@@ -184,7 +184,7 @@ async def run_engine_requests(ctx, item, token):
                 save_result(c, item, s, token, unit, translated)
             results.append(result_section(item, unit, translated))
     if not results:
-        raise HTTPException(502, error or '翻译服务未返回内容')
+        raise UpstreamFailed(error or '翻译服务未返回内容')
     content = run_summary(results, len(units), error)
     with ctx.connect() as c:
         record_coverage(c, item['pid'], token, len(results), len(units))

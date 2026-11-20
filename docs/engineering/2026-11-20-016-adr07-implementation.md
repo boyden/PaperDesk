@@ -245,3 +245,61 @@
   - `GET /api/notes?paper_id=<不存在>` 返回 `[]`，不是 404。
   - 论文 PATCH 不带 `expected_fields` 时直接保存，不像笔记那样做比较后更新；这可能是有意设计。
   - MCP 导出映射中“Unsupported export kind”分支实际执行不到。
+
+<a id="stage-h"></a>
+### 阶段 H｜领域错误（D8，MSG-20261120-ENG-019）
+
+- **错误类**：新建 `backend/shared/errors.py`。基类 `DomainError(message)`，每个子类有固定的 `code` 与 HTTP 状态：
+
+  | 子类 | 状态 |
+  |---|---|
+  | `InvalidInput` | 400 |
+  | `PreconditionFailed` | 403 |
+  | `NotFound` | 404 |
+  | `Conflict` | 409 |
+  | `TooLarge` | 413 |
+  | `Unprocessable` | 422 |
+  | `Busy` | 429 |
+  | `OperationFailed` | 500 |
+  | `UpstreamFailed` | 502 |
+  | `Unavailable` | 503 |
+  | `UpstreamTimeout` | 504 |
+
+  - D8 只列了 4 个子类。另外 7 个是因为现有代码中确实有 413、422、429、500、502、503、504 的抛出点；为保证每个子类只对应一个状态，没有做实例级覆盖。
+  - `NoteError` 并入 shared。
+  - `app.py` 注册一个处理器，返回 `{"detail": message}` 和对应状态，与原 `HTTPException` 的响应体相同。
+- **抛出点清单**：共 221 处，原样转换，明细见 `archive/eng/ENG-20261120-016/stage-H-raise-inventory.tsv`。按状态：400 有 158 处、409 有 30 处、404 有 18 处、403 有 6 处、502 有 4 处，413、422、429、500、504 各 1 处。
+  - 其中 21 处在 `settings/routes.py` 的 `save_settings`：MCP `update_preferences` 会调用它，原来靠捕获 `HTTPException` 处理错误，所以一并转换。
+- **为移除领域中的 fastapi 而做的改动**：
+  - `translation/jobs.py`、`library/metadata_repair.py` 中的路由改为普通函数，端点改在本领域 `routes.py` 注册，函数名和路由匹配都不变。
+  - 去掉 `Export.response()`，由路由的 `download()` 包装响应。因为路由之间不能互相 import，这个函数在三个路由文件中各有一份。
+  - `BrowserAdmin.open` 返回 `(cookie, csrf)`，由路由设置 cookie。
+- **适配器**：`except HTTPException` 从 11 处减到 0 处。MCP 改为按 `code` 映射错误码：
+
+  | 领域错误 | MCP 错误码 |
+  |---|---|
+  | `NOT_FOUND` | `NOT_FOUND` |
+  | `CONFLICT` | `CONFLICT`（可重试） |
+  | `TOO_LARGE` | `LIMIT_EXCEEDED` |
+  | 5xx 类 | `INTERNAL_ERROR` |
+  | 其他 | `VALIDATION_ERROR` |
+
+  - tasks 中 `CONFLICT`、`UNAVAILABLE` 仍可重试，preferences 与 translations 的原有映射保留。
+  - 扩展提交改为捕获 `DomainError`。
+  - `.importlinter` 中把 `backend.shared` 加入基础设施契约。
+- **验证**：
+  - 先用 HEAD 代码在草稿区生成错误对照基线 `errors-aa6a7d4.json`，在原 85 例之外新增 413、403、502/504、503 等 9 例，共 94 例；改动后的输出与它逐字节一致，原 85 例也与 `errors-1cbb271` 一致。
+  - 导出字节、路由与 MCP 工具、路由匹配均一致。
+  - 新增 `tests/test_domain_errors.py`（4 项）：把未找到、输入无效、冲突三类错误在 HTTP 与 MCP 两条路径上的状态码、`detail` 和 MCP 错误码写死断言。
+  - `test_architecture_sql.py` 增加 D8 检查：领域模块不 import fastapi/starlette，适配器中没有 `except HTTPException`。
+  - `lint-imports` 4 条全部通过；全量 QA `20261120-155353-076542-full` PASS。
+- **事故：测试误用正式库**。
+  - 经过：子代理手动运行 pytest 时没有设置 `PAPERDESK_DATA`。有测试模块在 `test_workflows` 设置临时目录之前就 import 了 `backend.app`，于是一部分 `test_translation_jobs` 测试在正式库 `app/data` 上运行了导入、翻译任务、删除和备份恢复。
+  - 只读核查（15:49 与 15:55）：
+    - 正式库共 1189 篇，即原来的 1188 篇加 1 篇遗留测试论文 `812f3eecf02842eb9b42c8dd1a294715`（标题 “Reader interaction test”，15:48:44）。
+    - 这篇论文带一个状态为 running 的测试翻译任务 `2ac3c584…`；库中没有其他翻译任务，所以没有用户任务被暂停。
+    - 笔记 4029 条，最新一条在 02:33，没有变化。
+    - 近 3 小时没有其他新增论文；恢复只合并、不覆盖。
+  - 未处理：遗留的测试论文等用户决定是否删除，没有擅自修改正式库。
+  - 防止再发生：新增 `tests/conftest.py`，未设置 `PAPERDESK_DATA` 时自动改用临时目录，指向 `app/data` 时直接拒绝运行；已验证两种情况。
+- **发现但未修**：`test_translation_jobs.py` 中有一行未使用的 `HTTPException` import。

@@ -22,10 +22,11 @@ forbidden_modules =
     backend.app
 
 [importlinter:contract:infrastructure-not-depend-on-domains]
-name = Storage does not import business domains or entry adapters
+name = Storage and the shared kernel (domain errors) do not import business domains or entry adapters
 type = forbidden
 source_modules =
     backend.storage
+    backend.shared
 forbidden_modules =
     backend.library
     backend.reading

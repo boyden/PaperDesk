@@ -9,7 +9,8 @@ one is rejected with 409 and nothing is written (no silent mis-insertion).
 """
 import time
 
-from fastapi import HTTPException
+from backend.shared.errors import Conflict, InvalidInput
+
 
 UNFILED = ''
 CHANGED = '列表已变化，请重新加载后再调整顺序'
@@ -78,24 +79,24 @@ def place(c, scope, ids, before_id, expected, move=False):
     from backend.library import folders as library_folders
     if not isinstance(scope, str) or not isinstance(ids, list) or not ids or len(ids) > 10000 \
             or not all(isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
-        raise HTTPException(400, '请选择要排序的文献')
+        raise InvalidInput('请选择要排序的文献')
     if before_id is not None and not isinstance(before_id, str):
-        raise HTTPException(400, '插入位置无效')
+        raise InvalidInput('插入位置无效')
     if not isinstance(expected, list) or not all(isinstance(i, str) for i in expected):
-        raise HTTPException(400, '缺少当前列表顺序')
+        raise InvalidInput('缺少当前列表顺序')
     if scope != UNFILED and not c.execute('SELECT 1 FROM folders WHERE id=?', (scope,)).fetchone():
-        raise HTTPException(409, CHANGED)
+        raise Conflict(CHANGED)
     shown = orders(c).get(scope, [])
     if shown != expected:
-        raise HTTPException(409, CHANGED)
+        raise Conflict(CHANGED)
     if {r[0] for r in c.execute('SELECT id FROM papers WHERE id IN (%s)' % _marks(ids), ids)} != set(ids):
-        raise HTTPException(409, CHANGED)
+        raise Conflict(CHANGED)
     moved = set(ids)
     if not move and not moved <= set(shown):
-        raise HTTPException(409, CHANGED)
+        raise Conflict(CHANGED)
     rest = [i for i in shown if i not in moved]
     if before_id is not None and before_id not in rest:
-        raise HTTPException(409, CHANGED)
+        raise Conflict(CHANGED)
     at = rest.index(before_id) if before_id is not None else len(rest)
     inserted = list(ids) if move else [i for i in shown if i in moved]
     result = rest[:at] + inserted + rest[at:]

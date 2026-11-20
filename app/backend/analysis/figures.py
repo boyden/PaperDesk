@@ -14,7 +14,8 @@ import time
 import uuid
 
 import pymupdf as fitz
-from fastapi import HTTPException
+
+from backend.shared.errors import Conflict, InvalidInput, NotFound
 from backend.notes.exports import Export
 from backend.reading.pdf_coordinates import extracted_bounds, extracted_rect, normalized_rect
 
@@ -217,16 +218,16 @@ def _sorted(items):
 def _region(body, paper):
     page = body.get('page')
     if type(page) is not int or not 1 <= page <= paper['pages']:
-        raise HTTPException(400, '图表页码无效')
+        raise InvalidInput('图表页码无效')
     rect = body.get('rect')
     if not isinstance(rect, list) or len(rect) != 4 or any(type(v) not in (int, float) or not math.isfinite(v) for v in rect):
-        raise HTTPException(400, '图表范围无效')
+        raise InvalidInput('图表范围无效')
     x, y, w, h = rect
     if x < 0 or y < 0 or w <= 0 or h <= 0 or x+w > 1.000001 or y+h > 1.000001:
-        raise HTTPException(400, '图表范围必须位于 PDF 页面内')
+        raise InvalidInput('图表范围必须位于 PDF 页面内')
     kind = body.get('kind', 'image')
     if kind not in {'image', 'table'}:
-        raise HTTPException(400, '请选择图片或表格')
+        raise InvalidInput('请选择图片或表格')
     return page, rect, kind, str(body.get('caption', '')).strip()[:1800]
 
 
@@ -266,7 +267,7 @@ class FigureCatalog:
         state = self.automatic_state(pid)
         if state['status'] != 'complete':
             # Automatic figures are edited from a loaded list; this only happens after cache loss.
-            raise HTTPException(409, '图表识别尚未完成，请稍后重试')
+            raise Conflict('图表识别尚未完成，请稍后重试')
         return next((v for v in self.overlay(pid, state['result']) if v['id'] == fid), None)
 
     def save(self, pid, body):
@@ -276,7 +277,7 @@ class FigureCatalog:
         if fid:
             known = self.visible_figure(pid, fid)
             if not known:
-                raise HTTPException(404, '图表不存在或已隐藏')
+                raise NotFound('图表不存在或已隐藏')
             source = known['source']
         else:
             fid, source = 'manual_' + uuid.uuid4().hex, 'manual'
@@ -312,18 +313,18 @@ class FigureCatalog:
         self.ctx.paper(pid)
         ids = body.get('ids')
         if not isinstance(ids, list) or not ids or any(not isinstance(fid, str) for fid in ids) or len(set(ids)) != len(ids):
-            raise HTTPException(400, '请选择要恢复的图表')
+            raise InvalidInput('请选择要恢复的图表')
         with self.ctx.lock, self.ctx.connect() as c:
             hidden = {row['id'] for row in c.execute('SELECT id FROM figure_regions WHERE paper_id=? AND hidden=1', (pid,))}
             if any(fid not in hidden for fid in ids):
-                raise HTTPException(409, '隐藏图表已变化，请刷新列表后重试')
+                raise Conflict('隐藏图表已变化，请刷新列表后重试')
             c.executemany('UPDATE figure_regions SET hidden=0 WHERE paper_id=? AND id=?', [(pid, fid) for fid in ids])
         return {'ok': True}
 
     def remove(self, pid, fid):
         figure = self.visible_figure(pid, fid)
         if not figure:
-            raise HTTPException(404, '图表不存在')
+            raise NotFound('图表不存在')
         if figure['manual']:
             with self.ctx.lock, self.ctx.connect() as c:
                 c.execute('DELETE FROM figure_regions WHERE paper_id=? AND id=?', (pid, fid))
@@ -337,7 +338,7 @@ class FigureCatalog:
         """All cells of one visible table as CSV (shared by the figure panel and MCP export)."""
         figure = self.visible_figure(pid, fid)
         if not figure or not figure['cells']:
-            raise HTTPException(404, '没有可导出的表格单元格，请先核对或框选表格范围')
+            raise NotFound('没有可导出的表格单元格，请先核对或框选表格范围')
         out = io.StringIO(newline='')
         writer = csv.writer(out)
         writer.writerows([_spreadsheet_value(v) for v in row] for row in figure['cells'])

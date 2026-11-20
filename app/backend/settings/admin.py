@@ -10,8 +10,7 @@ import hmac
 import secrets
 import time
 
-from fastapi import HTTPException
-from fastapi.responses import JSONResponse
+from backend.shared.errors import PreconditionFailed
 
 SESSION_SECONDS = 3600
 
@@ -28,18 +27,17 @@ class BrowserAdmin:
                 or request.headers.get('authorization')
                 or (require_origin and not origin)
                 or (origin and origin != str(request.base_url).rstrip('/'))):
-            raise HTTPException(403, self.denied)
+            raise PreconditionFailed(self.denied)
 
     def open(self, request):
+        """Start an admin session; returns (cookie value, csrf token). The route sets the cookie (`self.cookie`,
+        `self.path`, SESSION_SECONDS) and answers the csrf token."""
         self._same_origin(request, True)
         now = time.time()
         self.sessions = {key: value for key, value in self.sessions.items() if value[1] > now}
         cookie, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         self.sessions[cookie] = (csrf, now + SESSION_SECONDS)
-        response = JSONResponse({'csrf': csrf})
-        response.set_cookie(self.cookie, cookie, httponly=True, samesite='strict', path=self.path, max_age=SESSION_SECONDS)
-        response.headers['Cache-Control'] = 'no-store'
-        return response
+        return cookie, csrf
 
     def check(self, request):
         # Fetch GET may omit Origin; writes must carry it. CSRF + Fetch Metadata + cookie are always required.
@@ -47,4 +45,4 @@ class BrowserAdmin:
         session = self.sessions.get(request.cookies.get(self.cookie, ''))
         supplied = request.headers.get('x-paperdesk-csrf', '')
         if not session or session[1] < time.time() or not hmac.compare_digest(session[0].encode(), supplied.encode()):
-            raise HTTPException(403, self.expired)
+            raise PreconditionFailed(self.expired)

@@ -50,6 +50,17 @@ class ReadError(Exception):
         self.code, self.message, self.retryable, self.details = code, message, retryable, details
 
 
+# Domain error codes (backend.shared.errors, ADR-07 D8) onto MCP error codes; any other domain error is a
+# VALIDATION_ERROR (the answers of the former HTTP-status mapping: 404, 409, 413 and >= 500).
+DOMAIN_CODES = {'NOT_FOUND': 'NOT_FOUND', 'CONFLICT': 'CONFLICT', 'TOO_LARGE': 'LIMIT_EXCEEDED', 'OPERATION_FAILED': 'INTERNAL_ERROR',
+                'UPSTREAM_FAILED': 'INTERNAL_ERROR', 'UNAVAILABLE': 'INTERNAL_ERROR', 'UPSTREAM_TIMEOUT': 'INTERNAL_ERROR'}
+
+
+def domain_error(error, retryable=('CONFLICT',)):
+    """The MCP error of a domain error; `retryable` lists the domain codes a client may retry unchanged."""
+    return ReadError(DOMAIN_CODES.get(error.code, 'VALIDATION_ERROR'), error.message, retryable=error.code in retryable)
+
+
 def revision(value):
     """Opaque content identity; this read release does not advertise write CAS."""
     raw = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)

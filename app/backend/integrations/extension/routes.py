@@ -5,8 +5,10 @@ paired extension from its own origin with its bearer secret. Extension calls are
 sends Origin. No route sends CORS headers, so ordinary web pages can neither read responses nor pass a preflight.
 """
 from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi.responses import JSONResponse
 
 from backend.integrations.extension.access import ExtensionAccess
+from backend.settings.admin import SESSION_SECONDS
 
 
 def router(ctx):
@@ -15,7 +17,11 @@ def router(ctx):
 
     @api.post('/api/extension/browser-session')
     def browser_session(request: Request):
-        return access.admin.open(request)
+        cookie, csrf = access.admin.open(request)
+        response = JSONResponse({'csrf': csrf})
+        response.set_cookie(access.admin.cookie, cookie, httponly=True, samesite='strict', path=access.admin.path, max_age=SESSION_SECONDS)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 
     @api.get('/api/extension/admin')
     def admin(request: Request):

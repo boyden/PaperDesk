@@ -2,7 +2,8 @@
 import math
 import time
 
-from fastapi import HTTPException
+from backend.shared.errors import InvalidInput
+
 
 
 def add_seconds(ctx, pid, body):
@@ -10,7 +11,7 @@ def add_seconds(ctx, pid, body):
     ctx.paper(pid)
     seconds = body.get('seconds', 0)
     if type(seconds) not in (int, float) or not math.isfinite(seconds) or not 0 <= seconds <= 30:
-        raise HTTPException(400, '阅读时间无效')
+        raise InvalidInput('阅读时间无效')
     with ctx.connect() as c:
         c.execute('INSERT INTO reading_activity VALUES(?,?,?) ON CONFLICT(paper_id,day) DO UPDATE SET seconds=seconds+excluded.seconds', (pid, time.strftime('%Y-%m-%d'), seconds))
     return {'ok': True}

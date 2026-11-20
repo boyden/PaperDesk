@@ -7,10 +7,18 @@ the response. The per-paper export download (`/export/{kind}`) is the library's 
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 
 from backend.notes import exports as note_exports
 from backend.notes import service as notes
+
+
+def download(export):
+    """A notes.exports.Export as the download response: the file itself, or its bytes as an attachment."""
+    if export.path is not None:
+        return FileResponse(export.path, media_type=export.media_type, filename=export.filename)
+    return Response(export.content, media_type=export.media_type,
+                    headers={'Content-Disposition': 'attachment; filename="' + export.filename + '"'} | export.headers)
 
 
 def router(ctx):
@@ -81,6 +89,6 @@ def router(ctx):
 
     @api.get('/api/papers/{pid}/bilingual')
     def bilingual_pdf(pid, batch):
-        return note_exports.bilingual_export(ctx, pid, batch).response()
+        return download(note_exports.bilingual_export(ctx, pid, batch))
 
     return api

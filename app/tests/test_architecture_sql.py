@@ -5,6 +5,8 @@
 - No `routes.py` runs SQL.
 - No business domain or storage module imports `backend.integrations`.
 - The pure-rule modules import no database, web framework or clock, and no backend module that is not itself pure.
+- Business domains (except their routes.py) and context.py import no web framework; they raise domain errors
+  (backend.shared.errors, D8), and no entry adapter catches HTTPException.
 
 This is a heuristic over source text: SQL is found in every string literal (multi-line strings, module constants and
 f-string parts included) by the table name after FROM/JOIN/INTO/UPDATE/TABLE. Import direction is checked by
@@ -26,8 +28,8 @@ ALLOWED_ADAPTER_TABLES = {
     # The archived ReadPaper sources and their conversion ledger belong to the library (library.readpaper_sources).
     'readpaper': set(),
 }
-# Modules designed as pure rules (their docstrings say so): values in, decisions out.
-PURE_RULE_MODULES = ('notes/rules.py', 'reading/opening_position.py')
+# Modules designed as pure rules (their docstrings say so): values in, decisions out. The domain errors they raise are pure too.
+PURE_RULE_MODULES = ('notes/rules.py', 'reading/opening_position.py', 'shared/errors.py')
 IMPURE_IMPORTS = {'sqlite3', 'fastapi', 'starlette', 'time', 'datetime'}
 TABLE = re.compile(r'\b(?:FROM|JOIN|INTO|UPDATE|TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+([A-Za-z_][A-Za-z0-9_]*)')
 
@@ -104,3 +106,13 @@ def test_pure_rule_modules_import_no_io():
             if impure or foreign:
                 offenders.setdefault(module, []).append(name)
     assert offenders == {}
+
+
+def test_domains_raise_domain_errors_not_http():
+    """ADR-07 D8: the web framework stays in routes.py, app.py and the adapters' own HTTP endpoints."""
+    files = [p for domain in DOMAINS + ('shared',) for p in sorted((BACKEND / domain).rglob('*.py')) if p.name != 'routes.py']
+    offenders = sorted({p.relative_to(BACKEND).as_posix() for p in files + [BACKEND / 'context.py']
+                        for name in imported_modules(p) if name.split('.')[0] in {'fastapi', 'starlette'}})
+    assert offenders == []
+    catching = [p.relative_to(BACKEND).as_posix() for p in sorted(INTEGRATIONS.rglob('*.py')) if 'except HTTPException' in p.read_text()]
+    assert catching == []

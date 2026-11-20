@@ -4,8 +4,8 @@ Credentials are injected only after request approval; availability never probes 
 from copy import deepcopy
 from urllib.parse import urlparse
 
-from fastapi import HTTPException
 
+from backend.shared.errors import DomainError, InvalidInput
 from backend.translation import history as translation_history
 
 
@@ -148,7 +148,7 @@ def model_translation_target(settings):
               'es': '西班牙语', 'it': '意大利语', 'pt': '葡萄牙语', 'ru': '俄语', 'ar': '阿拉伯语'}
     label = labels.get(target.lower())
     if not label:
-        raise HTTPException(400, '模型翻译暂不支持此目标语言，请在设置中选择支持的语言')
+        raise InvalidInput('模型翻译暂不支持此目标语言，请在设置中选择支持的语言')
     return target, label
 
 
@@ -182,8 +182,8 @@ def service_availability(settings, provider, dictionary=False):
         else:
             try:
                 model_translation_target(settings)
-            except HTTPException as exc:
-                reason = str(exc.detail)
+            except DomainError as exc:
+                reason = exc.message
     if not reason and engine.get('languages') and settings.get('translation_target') not in engine['languages']:
         reason = '此服务暂不支持当前目标语言'
     return {'remote': endpoint.hostname not in {'localhost', '127.0.0.1', '::1'},

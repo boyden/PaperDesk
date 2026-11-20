@@ -8,7 +8,8 @@ import json
 import time
 import uuid
 
-from fastapi import HTTPException
+from backend.shared.errors import InvalidInput, NotFound
+
 
 MODES = {'dictionary', 'translate_selection', 'translate_page', 'translate_full', 'unknown'}
 LABELS = {'microsoft': '微软翻译', 'youdao_dict': '有道词典', 'youdao': '有道翻译',
@@ -32,9 +33,9 @@ def task(c, pid, batch, maximum):
     metadata = c.execute('SELECT * FROM translation_batches WHERE batch=?', (batch,)).fetchone()
     rows = [dict(r) for r in c.execute('SELECT * FROM translations WHERE batch=? ORDER BY created,id', (batch,))]
     if (metadata and metadata['paper_id'] != pid) or any(r['paper_id'] != pid for r in rows):
-        raise HTTPException(400, '翻译批次不属于这篇论文，不能回退到其他批次')
+        raise InvalidInput('翻译批次不属于这篇论文，不能回退到其他批次')
     if not rows:
-        raise HTTPException(404, '这批任务没有已保存的结果')
+        raise NotFound('这批任务没有已保存的结果')
     meta = dict(metadata) if metadata else {}
     mode = meta.get('mode') if meta.get('mode') in MODES else 'unknown'
     source = load(meta.get('source_pages'), [])

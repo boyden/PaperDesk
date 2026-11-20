@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from backend.integrations.mcp.access import McpAccess, TOOLS, connection_tools
+from backend.shared.errors import DomainError
 
 
 class Reads:
@@ -25,6 +26,10 @@ class Reads:
 
 def access_client(access):
     app = FastAPI()
+    # As create_app does (ADR-07 D8). Imported here, not at module level: importing backend.app first would bind its
+    # shared ctx to the default data directory before test_workflows points PAPERDESK_DATA at a temporary one.
+    from backend.app import domain_error
+    app.add_exception_handler(DomainError, domain_error)
 
     @app.post('/api/mcp/browser-session')
     def browser(request: __import__('fastapi').Request):

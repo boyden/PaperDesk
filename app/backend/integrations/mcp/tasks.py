@@ -20,9 +20,9 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from fastapi import HTTPException
+from backend.shared.errors import DomainError, InvalidInput
 
-from backend.integrations.mcp.reads import ReadError, revision
+from backend.integrations.mcp.reads import ReadError, domain_error, revision
 
 # Translation tasks are offered only to "organize" connections on which the user allowed translation tasks.
 TRANSLATION_TOOLS = ('prepare_translation', 'execute_translation', 'retry_translation')
@@ -44,7 +44,6 @@ ARTIFACTS = '''CREATE TABLE IF NOT EXISTS mcp_artifacts(artifact_id TEXT PRIMARY
     operation_id TEXT NOT NULL, filename TEXT NOT NULL, mime_type TEXT NOT NULL, bytes INTEGER NOT NULL, sha256 TEXT NOT NULL,
     scope_json TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL)'''
 ARTIFACT_URI = re.compile(r'paperdesk://artifacts/([0-9a-f]{32})(?:/parts/([1-9][0-9]{0,3}))?')
-HTTP_CODES = {400: 'VALIDATION_ERROR', 404: 'NOT_FOUND', 409: 'CONFLICT', 413: 'LIMIT_EXCEEDED', 422: 'VALIDATION_ERROR'}
 ARGUMENTS = {
     'import_pdf': ({'request_id', 'paths', 'folder_ids', 'attach_to'}, ('request_id', 'paths')),
     'export': ({'request_id', 'kind', 'paper_ids', 'batch', 'figure_id'}, ('request_id', 'kind', 'paper_ids')),
@@ -98,9 +97,8 @@ def _error(error):
     return detail
 
 
-def _http_error(error):
-    code = HTTP_CODES.get(error.status_code, 'VALIDATION_ERROR' if error.status_code < 500 else 'INTERNAL_ERROR')
-    return ReadError(code, str(error.detail), retryable=error.status_code in (409, 503))
+def _domain_error(error):
+    return domain_error(error, retryable=('CONFLICT', 'UNAVAILABLE'))
 
 
 def _summarized(result):
@@ -116,16 +114,16 @@ def _summarized(result):
 def normalize_roots(values):
     """Import directories chosen by the user in settings: existing absolute directories, stored as real paths."""
     if not isinstance(values, list) or len(values) > ROOTS_MAXIMUM or any(not isinstance(value, str) for value in values):
-        raise HTTPException(400, '导入目录需为最多20个本机绝对路径')
+        raise InvalidInput('导入目录需为最多20个本机绝对路径')
     roots = []
     for value in values:
         if not value or len(value) > PATH_CHARS or '\0' in value or not os.path.isabs(value):
-            raise HTTPException(400, '导入目录必须是本机绝对路径')
+            raise InvalidInput('导入目录必须是本机绝对路径')
         real = os.path.realpath(value)
         if not os.path.isdir(real):
-            raise HTTPException(400, '导入目录不存在或不是文件夹')
+            raise InvalidInput('导入目录不存在或不是文件夹')
         if os.path.dirname(real) == real:
-            raise HTTPException(400, '不能把整个磁盘根目录设为导入目录')
+            raise InvalidInput('不能把整个磁盘根目录设为导入目录')
         if real not in roots:
             roots.append(real)
     return roots
@@ -205,8 +203,8 @@ class TaskTools:
             return self._start(name, args, connection)
         except ReadError as error:
             return {'ok': False, 'status': 'failed', 'data': None, 'error': _error(error)}
-        except HTTPException as error:
-            return {'ok': False, 'status': 'failed', 'data': None, 'error': _error(_http_error(error))}
+        except DomainError as error:
+            return {'ok': False, 'status': 'failed', 'data': None, 'error': _error(_domain_error(error))}
         except Exception:
             return {'ok': False, 'status': 'failed', 'data': None,
                     'error': {'code': 'INTERNAL_ERROR', 'message': 'Local task could not be started; nothing was changed. Retry with the same request_id.', 'retryable': True}}
@@ -420,8 +418,8 @@ class TaskTools:
                 self.ingest(raw, name, work['folders'], work['attach_to'], record=record)
             except ReadError as error:
                 self._item_alone(operation_id, index, {'status': 'failed', 'error': _error(error)})
-            except HTTPException as error:
-                self._item_alone(operation_id, index, {'status': 'failed', 'error': _error(_http_error(error))})
+            except DomainError as error:
+                self._item_alone(operation_id, index, {'status': 'failed', 'error': _error(_domain_error(error))})
         # Every file was processed (a cancel that arrived during the last file had nothing left to stop).
         self._update(operation_id, status='succeeded')
 
@@ -472,8 +470,8 @@ class TaskTools:
             content = export.data()
         except ReadError as error:
             return self._update(operation_id, status='failed', error=error)
-        except HTTPException as error:
-            return self._update(operation_id, status='failed', error=_http_error(error))
+        except DomainError as error:
+            return self._update(operation_id, status='failed', error=_domain_error(error))
         if len(content) > ARTIFACT_MAXIMUM:
             return self._update(operation_id, status='failed', error=ReadError('LIMIT_EXCEEDED', 'The export is larger than MCP artifacts allow.', details={'bytes': len(content), 'maximum_bytes': ARTIFACT_MAXIMUM}))
         artifact_id = uuid.uuid4().hex

@@ -12,8 +12,8 @@ import uuid
 from pathlib import Path
 
 import pymupdf as fitz
-from fastapi import HTTPException
 
+from backend.shared.errors import Conflict, InvalidInput, NotFound, TooLarge
 from backend.library import folders as library_folders
 from backend.library import ids as paper_ids
 from backend.library import records
@@ -25,16 +25,16 @@ MAX_PAGES = 1500
 
 
 def read_pdf(raw, name):
-    """Text, page count and first metadata guesses of one PDF; raises HTTPException for unreadable files."""
+    """Text, page count and first metadata guesses of one PDF; raises InvalidInput for unreadable files."""
     try:
         doc = fitz.open(stream=raw, filetype='pdf')
     except Exception:
-        raise HTTPException(400, '无法读取 PDF 文件')
+        raise InvalidInput('无法读取 PDF 文件')
     try:
         if doc.is_encrypted or not len(doc):
-            raise HTTPException(400, '请先解密 PDF；空白文档无法导入')
+            raise InvalidInput('请先解密 PDF；空白文档无法导入')
         if len(doc) > MAX_PAGES:
-            raise HTTPException(400, '单份文档最多 1500 页')
+            raise InvalidInput('单份文档最多 1500 页')
         texts = [page.get_text(sort=True) for page in doc]
         full = '\n'.join(texts)
         meta = doc.metadata or {}
@@ -60,7 +60,7 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
     attach_to binds the PDF to an existing record without one. When the same bytes already belong to another
     record, that record is returned as the duplicate and the attach target and folders stay unchanged."""
     if len(raw) > MAX_BYTES:
-        raise HTTPException(413, '单个 PDF 最大 80 MB')
+        raise TooLarge('单个 PDF 最大 80 MB')
     folders = list(folders)
     digest = hashlib.sha256(raw).hexdigest()
     with ctx.connect() as c:
@@ -71,7 +71,7 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
     parsed = None if known else read_pdf(raw, name)
     if attach_to and not known:
         if ctx.paper(attach_to)['filename']:
-            raise HTTPException(409, '此文献已有关联 PDF')
+            raise Conflict('此文献已有关联 PDF')
     with ctx.lock:
         c = ctx.connect()
         written = None
@@ -90,9 +90,9 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
                 if attach_to:
                     existing = c.execute('SELECT filename FROM papers WHERE id=?', (attach_to,)).fetchone()
                     if existing is None:
-                        raise HTTPException(404, '文献不存在')
+                        raise NotFound('文献不存在')
                     if existing['filename']:
-                        raise HTTPException(409, '此文献已有关联 PDF')
+                        raise Conflict('此文献已有关联 PDF')
                 pid = attach_to or uuid.uuid4().hex
                 filename = pid + '.pdf'
                 now = time.time()

@@ -25,11 +25,11 @@ import uuid
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import HTTPException
 
 from backend.library import records as library_records
 from backend.translation import plans, runs
 from backend.integrations.mcp.reads import ReadError
+from backend.shared.errors import DomainError
 from backend.integrations.mcp.tasks import ACTIVE, RETENTION_SECONDS, _invalid, translation_allowed
 from backend.translation.transports import DICTIONARY_PROVIDERS, ENGINES, service_availability
 
@@ -352,8 +352,8 @@ class TranslationTasks:
         """Current settings for a retry; the service, endpoint, model and language must be those of the snapshot."""
         try:
             settings, _ = self.settings(plan['mode'], plan['service_id'], plan['target'])
-        except HTTPException as error:
-            raise ReadError('SERVICE_UNAVAILABLE', str(error.detail) + ' Nothing was sent.', details={'service': plan['service_id']})
+        except DomainError as error:
+            raise ReadError('SERVICE_UNAVAILABLE', error.message + ' Nothing was sent.', details={'service': plan['service_id']})
         if identity(plan['engine'], settings) != plan['identity']:
             raise ReadError('CONFLICT', 'The service of this translation changed in PaperDesk settings. A retry keeps the original service, language and source, so nothing was sent; prepare a new translation instead.',
                             details={'reason': 'SERVICE_CHANGED'})

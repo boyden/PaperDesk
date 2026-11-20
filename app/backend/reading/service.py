@@ -7,8 +7,8 @@ progress with positions.approximate_position and may record an unknown position.
 """
 import time
 
-from fastapi import HTTPException
 
+from backend.shared.errors import InvalidInput, NotFound
 from backend.library import folders as library_folders
 from backend.library import sources as paper_sources
 from backend.library.records import library_rows
@@ -21,7 +21,7 @@ INTERACTIONS = {'scroll', 'navigate', 'selection', 'annotation', 'resume'}
 def paper_opening_details(c,identifier,explicit_page,now):
     rows=library_rows(c,identifier)
     if not rows:
-        raise HTTPException(404,'文献不存在')
+        raise NotFound('文献不存在')
     result=library_folders.memberships(c,rows)[0]
     records,error=reading_positions.paper_sources(c,result['id'])
     assessment=reading_positions.position_evidence(result,records,error)
@@ -53,10 +53,10 @@ def save_position(ctx, pid, page, offset, interaction):
         c.execute('BEGIN IMMEDIATE')
         row=c.execute('SELECT * FROM papers WHERE id=?',(pid,)).fetchone()
         if not row:
-            raise HTTPException(404,'文献不存在')
+            raise NotFound('文献不存在')
         p=dict(row)
         if not p['filename'] or not (ctx.files/p['filename']).is_file() or not reading_positions.valid_position({'pages':p['pages'],'page':page,'read_offset':offset}):
-            raise HTTPException(400,'实际阅读位置无效，原位置未修改')
+            raise InvalidInput('实际阅读位置无效，原位置未修改')
         now=time.time()
         progress=(page-1+offset)/p['pages']*100
         store_position(c,pid,'reading' if p['status']=='unread' else p['status'],page,offset,progress,now,1,'pdf:'+interaction)

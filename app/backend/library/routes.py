@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import httpx
 import pymupdf as fitz
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, Response
 
 from backend.library import folders as library_folders
 from backend.library import records
@@ -16,7 +17,16 @@ from backend.library import pdf_import as paper_import
 from backend.library import readpaper_sources
 from backend.notes import service as notes
 from backend.library import exports as paper_exports
+from backend.library import metadata_repair
 from backend.library.records import bulk_update, library_rows, unpack
+
+
+def download(export):
+    """A notes.exports.Export as the download response: the file itself, or its bytes as an attachment."""
+    if export.path is not None:
+        return FileResponse(export.path, media_type=export.media_type, filename=export.filename)
+    return Response(export.content, media_type=export.media_type,
+                    headers={'Content-Disposition': 'attachment; filename="' + export.filename + '"'} | export.headers)
 
 
 def router(ctx):
@@ -109,12 +119,13 @@ def router(ctx):
 
     @api.get('/api/papers/{pid}/citation')
     def citation(pid: str, style: str = 'plain'):
-        return paper_exports.citation(ctx.paper(pid), style)
+        result = paper_exports.citation(ctx.paper(pid), style)
+        return download(result) if style == 'ris' else result
 
     @api.get('/api/papers/{pid}/export/{kind}')
     def export_paper(pid: str, kind: str):
         # One dispatch for every kind: original/bib by the library, pdf/md/html by the notes exports.
-        return paper_exports.paper_export(ctx, pid, kind).response()
+        return download(paper_exports.paper_export(ctx, pid, kind))
 
     @api.delete('/api/folders/{fid}')
     def delete_folder(fid: str):
@@ -127,7 +138,7 @@ def router(ctx):
 
     @api.get('/api/export/bibtex')
     def export_bibtex(ids: str = ''):
-        return paper_exports.library_bibtex(ctx, ids).response()
+        return download(paper_exports.library_bibtex(ctx, ids))
 
     @api.get('/api/discover')
     async def discover(q: str):
@@ -224,5 +235,18 @@ def router(ctx):
         result = ingest(raw, 'PaperDesk-reading-guide.pdf', demo=True)
         update_paper(result['paper']['id'], {'tags': ['使用指南', '示例文献'], 'year': '2026', 'journal': 'PaperDesk Guide'})
         return result
+
+    # Title-only Crossref metadata repair (library/metadata_repair.py): preview -> explicit Send -> review -> apply.
+    @api.post('/api/metadata-repair/preview')
+    def preview(body: dict):
+        return metadata_repair.preview(ctx, body)
+
+    @api.post('/api/metadata-repair/run')
+    async def run(body: dict):
+        return await metadata_repair.run(ctx, body)
+
+    @api.post('/api/metadata-repair/apply')
+    def apply(body: dict):
+        return metadata_repair.apply(ctx, body)
 
     return api

@@ -15,6 +15,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
+from backend.shared.errors import Conflict, InvalidInput, OperationFailed
 from backend.settings import restore as restore_library
 from backend.translation.transports import DICTIONARY_PROVIDERS, ENGINES, dictionary_engines, service_availability
 
@@ -40,20 +41,20 @@ def save_settings(ctx, body):
     """The one settings transaction (web route and MCP update_preferences); the caller holds ctx.lock."""
     s = ctx.get_settings()
     if set(body) - (SETTINGS_EDIT_FIELDS | SETTINGS_CREDENTIAL_FIELDS | {'expected_fields', 'expected_revision'}):
-        raise HTTPException(400, '设置字段无效，请重新读取设置后保存')
+        raise InvalidInput('设置字段无效，请重新读取设置后保存')
     fields = set(body) & SETTINGS_EDIT_FIELDS
     for flag in ('clear_key', 'clear_translation_key'):
         if flag in body and type(body[flag]) is not bool:
-            raise HTTPException(400, '清除凭据标志无效')
+            raise InvalidInput('清除凭据标志无效')
     for field in ('api_key', 'translation_key'):
         if field in body and not isinstance(body[field], str):
-            raise HTTPException(400, '凭据格式无效')
+            raise InvalidInput('凭据格式无效')
     credentials = any(body.get(field) for field in SETTINGS_CREDENTIAL_FIELDS)
     if not fields and not credentials:
         return read_settings(ctx)
     expected = body.get('expected_fields')
     if not isinstance(expected, dict) or set(expected) != fields:
-        raise HTTPException(400, 'expected_fields 必须与本次修改的设置字段完全对应')
+        raise InvalidInput('expected_fields 必须与本次修改的设置字段完全对应')
     def normalized(field, value):
         if field == 'context_chars':
             try:
@@ -61,46 +62,46 @@ def save_settings(ctx, body):
                     raise ValueError()
                 return int(value)
             except (ValueError, TypeError, OverflowError):
-                raise HTTPException(400, '上下文长度必须是有效整数')
+                raise InvalidInput('上下文长度必须是有效整数')
         if not isinstance(value, str):
-            raise HTTPException(400, '设置值格式无效')
+            raise InvalidInput('设置值格式无效')
         return value
     conflicts = [field for field in fields if normalized(field, expected[field]) != normalized(field, s.get(field))]
     if conflicts:
-        raise HTTPException(409, '设置已被其他入口修改，请保留草稿并重新核对：' + '、'.join(sorted(conflicts)))
+        raise Conflict('设置已被其他入口修改，请保留草稿并重新核对：' + '、'.join(sorted(conflicts)))
     if credentials and 'expected_revision' not in body:
-        raise HTTPException(400, '修改凭据前请重新读取设置版本')
+        raise InvalidInput('修改凭据前请重新读取设置版本')
     if 'expected_revision' in body and (not isinstance(body['expected_revision'], str) or body['expected_revision'] != s.get('settings_revision', '')):
-        raise HTTPException(409, '设置版本已变化，请保留凭据草稿并重新核对')
+        raise Conflict('设置版本已变化，请保留凭据草稿并重新核对')
     previous_provider = s['translation_provider']
     for k in fields:
         s[k] = normalized(k, body[k])
     if s['dictionary_provider'] not in DICTIONARY_PROVIDERS:
-        raise HTTPException(400, '查词服务类型无效')
+        raise InvalidInput('查词服务类型无效')
     if s['selection_action'] not in {'translate', 'toolbar'}:
-        raise HTTPException(400, '选中文字后的操作无效')
+        raise InvalidInput('选中文字后的操作无效')
     if body.get('clear_key'):
         s['api_key'] = ''
     elif body.get('api_key'):
         s['api_key'] = body['api_key']
     provider = s['translation_provider']
     if not isinstance(provider, str) or provider not in ENGINES:
-        raise HTTPException(400, '翻译服务类型无效')
+        raise InvalidInput('翻译服务类型无效')
     engine = ENGINES[provider]
     profile = s['translation_keys'].get(provider, {})
     if provider != previous_provider and 'translation_url' not in body:
         s['translation_url'] = profile.get('url') or engine['url'] or ENGINES['microsoft']['url']
     if provider != 'model' and not engine.get('custom_url') and s['translation_url'] != engine['url']:
-        raise HTTPException(400, '此引擎使用固定接口地址')
+        raise InvalidInput('此引擎使用固定接口地址')
     tu = urlparse(str(s['translation_url']))
     if tu.scheme not in {'http', 'https'} or not tu.hostname or tu.username or tu.password or tu.query or tu.fragment:
-        raise HTTPException(400, '翻译接口地址无效')
+        raise InvalidInput('翻译接口地址无效')
     if tu.hostname not in {'127.0.0.1', 'localhost', '::1'} and tu.scheme != 'https':
-        raise HTTPException(400, '远程翻译接口必须使用 HTTPS')
+        raise InvalidInput('远程翻译接口必须使用 HTTPS')
     if not re.fullmatch(r'[A-Za-z-]{2,12}', str(s['translation_target'])):
-        raise HTTPException(400, '目标语言代码无效')
+        raise InvalidInput('目标语言代码无效')
     if engine.get('languages') and s['translation_target'] not in engine['languages']:
-        raise HTTPException(400, '此引擎暂不支持所选目标语言')
+        raise InvalidInput('此引擎暂不支持所选目标语言')
     key = profile.get('key', '') if profile.get('url') == s['translation_url'] else ''
     if body.get('clear_translation_key'):
         key = ''
@@ -111,13 +112,13 @@ def save_settings(ctx, body):
     s.pop('translation_key', None)
     u = urlparse(str(s['base_url']))
     if u.scheme not in {'http', 'https'} or not u.hostname or u.username or u.password or u.query or u.fragment:
-        raise HTTPException(400, '请输入完整服务地址，如 http://127.0.0.1:11434/v1')
+        raise InvalidInput('请输入完整服务地址，如 http://127.0.0.1:11434/v1')
     if u.hostname not in {'127.0.0.1', 'localhost', '::1'} and u.scheme != 'https':
-        raise HTTPException(400, '远程模型地址必须使用 HTTPS')
+        raise InvalidInput('远程模型地址必须使用 HTTPS')
     if provider != previous_provider:
         availability = service_availability(s, provider)
         if not availability['available']:
-            raise HTTPException(400, availability['disabled_reason'])
+            raise InvalidInput(availability['disabled_reason'])
     s['context_chars'] = max(4000, min(200000, int(s['context_chars'])))
     s['settings_revision'] = uuid.uuid4().hex
     temp = ctx.settings_path.with_suffix('.tmp')
@@ -126,7 +127,7 @@ def save_settings(ctx, body):
         temp.chmod(0o600)
         temp.replace(ctx.settings_path)
     except OSError:
-        raise HTTPException(500, '设置保存失败，原设置未修改；请保留草稿后重试')
+        raise OperationFailed('设置保存失败，原设置未修改；请保留草稿后重试')
     finally:
         temp.unlink(missing_ok=True)
     return read_settings(ctx)

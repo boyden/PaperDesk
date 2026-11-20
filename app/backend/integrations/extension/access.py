@@ -35,6 +35,7 @@ from backend.library import pdf_import as paper_import
 from backend.library import records as library_records
 from backend.library import sources as paper_sources
 from backend.settings.admin import BrowserAdmin
+from backend.shared.errors import Conflict, DomainError, InvalidInput, TooLarge
 
 STATE_FILE = 'extension-connections.json'
 EXTENSION_ORIGIN = re.compile(r'chrome-extension://[a-p]{32}')
@@ -314,9 +315,9 @@ class ExtensionAccess:
         name = Path(upload.filename or '').name[:200] or 'document.pdf'
         try:
             if len(raw) > paper_import.MAX_BYTES:
-                raise HTTPException(413, '单个 PDF 最大 80 MB')
+                raise TooLarge('单个 PDF 最大 80 MB')
             if b'%PDF-' not in raw[:1024]:
-                raise HTTPException(400, NOT_PDF)
+                raise InvalidInput(NOT_PDF)
             outcome = {}
 
             def record(db, result):
@@ -325,13 +326,13 @@ class ExtensionAccess:
                            (c['id'], request_id, result['paper']['id'], 'existing' if result['duplicate'] else 'imported', time.time()))
                 stored = self._outcome(db, c['id'], request_id)
                 if stored['paper']['id'] != result['paper']['id']:
-                    raise HTTPException(409, '此 request_id 已用于另一份 PDF')
+                    raise Conflict('此 request_id 已用于另一份 PDF')
                 outcome.update(stored)
 
             url = paper_sources.web_url(source_url)
             paper_import.ingest(self.ctx, raw, name, record=record, source=('web', url) if url else None)
-        except HTTPException as error:
-            self._note(c['id'], error=str(error.detail))
+        except DomainError as error:
+            self._note(c['id'], error=error.message)
             raise
         self._note(c['id'], status=outcome['status'])
         return dict(outcome, replayed=False)

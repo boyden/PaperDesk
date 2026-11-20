@@ -4,7 +4,7 @@
 (`ctx.figures`) and its library.
 """
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from backend.analysis import references as reference_parser
 from backend.library import records as library_records
@@ -15,6 +15,14 @@ def pending_response(state):
     if state['status'] == 'failed':
         return JSONResponse(state)
     return JSONResponse(state, status_code=202)
+
+
+def download(export):
+    """A notes.exports.Export as the download response: the file itself, or its bytes as an attachment."""
+    if export.path is not None:
+        return FileResponse(export.path, media_type=export.media_type, filename=export.filename)
+    return Response(export.content, media_type=export.media_type,
+                    headers={'Content-Disposition': 'attachment; filename="' + export.filename + '"'} | export.headers)
 
 
 def router(ctx):
@@ -70,6 +78,6 @@ def router(ctx):
 
     @api.get('/api/papers/{pid}/figures/{fid}/table.csv')
     def table_csv(pid: str, fid: str):
-        return catalog.table_csv_export(pid, fid).response()
+        return download(catalog.table_csv_export(pid, fid))
 
     return api

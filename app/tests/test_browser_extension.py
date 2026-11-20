@@ -18,7 +18,8 @@ from backend.library import pdf_import as paper_import
 from backend.integrations.extension import routes as extension
 from backend.library import routes as library
 from backend.settings import routes as settings
-from backend.app import local_only
+from backend.app import domain_error, local_only
+from backend.shared.errors import DomainError
 from backend.context import AppContext
 
 APP = Path(__file__).resolve().parents[1]
@@ -43,6 +44,7 @@ def server(tmp_path):
     ctx = AppContext(APP, tmp_path / 'data')
     ctx.initialize()
     app = FastAPI()
+    app.add_exception_handler(DomainError, domain_error)  # as create_app does (ADR-07 D8)
     app.middleware('http')(local_only)
     for domain in (settings, library, extension):
         app.include_router(domain.router(ctx))

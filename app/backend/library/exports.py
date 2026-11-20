@@ -5,9 +5,8 @@ library answers `original` and `bib` itself and hands `pdf` (annotated PDF), `md
 Each returns a notes.exports.Export: the web route answers it as a download and MCP stores the same bytes as an
 artifact, so both entries produce identical content. Exports never change the library.
 """
-from fastapi import HTTPException
-from fastapi.responses import Response
 
+from backend.shared.errors import InvalidInput
 from backend.library import authors as paper_authors
 from backend.library import terms as paper_terms
 from backend.notes import exports as note_exports
@@ -33,7 +32,7 @@ def papers_bibtex(ctx, paper_ids):
 
 def paper_export(ctx, pid, kind):
     if kind not in KINDS:
-        raise HTTPException(400, '不支持此导出格式')
+        raise InvalidInput('不支持此导出格式')
     p = ctx.paper(pid)
     if kind == 'original':
         return note_exports.Export('original.pdf', 'application/pdf', path=ctx.pdf_path(p), details={'complete': True})
@@ -45,9 +44,9 @@ def paper_export(ctx, pid, kind):
 
 
 def citation(p, style='plain'):
-    """Citation of one paper from its saved metadata: an RIS download, or a plain one-line reference."""
+    """Citation of one paper from its saved metadata: an RIS download (Export), or a plain one-line reference."""
     if style == 'ris':
         lines = ['TY  - JOUR', 'TI  - '+p['title']]+['AU  - '+a for a in paper_authors.names(p['authors'])]+['PY  - '+p['year'], 'JO  - '+p['journal'], 'DO  - '+p['doi']]+['KW  - '+k for k in paper_terms.values(p.get('keywords'))]+['AD  - '+a for a in paper_terms.values(p.get('affiliations'))]+['ER  - ']
-        return Response('\n'.join(lines)+'\n', media_type='application/x-research-info-systems', headers={'Content-Disposition':'attachment; filename="reference.ris"'})
+        return note_exports.Export('reference.ris', 'application/x-research-info-systems', ('\n'.join(lines)+'\n').encode('utf-8'))
     return {'text': '. '.join(v for v in [', '.join(paper_authors.names(p['authors'])), '('+p['year']+')' if p['year'] else '', p['title'], p['journal'], 'https://doi.org/'+p['doi'] if p['doi'] else ''] if v)+'.', 'format': '简式引用（基于已保存元数据）'}
 

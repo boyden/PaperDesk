@@ -21,6 +21,7 @@ from fastapi import APIRouter, HTTPException, Request
 from backend.integrations.mcp.reads import ReadError, page_ref, revision
 from backend.library import page_text as library_pages
 from backend.library import records as library_records
+from backend.shared.errors import Unavailable
 
 READER_READ_TOOLS = ('list_readers', 'get_reader')
 READER_COMMAND_TOOLS = ('open_reader', 'navigate_reader', 'set_reader_layout')
@@ -171,13 +172,13 @@ class ReaderHub:
     def _enabled(self):
         try:
             return bool(self.access._load()['enabled'])
-        except HTTPException:
+        except Unavailable:
             return False
 
     def _connection_active(self, connection_id):
         try:
             state = self.access._load()
-        except HTTPException:
+        except Unavailable:
             return False
         return state['enabled'] and any(c['id'] == connection_id and not c['revoked'] for c in state['connections'])
 

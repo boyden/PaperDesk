@@ -12,8 +12,8 @@ import threading
 from pathlib import Path
 
 import pymupdf as fitz
-from fastapi import HTTPException
 
+from backend.shared.errors import NotFound
 from backend.integrations.extension import access as extension_access
 from backend.library import authors as paper_authors
 from backend.library import folders as library_folders
@@ -119,13 +119,13 @@ class AppContext:
         with self.connect() as c:
             row = c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone()
         if row is None:
-            raise HTTPException(404, '文献不存在')
+            raise NotFound('文献不存在')
         return dict(row)
 
     def pdf_path(self, p):
         path = self.files / p['filename']
         if not p['filename'] or not path.is_file():
-            raise HTTPException(404, '这条文献还没有 PDF，请先添加文件')
+            raise NotFound('这条文献还没有 PDF，请先添加文件')
         return path
 
     def pdf(self, pid):

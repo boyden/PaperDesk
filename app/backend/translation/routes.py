@@ -7,6 +7,7 @@ import time
 from fastapi import APIRouter, HTTPException
 
 from backend.translation import history as translation_history
+from backend.translation import jobs as translation_jobs
 from backend.translation import plans, runs
 
 
@@ -57,5 +58,22 @@ def router(ctx):
             raise HTTPException(403, '请核对待翻译的完整文本后点击 Send')
         ctx.previews.pop(body['token'], None)
         return await runs.run_engine_requests(ctx, item, body['token'])
+
+    # Page-by-page local Ollama jobs (translation/jobs.py).
+    @api.post('/api/papers/{pid}/translation-jobs/preview')
+    def preview(pid: str, body: dict):
+        return translation_jobs.create_job(ctx, pid, body)
+
+    @api.get('/api/papers/{pid}/translation-jobs')
+    def jobs(pid: str):
+        return translation_jobs.paper_jobs(ctx, pid)
+
+    @api.get('/api/translation-jobs/{jid}')
+    def status(jid: str):
+        return translation_jobs.get_job(ctx, jid)
+
+    @api.post('/api/translation-jobs/{jid}/{action}')
+    def control(jid: str, action: str):
+        return translation_jobs.control_job(ctx, jid, action)
 
     return api

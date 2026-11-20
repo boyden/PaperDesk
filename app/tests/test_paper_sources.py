@@ -9,7 +9,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.app import local_only
+from backend.app import domain_error, local_only
+from backend.shared.errors import DomainError
 from backend.context import AppContext
 from backend.integrations.extension import routes as extension
 from backend.library import routes as library
@@ -23,6 +24,7 @@ def make_client(data):
     ctx = AppContext(APP, data)
     ctx.initialize()
     app = FastAPI()
+    app.add_exception_handler(DomainError, domain_error)  # as create_app does (ADR-07 D8)
     app.middleware('http')(local_only)
     for domain in (settings, library, extension, reading):
         app.include_router(domain.router(ctx))

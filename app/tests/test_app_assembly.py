@@ -21,6 +21,7 @@ from backend.reading import routes as reading
 from backend.settings import routes as settings
 from backend.translation import routes as translation
 from backend.context import AppContext
+from backend.shared.errors import DomainError
 
 APP = Path(__file__).resolve().parents[1]
 PDF = (APP / 'tests/fixtures/pdfjs-reader.pdf').read_bytes()
@@ -50,6 +51,10 @@ def test_imports_write_nothing_and_only_app_startup_initializes_the_data_directo
 def routed(ctx):
     ctx.initialize()
     app = FastAPI()
+    # As create_app does (ADR-07 D8). Imported here, not at module level: importing backend.app first would bind its
+    # shared ctx to the default data directory before test_workflows points PAPERDESK_DATA at a temporary one.
+    from backend.app import domain_error
+    app.add_exception_handler(DomainError, domain_error)
     for domain in (settings, library, reading, analysis_routes, translation):
         app.include_router(domain.router(ctx))
     return TestClient(app)

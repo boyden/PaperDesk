@@ -1,8 +1,8 @@
 """Folder memberships: paper_folders is the only store of which folders hold a paper (PD-FLD, architecture 05)."""
 import uuid
 
-from fastapi import HTTPException
 
+from backend.shared.errors import Conflict, InvalidInput, NotFound
 from backend.library import sidebar_order as sidebar_order
 
 
@@ -47,11 +47,11 @@ def memberships(c, papers):
 
 def validate(c, ids):
     if not isinstance(ids, list) or not all(isinstance(fid, str) for fid in ids):
-        raise HTTPException(400, 'Invalid folder selection')
+        raise InvalidInput('Invalid folder selection')
     ids = list(dict.fromkeys(ids))
     for fid in ids:
         if not c.execute('SELECT 1 FROM folders WHERE id=?', (fid,)).fetchone():
-            raise HTTPException(400, 'Folder does not exist')
+            raise InvalidInput('Folder does not exist')
     return ids
 
 
@@ -91,7 +91,7 @@ def check_name(c, name, parent, exclude=None):
     key = name.casefold()
     for _, other in c.execute('SELECT id,name FROM folders WHERE COALESCE(parent_id,\'\')=? AND id IS NOT ?', (parent or '', exclude)):
         if other.strip().casefold() == key:
-            raise HTTPException(409, '同一位置已有同名文件夹“%s”' % other)
+            raise Conflict('同一位置已有同名文件夹“%s”' % other)
 
 
 def is_inside(c, ancestor, fid):
@@ -116,19 +116,19 @@ def move(c, fid, parent, before_id=None, expected=None, expected_parent=False):
     parent = parent or None
     row = c.execute('SELECT name,parent_id FROM folders WHERE id=?', (fid,)).fetchone()
     if not row:
-        raise HTTPException(404, '文件夹不存在')
+        raise NotFound('文件夹不存在')
     if parent and not c.execute('SELECT 1 FROM folders WHERE id=?', (parent,)).fetchone():
-        raise HTTPException(400, '父文件夹不存在')
+        raise InvalidInput('父文件夹不存在')
     if parent and is_inside(c, fid, parent):
-        raise HTTPException(400, '不能移动到自身或子文件夹中')
+        raise InvalidInput('不能移动到自身或子文件夹中')
     if expected_parent is not False and (row['parent_id'] or None) != (expected_parent or None):
-        raise HTTPException(409, CHANGED)
+        raise Conflict(CHANGED)
     shown = child_orders(c).get(parent or '', [])
     if expected is not None and shown != expected:
-        raise HTTPException(409, CHANGED)
+        raise Conflict(CHANGED)
     rest = [i for i in shown if i != fid]
     if before_id is not None and before_id not in rest:
-        raise HTTPException(409, CHANGED)
+        raise Conflict(CHANGED)
     result = rest[:rest.index(before_id)] + [fid] + rest[rest.index(before_id):] if before_id is not None else rest + [fid]
     reparent = (row['parent_id'] or None) != parent
     if not reparent and result == shown:
@@ -144,18 +144,18 @@ def update(c, fid, body):
     """Rename/move one folder inside c (same rules as the web folder editor)."""
     row = c.execute('SELECT * FROM folders WHERE id=?', (fid,)).fetchone()
     if not row:
-        raise HTTPException(404, '文件夹不存在')
+        raise NotFound('文件夹不存在')
     name, parent = str(body.get('name', row['name'])).strip()[:80], body.get('parent_id', row['parent_id']) or None
     if not name:
-        raise HTTPException(400, '请输入文件夹名称')
+        raise InvalidInput('请输入文件夹名称')
     cursor, visited = parent, {fid}
     while cursor:
         if cursor in visited:
-            raise HTTPException(400, '不能移动到自身或子文件夹中')
+            raise InvalidInput('不能移动到自身或子文件夹中')
         visited.add(cursor)
         ancestor = c.execute('SELECT parent_id FROM folders WHERE id=?', (cursor,)).fetchone()
         if not ancestor:
-            raise HTTPException(400, '父文件夹不存在')
+            raise InvalidInput('父文件夹不存在')
         cursor = ancestor['parent_id']
     if name != row['name']:
         check_name(c, name, parent, fid)
@@ -188,11 +188,11 @@ def delete(ctx, fid):
 def create(c, body):
     name = str(body.get('name', '')).strip()[:80]
     if not name:
-        raise HTTPException(400, '请输入文件夹名称')
+        raise InvalidInput('请输入文件夹名称')
     fid = uuid.uuid4().hex
     parent = body.get('parent_id') or None
     if parent and not c.execute('SELECT id FROM folders WHERE id=?', (parent,)).fetchone():
-        raise HTTPException(400, '父文件夹不存在')
+        raise InvalidInput('父文件夹不存在')
     check_name(c, name, parent)
     siblings = child_orders(c).get(parent or '', [])
     c.execute('INSERT INTO folders VALUES(?,?,?)', (fid, name, parent))
