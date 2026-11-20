@@ -26,7 +26,7 @@ const harness=fail=>{const s=server(fail),notes=[];let reloads=0;return {...s,no
 
 test('paper menu lists 移动到… and 复制到… as two submenus; folder menu has no copy',()=>{
   const ids=actionItems(paperMenuItems({paper:paper('p',['a']),scopeId:'a'})).map(item=>item.id);
-  assert.deepEqual(ids,['open','copy','rename','move','copyTo','remove','delete']);
+  assert.deepEqual(ids,['open','copy','rename','attachments','move','copyTo','remove','delete']);
 });
 
 test('copy only adds: A+B → copy C = A+B+C, sent with the memberships it read (no overwrite of concurrent changes)',async()=>{

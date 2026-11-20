@@ -1,9 +1,11 @@
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Download,MoreHorizontal,Pencil,Trash2,Upload} from 'lucide-react';
+import {Download,File,FileArchive,FileImage,FileSpreadsheet,FileText,MoreHorizontal,Pencil,Plus,RotateCcw,Trash2,X} from 'lucide-react';
 import {api,json,Modal} from '../shared/ui';
 import {tr,useLanguage} from '../shared/i18n';
-import {attachmentName,attachmentFileError,attachmentDraftDirty,createAttachmentRenameSaver,sortAttachments,upsertAttachment} from './attachmentModel';
+import {attachmentName,attachmentFileError,attachmentDraftDirty,attachmentKind,attachmentSize,createAttachmentRenameSaver,droppedFiles,splitAttachmentName,sortAttachments,upsertAttachment} from './attachmentModel';
+
+const KIND_ICONS={image:FileImage,text:FileText,table:FileSpreadsheet,archive:FileArchive,file:File};
 import './attachment-manager.css';
 
 export function AttachmentManager({paperId,notify=()=>{},leaveGuardRef}){
@@ -11,10 +13,13 @@ export function AttachmentManager({paperId,notify=()=>{},leaveGuardRef}){
   const [items,setItems]=useState([]),[loading,setLoading]=useState(false),[readError,setReadError]=useState(null),[uploadError,setUploadError]=useState('');
   const [edit,setEdit]=useState(null),[deleting,setDeleting]=useState(null),[operation,setOperation]=useState(''),[leaving,setLeaving]=useState(false);
   const [menu,setMenu]=useState(null),[menuPosition,setMenuPosition]=useState(null);
+  // Per-file add queue (PD-REF-004): waiting/uploading/failed rows; a file leaves the queue only once saved.
+  const [queue,setQueue]=useState([]),[dropping,setDropping]=useState(false);
+  const queueRef=useRef([]),running=useRef(false),nextKey=useRef(0),dragDepth=useRef(0);
   const editRef=useRef(edit),operationRef=useRef(''),pendingLeave=useRef(null),scope=useRef(paperId),alive=useRef(true),readVersion=useRef(0),saver=useRef(null);
   const triggers=useRef(new Map()),popup=useRef(null),pendingFocus=useRef(false);if(!saver.current)saver.current=createAttachmentRenameSaver();
   scope.current=paperId;editRef.current=edit;
-  const dirty=attachmentDraftDirty(edit),busy=Boolean(operation);
+  const dirty=attachmentDraftDirty(edit),busy=Boolean(operation),uploading=queue.some(item=>item.status!=='failed');
   function changeEdit(value){editRef.current=value;setEdit(value);}
   function setBusy(value){operationRef.current=value;setOperation(value);}
   function current(pid=paperId){return alive.current&&scope.current===pid;}
@@ -24,15 +29,18 @@ export function AttachmentManager({paperId,notify=()=>{},leaveGuardRef}){
     catch(error){if(current(pid)&&version===readVersion.current)setReadError({label,error:error.message});throw error;}
     finally{if(current(pid)&&version===readVersion.current)setLoading(false);}
   }
-  useEffect(()=>{alive.current=true;saver.current=createAttachmentRenameSaver();setBusy('');setItems([]);changeEdit(null);pendingLeave.current=null;setLeaving(false);setDeleting(null);setMenu(null);setReadError(null);setUploadError('');refresh().catch(()=>{});return()=>{alive.current=false;readVersion.current++;};},[paperId]);
+  useEffect(()=>{alive.current=true;saver.current=createAttachmentRenameSaver();setBusy('');setItems([]);changeEdit(null);pendingLeave.current=null;setLeaving(false);setDeleting(null);setMenu(null);setReadError(null);setUploadError('');queueRef.current=[];setQueue([]);running.current=false;dragDepth.current=0;setDropping(false);refresh().catch(()=>{});return()=>{alive.current=false;readVersion.current++;};},[paperId]);
+  // Files released outside the attachment area add nothing and must not make the browser open them (leaving the page).
+  useEffect(()=>{const guard=event=>{if(event.defaultPrevented||![...(event.dataTransfer?.types||[])].includes('Files'))return;event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect='none';};
+    window.addEventListener('dragover',guard);window.addEventListener('drop',guard);return()=>{window.removeEventListener('dragover',guard);window.removeEventListener('drop',guard);};},[]);
   useEffect(()=>{if(!dirty)return;const warn=event=>{event.preventDefault();event.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[dirty]);
   function finishEdit(){changeEdit(null);pendingLeave.current=null;setLeaving(false);}
   function requestLeave(action){
-    if(operationRef.current){notify(tr('附件操作进行中，请稍候。'));return false;}
+    if(operationRef.current||queueRef.current.some(item=>item.status!=='failed')){notify(tr('附件操作进行中，请稍候。'));return false;}
     if(!attachmentDraftDirty(editRef.current)){finishEdit();setDeleting(null);closeMenu(false);action?.();return true;}
     pendingLeave.current=action;setLeaving(true);closeMenu(false);return false;
   }
-  if(leaveGuardRef)leaveGuardRef.current={dirty,busy,requestLeave};
+  if(leaveGuardRef)leaveGuardRef.current={dirty,busy:busy||uploading,requestLeave};
   useEffect(()=>()=>{if(leaveGuardRef)leaveGuardRef.current=null;},[leaveGuardRef]);
   function closeEdit(){if(operationRef.current)return;if(leaving){pendingLeave.current=null;setLeaving(false);}else finishEdit();}
   function discard(){const action=pendingLeave.current;finishEdit();action?.();}
@@ -57,15 +65,39 @@ export function AttachmentManager({paperId,notify=()=>{},leaveGuardRef}){
     refresh('改名已保存，列表刷新失败。').catch(()=>{});
     return true;
   }
-  async function upload(file){
-    if(operationRef.current)return;const error=attachmentFileError(file);setUploadError(error);if(error)return;
-    setBusy('upload');let saved;
-    try{const data=new FormData();data.append('file',file);saved=await api(`/papers/${paperId}/attachments`,{method:'POST',body:data});}
-    catch(error){if(current())setUploadError(error.message);return;}
-    finally{if(current())setBusy('');}
-    if(!current())return;
-    try{const rows=await refresh('附件已添加，列表刷新失败。'),added=rows.find(item=>item.id===saved.id);if(current())notify(tr(added&&rows.some(item=>item.id!==added.id&&item.name===added.name)?'附件已添加；同名附件均保留，未覆盖。':'附件已添加。'));}
-    catch{if(current())notify(tr('附件已添加，请重试刷新列表。'));}
+  function setQueued(change){queueRef.current=change(queueRef.current);setQueue(queueRef.current);}
+  // Selected or dropped files: each is checked, then sent one by one. Invalid files fail in place without a request.
+  function addFiles(files){
+    const list=[...(files||[])];if(!list.length)return Promise.resolve();setUploadError('');
+    setQueued(items=>[...items,...list.map(file=>{const error=attachmentFileError(file);return {key:'q'+(nextKey.current++),file,name:file.name||tr('未命名文件'),size:file.size,status:error?'failed':'waiting',error,final:Boolean(error)};})]);
+    return drain();
+  }
+  async function drain(){
+    if(running.current)return;running.current=true;const pid=paperId;
+    try{
+      for(let item=queueRef.current.find(entry=>entry.status==='waiting');item&&current(pid);item=queueRef.current.find(entry=>entry.status==='waiting')){
+        const key=item.key;setQueued(items=>items.map(entry=>entry.key===key?{...entry,status:'uploading',error:''}:entry));
+        let saved;
+        try{const data=new FormData();data.append('file',item.file);saved=await api(`/papers/${pid}/attachments`,{method:'POST',body:data});}
+        catch(error){if(current(pid))setQueued(items=>items.map(entry=>entry.key===key?{...entry,status:'failed',error:error.message}:entry));continue;}
+        if(!current(pid))return;
+        setQueued(items=>items.filter(entry=>entry.key!==key));
+        try{const rows=await refresh('附件已添加，列表刷新失败。'),added=rows.find(row=>row.id===saved.id);if(current(pid))notify(tr(added&&rows.some(row=>row.id!==added.id&&row.name===added.name)?'附件已添加；同名附件均保留，未覆盖。':'附件已添加。'));}
+        catch{if(current(pid))notify(tr('附件已添加，请重试刷新列表。'));}
+      }
+    }finally{if(scope.current===pid)running.current=false;}
+  }
+  function retry(key){setQueued(items=>items.map(entry=>entry.key===key&&!entry.final?{...entry,status:'waiting',error:''}:entry));return drain();}
+  function dismiss(key){setQueued(items=>items.filter(entry=>entry.key!==key));}
+  const hasFiles=event=>[...(event.dataTransfer?.types||[])].includes('Files');
+  function dragEnter(event){if(!hasFiles(event))return;event.preventDefault();dragDepth.current++;setDropping(true);}
+  function dragOver(event){if(!hasFiles(event))return;event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect='copy';}
+  function dragLeave(event){if(!hasFiles(event))return;dragDepth.current=Math.max(0,dragDepth.current-1);if(!dragDepth.current)setDropping(false);}
+  function drop(event){
+    if(!hasFiles(event))return;event.preventDefault();event.stopPropagation();dragDepth.current=0;setDropping(false);
+    const {files,folders}=droppedFiles(event.dataTransfer);
+    if(folders.length)notify(tr('文件夹不能作为附件，请选择其中的文件。'));
+    return addFiles(files);
   }
   async function remove(){
     if(operationRef.current||!deleting)return;const item=deleting;setBusy('delete');
@@ -96,19 +128,25 @@ export function AttachmentManager({paperId,notify=()=>{},leaveGuardRef}){
     if(event.key!=='Escape'||event.isComposing||event.defaultPrevented||(!edit&&!deleting))return;event.preventDefault();event.stopPropagation();
     if(busy)return;if(edit)closeEdit();else setDeleting(null);
   }
-  return <section className="attachment-manager" onKeyDown={handleEscape}>
-    <div className="attachment-manager-heading"><h3>{tr('补充材料 ')}<small>{items.length}</small></h3><label className={'btn small attachment-upload'+(busy?' is-disabled':'')}><Upload size={13}/>{tr('添加附件')}<input type="file" disabled={busy} aria-label={tr('添加附件')} onChange={async event=>{const element=event.currentTarget,file=element.files?.[0];if(!file)return;try{await upload(file);}finally{element.value='';}}}/></label></div>
-    <p className="fineprint">{tr('每份最多 30 MB，仅存本机并进入备份。')}</p>
+  const when=item=>Number.isFinite(item.created)?new Date(item.created*1000).toLocaleString(language==='en'?'en-US':'zh-CN'):tr('添加时间未知');
+  return <section className={'attachment-manager'+(dropping?' is-dropping':'')} aria-label={tr('附件')} onKeyDown={handleEscape} onDragEnter={dragEnter} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={drop}>
+    <div className="attachment-manager-heading"><h3>{tr('附件')}{items.length>0&&<small>{items.length}</small>}</h3><label className="btn small attachment-upload"><Plus size={13}/>{tr('添加')}<input type="file" multiple aria-label={tr('添加附件')} onChange={async event=>{const element=event.currentTarget,files=[...(element.files||[])];element.value='';await addFiles(files);}}/></label></div>
+    {dropping&&<div className="attachment-drop-hint" aria-hidden="true">{tr('松开即可添加到这篇论文')}</div>}
     {uploadError&&<p className="attachment-error" role="alert">{tr(uploadError)}</p>}
     {readError&&<div className="attachment-read-error" role="alert"><p>{tr(readError.label)} {tr(readError.error)}</p><button type="button" className="btn small" disabled={loading||busy} onClick={()=>refresh(readError.label).catch(()=>{})}>{tr('重试刷新列表')}</button></div>}
-    {loading&&<p role="status" className="fineprint">{tr('正在读取附件…')}</p>}
-    {!loading&&!readError&&!items.length&&<p className="fineprint">{tr('暂无附件')}</p>}
-    <div className="attachment-items">{items.map(item=><div className="attachment-item" key={item.id}>
-      <a className="attachment-download" href={'/api/attachments/'+item.id} title={item.name}><Download size={14}/><span className="attachment-display-name">{item.name}</span></a>
-      <button ref={node=>{if(node)triggers.current.set(item.id,node);else triggers.current.delete(item.id);}} type="button" className="icon-btn" disabled={busy} aria-label={tr('附件操作')+' · '+item.name} aria-haspopup="menu" aria-expanded={menu?.id===item.id} aria-controls={menu?.id===item.id?id+'-menu':undefined} onClick={()=>openMenu(item)} onKeyDown={event=>{if(!event.isComposing&&['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();event.stopPropagation();openMenu(item,event.key==='ArrowUp'?'last':'first');}}}><MoreHorizontal size={16}/></button>
-      <div className="attachment-meta"><span>{(item.size/1024).toFixed(1)} KB</span><time dateTime={Number.isFinite(item.created)?new Date(item.created*1000).toISOString():undefined}>{Number.isFinite(item.created)?new Date(item.created*1000).toLocaleString(language==='en'?'en-US':'zh-CN'):tr('添加时间未知')}</time></div>
-    </div>)}</div>
-    {menu&&createPortal(<div ref={popup} id={id+'-menu'} role="menu" aria-label={tr('附件操作')} className="attachment-actions-menu" data-attachment-menu-open="true" onKeyDown={menuKeys} style={menuPosition?{...menuPosition,visibility:'visible'}:{left:0,top:0,visibility:'hidden'}}><button type="button" role="menuitem" onClick={()=>beginRename(menu)}><Pencil size={14}/>{tr('重命名')}</button><button type="button" role="menuitem" onClick={()=>{const item=menu;closeMenu(false);setDeleting(item);}}><Trash2 size={14}/>{tr('删除附件')}</button></div>,document.body)}
+    {loading&&!items.length&&<p role="status" className="fineprint">{tr('正在读取附件…')}</p>}
+    {!loading&&!readError&&!items.length&&!queue.length&&<p className="attachment-empty">{tr('暂无附件。可点“添加”，或把文件拖到这里。')}</p>}
+    {queue.length>0&&<ul className="attachment-queue" aria-label={tr('添加进度')}>{queue.map(entry=><li key={entry.key} className={'attachment-queue-item is-'+entry.status}>
+      <span className="attachment-queue-name" title={entry.name}>{entry.name}</span>
+      <span className="attachment-queue-state" role={entry.status==='failed'?'alert':'status'}>{entry.status==='failed'?tr(entry.error||'添加失败'):tr(entry.status==='uploading'?'正在添加…':'等待添加')}</span>
+      {entry.status==='failed'&&<span className="attachment-queue-actions">{!entry.final&&<button type="button" className="btn small" onClick={()=>retry(entry.key)}><RotateCcw size={12}/>{tr('重试')}</button>}<button type="button" className="icon-btn" aria-label={tr('移除这条记录')+' · '+entry.name} onClick={()=>dismiss(entry.key)}><X size={13}/></button></span>}
+    </li>)}</ul>}
+    <div className="attachment-items">{items.map(item=>{const Icon=KIND_ICONS[attachmentKind(item.name)],{base,ext}=splitAttachmentName(item.name);return <div className="attachment-item" key={item.id}>
+      <a className="attachment-download" href={'/api/attachments/'+item.id} download={item.name} title={item.name}><Icon size={14} aria-hidden="true"/><span className="attachment-display-name"><span className="attachment-name-base">{base}</span>{ext&&<span className="attachment-name-ext">{ext}</span>}</span></a>
+      <span className="attachment-size">{attachmentSize(item.size)}</span>
+      <button ref={node=>{if(node)triggers.current.set(item.id,node);else triggers.current.delete(item.id);}} type="button" className="icon-btn attachment-more" disabled={busy} aria-label={tr('附件操作')+' · '+item.name} aria-haspopup="menu" aria-expanded={menu?.id===item.id} aria-controls={menu?.id===item.id?id+'-menu':undefined} onClick={()=>openMenu(item)} onKeyDown={event=>{if(!event.isComposing&&['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();event.stopPropagation();openMenu(item,event.key==='ArrowUp'?'last':'first');}}}><MoreHorizontal size={16}/></button>
+    </div>;})}</div>
+    {menu&&createPortal(<div ref={popup} id={id+'-menu'} role="menu" aria-label={tr('附件操作')} className="attachment-actions-menu" data-attachment-menu-open="true" onKeyDown={menuKeys} style={menuPosition?{...menuPosition,visibility:'visible'}:{left:0,top:0,visibility:'hidden'}}><p className="attachment-menu-detail">{attachmentSize(menu.size)} · {tr('添加于')} <time dateTime={Number.isFinite(menu.created)?new Date(menu.created*1000).toISOString():undefined}>{when(menu)}</time></p><button type="button" role="menuitem" onClick={()=>beginRename(menu)}><Pencil size={14}/>{tr('重命名')}</button><a role="menuitem" href={'/api/attachments/'+menu.id} download={menu.name} onClick={()=>closeMenu(false)}><Download size={14}/>{tr('下载')}</a><button type="button" role="menuitem" onClick={()=>{const item=menu;closeMenu(false);setDeleting(item);}}><Trash2 size={14}/>{tr('删除附件')}</button></div>,document.body)}
     {edit&&<Modal title={tr('重命名附件')} onClose={closeEdit}><form onSubmit={event=>{event.preventDefault();return saveRename();}}><label className="field" htmlFor={id+'-name'}>{tr('附件名称')}<input id={id+'-name'} value={edit.draft} disabled={busy} aria-invalid={Boolean(edit.error)} aria-describedby={edit.error?id+'-name-error':undefined} onChange={event=>changeEdit({...editRef.current,draft:event.target.value,error:''})}/></label>
       {edit.error&&<p id={id+'-name-error'} role="alert" className="attachment-error">{tr(edit.error)}</p>}
       {edit.missing&&<p className="attachment-error" role="alert">{tr('附件已不存在；草稿已保留，可复制名称后取消。')}</p>}

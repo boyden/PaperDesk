@@ -23,3 +23,17 @@ export function createAttachmentRenameSaver(){
     return pending;
   }};
 }
+// Compact size: bytes under 1 KB, then KB with one decimal under 1 MB, then MB.
+export function attachmentSize(bytes){const n=Number(bytes)||0;return n<1024?n+' B':n<1024*1024?(n/1024).toFixed(1)+' KB':(n/1024/1024).toFixed(1)+' MB';}
+// The extension stays visible when a long name is cut: base (truncatable) + extension (never cut). Dotfiles have no extension.
+export function splitAttachmentName(name){const text=String(name??''),at=text.lastIndexOf('.');return at>0&&text.length-at<=10?{base:text.slice(0,at),ext:text.slice(at)}:{base:text,ext:''};}
+const KINDS={image:/^(png|jpe?g|gif|webp|svg|bmp|tiff?|heic)$/,text:/^(pdf|docx?|txt|md|rtf|odt|tex|bib|ris|pptx?|key|html?)$/,table:/^(xlsx?|csv|tsv|ods|json)$/,archive:/^(zip|gz|tgz|rar|7z|tar|bz2)$/};
+export function attachmentKind(name){const ext=splitAttachmentName(name).ext.slice(1).toLowerCase();return Object.keys(KINDS).find(kind=>KINDS[kind].test(ext))||'file';}
+// Files from a drop: folders (directory entries, or the zero-byte typeless stand-in some browsers give) are reported, not uploaded.
+export function droppedFiles(dataTransfer){
+  const files=[],folders=[];
+  const items=[...(dataTransfer?.items||[])].filter(item=>item.kind==='file');
+  if(items.length){for(const item of items){const entry=item.webkitGetAsEntry?.(),file=item.getAsFile?.();if(entry?.isDirectory||!file)folders.push(entry?.name||file?.name||'');else files.push(file);}}
+  else for(const file of dataTransfer?.files||[])(file.size===0&&!file.type&&!/\.[^.]+$/.test(file.name)?folders:files).push(file);
+  return {files,folders};
+}

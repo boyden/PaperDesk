@@ -70,9 +70,9 @@ const paper=folder_ids=>({id:'p',title:'一篇很长的论文标题 '.repeat(8),
 
 test('menu items by membership: unfiled, single and multiple folders',()=>{
   const ids=items=>actionItems(items).map(item=>item.id);
-  assert.deepEqual(ids(paperMenuItems({paper:paper([]),scopeId:''})),['open','copy','rename','move','copyTo','delete']);
-  assert.deepEqual(ids(paperMenuItems({paper:paper(['f1']),scopeId:'f1'})),['open','copy','rename','move','copyTo','remove','delete']);
-  assert.deepEqual(ids(paperMenuItems({paper:paper(['f1','f2']),scopeId:'f2'})),['open','copy','rename','move','copyTo','remove','delete']);
+  assert.deepEqual(ids(paperMenuItems({paper:paper([]),scopeId:''})),['open','copy','rename','attachments','move','copyTo','delete']);
+  assert.deepEqual(ids(paperMenuItems({paper:paper(['f1']),scopeId:'f1'})),['open','copy','rename','attachments','move','copyTo','remove','delete']);
+  assert.deepEqual(ids(paperMenuItems({paper:paper(['f1','f2']),scopeId:'f2'})),['open','copy','rename','attachments','move','copyTo','remove','delete']);
   assert.equal(ids(paperMenuItems({paper:paper(['f1']),scopeId:'gone'})).includes('remove'),false,'a stale list never offers remove');
   const items=paperMenuItems({paper:paper(['f1']),scopeId:'f1'});
   assert.equal(items[items.length-2].separator,true);assert.equal(items[items.length-1].danger,true);

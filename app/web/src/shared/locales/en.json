@@ -1852,5 +1852,18 @@
   "查看这些论文并补充资料": "View these papers and add details",
   "搜索{0}": "Search {0}",
   "只看前 {0} 项": "Show top {0}",
-  "全部 {0} 项": "All {0}"
+  "全部 {0} 项": "All {0}",
+  "附件": "Attachments",
+  "松开即可添加到这篇论文": "Release to add to this paper",
+  "暂无附件。可点“添加”，或把文件拖到这里。": "No attachments. Click “Add” or drag files here.",
+  "添加进度": "Adding files",
+  "正在添加…": "Adding…",
+  "等待添加": "Waiting",
+  "添加失败": "Couldn’t add",
+  "移除这条记录": "Dismiss",
+  "下载": "Download",
+  "添加于": "Added",
+  "未命名文件": "Untitled file",
+  "文件夹不能作为附件，请选择其中的文件。": "Folders can’t be attachments. Choose the files inside instead.",
+  "附件…": "Attachments…"
 }

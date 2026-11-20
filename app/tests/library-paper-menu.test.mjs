@@ -68,7 +68,7 @@ test('row handlers open the menu for the hit paper and scope only, and leave oth
 
 test('从此文件夹移出 only in an explicit folder scope; the list passes its folder id or nothing',()=>{
   const paper={id:'p',title:'P',folder_ids:['a','b']};
-  assert.deepEqual(actionItems(paperMenuItems({paper,scopeId:''})).map(item=>item.id),['open','copy','rename','move','copyTo','delete']);
+  assert.deepEqual(actionItems(paperMenuItems({paper,scopeId:''})).map(item=>item.id),['open','copy','rename','attachments','move','copyTo','delete']);
   assert.ok(actionItems(paperMenuItems({paper,scopeId:'a'})).some(item=>item.id==='remove'));
   assert.ok(!actionItems(paperMenuItems({paper,scopeId:'c'})).some(item=>item.id==='remove'),'not a member of that folder');
   const shell=read('app/AppShell.jsx');

@@ -40,7 +40,7 @@ test('unchanged/cancelled drafts write nothing; failed or unconfirmed rename ret
   await assert.rejects(saver.save({edit,paperId:'paper',patch:()=>({...base,id:'other',name:'new.txt'})}),/结果尚未确认/);assert.equal(edit.item.name,'old.txt');assert.equal(edit.draft,'new.txt');assert.equal(saver.busy,false);
 });
 test('initial SSR exposes a keyboard-accessible file input and makes no writes',()=>{
-  const html=renderToStaticMarkup(React.createElement(AttachmentManager,{paperId:'paper'}));assert.match(html,/type="file" aria-label="添加附件"/);assert.doesNotMatch(html,/tabindex="-1"|iframe|<script/);
+  const html=renderToStaticMarkup(React.createElement(AttachmentManager,{paperId:'paper'}));assert.match(html,/type="file" multiple="" aria-label="添加附件"/);assert.doesNotMatch(html,/tabindex="-1"|iframe|<script/);
 });
 
 function textOf(node){return typeof node==='string'||typeof node==='number'?String(node):!node?'':React.Children.toArray(node.props?.children).map(textOf).join('');}
@@ -90,7 +90,9 @@ const writes=h=>h.requests.filter(request=>request.method!=='GET');
 test('loaded items show stable names, size/time and native download links without rendering HTML',async t=>{
   const h=harness([{...base,id:'bb'},{...base,id:'aa',name:'<script>.html'}]);t.after(h.destroy);await h.flush();
   const links=walk(h.node).filter(value=>value.type==='a');assert.deepEqual(links.map(link=>link.props.href),['/api/attachments/aa','/api/attachments/bb']);assert.equal(links[0].props.title,'<script>.html');
-  assert.equal(walk(h.node).filter(value=>value.type==='time').length,2);assert.ok(textOf(h.node).includes('0.0 KB'));assert.equal(writes(h).length,0);
+  assert.equal(walk(h.node).filter(value=>value.type==='time').length,0,'no per-row timestamp');assert.ok(textOf(h.node).includes('4 B'));assert.equal(links[0].props.download,'<script>.html');
+  h.call(h.find(value=>value.type==='button'&&value.props['aria-haspopup']==='menu'));assert.equal(walk(h.node).filter(value=>value.type==='time').length,1,'added time in the item menu');
+  assert.deepEqual(walk(h.node).filter(value=>value.props?.role==='menuitem').map(textOf),['重命名','下载','删除附件']);assert.equal(writes(h).length,0);
 });
 test('rename cancellation and Escape write nothing and clear only the attachment draft',async t=>{
   const h=harness();t.after(h.destroy);await h.flush();h.openRename();h.changeName('mine.txt');assert.equal(h.guard.current.dirty,true);
@@ -156,4 +158,34 @@ test('delete requires confirmation and cancellation writes nothing; failed refre
   const h=harness();t.after(h.destroy);await h.flush();h.call(h.find(value=>value.type==='button'&&value.props['aria-haspopup']==='menu'));h.call(h.button('删除附件'));h.call(h.button('取消'));assert.equal(writes(h).length,0);
   h.call(h.find(value=>value.type==='button'&&value.props['aria-haspopup']==='menu'));h.call(h.button('删除附件'));h.controls.failRead=true;await h.call(h.button('确认删除'));await h.flush();assert.equal(writes(h).length,1);assert.equal(writes(h)[0].method,'DELETE');assert.equal(h.find(value=>value.type==='a'),undefined);assert.ok(textOf(h.node).includes('附件已删除，列表刷新失败。'));
   h.controls.failRead=false;h.call(h.button('重试刷新列表'));await h.flush();assert.equal(writes(h).length,1);
+});
+
+test('several files upload one by one; a failed one stays with its reason and retries without repeating saved ones',async t=>{
+  let fail=new Set(['b.txt']);
+  const h=harness([],async(path,options,{rows})=>{
+    const method=options.method||'GET';if(method==='GET')return rows.map(item=>({...item}));
+    const file=options.body.get('file');if(fail.has(file.name))throw Error('synthetic disk full');
+    const item={...base,id:'id-'+file.name,name:file.name,size:file.size,created:100+rows.length};rows.push(item);return {id:item.id};
+  });t.after(h.destroy);await h.flush();
+  const input=h.find(value=>value.type==='input'&&value.props.type==='file');assert.equal(input.props.multiple,true);
+  const element={files:[new File(['a'],'a.txt'),new File(['b'],'b.txt'),new File(['c'],'c.txt'),{name:'huge.bin',size:ATTACHMENT_MAX_BYTES+1}],value:'x'};
+  await h.call(input,'onChange',{currentTarget:element});await h.flush();
+  assert.deepEqual(writes(h).map(w=>w.body.get('file').name),['a.txt','b.txt','c.txt'],'oversize never sent; order kept');
+  assert.deepEqual(h.rows.map(r=>r.name).sort(),['a.txt','c.txt']);
+  let text=textOf(h.node);assert.ok(text.includes('synthetic disk full'));assert.ok(text.includes('附件需为 1 字节至 30 MB'));
+  assert.equal(walk(h.node).filter(value=>value.type==='button'&&textOf(value)==='重试').length,1,'only the retryable failure offers retry');
+  fail=new Set();await h.call(h.button('重试'));await h.flush();
+  assert.deepEqual(writes(h).map(w=>w.body.get('file').name),['a.txt','b.txt','c.txt','b.txt']);assert.deepEqual(h.rows.map(r=>r.name).sort(),['a.txt','b.txt','c.txt']);
+  assert.ok(!textOf(h.node).includes('synthetic disk full'));
+  h.call(h.find(value=>value.type==='button'&&String(value.props['aria-label']).startsWith('移除这条记录')));assert.ok(!textOf(h.node).includes('30 MB'));assert.equal(writes(h).length,4);
+});
+test('dropping files adds them; a dropped folder is reported and nothing else is written',async t=>{
+  const h=harness([]);t.after(h.destroy);await h.flush();
+  const section=h.find(value=>value.type==='section');const file=new File(['x'],'drop.txt');
+  const transfer=(items)=>({types:['Files'],items,files:[]});
+  h.call(section,'onDragEnter',{dataTransfer:transfer([])});assert.ok(h.find(value=>value.type==='section').props.className.includes('is-dropping'));
+  await h.call(h.find(value=>value.type==='section'),'onDrop',{dataTransfer:transfer([{kind:'file',webkitGetAsEntry:()=>({isDirectory:true,name:'dir'}),getAsFile:()=>null},{kind:'file',webkitGetAsEntry:()=>({isDirectory:false}),getAsFile:()=>file}])});await h.flush();
+  assert.ok(!h.find(value=>value.type==='section').props.className.includes('is-dropping'));
+  assert.deepEqual(writes(h).map(w=>w.body.get('file').name),['drop.txt']);assert.ok(h.notifications.some(n=>n.includes('文件夹不能作为附件')));
+  await h.call(h.find(value=>value.type==='section'),'onDrop',{dataTransfer:{types:['text/plain'],items:[],files:[]}});await h.flush();assert.equal(writes(h).length,1,'non-file drags are ignored');
 });

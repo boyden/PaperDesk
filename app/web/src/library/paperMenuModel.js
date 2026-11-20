@@ -6,7 +6,7 @@ import {siblingIds} from './sidebarOrderModel.js';
 // scopeId: the folder whose list holds the row; '' for 未分类 (nothing to move out of).
 export function paperMenuItems({paper,scopeId=''}){
   // 移动 replaces every membership (confirmed first); 复制 only adds one. Both open the same folder tree.
-  const items=[{id:'open',label:'在新标签页打开'},{id:'copy',label:'复制论文链接'},{id:'rename',label:'重命名'},{id:'move',label:'移动到…',submenu:true},{id:'copyTo',label:'复制到…',submenu:true}];
+  const items=[{id:'open',label:'在新标签页打开'},{id:'copy',label:'复制论文链接'},{id:'rename',label:'重命名'},{id:'attachments',label:'附件…'},{id:'move',label:'移动到…',submenu:true},{id:'copyTo',label:'复制到…',submenu:true}];
   if(scopeId&&folderIds(paper).includes(scopeId))items.push({id:'remove',label:'从此文件夹移出'});
   items.push({id:'separator',separator:true},{id:'delete',label:'删除文献',danger:true});
   return items;

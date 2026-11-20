@@ -3,12 +3,14 @@
 // folder) and how to find that paper's title again for focus. The menu acts on that one paper only; it never reads
 // or changes the list's multi-selection. Moves commit at once, copies only add, failures and 409s keep data
 // (folderMoves.js).
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {tr} from '../shared/i18n';
 import {copyPaperLink,paperPath} from '../shared/paperRoutes';
 import {PaperContextMenu} from './PaperContextMenu';
 import {createFolder} from './LibraryTools';
 import {removePaperFromFolder,useFolderMove,usePaperCopy} from './folderMoves.js';
+import {Modal} from '../shared/ui';
+import {AttachmentManager} from '../reader/AttachmentManager';
 
 // Shift+F10 or the ContextMenu key on a focused title (or row).
 export const isMenuKey=event=>event.key==='ContextMenu'||event.key==='F10'&&!!event.shiftKey;
@@ -47,7 +49,7 @@ export function paperMenuRowProps(paperMenu,paper,scope=''){
 }
 
 export function usePaperMenu({folders,papers,reload,notify,onDelete,onOpen,findTarget,moving}){
-  const [menu,setMenu]=useState(null),[renaming,setRenaming]=useState(null);
+  const [menu,setMenu]=useState(null),[renaming,setRenaming]=useState(null),[attachments,setAttachments]=useState(null),attachmentGuard=useRef(null);
   const ownMove=useFolderMove({folders,papers,reload,notify}),copying=usePaperCopy({folders,reload,notify}),mover=moving||ownMove;
   const byId=new Map(papers.map(paper=>[paper.id,paper]));
   const focus=(scope,id)=>requestAnimationFrame(()=>findTarget(scope,id)?.focus({preventScroll:true}));
@@ -68,6 +70,8 @@ export function usePaperMenu({folders,papers,reload,notify,onDelete,onOpen,findT
     if(action==='open'){const link=document.createElement('a');link.href=paperPath(paper);link.target='_blank';link.rel='noopener noreferrer';document.body.appendChild(link);link.click();link.remove();onOpen?.(paper);focus(scope,paper.id);}
     else if(action==='copy'){copyPaperLink(paper).then(()=>notify(tr('文献链接已复制'))).catch(()=>notify(tr('复制失败，可从新标签页的地址栏复制链接')));focus(scope,paper.id);}
     else if(action==='rename')setRenaming({id:paper.id,scope});
+    // 附件…: the same attachment list as the reader's 资料 panel, for this paper (PD-REF-004).
+    else if(action==='attachments')setAttachments({id:paper.id,title:paper.title,scope});
     else if(action==='move'){
       if(extra.targetId&&!folders.some(folder=>folder.id===extra.targetId)){notify(tr('目标文件夹已不存在，请刷新后重试'));return;}
       // The move commits at once (r26); focus stays on the paper.
@@ -84,12 +88,14 @@ export function usePaperMenu({folders,papers,reload,notify,onDelete,onOpen,findT
     return folder;
   }
   const paper=menu&&byId.get(menu.id);
+  function closeAttachments(){const current=attachments,guard=attachmentGuard.current,done=()=>{setAttachments(null);if(current)focus(current.scope,current.id);};if(guard&&!guard.requestLeave(done))return;done();}
   return {
     menu,open,fromPointer,fromKey,
     isOpen:(id,scope='')=>menu?.id===id&&menu.scope===scope,
     // In-place title editing started from 重命名; finishRename returns focus to the title.
     isRenaming:(id,scope='')=>renaming?.id===id&&renaming.scope===scope,
     finishRename(scope,id){setRenaming(null);focus(scope,id);},
-    element:paper?<PaperContextMenu paper={paper} scopeId={menu.scope} folders={folders} anchor={menu.anchor} onClose={close} onAction={run} onCreateFolder={createFromMenu}/>:null,
+    element:<>{paper&&<PaperContextMenu paper={paper} scopeId={menu.scope} folders={folders} anchor={menu.anchor} onClose={close} onAction={run} onCreateFolder={createFromMenu}/>}
+      {attachments&&<Modal title={tr('附件')+' · '+attachments.title} onClose={closeAttachments}><AttachmentManager paperId={attachments.id} notify={notify} leaveGuardRef={attachmentGuard}/><footer><button type="button" className="btn" onClick={closeAttachments}>{tr('完成')}</button></footer></Modal>}</>,
   };
 }
