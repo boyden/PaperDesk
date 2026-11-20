@@ -44,7 +44,7 @@
 
 ## 4. 建议目标结构
 
-以下是迁移方向。后端 `context.py`、`api/` 与前端 `app/`、`library/`、`notes/`、`translation/`、`reader/`、`shared/` 已按 S3/S4 落地；`services/`、`storage/`、`adapters/`、`jobs/` 只在职责确实独立时再提取，不预建空目录。
+后端进一步按业务领域分包，具体设计见[第 7 节](#backend-design-20261119)，以下原图保留为此前分层迁移方向，不作为新的目录清单。`context.py`、`api/` 与前端分组已按 S3/S4 落地。
 
 ```text
 backend/
@@ -127,3 +127,50 @@ S0→S1→S2 是依赖顺序；S3 和 S4 在该基线后分别成组交付，在
 - [ ] 使用合成 PDF 和模拟提供方验证：导入→列表→文件新标签→原位置/超时续读→选区查词与换源→保存/编辑同 ID 笔记→历史与导出；中英文、窄窗和焦点/关闭行为按受影响范围核对。备份/恢复使用独立测试库，不写正式资料、不调用真实远程服务。
 - [ ] 本机只读文档网络继续扫描正确角色、引用、孤立/新增；新增源码位置不会影响扫描范围，文档链接有效。历史证据不在新机器时与真正断开的现行链接区分。
 - [ ] 工作记录列明阶段提交、旧新路径、验证、证据、恢复方法及未验项；ENG 自测与独立 QA 回执分开。本机已运行服务如需更新，明确核对运行身份后按既有本机维护授权执行；不把构建成功写成已部署。
+
+<a id="backend-design-20261119"></a>
+## 7. 后端目标设计：按领域组织的模块化单体（2026-11-19）
+
+当前 [app.py](../../app/backend/app.py) 已缩成应用装配层，[api/](../../app/backend/api/) 已拆出部分路由；但 `backend/` 根目录仍平铺大量 `paper_*`、`mcp_*`、`analysis_*`、`translation_*` 和 `readpaper_*` 模块。[reader_features.py](../../app/backend/reader_features.py) 同时处理笔记、历史、标注、译文和建表，并使用模块级依赖字典；装配层还需向多个 `install()` 传递依赖。文件数量本身不是错误，主要问题是业务边界和依赖不容易识别。
+
+**决定：按业务领域分包的模块化单体。** 保留一个本机 FastAPI 应用和一个主 SQLite 数据库；PDF 分析继续采用独立工作进程及缓存。领域内部只设需要的路由、用例和数据访问，不为每张表建立仓储类，不引入微服务或消息队列。网页、MCP 与浏览器扩展通过明确的领域用例复用业务规则，权限仍由各入口分别检查。
+
+```text
+backend/
+  app.py, context.py    应用装配、生命周期、实例依赖
+  library/              文献、作者、文件夹、导入、元数据和文献导出
+  reading/              阅读位置、页面、PDF 坐标和选区
+  notes/                笔记、标注、历史、附件和笔记导出
+  translation/          请求预览、提供方、任务和翻译历史
+  analysis/             图表和参考文献分析、调度、工作进程与缓存
+  integrations/         MCP、浏览器扩展、ReadPaper 导入
+  settings/             设置、备份与恢复
+  storage/              数据库连接、共享 schema 和一次性升级
+  shared/               确实跨领域复用的纯类型、错误与工具
+```
+
+这是目标结构，不要求预建空目录。小领域可以只含少量文件；例如 `library/` 在需要时包含 `routes.py`、`service.py`、`queries.py`。现有文件的初步归属：
+
+| 现有模块 | 目标领域 |
+|---|---|
+| `paper_records`、`paper_ids`、`paper_authors`、`paper_terms`、`library_folders`、`sidebar_order`、`paper_import`、`metadata_repair`、`paper_exports` | library |
+| `opening_position`、`reading_positions`、`pdf_pages`、`pdf_coordinates`、`selection_text` | reading |
+| `translations`、`translation_jobs`、`translation_history` | translation |
+| `analysis_jobs`、`analysis_worker`、`analysis_cache`、`figure_catalog`、`reference_catalog` | analysis |
+| `mcp_*`、`extension_access`、`api/extension`、`readpaper_*` | integrations 的 MCP、扩展、导入子包 |
+| `schema_upgrades`、`settings_admin` | 分别归 storage、settings |
+
+现有 `api/` 路由按职责拆到各领域 `routes.py`，由 `app.py` 注册，不改 HTTP 方法、路径、状态码或数据契约；混合路由文件按端点迁移，不能整文件误归属。`reader_features.py` 和 `reading_exports.py` 按笔记、阅读、翻译等职责拆分，不能整文件随意归类；目录和文件名是目标设计，实际移动前需核对调用及测试。
+
+依赖方向为：入口/协议适配 → 领域用例 → 数据库、文件或外部服务；`app.py` 组装依赖。跨领域通过公开用例或明确的事务接口调用；同一业务事务共享连接，由用例负责提交或回滚。`shared/` 不反向依赖业务领域。领域返回业务结果或领域错误，HTTP 状态、MCP 响应和提供方协议在各自适配层转换。
+
+每个应用实例应拥有自己的数据目录、连接工厂、锁、任务和请求预览。拆 `reader_features.py` 的第一批先移除其模块级 `C` 字典，依赖由 `ctx` 或实例对象显式注入到路由与用例；不得先搬文件后保留跨实例全局字典。`figure_catalog`、`reading_exports`、`translation_jobs`、`readpaper_report` 也存在模块级依赖字典，各自在迁移批次解除，避免声称整体实例隔离已完成。先用两个临时数据目录并存测试证实隔离，再声明完成。数据库升级由 `storage` 唯一入口按固定顺序调用领域声明的迁移；`paper_terms` 归 `library`，现由 `context.py` 直接调用的迁移随该批改为领域声明、storage调度，包含 `sidebar_order` 现经 `library_folders.migrate` 嵌套调用时须消除重复调度，旧升级路径只转换一次，不新增并行入口；旧库升级仍需保全、可重跑并验证。分析缓存键和人工图表修正、翻译外发批准与快照校验、MCP/扩展权限均须保留。
+
+实施顺序及每批边界：
+
+1. **准备**：等待并行英文文件名工作完成正常提交或由开发明确给出稳定、不重叠基线；当前是混合工作区，不擅自暂存、提交或覆盖。固定源码、依赖、路由（含 method、path、响应和权限）、启动脚本、分析任务行为及测试发现清单。每批按实际依赖搜索所有后端、测试、脚本、动态模块字符串和启动/分发文件；此前约27个引用文件只是提示，实际重新计数。
+2. **第一批 analysis**：迁 `analysis_jobs`、`analysis_worker`、`analysis_cache`、`figure_catalog`、`reference_catalog`；图表路由及 `api/reading.py` 中参考文献分析端点按职责抽到 `analysis/routes.py` 并注册，其他阅读端点保留。当前 `analysis_jobs` 以 spawn 启动 `analysis_worker.main`，同批改进程入口及 `AppContext` 中 `backend.figure_catalog`、`backend.reference_catalog` 动态导入字符串、MCP及调用方、测试/脚本引用；由进程任务实际执行验证动态导入，而非只检查 import。`figure_catalog` 现用模块级 `C`，本批同样改为每实例依赖；算法函数保持子进程可导入，算法版本、缓存键、人工校正及缓存读写语义不变。核对 `app/run.py`、启动命令及实际分发/打包方式；当前未确认存在独立打包脚本，不假定有，若有则同批更新并验证。
+3. **后续分批**：translation → library（含 `paper_terms`、`sidebar_order` 和迁移统一入口）→ reading → notes（拆 `reader_features` 第一批先去全局 `C`）→ integrations、settings/storage 收口。若依赖迫使调整顺序，先在工程记录写原因与完整批次，不留下旧路径转发层；同批更新应用、测试、脚本及文档正式调用并删除旧入口。迁移管理器若需在 library 前建立，可先完成稳定基础设施并接入已迁领域；不能把未迁领域的升级静默漏掉。
+4. **每批验证**：对照固定基线逐项检查路由与权限；运行受影响 Python/API、脚本及入口测试并记录命令和结果。analysis 至少以合成PDF覆盖图表/参考文献请求、202→完成、显式优先、缓存命中、失败重试、取消/超时、子进程退出重启、跨库缓存隔离和 spawn 动态加载；保留人工校正。两实例并行交错读写测试覆盖该批涉及的路由、数据库、锁、任务和关闭后的另一实例；全系统两实例隔离作为后续收口门槛，其他未迁全局依赖导致失败应记录，不伪称已满足。storage 批次用旧库合成副本重复升级、关键词/单位/侧栏顺序数据、失败恢复与备份恢复核对。每批候选可运行、接口与数据不变，再进入下一批；最终执行完整隔离回归和独立QA。
+
+本设计基于 2026-11-19 及 2026-11-20 的只读源码观察，尚未实施。目录调整不自动改变 API、schema、用户数据、权限或行为；确需变更时单独设计升级与回退，源码搬迁本身也不是性能提升的证据。既有 [ENG-018](../engineering/2026-11-17-018-file-structure-plan.md) 的部分路由整理已完成，具体候选与测试以其记录为准。

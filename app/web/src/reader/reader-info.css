@@ -1,0 +1,9 @@
+.reader-paper-details{margin:0;display:grid;gap:12px}
+.reader-paper-details>div{display:grid;grid-template-columns:68px minmax(0,1fr);column-gap:12px;align-items:baseline;font-size:12px;line-height:1.55}
+.reader-paper-details dt{color:#74849b;font-weight:500}
+.reader-paper-details dd{margin:0;color:#26364d;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.reader-info-summary{position:relative}
+.reader-paper-details>div:first-child{padding-right:36px}
+.reader-info .reader-info-edit{position:absolute;top:-4px;right:0;width:28px;height:28px;display:grid;place-items:center;color:#64748b}
+.reader-info .reader-info-edit:focus-visible{outline:2px solid #2563eb;outline-offset:2px;border-radius:4px}
+@media(max-width:360px){.reader-paper-details>div{grid-template-columns:58px minmax(0,1fr);column-gap:8px}}

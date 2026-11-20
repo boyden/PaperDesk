@@ -1,7 +1,8 @@
 import {AuthorFormField} from '../library/AuthorList.jsx';
 import {TermListFields} from '../shared/TermListFields';
 import {apiErrorMessage} from '../shared/apiErrorMessage';
-import {paperPath} from '../shared/paperRoutes';
+import {presentReaderDetails,readerFolderNames} from './readerDetailsModel.js';
+import './reader-info.css';
 import {paperEditSnapshot,paperEditForm,paperEditPatch,planPaperEdit,resolvePaperEdit,paperEditSubmission,PAPER_EDIT_LABELS} from '../shared/paperEditModel';
 import {PaperConflictChoices} from '../shared/PaperConflictChoices';
 import {TakeawayField} from '../shared/TakeawayField';
@@ -10,15 +11,14 @@ import {FolderMemberships} from '../library/FolderTree';
 import {tr} from '../shared/i18n';
 import React,{useEffect,useRef,useState} from 'react';
 import {Pencil,Copy} from 'lucide-react';
-import {api,json,Modal,statusNames} from '../shared/ui';
-import {copyPaperLink} from '../shared/paperRoutes';
+import {api,json,statusNames} from '../shared/ui';
 export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard}){
   const [viewPaper,setViewPaper]=useState(p),[form,setForm]=useState(()=>paperEditForm(p)),[editing,setEditing]=useState(false),[error,setError]=useState(''),[leaving,setLeaving]=useState(false),[conflictState,setConflictState]=useState(null),[choices,setChoices]=useState({});
-  const [versions,setVersions]=useState([]),[library,setLibrary]=useState([]),[other,setOther]=useState(''),[citation,setCitation]=useState(''),[busy,setBusy]=useState(false),[unlink,setUnlink]=useState(null);
+  const [loadedFolders,setLoadedFolders]=useState([]),[citation,setCitation]=useState(''),[busy,setBusy]=useState(false);
   const attachmentGuard=useRef(null),baseline=useRef(paperEditSnapshot(p)),formRef=useRef(form),editingRef=useRef(editing),saving=useRef(false),pendingLeave=useRef(null),formElement=useRef(null),guard=useRef(null);
   formRef.current=form;editingRef.current=editing;
   const dirty=editing&&Object.keys(paperEditPatch(baseline.current,form)).length>0;
-  useEffect(()=>{api(`/papers/${p.id}/versions`).then(setVersions).catch(e=>notify(e.message));api('/library').then(r=>setLibrary(r.papers)).catch(e=>notify(e.message));},[p.id]);
+  useEffect(()=>{api('/library').then(r=>setLoadedFolders(r.folders||[])).catch(e=>notify(e.message));},[p.id]);
   useEffect(()=>{setViewPaper(p);if(!editingRef.current){baseline.current=paperEditSnapshot(p);const next=paperEditForm(p);formRef.current=next;setForm(next);}},[p]);
   useEffect(()=>{if(!dirty)return;const beforeUnload=e=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',beforeUnload);return()=>window.removeEventListener('beforeunload',beforeUnload);},[dirty]);
   function updateForm(next){formRef.current=next;setForm(next);setError('');}
@@ -55,14 +55,15 @@ export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard
   }
   function discard(){const action=pendingLeave.current;pendingLeave.current=null;finishEdit(viewPaper);action?.();}
   const field=(key,label,props={})=><label className="field">{label}<input value={form[key]??''} onChange={e=>updateForm({...form,[key]:e.target.value})} {...props}/></label>;
-  const folderNames=(viewPaper.folder_ids||[]).map(id=>folders.find(f=>f.id===id)?.name||id).join('、');
-  const readable={title:viewPaper.title,authors:(viewPaper.authors||[]).join('; '),year:viewPaper.year,journal:viewPaper.journal,doi:viewPaper.doi,keywords:(viewPaper.keywords||[]).join('; '),affiliations:(viewPaper.affiliations||[]).join('\n'),takeaway:viewPaper.takeaway,remarks:viewPaper.remarks,tags:(viewPaper.tags||[]).join('、'),folder_ids:folderNames,status:statusNames[viewPaper.status],importance:viewPaper.importance?'★'.repeat(viewPaper.importance):tr('未评级'),impact_factor:viewPaper.impact_factor,quartile:viewPaper.quartile,metric_year:viewPaper.metric_year};
-  return <div className="reader-info" onKeyDown={e=>{if(editing&&e.key==='Escape'&&!e.isComposing){e.preventDefault();e.stopPropagation();requestLeave(()=>setEditing(false));}}}><h3>{tr('文献资料')}</h3><div className="paper-identity"><span>{tr('文献编号')}</span><code>{p.short_id||p.id}</code><button className="btn small" onClick={()=>copyPaperLink(p).then(()=>notify(tr('文献链接已复制'))).catch(()=>notify(tr('复制失败，可复制地址栏中的链接')))}><Copy size={13}/>{tr('复制文献链接')}</button></div>
-    {!editing?<><dl className="reader-paper-details">{Object.entries(readable).map(([key,value])=><div key={key}><dt>{tr(PAPER_EDIT_LABELS[key]||key)}</dt><dd style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{value||tr('未提供')}</dd></div>)}</dl><button className="btn primary" onClick={beginEdit}><Pencil size={14}/>{tr('编辑资料')}</button></>:<>
+  const availableFolders=folders?.length?folders:loadedFolders;
+  const folderNames=readerFolderNames(viewPaper.folder_ids,availableFolders,tr('文件夹信息暂不可用'));
+  const readable={title:viewPaper.title,authors:(viewPaper.authors||[]).join('; '),year:viewPaper.year,journal:viewPaper.journal,doi:viewPaper.doi,keywords:(viewPaper.keywords||[]).join('; '),affiliations:(viewPaper.affiliations||[]).join('\n'),takeaway:viewPaper.takeaway,remarks:viewPaper.remarks,tags:(viewPaper.tags||[]).join('、'),folder_ids:folderNames,status:statusNames[viewPaper.status],importance:viewPaper.importance?'★'.repeat(viewPaper.importance):'',impact_factor:viewPaper.impact_factor,quartile:viewPaper.quartile,metric_year:viewPaper.metric_year};
+  return <div className="reader-info" onKeyDown={e=>{if(editing&&e.key==='Escape'&&!e.isComposing){e.preventDefault();e.stopPropagation();requestLeave(()=>setEditing(false));}}}>
+    {!editing?<div className="reader-info-summary"><button type="button" className="icon-btn reader-info-edit" aria-label={tr('编辑资料')} title={tr('编辑资料')} onClick={beginEdit}><Pencil size={16}/></button><dl className="reader-paper-details">{presentReaderDetails(readable).map(([key,value])=><div key={key}><dt>{tr(PAPER_EDIT_LABELS[key]||key)}</dt><dd>{value}</dd></div>)}</dl></div>:<>
       <form ref={formElement} onSubmit={e=>{e.preventDefault();save();}}><fieldset disabled={busy||!!conflictState} style={{border:0,padding:0,margin:0}}>
         {field('title',tr('标题'),{required:true})}<AuthorFormField value={form.authors} onChange={authors=>updateForm({...formRef.current,authors})}/><div className="form-row">{field('year',tr('年份'))}{field('journal',tr('来源'))}</div>{field('doi','DOI')}<TermListFields value={form} onChange={values=>updateForm({...formRef.current,...values})}/><TakeawayField value={form.takeaway||''} onChange={takeaway=>updateForm({...form,takeaway})}/>{field('tags',tr('标签（逗号分隔）'))}
         <label className="field">{tr('备注')}<textarea value={form.remarks||''} onChange={e=>updateForm({...form,remarks:e.target.value})} rows={3}/></label><div className="form-row"><label className="field">{tr('阅读状态')}<select value={form.status} onChange={e=>updateForm({...form,status:e.target.value})}>{Object.entries(statusNames).map(([key,v])=><option key={key} value={key}>{v}</option>)}</select></label><label className="field">{tr('重要度')}<select value={form.importance||0} onChange={e=>updateForm({...form,importance:Number(e.target.value)})}>{[0,1,2,3,4,5].map(n=><option key={n} value={n}>{n?'★'.repeat(n):tr('未评级')}</option>)}</select></label></div>
-        <FolderMemberships folders={folders} value={form} onChange={folder_ids=>updateForm({...form,folder_ids})}/><details><summary>{tr('期刊指标（手工记录）')}</summary>{field('impact_factor',tr('影响因子'))}{field('quartile',tr('分区'))}{field('metric_year',tr('指标年份'))}<p className="fineprint">{tr('按你核实的资料填写，不自动更新。')}</p></details>
+        <FolderMemberships folders={availableFolders} value={form} onChange={folder_ids=>updateForm({...form,folder_ids})}/><details><summary>{tr('期刊指标（手工记录）')}</summary>{field('impact_factor',tr('影响因子'))}{field('quartile',tr('分区'))}{field('metric_year',tr('指标年份'))}<p className="fineprint">{tr('按你核实的资料填写，不自动更新。')}</p></details>
       </fieldset>{error&&<p role="alert">{error}</p>}
         <PaperConflictChoices conflicts={conflictState?.conflicts} choices={choices} onChoose={(key,value)=>setChoices(old=>({...old,[key]:value}))} onResolve={resolveConflicts} onCancel={()=>{setConflictState(null);setChoices({});}} busy={busy}/>
         <div className="translation-actions"><button className="btn primary" disabled={busy||!!conflictState} type="submit">{tr(busy?'保存中…':'保存资料')}</button><button className="btn" disabled={busy} type="button" onClick={()=>requestLeave(()=>setEditing(false))}>{tr('取消编辑')}</button></div>
@@ -71,8 +72,6 @@ export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard
     </>}
   <AttachmentManager paperId={p.id} notify={notify} leaveGuardRef={attachmentGuard}/>
 <section><h3>{tr("引用")}</h3><div className="translation-actions"><button className="btn small" onClick={async()=>{try{const r=await api(`/papers/${p.id}/citation`);setCitation(r.text);}catch(e){notify(e.message);}}}>{tr("生成简式引用")}</button><a className="btn small" href={`/api/papers/${p.id}/export/bib`}>BibTeX</a><a className="btn small" href={`/api/papers/${p.id}/citation?style=ris`}>RIS</a></div>{citation&&<><p className="citation-text">{citation}</p><button className="btn small" onClick={()=>navigator.clipboard.writeText(citation).then(()=>notify(tr("引用已复制"))).catch(()=>notify(tr("复制失败，可手动选中引用")))}><Copy size={13}/>{tr("复制")}</button></>}</section>
-  <section><h3>{tr("PDF 版本")}</h3><p className="fineprint">{tr("先把另一版本导入文献库，再关联。每个 PDF 的标注与进度独立保留。")}</p>{versions.map(v=>v.id===p.id?<span className="version-row" key={v.id}>{v.title}<small>{v.pages}{tr(" 页 · 当前版本")}</small></span>:<div className="version-row" key={v.id}><a href={paperPath(v)} target="_blank" rel="noopener noreferrer">{v.title}<small>{v.pages}{tr(" 页 · 打开")}</small></a><button className="btn small" disabled={busy} aria-label={tr("解除版本关联")+' '+v.title} onClick={()=>setUnlink(v)}>{tr("解除关联")}</button></div>)}<select aria-label={tr("关联已有 PDF 版本")} value={other} onChange={e=>setOther(e.target.value)}><option value="">{tr("选择另一个 PDF…")}</option>{library.filter(v=>v.filename&&!versions.some(x=>x.id===v.id)).map(v=><option key={v.id} value={v.id}>{v.title}（{v.pages}{tr(" 页）")}</option>)}</select><button className="btn small" disabled={!other} onClick={async()=>{try{setVersions(await api(`/papers/${p.id}/versions`,json({other_id:other})));setOther('');notify(tr("已关联版本，原文件和标注均已保留"));}catch(e){notify(e.message);}}}>{tr("关联为同一论文的版本")}</button></section>
-  {unlink&&<Modal title={tr("解除版本关联")} onClose={()=>{if(!busy)setUnlink(null);}}><p>{unlink.title}</p><p>{tr("只解除版本关系，两篇论文及其笔记、原文件都会保留。")}</p><footer><button className="btn" disabled={busy} onClick={()=>setUnlink(null)}>{tr("取消")}</button><button className="btn primary" disabled={busy} onClick={async()=>{setBusy(true);try{setVersions(await api(`/papers/${p.id}/versions/${unlink.id}`,json({expected_group:unlink.version_group},'DELETE')));setUnlink(null);notify(tr("已解除版本关联"));}catch(e){notify(e.message);}finally{setBusy(false);}}}>{tr("确认解除")}</button></footer></Modal>}
 
   </div>;
 }

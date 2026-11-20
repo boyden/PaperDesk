@@ -23,7 +23,7 @@
 | [记录与复习笔记](manual/notes.md) | 高亮、摘录、总结、截图、编辑、定位、全库回看与生词复习 |
 | [图表、引文与资料](manual/figures-and-references.md) | 放大/固定/校正图表、复制表格、引文卡片、附件与PDF版本 |
 | [AI提问与服务设置](manual/ai-and-settings.md) | 选区/图表提问、配置本机/远程服务、搜索公开题录 |
-| [本机AI连接（MCP）](manual/mcp.md) | 配对、只读工具、真实协议测试与撤销；本批不含控制/写入 |
+| [本机AI连接（MCP）](manual/mcp.md) | 配对、权限、阅读器控制、整理、翻译许可、协议测试与撤销 |
 | [备份、恢复与迁移](manual/backup-and-migration.md) | 整库ZIP与单篇导出、现有恢复限制、ReadPaper迁移前准备 |
 | [常见问题](manual/troubleshooting.md) | 打不开、不能选词、翻译未返回、笔记找不到、历史与侧栏异常 |
 

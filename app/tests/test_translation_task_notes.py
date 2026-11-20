@@ -237,3 +237,28 @@ def test_unrelated_truncated_task_cannot_be_bound_into_another_completed_note(pa
             'kind': 'excerpt', 'quote': 'Selected evidence only.', 'content': result['content']}
     assert client.post('/api/notes', json=body).status_code == 400
     assert client.get('/api/notes', params={'paper_id': paper['id']}).json() == []
+
+
+def test_multiline_selection_translation_saves_original_and_appears_in_notes(paper, services):
+    services.update(translation_provider='microsoft', translation_url=ENGINES['microsoft']['url'], translation_target='zh')
+    original = 'High resolution technologies reveal\nwidespread heterogeneity.'
+    segments = [{'page': 1, 'quote': original, 'rects': [[.1, .1, .2, .03]]}]
+    preview = client.post('/api/translation/preview', json={
+        'paper_id': paper['id'], 'mode': 'translate_selection', 'selection': original, 'page': 1, 'segments': segments,
+    })
+    assert preview.status_code == 200, preview.text
+    token = preview.json()['token']
+    with patch.object(httpx, 'AsyncClient') as transport:
+        session = AsyncMock()
+        session.request.return_value = httpx.Response(200, request=httpx.Request('POST', 'https://mock.invalid/'), json=[{'translations': [{'text': '模拟译文'}]}])
+        transport.return_value.__aenter__.return_value = session
+        translated = client.post('/api/translation/run', json={'token': token, 'action': 'translate_selection'})
+        assert translated.status_code == 200, translated.text
+    body = {'paper_id': paper['id'], 'task_token': token, 'task_tokens': [token], 'page': 1, 'kind': 'excerpt',
+            'quote': original, 'content': '模拟译文', 'segments': segments, 'rects': segments[0]['rects']}
+    saved = client.post('/api/notes', json=body)
+    assert saved.status_code == 200, saved.text
+    notes = client.get('/api/notes', params={'paper_id': paper['id']}).json()
+    note = next(n for n in notes if n['id'] == saved.json()['id'])
+    assert note['quote'] == original and note['segments'] == segments
+    assert client.post('/api/notes', json=body).json()['id'] == note['id']

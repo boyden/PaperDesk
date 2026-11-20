@@ -2,14 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readerPanelLayout,readerPanelResizeBounds,readerPanelDefaultWidth,readReaderLayout,actionableResume} from '../web/src/reader/readerPanelLayout.js';
 
-test('first opening is focused and paper preference is scoped and validated',()=>{
-  assert.equal(readReaderLayout({getItem:()=>null},'a').leftOpen,false);
+test('first opening shows both panels and preserves saved preferences',()=>{
+  assert.equal(readReaderLayout({getItem:()=>null},'a').leftOpen,true);
+  assert.equal(readReaderLayout({getItem:()=>null},'a').rightOpen,true);
+  assert.equal(readReaderLayout({getItem:()=>JSON.stringify({rightOpen:false})},'a').rightOpen,false);
+  assert.equal(readReaderLayout({getItem:()=>JSON.stringify({})},'a').rightOpen,true);
+  assert.equal(readReaderLayout({getItem:()=>JSON.stringify({leftOpen:false})},'a').leftOpen,false);
+  assert.equal(readReaderLayout({getItem:()=>JSON.stringify({})},'a').leftOpen,true);
   assert.equal(readReaderLayout({getItem:()=>null},'a').leftWidth,null);
   let key;const saved=readReaderLayout({getItem:k=>{key=k;return JSON.stringify({leftOpen:true,rightOpen:true,leftWidth:1,rightWidth:900,leftTab:'bad',rightTab:'ai'});}},'paper-a');
   assert.equal(key,'paperdesk.reader.layout.paper-a');assert.equal(saved.leftWidth,180);assert.equal(saved.rightWidth,480);assert.equal(saved.leftTab,'outline');assert.equal(saved.rightTab,'ai');
 });
 test('malformed or unavailable preference storage keeps safe focused defaults',()=>{
-  assert.equal(readReaderLayout({getItem:()=>'{bad'},'a').rightOpen,false);
+  assert.equal(readReaderLayout({getItem:()=>'{bad'},'a').rightOpen,true);
   assert.equal(readReaderLayout({getItem:()=>{throw Error('denied');}},'a').rightWidth,360);
 });
 test('two panels include both 8px gutters at the exact 600px dock boundary',()=>{

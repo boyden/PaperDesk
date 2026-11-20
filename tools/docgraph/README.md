@@ -12,7 +12,7 @@ python3 tools/docgraph/server.py status
 python3 tools/docgraph/server.py stop
 ```
 
-默认地址 `http://127.0.0.1:8425`。无需 npm 或第三方依赖。也可双击根目录“查看文档网络.command”。端口被其他服务占用时可加 `--port 8426`；停止时指定相同端口。不要终止未知服务。
+默认地址 `http://127.0.0.1:8425`。无需 npm 或第三方依赖。也可双击根目录“open-doc-network.command”。端口被其他服务占用时可加 `--port 8426`；停止时指定相同端口。不要终止未知服务。
 
 `start` 启动独立本机服务，关闭浏览器不会停止它；服务日志在忽略目录 `archive/docgraph/`。它不导入论文应用、不读取论文数据库，不上传文档、不改 Git 或项目文档。页面自动刷新只读取文档；每次扫描不会生成记录或报告。
 

@@ -105,32 +105,22 @@ def test_free_note_can_move_to_empty_page_and_reject_mixed_target_list(paper):
     assert client.post('/api/papers/' + paper['id'] + '/reorder', json={'ids': [a], 'target_page': 3, 'moving_id': a}).status_code == 200
 
 
-def test_version_unlink_preserves_records_content_and_remaining_group(paper):
-    def independent_pdf(title):
-        doc = pymupdf.open()
-        doc.new_page().insert_text((30, 40), title + uuid.uuid4().hex)
-        raw = doc.tobytes(); doc.close()
-        result = client.post('/api/import', files={'file': (title + '.pdf', raw, 'application/pdf')})
-        assert result.status_code == 200, result.text
-        return result.json()['paper']
-    other, third = independent_pdf('second'), independent_pdf('third')
-    assert client.post('/api/papers/' + paper['id'] + '/versions', json={'other_id': other['id']}).status_code == 200
-    assert client.post('/api/papers/' + paper['id'] + '/versions', json={'other_id': third['id']}).status_code == 200
-    with connect() as c:
-        before = {r['id']: dict(r) for r in c.execute('SELECT * FROM papers WHERE id IN (?,?,?)', (paper['id'], other['id'], third['id']))}
-    pdf_hashes = {pid: hashlib.sha256(client.get('/api/papers/' + pid + '/pdf').content).hexdigest() for pid in before}
+def test_retired_version_endpoints_leave_existing_records_and_notes_untouched(paper):
+    doc = pymupdf.open()
+    doc.new_page().insert_text((30, 40), 'Independent ' + uuid.uuid4().hex)
+    raw = doc.tobytes(); doc.close()
+    other = client.post('/api/import', files={'file': ('other.pdf', raw, 'application/pdf')}).json()['paper']
     nid = note(paper)
-    result = client.request('DELETE', '/api/papers/' + paper['id'] + '/versions/' + other['id'], json={'expected_group': paper['id']})
-    assert result.status_code == 200, result.text
-    assert {p['id'] for p in result.json()} == {paper['id'], third['id']}
     with connect() as c:
-        after = {r['id']: dict(r) for r in c.execute('SELECT * FROM papers WHERE id IN (?,?,?)', (paper['id'], other['id'], third['id']))}
-    for pid in before:
-        assert {k: v for k, v in before[pid].items() if k != 'version_group'} == {k: v for k, v in after[pid].items() if k != 'version_group'}
-        assert hashlib.sha256(client.get('/api/papers/' + pid + '/pdf').content).hexdigest() == pdf_hashes[pid]
-    assert after[other['id']]['version_group'] == ''
+        c.execute('UPDATE papers SET version_group=? WHERE id IN (?,?)', ('legacy-group', paper['id'], other['id']))
+    for method, path, kwargs in [
+        ('get', f"/api/papers/{paper['id']}/versions", {}),
+        ('post', f"/api/papers/{paper['id']}/versions", {'json': {'other_id': other['id']}}),
+        ('request', f"/api/papers/{paper['id']}/versions/{other['id']}", {'method': 'DELETE', 'json': {'expected_group': 'legacy-group'}}),
+    ]:
+        response = client.request(kwargs.pop('method', method.upper()), path, **kwargs)
+        assert response.status_code in (404, 405)
+    with connect() as c:
+        assert [r[0] for r in c.execute('SELECT version_group FROM papers WHERE id IN (?,?)', (paper['id'], other['id']))] == ['legacy-group', 'legacy-group']
     assert [n['id'] for n in client.get('/api/notes', params={'paper_id': paper['id']}).json()] == [nid]
-    assert client.request('DELETE', '/api/papers/' + paper['id'] + '/versions/' + other['id'], json={'expected_group': paper['id']}).status_code == 409
-    assert client.request('DELETE', '/api/papers/' + paper['id'] + '/versions/' + third['id'], json={'expected_group': paper['id']}).status_code == 200
-    with connect() as c:
-        assert all(r[0] == '' for r in c.execute('SELECT version_group FROM papers WHERE id IN (?,?,?)', (paper['id'], other['id'], third['id'])))
+    assert client.get('/api/papers/' + other['id'] + '/pdf').content == raw

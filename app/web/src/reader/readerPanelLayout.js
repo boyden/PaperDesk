@@ -48,10 +48,10 @@ export function readerPanelResizeBounds({width,side,layout,left,right,leftWidth,
   return {min:Math.min(range.min,maximum),max:maximum};
 }
 export function readReaderLayout(storage,paperId){
-  const fallback={leftOpen:false,rightOpen:false,leftTab:'outline',rightTab:'notes',lastOpened:'right',leftWidth:null,rightWidth:READER_SIDE_DEFAULT,pinnedFigureId:null};
+  const fallback={leftOpen:true,rightOpen:true,leftTab:'outline',rightTab:'notes',lastOpened:'right',leftWidth:null,rightWidth:READER_SIDE_DEFAULT,pinnedFigureId:null};
   try{
     const value=JSON.parse(storage.getItem('paperdesk.reader.layout.'+paperId)||'null');if(!value||typeof value!=='object')return fallback;
-    return {...fallback,leftOpen:value.leftOpen===true,rightOpen:value.rightOpen===true,leftTab:['outline','pages','search'].includes(value.leftTab)?value.leftTab:'outline',rightTab:['notes','figures','references','ai','translation','info'].includes(value.rightTab)?value.rightTab:'notes',lastOpened:value.lastOpened==='left'?'left':'right',leftWidth:Number.isFinite(value.leftWidth)?panelWidth('left',value.leftWidth):null,rightWidth:panelWidth('right',value.rightWidth),pinnedFigureId:typeof value.pinnedFigureId==='string'&&value.pinnedFigureId.trim()?value.pinnedFigureId:null};
+    return {...fallback,leftOpen:typeof value.leftOpen==='boolean'?value.leftOpen:fallback.leftOpen,rightOpen:typeof value.rightOpen==='boolean'?value.rightOpen:fallback.rightOpen,leftTab:['outline','pages','search'].includes(value.leftTab)?value.leftTab:'outline',rightTab:['notes','figures','references','ai','translation','info'].includes(value.rightTab)?value.rightTab:'notes',lastOpened:value.lastOpened==='left'?'left':'right',leftWidth:Number.isFinite(value.leftWidth)?panelWidth('left',value.leftWidth):null,rightWidth:panelWidth('right',value.rightWidth),pinnedFigureId:typeof value.pinnedFigureId==='string'&&value.pinnedFigureId.trim()?value.pinnedFigureId:null};
   }catch{return fallback;}
 }
 export function actionableResume(opening,pages){

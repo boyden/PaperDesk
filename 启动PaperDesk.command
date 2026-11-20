@@ -1,1 +1,0 @@
-app/启动PaperDesk.command

@@ -20,7 +20,6 @@ export function PaperCard({paper:p,selected,onSelect,onStatus,onEdit,notify,sele
     <input className="paper-card-select" type="checkbox" aria-label={tr('选择文献：')+p.title} checked={selected} onChange={event=>onSelect(p,event.target.checked)}/>
     <a className="paper-card-thumb" href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={tr('打开论文')} tabIndex={-1} aria-hidden="true" data-paper-menu-title="">
       {p.filename&&!coverFailed?<img loading="lazy" src={`/api/papers/${p.id}/page/1/image?scale=.3`} alt="" onError={()=>setCoverFailed(true)}/>:<FileText size={26}/>}
-      <span>{p.pages?tr`${p.pages} 页`:p.filename?tr('页数未知'):tr('待添加 PDF')}</span>
     </a>
     <div className="paper-card-text">
       {paperMenu?.isRenaming(p.id,menuScope)&&onSaveFields
@@ -28,6 +27,7 @@ export function PaperCard({paper:p,selected,onSelect,onStatus,onEdit,notify,sele
         :<a className="paper-card-title" href={paperPath(p)} target="_blank" rel="noopener noreferrer" data-paper-menu-title={p.id} aria-haspopup={paperMenu?'menu':undefined} title={p.title}>{p.title}</a>}
       <p className="paper-card-authors" title={authors.join('; ')}>{authors.length?authors.join('; '):tr('作者待补充')}</p>
       {source&&<p className="paper-card-source" title={source}>{source}</p>}
+      <p className="paper-card-source">{p.pages?tr`${p.pages} 页`:p.filename?tr('页数未知'):tr('待添加 PDF')}</p>
       <TakeawayPreview value={p.takeaway} compact/>
     </div>
     <footer className="paper-card-foot">

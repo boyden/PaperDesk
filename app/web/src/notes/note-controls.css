@@ -26,3 +26,5 @@
 .notes-review-toolbar>.search-box{flex:1 1 220px;max-width:none}
 .notes-review-toolbar>.note-controls{flex:1 1 230px;max-width:360px}
 .notes-review-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+.note-heading .note-locate{min-width:28px;min-height:28px;display:inline-grid;place-items:center}

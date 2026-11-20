@@ -3,9 +3,9 @@
 // `en` is the English name: '翻译' alone already means the verb "Translate" elsewhere in the UI.
 export const SETTINGS_CATEGORIES=[
   {id:'general',label:'通用',en:'General'},
-  {id:'model',label:'AI 模型',en:'AI model'},
   {id:'translation',label:'翻译',en:'Translation'},
   {id:'dictionary',label:'词典',en:'Dictionary'},
+  {id:'model',label:'AI 模型',en:'AI model'},
   {id:'mcp',label:'AI 连接（MCP）',en:'AI connections (MCP)'},
   {id:'extension',label:'浏览器扩展',en:'Browser extension'},
   {id:'data',label:'数据与备份',en:'Data & backup'},

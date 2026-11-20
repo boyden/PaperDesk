@@ -136,16 +136,19 @@ def completed_translation_chain(c, p, values, tokens):
             raise HTTPException(400, '重试任务不属于原选区，不能合并保存')
     # A complete model request can cover the full selection in one returned row,
     # including a multi-page selection whose history is labelled page=0.
+    # Translation stores the text actually sent; compare against that same
+    # normalized snapshot while keeping the original quote and coordinates.
+    comparable = selection_text.send_text if first['mode'] == 'translate_selection' else lambda text: text
     def whole_selection(row):
-        return row['original'] == first['source_quote'] and (
+        return row['original'] == comparable(first['source_quote']) and (
             (len(expected) == 1 and row['page'] == first['source_page']) or (bool(first['model']) and row['page'] == 0))
-    if any(not whole_selection(row) and not any(row['page'] == s['page'] and row['original'] in s['quote'] for s in expected) for row in completed):
+    if any(not whole_selection(row) and not any(row['page'] == s['page'] and row['original'] in comparable(s['quote']) for s in expected) for row in completed):
         raise HTTPException(400, '重试结果包含其他来源，不能合并保存')
     if any(whole_selection(r) for r in completed):
         return first
     unused = list(completed)
     for segment in expected:
-        remaining = segment['quote']
+        remaining = comparable(segment['quote'])
         while remaining:
             candidates = [r for r in unused if r['page'] == segment['page'] and r['original'] and remaining.startswith(r['original'])]
             if not candidates:
@@ -755,43 +758,6 @@ def install(app, context):
                     replace(c, p['id'], folder_ids)
                 c.execute('UPDATE papers SET ' + ','.join(k+'=?' for k in fields) + ' WHERE id=?', list(fields.values())+[p['id']])
         return {'updated': len(ids)}
-
-    @app.get('/api/papers/{pid}/versions')
-    def versions(pid: str):
-        p = C['paper'](pid)
-        with C['connect']() as c:
-            return [C['unpack'](r) for r in c.execute('SELECT * FROM papers WHERE id=? OR (version_group!=\'\' AND version_group=?) ORDER BY created', (pid, p['version_group']))]
-
-    @app.post('/api/papers/{pid}/versions')
-    def link_version(pid: str, body: dict):
-        p, other = C['paper'](pid), C['paper'](str(body.get('other_id', '')))
-        if p['id'] == other['id']:
-            raise HTTPException(400, '请选择另一份 PDF')
-        if not p['filename'] or not other['filename']:
-            raise HTTPException(400, '两个版本都需要 PDF 文件')
-        group = p['version_group'] or p['id']
-        with C['LOCK'], C['connect']() as c:
-            if other['version_group']:
-                c.execute('UPDATE papers SET version_group=? WHERE version_group=?', (group, other['version_group']))
-            c.execute('UPDATE papers SET version_group=? WHERE id IN (?,?)', (group, pid, other['id']))
-        return versions(pid)
-
-    @app.delete('/api/papers/{pid}/versions/{other_id}')
-    def unlink_version(pid: str, other_id: str, body: dict):
-        if set(body) != {'expected_group'} or not isinstance(body.get('expected_group'), str) or not body['expected_group'] or pid == other_id:
-            raise HTTPException(400, '解除版本前请核对当前关系')
-        with C['LOCK'], C['connect']() as c:
-            c.execute('BEGIN IMMEDIATE')
-            rows = {r['id']: dict(r) for r in c.execute('SELECT id,version_group FROM papers WHERE id IN (?,?)', (pid, other_id))}
-            if len(rows) != 2:
-                raise HTTPException(404, '版本记录已不存在')
-            group = body['expected_group']
-            if rows[pid]['version_group'] != group or rows[other_id]['version_group'] != group:
-                raise HTTPException(409, '版本关系已变化，请刷新后重新核对')
-            c.execute("UPDATE papers SET version_group='' WHERE id=?", (other_id,))
-            if c.execute('SELECT count(*) FROM papers WHERE version_group=?', (group,)).fetchone()[0] == 1:
-                c.execute("UPDATE papers SET version_group='' WHERE version_group=?", (group,))
-        return versions(pid)
 
     @app.post('/api/papers/{pid}/activity')
     def activity(pid: str, body: dict):

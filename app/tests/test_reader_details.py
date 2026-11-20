@@ -169,17 +169,12 @@ def test_older_backups_restore_with_schema_defaults(paper):
     assert r.status_code==200,r.text
     assert next(p for p in client.get('/api/library').json()['papers'] if p['id']==pid)['read_offset']==0
 
-def test_versions_keep_separate_annotations_and_activity_is_real(paper):
-    first=paper;doc=pymupdf.open();doc.new_page().insert_text((40,40),'Another version '+uuid.uuid4().hex)
-    other=client.post('/api/import',files={'file':('v2.pdf',doc.tobytes(),'application/pdf')}).json()['paper'];doc.close()
-    nid=create(first,content='only in first')
-    r=client.post(f"/api/papers/{first['id']}/versions",json={'other_id':other['id']});assert r.status_code==200
-    assert {v['id'] for v in r.json()}=={first['id'],other['id']}
-    assert notes(other['id'])==[] and notes(first['id'])[0]['id']==nid
+def test_activity_is_real(paper):
     before=client.get('/api/statistics').json()['seconds']
-    assert client.post(f"/api/papers/{first['id']}/activity",json={'seconds':20}).status_code==200
-    assert client.post(f"/api/papers/{first['id']}/activity",json={'seconds':3000}).status_code==400
+    assert client.post(f"/api/papers/{paper['id']}/activity",json={'seconds':20}).status_code==200
+    assert client.post(f"/api/papers/{paper['id']}/activity",json={'seconds':3000}).status_code==400
     assert client.get('/api/statistics').json()['seconds']==before+20
+
 
 def test_local_model_preview_keeps_page_provenance_without_adding_unselected_text(paper):
     update_settings(client, {'provider':'ollama','base_url':'http://127.0.0.1:11434/v1','model':'qwen3-vl:4b','translation_provider':'model'})

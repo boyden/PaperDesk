@@ -181,3 +181,14 @@ S2证据在archive/engineering/ENG-20261117-018/S2/，包含归档映射和独�
 - 现行文档旧路径更新（只改路径/现状描述行，文件仍含其他角色未提交改动，未由本人提交）：`docs/architecture/02-module-boundaries.md`（后端表改为装配层 `app.py`＋`context.py`＋`api/` 四领域路由＋`paper_records.py`，安装方式改述为显式依赖字典与仍存的模块级 `C`；前端节补分组与依赖方向，各行加所在目录，`PdfDocument` 链接与分层图 `ReaderPage`）、`03-data-and-flows.md`（阅读保存与草稿依据链接）、`04-review-and-roadmap.md`（ARCH-006 现状、目标结构已落地部分）、`06-pdf-opening-performance.md`（`library_rows` 现位于 `paper_records.py`）、手册 `library.md`、`backup-and-migration.md`、`ai-and-settings.md`、`getting-started.md`、`reading.md` 的维护依据。
 - 核对：脚本扫描根/app README、测试用例、USAGE、功能状态、架构页与全部手册的相对链接，0 个失效；旧前端平铺路径与 `app.py` 行号引用已无现行出处。工程索引表当前未被空行拆开，无需修改。工程/产品/QA 历史记录保留当时路径。
 - 未做：`app/style.css`、`app/reader.css` 规则级拆分（需逐规则级联核对，建议另列）；`AppShell`/`ReaderPage` 内部 hooks 拆分；两应用同进程完全隔离。最终完整回归与浏览器关键主线随本轮下一次部署执行并记录。
+
+
+<a id="hof-20261120-002"></a>
+## HOF-20261120-002 / r1：后端按领域分包
+
+- 发出：2026-11-20 01:22 America/New_York；架构师 / ENG-20261117-018；接收：开发工程师，具体聊天未指定；类型：实施交接。
+- 用户明确要求按补充意见给出具体方式交开发；唯一架构决定与完整批次见 [第 7 节](../architecture/04-review-and-roadmap.md#backend-design-20261119)。本次不授权自动外发或正式数据操作。
+- 请开发先确认英文文件名并行工作已正常提交或协调出稳定不重叠基线；再固定源码、依赖、路由、权限、行为和测试清单。从 analysis 首批开始，按第7节同步迁 worker 入口与动态模块路径、分析路由、所有调用/测试/脚本，消除本批 figure_catalog 全局依赖；逐批保留协议、数据和启动路径。每批报告旧新路径、版本身份、实测命令与证据、失败和回退，再安排后续批次。
+- `paper_terms`、`sidebar_order` 属 library，领域声明/storage统一升级；拆 reader_features 第一批先去模块级依赖；其他全局字典逐批消除。每个领域 routes.py 注册；仅转换，不引入旧路径兼容转发。
+- 输入身份：当前混合工作区 HEAD `46ff568` 不代表完整候选；英文改名仍未提交，实际依赖/测试引用数及打包方式由开发按固定基线重新核对。验证用合成数据和独立临时库，不调用真实外部服务；未运行重构测试，未改业务代码、提交或操作正式库。
+- 完成判据：开发按批提交可运行候选、对照基线及自测证据；全量隔离和独立 QA 各自记账。请回复接受与工程记录，或退回/阻塞及原因。通知 MSG-20261120-ARC-001 未发送，尚无接收、结果或关闭回执。

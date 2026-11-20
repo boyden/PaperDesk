@@ -8,4 +8,4 @@ if [[ ! -f dist/index.html ]]; then
   npm run build
 fi
 npm ci --prefix mcp
-print 'PaperDesk 已安装。双击 启动PaperDesk.command 开始使用。'
+print 'PaperDesk 已安装。双击 start-paperdesk.command 开始使用。'
