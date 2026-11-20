@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createFigureDraft,splitFigureCaption,figureLabel,figureDraftDirty,figureDraftError,figureSavePayload,rectFromPoints,figureCloseAction,createFigureSaveSession} from '../web/src/reader/figureEditing.js';
+import {catalogFigures,isCatalogFigure,createFigureDraft,splitFigureCaption,figureLabel,figureDraftDirty,figureDraftError,figureSavePayload,rectFromPoints,figureCloseAction,createFigureSaveSession} from '../web/src/reader/figureEditing.js';
+import {figureContext,resolveFigureContext} from '../web/src/reader/figureContext.js';
 const original=Object.freeze({id:'figure-fixed',page:2,rect:Object.freeze([.1,.2,.5,.3]),kind:'image',caption:'Fig. 3: Source caption with punctuation.'});
 
 test('figure labels come only from a source caption, including supplementary numbers',()=>{
@@ -59,4 +60,22 @@ test('double activation shares one write and refresh failure retries refresh wit
   const first=session.save(payload);assert.equal(session.save(payload),first);
   await assert.rejects(first,/refresh failed/);assert.equal(writes,1);assert.equal(session.saved.id,original.id);
   await session.save(null);assert.equal(writes,1);assert.equal(refreshes,2);
+});
+test('unmatched automatic candidates leave the catalog, counts and window navigation; manual and corrected items stay',()=>{
+  const figures=[
+    {id:'f1',kind:'image',caption:'Figure 1. Overview',manual:false,corrected:false},
+    {id:'hdr',kind:'image',caption:'Journal of Things 12 (2026) 1-20',manual:false,corrected:false},
+    {id:'t1',kind:'table',caption:'Table 1. Results',manual:false,corrected:false},
+    {id:'blank',kind:'table',caption:'',manual:false,corrected:false},
+    {id:'man',kind:'image',caption:'',manual:true,corrected:false},
+    {id:'fix',kind:'table',caption:'checked by hand',manual:false,corrected:true},
+  ];
+  assert.equal(isCatalogFigure(figures[1]),false);assert.equal(isCatalogFigure(figures[4]),true);
+  const catalog=catalogFigures(figures);
+  assert.deepEqual(catalog.map(f=>f.id),['f1','t1','man','fix']);
+  assert.equal(catalog.filter(f=>f.kind==='table').length,2);assert.equal(catalog.filter(f=>f.kind!=='table').length,2);
+  assert.equal(figures.length,6,'display filtering never removes the underlying items');
+  const view=resolveFigureContext(figureContext(figures[0],figures,catalog),figures);
+  assert.deepEqual(view.items.map(f=>f.id),['f1','t1','man','fix']);assert.equal(view.items[view.index+1].id,'t1');
+  assert.deepEqual(catalogFigures([figures[1],figures[3]]),[]);assert.deepEqual(catalogFigures([]),[]);
 });

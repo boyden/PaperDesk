@@ -5,6 +5,10 @@ export function splitFigureCaption(value=''){
   return match?{label:match[1],caption:caption.slice(match[0].length)}:{label:'',caption};
 }
 export function figureLabel(figure){return splitFigureCaption(figure.caption).label;}
+// PD-FIG-001/005: automatic candidates without a matched figure number are display-filtered
+// out of the list, counts and window navigation; manual and corrected items always stay.
+export function isCatalogFigure(figure){return !!(figure.manual||figure.corrected||figureLabel(figure));}
+export function catalogFigures(figures){return figures.filter(isCatalogFigure);}
 export function createFigureDraft(figure){return {...splitFigureCaption(figure.caption),kind:figure.kind||'image',page:figure.page,rect:[...figure.rect]};}
 export function figureDraftDirty(figure,draft){return !figure.id||JSON.stringify(createFigureDraft(figure))!==JSON.stringify(draft);}
 export function figureDraftCaption(figure,draft){

@@ -1026,7 +1026,7 @@
   "图表操作": "Figure actions",
   "编辑图表": "Edit figure",
   "点击图表放大查看；在图表菜单中编辑、重新框选或隐藏。": "Click a figure to enlarge it. Use its menu to edit, redraw the region or hide it.",
-  "未匹配图号": "No figure number matched",
+  "已校正图表": "Corrected figure",
   "查看单元格": "View cells",
   "以公式符号开头的文本会加单引号，避免电子表格执行公式。": "Text beginning with a formula symbol is prefixed with an apostrophe to prevent spreadsheet formula execution.",
   "识别详情": "Detection details",

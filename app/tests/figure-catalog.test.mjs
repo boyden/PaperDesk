@@ -29,8 +29,12 @@ test('cell actions and algorithm metadata each remain inside a closed details se
   assert.ok(details?.includes('网格表格'));assert.doesNotMatch(html.replace(/<details class="catalog-figure-details">[\s\S]*?<\/details>/,''),/网格表格/);
 });
 test('uncertain table extraction keeps its crop and exposes no copy or CSV action',()=>{
-  const html=render(FigureCatalog,{...base,figures:[{...figure,caption:'Unknown table region',cells:[]}]});
-  assert.match(html,/未匹配图号/);assert.match(html,/figure-preview-button/);assert.match(html,/未识别出可靠单元格/);assert.doesNotMatch(html,/复制表格|table\.csv/);
+  const html=render(FigureCatalog,{...base,figures:[{...figure,caption:'Unknown table region',cells:[],corrected:true}]});
+  assert.match(html,/catalog-label[^>]*>已校正图表</);assert.doesNotMatch(html,/未匹配图号/);assert.match(html,/figure-preview-button/);assert.match(html,/未识别出可靠单元格/);assert.doesNotMatch(html,/复制表格|table\.csv/);
+});
+test('an empty catalog shows no placeholder card and keeps the add entry',()=>{
+  const html=render(FigureCatalog,{...base,figures:[]});
+  assert.doesNotMatch(html,/catalog-card/);assert.match(html,/暂无此类图表/);assert.match(html,/添加/);assert.match(html,/全部 <small>0<\/small>/);
 });
 test('one editor exposes number, caption, kind, same-page redraw and accessible precision inputs',()=>{
   const html=render(FigureRegionEditor,{pid:'synthetic-paper',figure:{...figure,startReframe:true},onClose:noop,onSaved:noop});
