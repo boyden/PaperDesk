@@ -3,7 +3,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {api,json,Modal} from '../shared/ui';
 import {pageSelection,togglePageSelection} from './libraryList';
 import {folderDeleteSummary,createFolderMutation} from './libraryFolderActions';
-import {useFolderMove} from './FolderMoveConfirm';
+import {useFolderMove} from './folderMoves.js';
 import {folderPath,isDescendant} from './folderDragModel.js';
 import {siblingIds} from './sidebarOrderModel.js';
 import './folder-actions.css';
@@ -22,7 +22,7 @@ export function BulkToolbar({selected,setSelected,rows,pageRows=rows,folders,rel
       <select aria-label={tr("批量修改阅读状态")} value="" disabled={busy} onChange={e=>apply({status:e.target.value})}><option value="" disabled>{tr("阅读状态…")}</option><option value="unread">{tr("未读")}</option><option value="reading">{tr("阅读中")}</option><option value="done">{tr("已读")}</option></select>
       <input className="bulk-tag" aria-label={tr("批量添加标签")} disabled={busy} value={tag} onChange={e=>setTag(e.target.value)} placeholder={tr("添加标签")}/><button disabled={!tag.trim()||busy} onClick={()=>apply({add_tags:tag.split(/[,，]/).map(t=>t.trim()).filter(Boolean)})}>{tr("添加")}</button>
       <a href={'/api/export/bibtex?ids='+selected.join(',')}>{tr("导出所选引用")}</a><button disabled={busy} onClick={()=>setSelected([])}>{tr("取消选择")}</button>
-    </div>}{moving.dialog}
+    </div>}
   </>;
 
 }
@@ -32,6 +32,8 @@ export function FolderDeleteConfirm({folder,summary,busy,onCancel,onConfirm,canc
 
 // In-place rename from the folder menu (PD-FLD-003): name only; the server keeps the parent and rejects same-name siblings.
 export const renameFolder=(folder,name)=>api('/folders/'+folder.id,json({name},'PATCH'));
+// Creating from a paper's target tree (PD-FLD-008): the server trims and refuses empty and same-name siblings.
+export const createFolder=(name,parentId=null)=>api('/folders',json({name,parent_id:parentId||null}));
 
 // Deleting from the folder menu (PD-FLD-004): only the confirmation, no management dialog around it.
 export function FolderDeleteDialog({folder,folders,papers,onDeleted,onClose,reload,notify}){

@@ -7,7 +7,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 const require=createRequire(new URL('../package.json',import.meta.url));
 async function component(file){const result=await build({entryPoints:[fileURLToPath(new URL('../web/src/'+file,import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});const module={exports:{}};Function('require','module','exports',result.outputFiles[0].text)(require,module,module.exports);return module.exports;}
-const [{FolderEditor,FolderDeleteConfirm},{FolderMoveConfirm},{PaperTags,PaperTagsPopup,paperTagsPosition},{FolderTree}]=await Promise.all([component('library/LibraryTools.jsx'),component('library/FolderMoveConfirm.jsx'),component('library/PaperTags.jsx'),component('library/FolderTree.jsx')]);
+const [{FolderEditor,FolderDeleteConfirm},{paperMoveMessage},{PaperTags,PaperTagsPopup,paperTagsPosition},{FolderTree}]=await Promise.all([component('library/LibraryTools.jsx'),component('library/folderMoves.js'),component('library/PaperTags.jsx'),component('library/FolderTree.jsx')]);
 const render=(C,props)=>renderToStaticMarkup(React.createElement(C,props));
 const noop=()=>{},folder={id:'a',name:'A'},folders=[folder,{id:'b',name:'B'}],paper={id:'abcdef',title:'Synthetic paper',folder_ids:['a','b']};
 
@@ -21,11 +21,11 @@ test('delete confirmation states exact direct counts and child promotion while r
   assert.match(html,/保留全部论文和 PDF/);assert.match(html,/子文件夹升为顶层/);assert.match(html,/各自后代及归属不变/);assert.match(html,/本次 1 篇将进入未分类/);
   const unknown=render(FolderDeleteConfirm,{folder,summary:{directCount:null,childCount:1,unfiledCount:null},onCancel:noop,onConfirm:noop});assert.match(unknown,/未读取/);assert.match(unknown,/<button[^>]*disabled=""[^>]*>确认删除文件夹/);
 });
-test('moving a mixed batch displays its actual count and every replacement before activation',()=>{
-  let calls=0;const html=render(FolderMoveConfirm,{plan:{count:3,targetId:'c',targetName:'C',groups:[{count:2,sources:['A','B']},{count:1,sources:[]}]},onConfirm(){calls++;},onCancel(){calls++;}});
-  assert.match(html,/将移动 3 篇文献/);assert.match(html,/A、B.*移至.*C.*仅保留.*C/);assert.match(html,/未分类/);assert.match(html,/确认移动/);assert.equal(calls,0);
+test('a committed move reports its actual count, target and that it replaced the folders (r26: no confirm step)',()=>{
+  assert.equal(paperMoveMessage({count:3,targetId:'c',targetName:'C'}),'已移动 3 篇到“C”，原文件夹归属已替换');
+  assert.equal(paperMoveMessage({count:1,targetId:'',targetName:''}),'已移动 1 篇到未分类，已清除文件夹归属');
 });
-test('folder paper links retain real new-tab paths while folder drag code stays mounted independently of confirmation',()=>{
+test('folder paper links retain real new-tab paths while folder drag code stays mounted',()=>{
   const html=render(FolderTree,{folders:[],papers:[{...paper,folder_ids:[]}],view:'library',selected:[],onNavigate:noop,reload:noop,notify:noop});
   assert.match(html,/class="folder-tree"/);assert.match(html,/href="\/papers\/abcdef" target="_blank" rel="noopener noreferrer"/);
 });

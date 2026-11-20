@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {dropHalf,folderSiblingPlan,insertionLine,insertionPlan,isReorder,orderedMovedIds} from '../web/src/library/sidebarOrderModel.js';
-import {actionItems,folderMenuItems,folderMoveCandidates,foldersAfterRemoval,menuPosition,menuStep,moveTargetUnchanged,moveTreeRows,paperMenuItems,submenuPosition} from '../web/src/library/paperMenuModel.js';
+import {actionItems,folderMenuItems,folderMoveCandidates,emptyTreeText,foldersAfterCopy,foldersAfterRemoval,menuPosition,menuStep,moveTargetUnchanged,moveTreeRows,paperMenuItems,revealFolder,sameNameFolder,submenuPosition} from '../web/src/library/paperMenuModel.js';
 import {beginPaperDrag,currentDrag,endDrag} from '../web/src/library/folderDragModel.js';
 
 const order=['a','b','c','d'];
@@ -70,13 +70,13 @@ const paper=folder_ids=>({id:'p',title:'一篇很长的论文标题 '.repeat(8),
 
 test('menu items by membership: unfiled, single and multiple folders',()=>{
   const ids=items=>actionItems(items).map(item=>item.id);
-  assert.deepEqual(ids(paperMenuItems({paper:paper([]),scopeId:''})),['open','copy','rename','move','delete']);
-  assert.deepEqual(ids(paperMenuItems({paper:paper(['f1']),scopeId:'f1'})),['open','copy','rename','move','remove','delete']);
-  assert.deepEqual(ids(paperMenuItems({paper:paper(['f1','f2']),scopeId:'f2'})),['open','copy','rename','move','remove','delete']);
+  assert.deepEqual(ids(paperMenuItems({paper:paper([]),scopeId:''})),['open','copy','rename','move','copyTo','delete']);
+  assert.deepEqual(ids(paperMenuItems({paper:paper(['f1']),scopeId:'f1'})),['open','copy','rename','move','copyTo','remove','delete']);
+  assert.deepEqual(ids(paperMenuItems({paper:paper(['f1','f2']),scopeId:'f2'})),['open','copy','rename','move','copyTo','remove','delete']);
   assert.equal(ids(paperMenuItems({paper:paper(['f1']),scopeId:'gone'})).includes('remove'),false,'a stale list never offers remove');
   const items=paperMenuItems({paper:paper(['f1']),scopeId:'f1'});
   assert.equal(items[items.length-2].separator,true);assert.equal(items[items.length-1].danger,true);
-  assert.equal(items.find(item=>item.id==='move').submenu,true);
+  assert.equal(items.find(item=>item.id==='move').submenu,true);assert.equal(items.find(item=>item.id==='copyTo').submenu,true);
 });
 
 test('removing from a folder keeps the other memberships; the last one leaves the paper unfiled',()=>{
@@ -152,7 +152,7 @@ test('a folder cannot be moved into itself or its descendants',()=>{
 
 test('hovering the submenu item opens it; passing over other items closes it only after a grace delay',()=>{
   const src=readFileSync(new URL('../web/src/library/PaperContextMenu.jsx',import.meta.url),'utf8');
-  assert.match(src,/if\(item\.submenu\)\{if\(!item\.disabled\)openSub\('hover'\);\}/);
+  assert.match(src,/if\(item\.submenu\)\{if\(!item\.disabled\)openSub\(item\.id,'hover'\);\}/);
   assert.match(src,/setTimeout\(\(\)=>\{grace\.current=null;setSubOpen\(null\);\},SUBMENU_GRACE_MS\)/);
   assert.match(src,/onMouseEnter=\{onPointerEnter\}/);
 });

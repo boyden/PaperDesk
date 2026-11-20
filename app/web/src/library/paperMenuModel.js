@@ -5,7 +5,8 @@ import {siblingIds} from './sidebarOrderModel.js';
 
 // scopeId: the folder whose list holds the row; '' for 未分类 (nothing to move out of).
 export function paperMenuItems({paper,scopeId=''}){
-  const items=[{id:'open',label:'在新标签页打开'},{id:'copy',label:'复制论文链接'},{id:'rename',label:'重命名'},{id:'move',label:'移动到…',submenu:true}];
+  // 移动 replaces every membership (confirmed first); 复制 only adds one. Both open the same folder tree.
+  const items=[{id:'open',label:'在新标签页打开'},{id:'copy',label:'复制论文链接'},{id:'rename',label:'重命名'},{id:'move',label:'移动到…',submenu:true},{id:'copyTo',label:'复制到…',submenu:true}];
   if(scopeId&&folderIds(paper).includes(scopeId))items.push({id:'remove',label:'从此文件夹移出'});
   items.push({id:'separator',separator:true},{id:'delete',label:'删除文献',danger:true});
   return items;
@@ -26,6 +27,32 @@ export const actionItems=items=>items.filter(item=>!item.separator);
 
 // Removing this list's membership keeps every other one; the last one leaves the paper unfiled.
 export const foldersAfterRemoval=(paper,scopeId)=>folderIds(paper).filter(id=>id!==scopeId);
+
+// Copying adds the target and keeps every existing membership; a folder the paper is already in is not offered.
+export function foldersAfterCopy(paper,targetId){
+  const ids=folderIds(paper);
+  return !targetId||ids.includes(targetId)?null:[...ids,targetId];
+}
+
+// What the folder tree shows when it has no folder rows. A folder's tree holds only valid targets (itself and its
+// descendants are filtered out), so "nothing here" there means nothing to move into, not that no folder exists.
+export function emptyTreeText({kind,folderCount}){
+  if(folderCount>0)return '';
+  return kind==='folder'?'没有其他文件夹':'还没有文件夹。';
+}
+
+// After creating a folder from the tree, return to the selection: show it (expand its ancestors), focus it, pick nothing.
+export function revealFolder(folders,id,expanded){
+  const next=new Set(expanded),seen=new Set();
+  for(let parent=folders.find(item=>item.id===id)?.parent_id;parent&&!seen.has(parent);parent=folders.find(item=>item.id===parent)?.parent_id){seen.add(parent);next.add(parent);}
+  return next;
+}
+
+// A same-named folder at the creation level (case-insensitive, trimmed) is refused locally and focused instead.
+export function sameNameFolder(folders,name,parentId=null){
+  const key=String(name||'').trim().toLocaleLowerCase();
+  return key?folders.find(item=>(item.parent_id||null)===(parentId||null)&&item.name.trim().toLocaleLowerCase()===key)||null:null;
+}
 
 // A target equal to where the paper already is (its only folder, or unfiled for '') cannot be confirmed.
 export function moveTargetUnchanged(paper,targetId){

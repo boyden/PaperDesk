@@ -94,12 +94,12 @@ test('drag kinds distinguish folders, papers and external files', () => {
   assert.equal(dragKind(['Files']),'files');assert.equal(dragKind(['text/plain']),null);
 });
 
-test('all drag sources use the shared session and folder moves are confirmed, not written on drop', () => {
+test('all drag sources use the shared session and folder moves go through the one move path (r26: no confirm step)', () => {
   const read=name=>readFileSync(new URL('../web/src/'+name,import.meta.url),'utf8');
   for(const name of ['main.jsx','app/AppShell.jsx','reader/ReaderPage.jsx','library/PaperTable.jsx'])assert.doesNotMatch(read(name),/setData\('application\/paperdesk-paper'/);
   const tree=read('library/FolderTree.jsx');
   assert.doesNotMatch(tree,/api\('\/folders\//,'the tree never writes a folder move directly');
-  assert.match(tree,/reparent\.request\(/);assert.match(read('library/FolderMoveConfirm.jsx'),/原位置：/);
+  assert.match(tree,/reparent\.request\(/);assert.match(read('library/folderMoves.js'),/export async function moveFolder/);
 });
 
 test('folder drags show no visible hint bar: slot and target words are screen-reader only (r20)',async()=>{
@@ -112,6 +112,6 @@ test('folder drags show no visible hint bar: slot and target words are screen-re
 
 test('folder row: count and More are apart (>=8px) and More keeps a 28x28 hit area (PD-FLD-001 r23)',()=>{
   const css=readFileSync(new URL('../web/src/library/library-sidebar.css',import.meta.url),'utf8');
-  assert.match(css,/\.folder-edit\.icon-btn\{width:28px;height:28px;flex:0 0 28px;margin-left:4px;/);
+  assert.match(css,/\.sidebar-more\.icon-btn\{width:28px;height:28px;flex:0 0 28px;margin-left:4px;/);
   assert.match(css,/\.folder-link>small\{flex-shrink:0;/);
 });

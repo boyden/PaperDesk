@@ -17,4 +17,14 @@
 .paper-menu-name{display:flex;align-items:center;gap:6px;flex:1;min-width:0;padding:6px 8px;border-radius:5px;text-align:left;font-size:12px}
 .paper-menu-name>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.paper-menu-name>small{flex-shrink:0;color:var(--muted);font-size:10px}
 .paper-menu-name:hover:not(:disabled),.paper-menu-name:focus-visible{background:var(--brand-soft);color:var(--brand-ink);outline:none}
-.paper-menu-empty{padding:8px 10px;color:var(--muted);font-size:11px;line-height:1.6}.paper-menu-create{display:block;margin-top:4px;padding:0;color:var(--brand)}
+.paper-menu-empty{padding:8px 10px;color:var(--muted);font-size:11px;line-height:1.6}
+/* 复制到…: a folder the paper is already in carries one ✓ and cannot be picked again. */
+.paper-menu-check{color:var(--brand-ink)!important;font-size:12px!important;font-weight:700}
+.paper-menu-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+/* 新建文件夹 inside the target tree; a folder just created (or a same-named one found) is outlined until the menu closes. */
+.paper-menu-row.fresh .paper-menu-name{box-shadow:inset 0 0 0 1px var(--brand)}
+.paper-menu-create{flex:none;margin-top:4px;border-top:1px solid var(--border);border-radius:0 0 5px 5px;color:var(--brand)}
+.paper-menu-new{display:flex;flex-direction:column;gap:6px;margin-top:4px;padding:6px 2px 2px;border-top:1px solid var(--border)}
+.paper-menu-new>input,.paper-menu-new>select{width:100%;min-width:0;height:28px;box-sizing:border-box;font-size:12px}
+.paper-menu-new-actions{display:flex;justify-content:flex-end;gap:6px}.paper-menu-new-actions>.btn{min-height:28px;padding:4px 10px;font-size:12px}
+.paper-menu-error{margin:4px 6px 2px;color:#a13232;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
