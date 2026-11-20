@@ -83,3 +83,13 @@ textarea.inline-edit-input{resize:none;overflow-y:auto}
 .tag-filter-options [role="option"].current{color:#1d4ed8;font-weight:600}
 .tag-filter-spacer{display:inline-block;width:13px}
 .tag-filter-empty{margin:4px 8px;color:#94a3b8;font-size:12px}
+/* Column alignment (PD-LIB-004 r28): header label, existing value and the empty-value "+ Add" share the cell's
+   8 px left line. The add button keeps its 4 px padding (hit area, hover plate, focus ring) but is pulled left by
+   that padding plus the 12-13 px Plus icon's own ~2 px inset, so the visible "+" starts where text starts.
+   The overhang stays inside the td's 8 px padding, so nothing is clipped. */
+.paper-table{--inline-add-shift:-6px}
+.paper-table :is(.pt-authors,.pt-year,.pt-journal,.pt-quartile,.pt-if) .inline-edit>.inline-edit-add:first-child,
+.paper-table .pt-tags-cell>.tag-manage:first-child,
+.paper-table .pt-tags-cell>.paper-tags-inline:empty+.tag-manage{margin-left:var(--inline-add-shift)}
+/* An untagged paper renders an empty tag strip; it must not push "+ Add" right by the flex gap. */
+.paper-table .pt-tags-cell>.paper-tags-inline:empty{display:none}

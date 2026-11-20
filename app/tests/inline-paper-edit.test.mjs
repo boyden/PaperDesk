@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {saveInlineFields,saveTagChange,nextTags} from '../web/src/library/inlinePaperEdit.js';
@@ -103,4 +104,38 @@ test('empty metric columns hide by default but an explicit column choice wins an
   assert.deepEqual(ui.readColumnPreference({getItem:()=>saved}),{quartile:true});
   assert.deepEqual(ui.readColumnPreference({getItem:()=>'{"bogus":true,"year":"no"}'}),{});
   assert.deepEqual(ui.readColumnPreference({getItem:()=>{throw new Error('denied');}}),{});
+});
+
+async function bundle(file){
+  const out=await build({entryPoints:[fileURLToPath(new URL('../web/src/library/'+file,import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
+  const module={exports:{}};Function('require','module','exports',out.outputFiles[0].text)(name=>name==='react'?React:require(name),module,module.exports);return module.exports;
+}
+
+// PD-LIB-004 r28: in each list column the header label, an existing value and the empty-value "+ Add" glyph share one left line.
+test('header, existing value and empty "+ Add" share one left line in every editable column', async () => {
+  const css=name=>readFileSync(new URL('../web/src/library/'+name,import.meta.url),'utf8');
+  const table=css('paper-table.css'),inline=css('inline-edit.css');
+  const rule=(source,selector)=>{const at=('\n'+source).indexOf('\n'+selector+'{');assert.ok(at>=0,'missing rule '+selector);return source.slice(at+selector.length+1,source.indexOf('}',at));};
+  const left=body=>{const parts=body.match(/(?:^|;)padding:([^;]+)/)[1].trim().split(/\s+/).map(v=>Number(v.replace(/px$/,'')));return parts.length===1?parts[0]:parts[parts.length===4?3:1];};
+  // Header label and value text both start at the cell padding.
+  const cellLeft=left(rule(table,'.paper-table td'));
+  assert.equal(left(rule(table,'.paper-table thead th'))+left(rule(table,'.paper-table .sort-head')),cellLeft,'sortable header label starts on the content line');
+  assert.equal(left(rule(table,'.paper-table thead th')),cellLeft,'plain header label starts on the content line');
+  // "+ Add" keeps its padding (hit area, hover plate, focus ring) and is pulled left by padding + the Plus icon inset (round-capped stroke from 4/24 of the box).
+  const addPad=left(rule(inline,'.inline-edit-add')),shift=Number(inline.match(/--inline-add-shift:(-?\d+)px/)[1]);
+  assert.equal(addPad,4,'hit area padding is kept');
+  assert.equal(cellLeft+shift+addPad+12*4/24,cellLeft,'visible "+" lands on the text line');
+  assert.ok(cellLeft+shift>=0,'shifted hit area and focus ring stay inside the cell padding, not clipped');
+  const shifted=inline.slice(inline.indexOf('.paper-table{--inline-add-shift'),inline.indexOf('{margin-left:var(--inline-add-shift)}'));
+  for(const column of ['pt-authors','pt-year','pt-journal','pt-quartile','pt-if'])assert.ok(shifted.includes('.'+column),column+' empty entry is aligned');
+  assert.ok(shifted.includes('.pt-tags-cell>.paper-tags-inline:empty+.tag-manage'),'tags empty entry is aligned');
+  assert.ok(inline.includes('.paper-table .pt-tags-cell>.paper-tags-inline:empty{display:none}'),'an empty tag strip adds no flex gap before "+ Add"');
+  assert.ok(!shifted.includes('takeaway'),'the takeaway entry beside the title is not shifted');
+  // Markup: the empty entry is the first child of its column wrapper, so the :first-child / :empty selectors apply.
+  const first=/<span class="inline-edit [^"]*"><button[^>]*class="inline-edit-add"/;
+  assert.match(renderToStaticMarkup(React.createElement(ui.InlineField,{value:'',editLabel:'修改年份',onSave:async()=>({})})),first);
+  for(const field of ['quartile','impact_factor'])assert.match(renderToStaticMarkup(React.createElement(ui.MetricsEditor,{paper:{impact_factor:'',quartile:''},field,onSave:async()=>({})})),first);
+  const {AuthorCell}=await bundle('AuthorList.jsx'),{PaperTags}=await bundle('PaperTags.jsx');
+  assert.match(renderToStaticMarkup(React.createElement(AuthorCell,{paper:{id:'p',authors:[]},onSave:async()=>({})})),first);
+  assert.equal(renderToStaticMarkup(React.createElement(PaperTags,{tags:[]})),'<span class="paper-tags-inline"></span>','an untagged strip is truly :empty');
 });
