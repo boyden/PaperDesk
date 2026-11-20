@@ -161,12 +161,12 @@ forbidden_modules =
 
 **迁移顺序（建议，未排期）**
 
-1. **笔记领域收口（样板）**：把 `reader_features.py` 中的笔记、历史、标注规则移入 `notes/`，依赖改为 `AppContext` 显式传入并去掉 `C`；`reading`、`translation`、`library` 及 MCP 改为调用 `notes` 的公开函数。完成判据：`reader_features.py` 删除，所有笔记写入只经 `notes` 公开函数，现有笔记回归通过。
+1. **笔记领域收口（样板）**：把 `reader_features.py` 中的笔记、历史、标注规则移入 `notes/`，依赖改为 `AppContext` 显式传入并去掉 `C`；`reading`、`translation`、`library` 及 MCP 改为调用 `notes` 的公开函数。完成判据：`reader_features.py` 删除，所有笔记写入只经 `notes` 公开函数，现有笔记回归通过。已交给开发：[HOF-20261120-005 / r1](../engineering/2026-11-20-015-notes-domain-handoff.md#hof-20261120-005-r1)（未发送、待接收）。
 2. **引入 import-linter**，先启用 D6 的两条契约；同批修正 `library/routes.py` 对 `integrations.readpaper` 的依赖。
 3. **路由去 SQL**：按 `library` → `settings` → `translation` → `reading` 的顺序，把路由内 SQL 移入领域函数；`papers` 的阅读位置写入统一到 `reading` 领域，ReadPaper 导入改为调用它。
 4. 逐个领域核对 `integrations/mcp` 的读取查询是否与网页读取规则重复，重复的改为调用领域函数。
 
-每一步遵循 [05 · 单一当前协议](05-protocol-and-git.md)：同批更新所有调用并删除旧路径，不保留转发层；不改 HTTP 路径、状态码、数据契约或 schema。实施需另立交接（HOF），本页不代表已通知开发。
+每一步遵循 [05 · 单一当前协议](05-protocol-and-git.md)：同批更新所有调用并删除旧路径，不保留转发层；不改 HTTP 路径、状态码、数据契约或 schema。每一步另立交接（HOF）；登记不代表已通知或已接收。
 
 ## 5. 关系与维护
 
