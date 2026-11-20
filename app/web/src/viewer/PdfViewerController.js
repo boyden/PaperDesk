@@ -2,7 +2,7 @@ import {getDocument, AnnotationMode, AnnotationEditorType} from 'pdfjs-dist/buil
 import {PDFViewer, EventBus, PDFLinkService, PDFFindController, DownloadManager, LinkTarget} from 'pdfjs-dist/web/pdf_viewer.mjs';
 import {pageContentBounds, pageNumberToIndex, pageIndexToNumber} from './CoordinateAdapter.js';
 import {adaptDocumentTextLayers} from './TextLayerAdapter.js';
-import {wheelZoomKind, wheelZoomTarget, anchoredScroll, roundZoom} from './GestureZoom.js';
+import {wheelZoomKind, gestureZoomStep, anchoredScroll, roundZoom} from './GestureZoom.js';
 
 // Wheel zoom over these controls keeps the browser default.
 const GESTURE_IGNORE = 'input,textarea,select,[role="dialog"],[role="menu"],[contenteditable="true"]';
@@ -25,6 +25,7 @@ export class PdfViewerController {
     this.zoom = roundZoom(clamp(zoom, 25, 400));
     this.ready = false;
     this.gesture = null;
+    this.gestureSteps = null;
     this.gestureFrame = null;
     this.disposed = false;
     this.generation = 0;
@@ -87,6 +88,7 @@ export class PdfViewerController {
     const cancelled = new Promise(resolve => loadAbort.signal.addEventListener('abort', () => resolve(null), {once: true}));
     this.ready = false;
     this.gesture = null;
+    this.gestureSteps = null;
     this.pendingPosition = {page, fraction};
     const previous = this.loadingTask;
     this.loadingTask = null;
@@ -182,7 +184,10 @@ export class PdfViewerController {
   }
 
   setZoom(zoom) {
-    this.zoom = roundZoom(clamp(zoom, 25, 400));
+    const next = roundZoom(clamp(zoom, 25, 400));
+    // Manual input, buttons and fit width start the next gesture from a clean step count.
+    if (next !== this.zoom) this.gestureSteps = null;
+    this.zoom = next;
     if (!this.ready) return;
     const anchor = this.position();
     this.ready = false;
@@ -196,9 +201,11 @@ export class PdfViewerController {
     if (this.disposed || !wheelZoomKind(event) || event.target?.closest?.(GESTURE_IGNORE)) return;
     event.preventDefault();
     if (!this.ready) return;
-    // Coalesce into one scale update per animation frame; clamped at every step.
+    // Small pinch deltas accumulate into 10-point steps; scale updates coalesce per animation frame.
     const base = this.gesture?.zoom ?? this.zoom;
-    this.gesture = {zoom: wheelZoomTarget(base, event), x: event.clientX, y: event.clientY};
+    const {zoom, state} = gestureZoomStep(base, event, this.gestureSteps, performance.now());
+    this.gestureSteps = state;
+    this.gesture = {zoom, x: event.clientX, y: event.clientY};
     if (!this.gestureFrame) this.gestureFrame = requestAnimationFrame(() => { this.gestureFrame = null; this.flushGesture(); });
   }
 
@@ -365,6 +372,7 @@ export class PdfViewerController {
     cancelAnimationFrame(this.resizeFrame);
     cancelAnimationFrame(this.gestureFrame);
     this.gesture = null;
+    this.gestureSteps = null;
     this.resizeObserver.disconnect();
     // PDFViewer has no public destroy(). setDocument(null) cancels rendering,
     // clears pages and document listeners; abortSignal removes lifetime listeners

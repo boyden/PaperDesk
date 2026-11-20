@@ -53,6 +53,9 @@ test('ctrl+wheel zooms through the shared scale path once per frame; plain wheel
     assert.equal(send({ctrlKey:true,deltaY:-100}).defaultPrevented,true);assert.equal(send({ctrlKey:true,deltaY:-100}).defaultPrevented,true);
     assert.equal(f.controller.zoom,100);await f.frame();
     assert.deepEqual(zooms,[120]);assert.equal(f.controller.zoom,120);assert.equal(f.controller.viewer.currentScale,1.2);
+    for(const deltaY of [-3,-2.5,-4])assert.equal(send({ctrlKey:true,deltaY}).defaultPrevented,true);await f.frame();
+    assert.deepEqual(zooms,[120]);assert.equal(f.controller.zoom,120);
+    for(const deltaY of [-6.5,-6.5,-6.5])send({ctrlKey:true,deltaY});await f.frame();assert.deepEqual(zooms,[120,130]);
     assert.deepEqual(f.activities,[]);
   }finally{await f.cleanup();}
 });
