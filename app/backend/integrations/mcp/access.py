@@ -366,6 +366,7 @@ def install(app, ctx):
     from backend.integrations.mcp.preferences import Preferences
     from backend.translation.transports import DICTIONARY_PROVIDERS, ENGINES, service_availability
     from backend.translation import history as translation_history
+    from backend.library import records as library_records
     from backend.integrations.mcp.reads import ReadError
 
     # Figures/references come from the background analysis (architecture 06 D4). An AI asking counts as an
@@ -386,7 +387,7 @@ def install(app, ctx):
     def references(pid):
         parsed = analysis('references', pid)
         with ctx['connect']() as c:
-            library = [dict(row) for row in c.execute('SELECT id,title,doi FROM papers')]
+            library = library_records.reference_targets(c)
         return ctx['references'].with_local_matches(parsed, library, pid)
 
     preferences = Preferences(settings=ctx['get_settings'], save=ctx['save_settings'], engines=ENGINES,
@@ -406,7 +407,7 @@ def install(app, ctx):
     def papers(c, identifiers):
         rows = []
         for identifier in identifiers:
-            row = c.execute('SELECT id,short_id,title,filename,authors,year,journal,doi FROM papers WHERE id=? OR short_id=?', (identifier, identifier)).fetchone()
+            row = library_records.find(c, identifier, 'id,short_id,title,filename,authors,year,journal,doi')
             if row is None:
                 raise ReadError('NOT_FOUND', 'Paper not found; nothing was started.', details={'object': 'paper', 'paper_id': identifier})
             rows.append(dict(row))
@@ -414,7 +415,7 @@ def install(app, ctx):
 
     def folders_exist(ids):
         with ctx['connect']() as c:
-            return [fid for fid in ids if not c.execute('SELECT 1 FROM folders WHERE id=?', (fid,)).fetchone()]
+            return [fid for fid in ids if not ctx['library_folders'].exists(c, fid)]
 
     def current_connection(identifier):
         try:

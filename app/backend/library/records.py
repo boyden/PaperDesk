@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from backend.library import folders as library_folders
 from backend.library import authors as paper_authors
 from backend.library import ids as paper_ids
+from backend.library import sidebar_order
 from backend.library import terms as paper_terms
 from backend.notes import rules as note_rules
 
@@ -100,6 +101,56 @@ def demo_paper(ctx):
 
 def all_rows(c):
     return c.execute('SELECT * FROM papers').fetchall()
+
+
+def exists(c, pid):
+    """The paper's row marker, or None (a truthiness check)."""
+    return c.execute('SELECT 1 FROM papers WHERE id=?', (pid,)).fetchone()
+
+
+def stored(c, pid):
+    """The paper's full stored row, or None."""
+    return c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone()
+
+
+def find(c, identifier, columns):
+    """The given columns (a constant column list) of the paper with this id or short ID, or None."""
+    return c.execute('SELECT %s FROM papers WHERE id=? OR short_id=?' % columns, (identifier, identifier)).fetchone()
+
+
+def summary(c, pid):
+    """id, short_id, title and pages of one paper, or None."""
+    return c.execute('SELECT id,short_id,title,pages FROM papers WHERE id=?', (pid,)).fetchone()
+
+
+def summaries(c, ids):
+    """id, short_id, title and pages of the listed papers that exist."""
+    return [dict(row) for row in c.execute('SELECT id,short_id,title,pages FROM papers WHERE id IN (%s)' % ','.join('?' * len(ids)), list(ids))] if ids else []
+
+
+def with_pdf(c, digest):
+    """The id row of the paper whose PDF has this SHA-256, or None."""
+    return c.execute('SELECT id FROM papers WHERE sha256=?', (digest,)).fetchone()
+
+
+def touch(c, pid, now):
+    """Mark the paper as changed at now (folder membership edits from other entries)."""
+    c.execute('UPDATE papers SET updated=? WHERE id=?', (now, pid))
+
+
+def add_to_folders(c, pid, ids):
+    """Add the paper to every listed folder inside c, never removing one; False and nothing written if any folder is missing.
+
+    A paper that had no folder leaves the independent unfiled order; the paper is marked changed when a membership was added."""
+    known = {r[0] for r in c.execute('SELECT id FROM folders')}
+    if any(fid not in known for fid in ids):
+        return False
+    before = c.execute('SELECT COUNT(*) FROM paper_folders WHERE paper_id=?', (pid,)).fetchone()[0]
+    if library_folders.link(c, pid, ids):
+        if not before:
+            sidebar_order.forget(c, pid, [sidebar_order.UNFILED])
+        touch(c, pid, time.time())
+    return True
 
 
 def reference_targets(c):

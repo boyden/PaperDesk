@@ -13,8 +13,11 @@ from urllib.parse import unquote
 
 from fastapi import HTTPException
 
+from backend.library import page_text as library_pages
+from backend.library import records as library_records
 from backend.notes import service as notes
-from backend.integrations.mcp.reads import (HISTORY_SQL, NOTE_COLORS, NOTE_SQL, ReadError, _note, _paper, folder_revision,
+from backend.translation import history as translation_history
+from backend.integrations.mcp.reads import (NOTE_COLORS, ReadError, _note, _paper, folder_revision,
                                folders_revision, history_revision, note_revision, note_source_refs, page_ref, revision)
 
 WRITE_TOOLS = ('update_paper', 'create_folder', 'update_folder', 'set_paper_folders',
@@ -224,12 +227,12 @@ class WriteTools:
         return row
 
     def _note_row(self, c, note_id):
-        row = c.execute(NOTE_SQL + ' WHERE n.id=?', (note_id,)).fetchone()
+        row = notes.note_view(c, note_id)
         return _note(self.unpack(row)) if row else None
 
     @staticmethod
     def _history(c, paper_id):
-        rows = [dict(row) for row in c.execute(HISTORY_SQL + ' WHERE paper_id=? ORDER BY seq', (paper_id,))]
+        rows = notes.history_rows(c, paper_id)
         return history_revision(rows, paper_id), sum(not row['undone'] for row in rows), sum(bool(row['undone']) for row in rows)
 
     def _note_result(self, c, note_id, paper):
@@ -281,7 +284,7 @@ class WriteTools:
         if value is None:
             return None
         _identifier(value, field)
-        if not c.execute('SELECT 1 FROM folders WHERE id=?', (value,)).fetchone():
+        if not self.folders.exists(c, value):
             raise ReadError('NOT_FOUND', 'Parent folder not found.', details={'object': 'folder', 'field': field})
         return value
 
@@ -294,7 +297,7 @@ class WriteTools:
     def _update_folder(self, c, a, connection, request_id):
         fid = _identifier(a.get('folder_id'), 'folder_id')
         patch = _patch(a.get('patch'), ('name', 'parent_id'))
-        row = c.execute('SELECT id,name,parent_id FROM folders WHERE id=?', (fid,)).fetchone()
+        row = self.folders.folder(c, fid)
         if row is None:
             raise ReadError('NOT_FOUND', 'Folder not found.', details={'object': 'folder'})
         if folder_revision(row) != a.get('expected_revision'):
@@ -305,7 +308,7 @@ class WriteTools:
         if 'parent_id' in patch:
             values['parent_id'] = self._parent(c, patch['parent_id'], 'patch.parent_id')
         self.folders.update(c, fid, values)
-        row = c.execute('SELECT id,name,parent_id FROM folders WHERE id=?', (fid,)).fetchone()
+        row = self.folders.folder(c, fid)
         return dict(folder_id=fid, name=row['name'], parent_id=row['parent_id'] or None, revision=folder_revision(row), changed_fields=sorted(patch))
 
     def _set_paper_folders(self, c, a, connection, request_id):
@@ -316,7 +319,7 @@ class WriteTools:
             raise _invalid('mode', 'mode must be add, remove or replace.')
         if not isinstance(expected, dict) or set(expected) != set(identifiers):
             raise _invalid('expected_revisions', 'expected_revisions must map every paper_id to the folders_revision you read.')
-        missing = [fid for fid in folder_ids if not c.execute('SELECT 1 FROM folders WHERE id=?', (fid,)).fetchone()]
+        missing = [fid for fid in folder_ids if not self.folders.exists(c, fid)]
         if missing:
             raise ReadError('NOT_FOUND', 'Folder not found; nothing was changed.', details={'object': 'folder', 'folder_ids': missing})
         papers, conflicts = [], []
@@ -336,7 +339,7 @@ class WriteTools:
             after = folder_ids if mode == 'replace' else list(dict.fromkeys(before + folder_ids)) if mode == 'add' else [fid for fid in before if fid not in folder_ids]
             if after != before:
                 self.folders.replace(c, row['id'], after)
-                c.execute('UPDATE papers SET updated=? WHERE id=?', (now, row['id']))
+                library_records.touch(c, row['id'], now)
             items.append(dict(paper_id=row['id'], folder_ids=after, folders_revision=folders_revision(row['id'], after), changed=after != before))
         return dict(mode=mode, items=items)
 
@@ -358,7 +361,7 @@ class WriteTools:
                 owner, page = unquote(parts[1]), int(parts[2])
                 if owner != paper['id']:
                     raise _invalid(field, 'This source ref belongs to another paper.')
-                stored = c.execute('SELECT text FROM page_text WHERE paper_id=? AND page=?', (owner, page)).fetchone()
+                stored = library_pages.page(c, owner, page)
                 if stored is None:
                     raise ReadError('NOT_FOUND', 'The source page text no longer exists.', details={'field': field, 'object': 'page_text'})
                 text, rects = stored['text'] or '', []
@@ -405,7 +408,7 @@ class WriteTools:
             if 'source_refs' in a or 'page' in a:
                 raise _invalid('translation_result_id', 'translation_result_id cannot be combined with source_refs or page.')
             result_id = _identifier(a['translation_result_id'], 'translation_result_id')
-            stored = c.execute('SELECT batch,paper_id FROM translations WHERE id=?', (result_id,)).fetchone()
+            stored = translation_history.result_owner(c, result_id)
             if stored is None or stored['paper_id'] != paper['id']:
                 raise ReadError('NOT_FOUND', 'Translation result not found in this paper.', details={'object': 'translation'})
             body.update(task_token=stored['batch'], history_result_id=result_id)
@@ -444,7 +447,7 @@ class WriteTools:
     def _changed_since(self, c, note, expected):
         """Editable fields that differ from the caller's baseline, found in the shared note history; None if unknown."""
         joined = {key: note[key] for key in ('paper_title', 'task_token', 'source_provider', 'translation_target', 'translation_model') if key in note}
-        for row in c.execute('SELECT before_json,after_json FROM note_history WHERE paper_id=? ORDER BY seq DESC', (note['paper_id'],)):
+        for row in notes.history_snapshots(c, note['paper_id']):
             for snapshot in json.loads(row['after_json'] or '[]') + json.loads(row['before_json'] or '[]'):
                 if snapshot.get('id') == note['note_id']:
                     candidate = _note(self.unpack(dict(snapshot)) | joined)
@@ -485,6 +488,6 @@ class WriteTools:
                             details={'latest_history_revision': current})
         affected = notes.replay_history(c, paper['id'], a['action'])
         history, undo, redo = self._history(c, paper['id'])
-        present = [nid for nid in affected if c.execute('SELECT 1 FROM notes WHERE id=?', (nid,)).fetchone()]
+        present = [nid for nid in affected if notes.exists(c, nid)]
         return dict(paper_id=paper['id'], action=a['action'], affected_note_ids=affected, present_note_ids=present,
                     history_revision=history, undo_available=undo, redo_available=redo)

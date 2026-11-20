@@ -4,7 +4,9 @@ import json
 import math
 
 from fastapi import HTTPException
-from backend.integrations.readpaper.importer import stable
+from backend.library import readpaper_sources
+from backend.library.readpaper_sources import source_items, stable
+from backend.notes import service as notes
 
 C = {}
 DEFINITIONS = {
@@ -30,34 +32,6 @@ def valid_rects(value):
     return isinstance(value, list) and any(isinstance(r, list) and len(r) == 4 and
         all(type(v) in (int, float) and math.isfinite(v) for v in r) and
         min(r) >= 0 and r[2] > 0 and r[3] > 0 and r[0]+r[2] <= 1.01 and r[1]+r[3] <= 1.01 for r in value)
-
-
-def source_items(raw):
-    """Yield the exact identity rule used by the additive native converter."""
-    records=json.loads(raw)
-    if not isinstance(records,list) or any(not isinstance(r,dict) for r in records):
-        raise ValueError('原始载荷不是记录数组')
-    for record in records:
-        note=record.get('note') or {}
-        if not isinstance(note,dict):
-            raise ValueError('原始 note 结构无效')
-        for kind,entries in [('mark',note.get('marks') or []),('word',note.get('words') or []),
-                             ('summary',[note['summary']] if note.get('summary') else [])]:
-            if not isinstance(entries,list) or any(not isinstance(item,dict) for item in entries):
-                raise ValueError('原始批注结构无效')
-            for index,item in enumerate(entries):
-                key=str(item['id']) if item.get('id') else f"{record['id']}/{kind}/{index}" if 'id' in record else None
-                yield kind,key,item
-
-
-def imported_native_ids(c):
-    result=set()
-    for source in c.execute('SELECT paper_id,source_json FROM readpaper_sources'):
-        for kind,key,_ in source_items(source['source_json']):
-            if key is None:
-                raise ValueError('原始条目身份未确认')
-            result.add((source['paper_id'],stable('native-'+kind,key)))
-    return result
 
 
 def inspect_source(c, source, details=False):
@@ -86,7 +60,7 @@ def inspect_source(c, source, details=False):
             if key is not None:
                 seen.add((kind,key))
             nid=stable('native-'+kind,key) if key is not None else None
-            native=c.execute('SELECT id,paper_id,page,rects,segments FROM notes WHERE id=? AND paper_id=?',(nid,source['paper_id'])).fetchone() if nid else None
+            native=notes.anchor(c,nid,source['paper_id']) if nid else None
             rects=parsed(native['rects'],[]) if native else []
             segments=parsed(native['segments'],[]) if native else []
             valid_page=lambda n:type(n) is int and 1 <= n <= source['pages']
@@ -116,18 +90,13 @@ def inspect_source(c, source, details=False):
     return result
 
 
-QUERY = '''SELECT s.source_id,s.paper_id,s.source_json,p.title,p.short_id,p.filename,p.pages,m.report_json
-    FROM readpaper_sources s JOIN papers p ON p.id=s.paper_id
-    LEFT JOIN readpaper_migrations m ON m.source_id=s.source_id AND m.paper_id=s.paper_id'''
-
-
 def install(app, context):
     C.update(context)
 
     @app.get('/api/readpaper-migration-report')
     def report():
         with C['connect']() as c:
-            sources=[inspect_source(c,dict(row)) for row in c.execute(QUERY+' ORDER BY s.source_id').fetchall()]
+            sources=[inspect_source(c,dict(row)) for row in readpaper_sources.report_rows(c)]
         summary={'sources':len(sources),'source_annotations':sum(s['raw_counts']['annotations'] or 0 for s in sources),
                  'converted_sources':sum(s['migration_state']=='recorded' for s in sources),
                  'invalid_sources':sum(bool(s['error']) or s['migration_state']=='report_unreadable' for s in sources)}
@@ -140,7 +109,7 @@ def install(app, context):
     @app.get('/api/readpaper-migration-report/{source_id}')
     def source_report(source_id: str):
         with C['connect']() as c:
-            row=c.execute(QUERY+' WHERE s.source_id=?',(source_id,)).fetchone()
+            row=readpaper_sources.report_row(c,source_id)
             if not row:
                 raise HTTPException(404,'迁移来源记录不存在')
             return inspect_source(c,dict(row),details=True)

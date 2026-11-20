@@ -208,3 +208,40 @@ def detach_children(c, fid):
     if lifted:
         c.execute('UPDATE folders SET parent_id=NULL WHERE parent_id=?', (fid,))
         _write_order(c, [i for i in orders.get('', []) if i != fid] + lifted)
+
+
+def exists(c, fid):
+    """The folder's row marker, or None (a truthiness check for adapters)."""
+    return c.execute('SELECT 1 FROM folders WHERE id=?', (fid,)).fetchone()
+
+
+def folder(c, fid):
+    """id, name and parent_id of one folder, or None."""
+    return c.execute('SELECT id,name,parent_id FROM folders WHERE id=?', (fid,)).fetchone()
+
+
+def by_id(c):
+    """Every folder's id, name and parent_id, ordered by id."""
+    return [dict(row) for row in c.execute('SELECT id,name,parent_id FROM folders ORDER BY id')]
+
+
+def tree(c):
+    """Every folder's id, name and parent_id in stored order, then name (the extension's folder picker)."""
+    return [dict(r) for r in c.execute('SELECT f.id,f.name,f.parent_id FROM folders f LEFT JOIN folder_order o ON o.folder_id=f.id '
+                                       'ORDER BY COALESCE(o.sort_order,2147483647),f.name').fetchall()]
+
+
+def paper_folder_ids(c, pid):
+    """The paper's folder ids in membership order."""
+    return [r[0] for r in c.execute('SELECT folder_id FROM paper_folders WHERE paper_id=? ORDER BY rowid', (pid,))]
+
+
+def link(c, pid, ids):
+    """Add memberships that do not exist yet; returns how many rows were added."""
+    return c.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid, fid) for fid in ids]).rowcount
+
+
+def import_folder(c, fid, name, parent, sort_order):
+    """A folder from an external library export, kept as is when its id already exists."""
+    c.execute('INSERT OR IGNORE INTO folders(id,name,parent_id) VALUES(?,?,?)', (fid, name, parent))
+    c.execute('INSERT OR IGNORE INTO folder_order(folder_id,sort_order) VALUES(?,?)', (fid, sort_order))

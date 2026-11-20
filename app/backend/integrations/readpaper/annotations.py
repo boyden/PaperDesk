@@ -9,7 +9,11 @@ from collections import defaultdict
 from pathlib import Path
 
 import pymupdf as fitz
-from backend.integrations.readpaper.importer import stable, stamp
+from backend.integrations.readpaper.importer import stamp
+from backend.library import readpaper_sources
+from backend.library import records as library_records
+from backend.library.readpaper_sources import stable
+from backend.notes import service as notes
 from backend.reading import positions as reading_positions
 from backend.reading import service as reading
 
@@ -65,13 +69,13 @@ def geometry(pdf, rectangles, mark=None):
 def convert_sources(c, data_dir):
     report = dict(sources=0, skipped=0, marks=0, highlights=0, vocabulary=0, summaries=0,
                   fallback_notes=0, reading_mapped=0, reading_preserved=0, issues=[])
-    for row in c.execute('SELECT * FROM readpaper_sources ORDER BY source_id').fetchall():
+    for row in readpaper_sources.sources(c):
         sid, pid = row['source_id'], row['paper_id']
-        if c.execute('SELECT 1 FROM readpaper_migrations WHERE source_id=?', (sid,)).fetchone():
+        if readpaper_sources.converted(c, sid):
             report['skipped'] += 1
             continue
         records = json.loads(row['source_json'])
-        p = dict(c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone())
+        p = dict(library_records.stored(c, pid))
         path = Path(data_dir) / 'pdfs' / p['filename']
         pdf = fitz.open(path) if p['filename'] and path.is_file() else None
         issues, seen = [], set()
@@ -118,8 +122,7 @@ def convert_sources(c, data_dir):
                         nid = stable('native-' + kind, key)
                         # Unknown source colour IDs are preserved in source_json;
                         # use PaperDesk yellow rather than claim a colour mapping.
-                        c.execute('''INSERT OR IGNORE INTO notes(id,paper_id,page,kind,content,quote,rects,color,tags,created,updated,segments,sort_order)
-                            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''', (nid, pid, pn, native, content, quote,
+                        notes.insert_converted(c, (nid, pid, pn, native, content, quote,
                             json.dumps(segments[0]['rects'] if segments else []), 'yellow', json.dumps(tags, ensure_ascii=False),
                             stamp(item.get('createdAt') or note.get('createdAt')), stamp(item.get('updatedAt') or note.get('updatedAt')),
                             json.dumps(segments), stamp(item.get('createdAt') or note.get('createdAt'))))
@@ -155,7 +158,7 @@ def convert_sources(c, data_dir):
                     report['reading_preserved'] += 1
             else:
                 report['reading_preserved'] += 1
-            c.execute('INSERT INTO readpaper_migrations VALUES(?,?,?)', (sid, pid, json.dumps({'issues': issues, 'entries': len(seen),'reading':reading_report}, ensure_ascii=False)))
+            readpaper_sources.record_conversion(c, sid, pid, {'issues': issues, 'entries': len(seen),'reading':reading_report})
             report['sources'] += 1
             report['issues'].extend(issues)
         finally:

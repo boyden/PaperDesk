@@ -28,8 +28,9 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
+from backend.library import folders as library_folders
 from backend.library import pdf_import as paper_import
-from backend.library import sidebar_order as sidebar_order
+from backend.library import records as library_records
 from backend.settings.admin import BrowserAdmin
 
 STATE_FILE = 'extension-connections.json'
@@ -256,15 +257,15 @@ class ExtensionAccess:
     @staticmethod
     def _outcome(c, connection_id, request_id):
         """Recorded result of one request: imported/existing with its paper, `deleted` once that paper is gone, or None."""
-        row = c.execute('''SELECT e.status, e.paper_id, p.id, p.short_id, p.title, p.pages FROM extension_imports e
-                           LEFT JOIN papers p ON p.id=e.paper_id WHERE e.connection_id=? AND e.request_id=?''',
+        row = c.execute('SELECT status, paper_id FROM extension_imports WHERE connection_id=? AND request_id=?',
                         (connection_id, request_id)).fetchone()
         if row is None:
             return None
-        if row['id'] is None:
+        paper = library_records.summary(c, row['paper_id'])
+        if paper is None:
             return {'request_id': request_id, 'status': 'deleted', 'paper': {'id': row['paper_id']}}
         return {'request_id': request_id, 'status': row['status'],
-                'paper': {'id': row['id'], 'short_id': row['short_id'], 'title': row['title'], 'pages': row['pages']}}
+                'paper': {'id': paper['id'], 'short_id': paper['short_id'], 'title': paper['title'], 'pages': paper['pages']}}
 
     def lookup(self, request, body):
         """Current state of one request: imported/existing, deleted, or unknown (never received, or record expired).
@@ -280,7 +281,7 @@ class ExtensionAccess:
             raise HTTPException(400, '扩展参数不正确')
         with self.ctx.connect() as db:
             found = self._outcome(db, c['id'], request_id)
-            if not found and paper_id and not db.execute('SELECT 1 FROM papers WHERE id=?', (paper_id,)).fetchone():
+            if not found and paper_id and not library_records.exists(db, paper_id):
                 found = {'request_id': request_id, 'status': 'deleted', 'paper': {'id': paper_id}}
         return dict(found, replayed=True) if found else {'request_id': request_id, 'status': 'unknown'}
 
@@ -342,11 +343,10 @@ class ExtensionAccess:
     @staticmethod
     def _membership(db, found):
         """Current truth for one paper: the folder tree plus the ids in paper_folders (never a client cache)."""
-        rows = db.execute('SELECT f.id,f.name,f.parent_id FROM folders f LEFT JOIN folder_order o ON o.folder_id=f.id '
-                          'ORDER BY COALESCE(o.sort_order,2147483647),f.name').fetchall()
-        ids = [r[0] for r in db.execute('SELECT folder_id FROM paper_folders WHERE paper_id=? ORDER BY rowid', (found['paper']['id'],))]
+        rows = library_folders.tree(db)
+        ids = library_folders.paper_folder_ids(db, found['paper']['id'])
         paper = {key: found['paper'][key] for key in ('id', 'short_id', 'title')}
-        return {'request_id': found['request_id'], 'paper': paper, 'folders': [dict(r) for r in rows], 'folder_ids': ids}
+        return {'request_id': found['request_id'], 'paper': paper, 'folders': rows, 'folder_ids': ids}
 
     def membership(self, request, body):
         """Read the paper's current folder membership and the folder tree (only papers this connection imported)."""
@@ -373,14 +373,6 @@ class ExtensionAccess:
         with self.ctx.lock, self.ctx.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             found = self._own_paper(db, c['id'], request_id)
-            pid = found['paper']['id']
-            known = {r[0] for r in db.execute('SELECT id FROM folders')}
-            if any(fid not in known for fid in targets):
+            if not library_records.add_to_folders(db, found['paper']['id'], targets):
                 raise HTTPException(409, '所选文件夹已在PaperDesk中删除，未加入任何文件夹，请重新选择')
-            before = db.execute('SELECT COUNT(*) FROM paper_folders WHERE paper_id=?', (pid,)).fetchone()[0]
-            added = db.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid, fid) for fid in targets]).rowcount
-            if added:
-                if not before:
-                    sidebar_order.forget(db, pid, [sidebar_order.UNFILED])  # no longer in the independent 未分类 list
-                db.execute('UPDATE papers SET updated=? WHERE id=?', (time.time(), pid))
             return self._membership(db, found)

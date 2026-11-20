@@ -19,6 +19,8 @@ from urllib.parse import quote, unquote
 from fastapi import HTTPException, Request
 
 from backend.integrations.mcp.reads import ReadError, page_ref, revision
+from backend.library import page_text as library_pages
+from backend.library import records as library_records
 
 READER_READ_TOOLS = ('list_readers', 'get_reader')
 READER_COMMAND_TOOLS = ('open_reader', 'navigate_reader', 'set_reader_layout')
@@ -530,7 +532,7 @@ class ReaderHub:
 
     def _papers(self, ids):
         with self.connect() as c:
-            rows = [dict(row) for row in c.execute('SELECT id,short_id,title,pages FROM papers WHERE id IN (%s)' % ','.join('?' * len(ids)), list(ids))] if ids else []
+            rows = library_records.summaries(c, ids)
         return {row['id']: row for row in rows}
 
     def _summary(self, reader_id, reader, paper):
@@ -568,9 +570,7 @@ class ReaderHub:
         if not selection:
             return None
         with self.connect() as c:
-            texts = {row['page']: row['text'] or '' for row in c.execute(
-                'SELECT page,text FROM page_text WHERE paper_id=? AND page IN (%s)' % ','.join('?' * len({s['page'] for s in selection['segments']})),
-                [paper_id, *sorted({s['page'] for s in selection['segments']})])}
+            texts = {row['page']: row['text'] or '' for row in library_pages.selected(c, paper_id, [s['page'] for s in selection['segments']])}
         segments, refs = [], []
         for segment in selection['segments']:
             text = texts.get(segment['page'])
@@ -666,7 +666,7 @@ class ReaderHub:
     def _paper(self, c, identifier):
         if not isinstance(identifier, str) or not 1 <= len(identifier) <= 128:
             raise _invalid('paper_id', 'paper_id must be an ID returned by a PaperDesk read.')
-        row = c.execute('SELECT id,short_id,title,pages,filename FROM papers WHERE id=? OR short_id=?', (identifier, identifier)).fetchone()
+        row = library_records.find(c, identifier, 'id,short_id,title,pages,filename')
         if row is None:
             raise ReadError('NOT_FOUND', 'Paper not found.', details={'object': 'paper', 'paper_id': identifier})
         return dict(row)

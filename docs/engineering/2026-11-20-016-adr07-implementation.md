@@ -97,3 +97,34 @@
   - 恢复出错时只读连接没有关闭，整个合并在 `async` 路由里同步执行。
   - `delete_paper` 在锁外读取论文。
   - 脚本 `scripts/correct_reading_positions.py` 仍直接写阅读位置，不在本批范围内。
+
+<a id="stage-d"></a>
+### 阶段 D｜入口适配器只经领域函数访问业务表（MSG-20261120-ENG-012）
+
+- **结果**：`integrations/` 下所有业务表的读写都改为调用领域函数。迁过去的 SQL 文本原样保留；新增的领域函数都接收调用方的连接 `c`，自己不开连接、不取锁、不提交，所以 MCP 台账和业务写入仍在同一事务里。
+  - mcp：
+    - 笔记与历史视图（原 `NOTE_SQL`/`HISTORY_SQL`）移到 `notes.note_views` / `history_rows`。
+    - 页面文字移到新建的 `library/page_text.py`。
+    - 文件夹、附件、论文的查询，以及 `UPDATE papers SET updated` 改用 `folders.*`、`notes.attachment_rows`、`records.find` / `summaries` / `touch` / `exists`。
+    - 译文归属改用 `translation.history.result_owner`。
+  - extension：查询存在性、文件夹树与归属改用 `records` / `folders`；加入文件夹整块改用 `records.add_to_folders`，409 仍由适配器返回。台账查询 `_outcome` 由一次 LEFT JOIN 改为“先查台账、再查论文”两次读取：在事务里两次读取属于同一事务；非事务读取时，若论文在两次读取之间被删除，结果是 `deleted`，与 JOIN 在删除后的结果相同。
+  - readpaper：
+    - 来源与迁移表的读写、`stable`、`imported_native_ids`、报告查询移到新建的 `library/readpaper_sources.py`。
+    - `INSERT OR IGNORE INTO notes` 改为 `notes.insert_converted`，SQL 与 13 个值不变，不写历史。
+    - 文件夹、页面文字、论文查重改用 `folders.import_folder` / `link`、`page_text.insert`、`records.with_pdf`。
+- **适配器自有表**（按 schema 核对）：
+  - mcp：`mcp_operations`、`mcp_tasks`、`mcp_artifacts`、`mcp_reader_commands`、`mcp_translation_tasks`、`mcp_translation_units`。
+  - extension：`extension_imports`；另有一次性重建台账时使用的 `extension_imports_next`，以及读取系统目录 `sqlite_master`。
+  - readpaper：无。`readpaper_sources` / `readpaper_migrations` 由 `library/folders.py` 建表、由恢复流程备份、由 `reading/positions` 读取，所以归 library。
+- **反向依赖**：`library/routes.py` 不再 import `integrations.readpaper.report`；全部领域和 storage 中没有任何 `backend.integrations` 引用。
+- **新增检查** `tests/test_architecture_sql.py`（4 项）：
+  - 用 `ast` 扫描 `integrations/` 下所有字符串里的表名，要求只出现上面的自有表。
+  - 所有 `routes.py` 不含 `execute(`；领域和 storage 不引用 integrations。
+  - 在迁移前的代码上运行，会如预期地失败。
+- **验证**：
+  - 16 个改动文件逐个函数对比 BEGIN、锁、`commit`、`rollback`、`connect()`、`with c:` 的位置，前后完全一致；新增的领域函数里没有这些。
+  - 路由与 MCP 工具与基线逐字节一致。
+  - 全量 QA `20261120-143028-878659-full` PASS（Python 823 项、MCP 端到端套件通过）。
+- **留待后续（不在本阶段）**：
+  - 领域之间仍直接读对方的表：reading 读 `readpaper_sources`，translation 读 `page_text`，notes 视图联表 `papers`，translation 历史读 `notes`。交接没有要求处理，留给架构师判断。
+  - `readpaper/report.py` 的 `install()` 与模块级 `C` 归阶段 E。

@@ -17,7 +17,8 @@ import test_workflows  # noqa: F401
 from backend.app import create_app
 from backend.context import AppContext
 from backend.integrations.readpaper import report as readpaper_report
-from backend.integrations.readpaper.importer import merge_export, stable
+from backend.integrations.readpaper.importer import merge_export
+from backend.library.readpaper_sources import stable
 from backend.library import records
 from backend.translation import jobs as translation_jobs
 

@@ -12,7 +12,7 @@ from test_reader_details import paper, clean_added_records
 from backend import app as backend
 from backend.integrations.readpaper import report as readpaper_report
 from backend.integrations.readpaper import annotations as readpaper_annotations
-from backend.integrations.readpaper.importer import stable
+from backend.library.readpaper_sources import stable
 
 
 def add_source(paper,records,ledger=None):

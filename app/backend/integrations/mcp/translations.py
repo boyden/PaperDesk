@@ -27,6 +27,7 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import HTTPException
 
+from backend.library import records as library_records
 from backend.translation import plans, runs
 from backend.integrations.mcp.reads import ReadError
 from backend.integrations.mcp.tasks import ACTIVE, RETENTION_SECONDS, _invalid, translation_allowed
@@ -333,7 +334,7 @@ class TranslationTasks:
                         unit.update(status='pending', result_id=None, error_json=None)
                     batch = uuid.uuid4().hex
                 settings = self._settings(plan)
-                if not c.execute('SELECT 1 FROM papers WHERE id=?', (plan['pid'],)).fetchone():
+                if not library_records.exists(c, plan['pid']):
                     raise ReadError('NOT_FOUND', 'The paper of this translation was deleted.', details={'object': 'paper'})
                 operation = self._create(c, connection, request_id, 'retry_translation', digest, now, plan, units, batch, old)
                 c.execute('UPDATE mcp_translation_tasks SET retried_by=? WHERE operation_id=?', (operation, old))
@@ -422,7 +423,7 @@ class TranslationTasks:
             while True:
                 with self.tasks.connect() as c:
                     unit = c.execute("SELECT * FROM mcp_translation_units WHERE operation_id=? AND status='pending' ORDER BY seq LIMIT 1", (operation_id,)).fetchone()
-                    paper = c.execute('SELECT 1 FROM papers WHERE id=?', (work['plan']['pid'],)).fetchone()
+                    paper = library_records.exists(c, work['plan']['pid'])
                 if unit is None:
                     return self._end(operation_id, work, sent)
                 # Narrowed permission, revocation, MCP turned off or a cancel apply to every unit not yet started.

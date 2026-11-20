@@ -6,6 +6,10 @@ import math
 import re
 from urllib.parse import quote, unquote
 
+from backend.library import folders as library_folders
+from backend.library import page_text as library_pages
+from backend.notes import service as notes_service
+
 READ_TOOLS = ('get_status', 'list_papers', 'get_paper', 'list_folders', 'list_notes', 'get_note', 'read_pages', 'search_text',
               'list_figures', 'get_figure', 'list_references', 'list_attachments', 'list_translations', 'get_translation', 'get_preferences')
 PAGE_TEXT_DEFAULT, PAGE_TEXT_MAXIMUM, PAGE_RANGE_MAXIMUM = 20000, 50000, 5
@@ -38,11 +42,6 @@ REQUIRED = {'get_paper': ('paper_id',), 'get_note': ('note_id',), 'read_pages': 
             'list_figures': ('paper_id',), 'get_figure': ('paper_id', 'figure_id'), 'list_references': ('paper_id',),
             'list_attachments': ('paper_id',), 'list_translations': ('paper_id',), 'get_translation': ('paper_id', 'result_id')}
 TRANSLATION_MODES = ('dictionary', 'translate_selection', 'translate_page', 'translate_full', 'unknown')
-NOTE_SQL = '''SELECT n.*,p.title paper_title,COALESCE(t.task_token,'') task_token,
-    COALESCE(t.provider,'') source_provider,COALESCE(t.target,'') translation_target,
-    COALESCE(t.model,'') translation_model FROM notes n JOIN papers p ON p.id=n.paper_id
-    LEFT JOIN translation_task_notes t ON t.note_id=n.id AND t.paper_id=n.paper_id'''
-HISTORY_SQL = 'SELECT seq,paper_id,before_json,after_json,undone FROM note_history'
 FIGURE_NUMBER = re.compile(r'^\s*(Fig(?:ure)?|Table|Tab)\.?\s*(S?[0-9]+[A-Za-z]?)\b', re.IGNORECASE)
 
 
@@ -245,7 +244,6 @@ class ReadTools:
                 with self.connect() as c:
                     if not c.in_transaction:
                         c.execute('BEGIN')
-                    note_sql = NOTE_SQL
                     if name in ('list_folders', 'list_figures', 'get_figure', 'list_references', 'list_attachments', 'list_translations', 'get_translation'):
                         data = self._objects(c, name, args, connection, runtime_info)
                         return {'ok': True, 'status': 'succeeded', 'data': data, 'error': None}
@@ -254,25 +252,24 @@ class ReadTools:
                         paper = next((row for row in papers if args['paper_id'] in (row['id'], row.get('short_id'))), None)
                         if paper is None:
                             raise ReadError('NOT_FOUND', 'Paper not found.', details={'object': 'paper'})
-                        texts = {row['page']: row['text'] or '' for row in c.execute('SELECT page,text FROM page_text WHERE paper_id=? ORDER BY page', (paper['id'],))}
+                        texts = {row['page']: row['text'] or '' for row in library_pages.pages(c, paper['id'])}
                         data = self._page_text(name, args, connection, runtime_info, paper, texts)
                         return {'ok': True, 'status': 'succeeded', 'data': data, 'error': None}
                     if name == 'get_paper':
                         papers = self.memberships(c, self.library_rows(c, args['paper_id']))
                         notes = []
                     elif name == 'get_note':
-                        notes = [self.unpack(row) for row in c.execute(note_sql + ' WHERE n.id=? ORDER BY n.id', (args['note_id'],))]
+                        notes = [self.unpack(row) for row in notes_service.note_views(c, args['note_id'])]
                         papers = self.memberships(c, self.library_rows(c, notes[0]['paper_id'])) if notes else []
                     else:
                         papers = self.memberships(c, self.library_rows(c))
-                        notes = [self.unpack(row) for row in c.execute(note_sql + ' ORDER BY n.id')]
-                    history_sql = HISTORY_SQL
+                        notes = [self.unpack(row) for row in notes_service.note_views(c)]
                     if name in ('get_paper', 'get_note'):
-                        history = [dict(row) for row in c.execute(history_sql + ' WHERE paper_id=? ORDER BY seq', (papers[0]['id'] if papers else '',))]
+                        history = notes_service.history_rows(c, papers[0]['id'] if papers else '')
                         folders = []
                     else:
-                        history = [dict(row) for row in c.execute(history_sql + ' ORDER BY seq')]
-                        folders = [dict(row) for row in c.execute('SELECT id,name,parent_id FROM folders ORDER BY id')]
+                        history = notes_service.history_rows(c)
+                        folders = library_folders.by_id(c)
                     data = self._read(name, args, connection, runtime_info, papers, notes, history, folders)
             return {'ok': True, 'status': 'succeeded', 'data': data, 'error': None}
         except ReadError as error:
@@ -362,7 +359,7 @@ class ReadTools:
     def _objects(self, c, name, args, connection, runtime):
         """Folders, figures, references, attachments and stored translations: the same stores the web reads."""
         if name == 'list_folders':
-            rows = [dict(row) for row in c.execute('SELECT id,name,parent_id FROM folders ORDER BY id')]
+            rows = library_folders.by_id(c)
             counts = {}
             for paper in self.memberships(c, self.library_rows(c)):
                 for fid in paper.get('folder_ids', []):
@@ -385,7 +382,7 @@ class ReadTools:
         pid, identity = row['id'], dict(paper_id=row['id'], short_id=row.get('short_id') or None, title=row.get('title', ''))
         if name == 'list_attachments':
             items = [dict(attachment_id=r['id'], name=r['name'], size=r['size'], created=r['created'])
-                     for r in c.execute('SELECT id,name,size,created FROM attachments WHERE paper_id=? ORDER BY created DESC,id ASC', (pid,))]
+                     for r in notes_service.attachment_rows(c, pid)]
             return identity | self._paginate(name, args, connection, items, {'paper_id': pid}, 'created_desc', {'paper_id': pid, 'items': items})
         if name in ('list_translations', 'get_translation'):
             results = self.translations(c, pid, int(_number(row.get('pages'))))

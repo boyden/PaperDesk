@@ -6,19 +6,17 @@ import hashlib
 import json
 import re
 import time
-import uuid
 import zipfile
 from datetime import datetime
 from pathlib import Path
 
 import pymupdf as fitz
 from backend.library import folders as library_folders
+from backend.library import page_text as library_pages
 from backend.library import records as library_records
+from backend.library import readpaper_sources
+from backend.library.readpaper_sources import stable
 from backend.reading import positions as reading_positions
-
-
-def stable(kind, source):
-    return uuid.uuid5(uuid.NAMESPACE_URL, f'paperdesk/readpaper/{kind}/{source}').hex
 
 
 def stamp(value):
@@ -53,8 +51,7 @@ def merge_export(c, archive, data_dir, progress=lambda value: None):
                 library_folders.migrate(c)
                 for f in folders:
                     fid = folder_ids[str(f['id'])]
-                    c.execute('INSERT OR IGNORE INTO folders(id,name,parent_id) VALUES(?,?,?)', (fid, f['name'], folder_ids.get(str(f.get('parentId')))))
-                    c.execute('INSERT OR IGNORE INTO folder_order(folder_id,sort_order) VALUES(?,?)', (fid, int(f.get('sort') or 0)))
+                    library_folders.import_folder(c, fid, f['name'], folder_ids.get(str(f.get('parentId'))), int(f.get('sort') or 0))
                 report['folders'] = len(folders)
                 tags = {str(t['id']): t['name'] for t in source.get('classifys', [])}
                 grouped = {}
@@ -62,7 +59,7 @@ def merge_export(c, archive, data_dir, progress=lambda value: None):
                     grouped.setdefault(str(doc.get('sourceDocId') or doc['id']), []).append(doc)
                 report['source_records'] = len(docs)
                 for index, (sid, records) in enumerate(grouped.items()):
-                    if c.execute('SELECT 1 FROM readpaper_sources WHERE source_id=?', (sid,)).fetchone():
+                    if readpaper_sources.archived(c, sid):
                         report['already_imported'] += 1
                         continue
                     doc = records[0]
@@ -80,7 +77,7 @@ def merge_export(c, archive, data_dir, progress=lambda value: None):
                         digest = hashlib.sha256(content).hexdigest()
                         if digest != attachment['checksum'] or len(content) != attachment['fileSize']:
                             raise ValueError(f'PDF checksum mismatch for {sid}')
-                    match = c.execute('SELECT id FROM papers WHERE sha256=?', (digest,)).fetchone() if digest else None
+                    match = library_records.with_pdf(c, digest) if digest else None
                     pid = match[0] if match else stable('paper', sid)
                     if match:
                         report['matched'] += 1
@@ -122,14 +119,14 @@ def merge_export(c, archive, data_dir, progress=lambda value: None):
                             tags=own_tags,remarks=doc.get('remark') or '',importance=max(0,min(5,int(doc.get('importanceScore') or 0))),created=stamp(doc.get('createdAt')),
                             updated=stamp(doc.get('updatedAt')),fulltext='\n'.join(texts),read_position_known=0,
                             read_position_evidence='source_progress_conflict' if ambiguous else position_evidence), 'source'))
-                        c.executemany('INSERT INTO page_text(paper_id,page,text) VALUES(?,?,?)', [(pid,i+1,text) for i,text in enumerate(texts)])
+                        library_pages.insert(c, pid, texts)
                         report['added'] += 1
                     # ReadPaper uses folderId=0 for its unfiled root.
                     memberships = list(dict.fromkeys(folder_ids[str(r['folderId'])] for item in records for r in item.get('folderRelations') or [] if str(r['folderId']) != '0'))
-                    c.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid,fid) for fid in memberships])
+                    library_folders.link(c, pid, memberships)
                     # Existing memberships, progress, metadata and notes stay intact.
                     report['memberships'] += len(memberships)
-                    c.execute('INSERT INTO readpaper_sources(source_id,paper_id,source_json) VALUES(?,?,?)', (sid,pid,json.dumps(records,ensure_ascii=False)))
+                    readpaper_sources.archive(c, sid, pid, records)
                     report['source_annotations_archived'] += sum(bool(item.get('note')) for item in records)
                     if index % 25 == 0:
                         progress({**report,'processed':index+1,'total':len(grouped)})

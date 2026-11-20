@@ -8,7 +8,7 @@ import pytest
 from test_workflows import client, connect
 from backend import app as module
 from backend.integrations.readpaper.annotations import convert_sources
-from backend.integrations.readpaper.importer import stable
+from backend.library.readpaper_sources import stable
 
 
 def native_fixture():

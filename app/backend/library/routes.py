@@ -13,8 +13,8 @@ from backend.library import records
 from backend.library import sidebar_order as sidebar_order
 from backend.library import authors as paper_authors
 from backend.library import pdf_import as paper_import
+from backend.library import readpaper_sources
 from backend.notes import service as notes
-from backend.integrations.readpaper import report as readpaper_report
 from backend.library import exports as paper_exports
 from backend.library.records import bulk_update, library_rows, unpack
 
@@ -44,7 +44,7 @@ def router(ctx):
         start = datetime.combine(now.date() - timedelta(days=6), datetime.min.time(), tzinfo=now.tzinfo).timestamp()
         def imported(c):
             try:
-                return readpaper_report.imported_native_ids(c)
+                return readpaper_sources.imported_native_ids(c)
             except (ValueError, TypeError):
                 raise HTTPException(503, 'ReadPaper 来源记录无法确认，暂不能计算笔记概况；请查看迁移记录并重试')
         with ctx.connect() as c:

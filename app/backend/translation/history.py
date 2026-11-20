@@ -79,6 +79,12 @@ def history(c, pid, maximum):
     return results
 
 
+
+def result_owner(c, rid):
+    """batch and paper_id of one stored translation result, or None."""
+    return c.execute('SELECT batch,paper_id FROM translations WHERE id=?', (rid,)).fetchone()
+
+
 def preservation(c):
     rows = c.execute('SELECT id,paper_id,page,original,translated,provider,batch,created FROM translations ORDER BY id').fetchall()
     digest = hashlib.sha256()

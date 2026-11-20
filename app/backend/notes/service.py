@@ -405,7 +405,12 @@ def reorder(ctx, pid, body):
 def attachments(ctx, pid):
     ctx.paper(pid)
     with ctx.connect() as c:
-        return [dict(r) for r in c.execute('SELECT id,name,size,created FROM attachments WHERE paper_id=? ORDER BY created DESC,id ASC', (pid,))]
+        return attachment_rows(c, pid)
+
+
+def attachment_rows(c, pid):
+    """id, name, size and created of the paper's attachments, newest first."""
+    return [dict(r) for r in c.execute('SELECT id,name,size,created FROM attachments WHERE paper_id=? ORDER BY created DESC,id ASC', (pid,))]
 
 
 def add_attachment(ctx, pid, filename, content):
@@ -463,3 +468,54 @@ def recent_organized_count(c, start, end, excluded):
     return sum((row['paper_id'], row['id']) not in skip for row in c.execute(
         'SELECT id,paper_id FROM notes WHERE created>=? AND created<=? AND organized_note(kind,content,quote)=1',
         (start, end)))
+
+
+# ---------------------------------------------------------------- reads for other entries (MCP, ReadPaper report)
+# A note with its paper title and the translation task it came from; rows go through records.unpack.
+NOTE_VIEW = '''SELECT n.*,p.title paper_title,COALESCE(t.task_token,'') task_token,
+    COALESCE(t.provider,'') source_provider,COALESCE(t.target,'') translation_target,
+    COALESCE(t.model,'') translation_model FROM notes n JOIN papers p ON p.id=n.paper_id
+    LEFT JOIN translation_task_notes t ON t.note_id=n.id AND t.paper_id=n.paper_id'''
+HISTORY_VIEW = 'SELECT seq,paper_id,before_json,after_json,undone FROM note_history'
+
+
+def note_views(c, nid=None):
+    """NOTE_VIEW rows of one note (a list of at most one) or, with nid None, of every note, ordered by id."""
+    if nid is None:
+        return c.execute(NOTE_VIEW + ' ORDER BY n.id').fetchall()
+    return c.execute(NOTE_VIEW + ' WHERE n.id=? ORDER BY n.id', (nid,)).fetchall()
+
+
+def note_view(c, nid):
+    """The NOTE_VIEW row of one note, or None."""
+    return c.execute(NOTE_VIEW + ' WHERE n.id=?', (nid,)).fetchone()
+
+
+def history_rows(c, pid=None):
+    """seq, paper_id, before/after snapshots and undone of the paper's history steps (every paper's with pid None), oldest first."""
+    if pid is None:
+        return [dict(row) for row in c.execute(HISTORY_VIEW + ' ORDER BY seq')]
+    return [dict(row) for row in c.execute(HISTORY_VIEW + ' WHERE paper_id=? ORDER BY seq', (pid,))]
+
+
+def history_snapshots(c, pid):
+    """The paper's before/after snapshots, newest step first (a cursor; callers may stop early)."""
+    return c.execute('SELECT before_json,after_json FROM note_history WHERE paper_id=? ORDER BY seq DESC', (pid,))
+
+
+def exists(c, nid):
+    """The note's row marker, or None."""
+    return c.execute('SELECT 1 FROM notes WHERE id=?', (nid,)).fetchone()
+
+
+def anchor(c, nid, pid):
+    """id, paper_id, page, rects and segments of the note when it belongs to the paper, or None."""
+    return c.execute('SELECT id,paper_id,page,rects,segments FROM notes WHERE id=? AND paper_id=?',(nid,pid)).fetchone()
+
+
+def insert_converted(c, values):
+    """Store one note converted from an archived external source unless its id exists; no history step is recorded.
+
+    values: (id, paper_id, page, kind, content, quote, rects, color, tags, created, updated, segments, sort_order)."""
+    c.execute('''INSERT OR IGNORE INTO notes(id,paper_id,page,kind,content,quote,rects,color,tags,created,updated,segments,sort_order)
+                            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''', values)
