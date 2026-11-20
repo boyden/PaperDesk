@@ -38,6 +38,12 @@ def router(ctx):
         # The web file picker and drag-and-drop: a successful import is a local upload (PD-LIB-001 来源记录).
         return paper_import.ingest(ctx, raw, file.filename or 'document.pdf', [folder] if folder else [], attach_to or None, source=('local', ''))
 
+    @api.post('/api/papers/{pid}/pdf')
+    async def replace_pdf(pid: str, file: UploadFile = File(...)):
+        raw = await file.read(80 * 1024 * 1024 + 1)
+        # PD-REF-003: only a paper that already has a PDF; one without takes /api/import?attach_to=.
+        return paper_import.replace_pdf(ctx, pid, raw, file.filename or 'document.pdf')
+
     @api.patch('/api/papers/{pid}')
     def update_paper(pid: str, body: dict):
         return records.update_paper(ctx, pid, body)

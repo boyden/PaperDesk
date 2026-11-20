@@ -5,9 +5,10 @@ import {siblingIds} from './sidebarOrderModel.js';
 
 // The paper menu is the same everywhere (PD-FLD-008, HOF-20261120-011). 删除文献 opens one confirmation that, inside a
 // real folder, also offers 从此文件夹移除 (paperDeleteModel.js); the menu itself never lists a removal.
-export function paperMenuItems(){
+// 替换 PDF (PD-REF-003) only for a paper that has a PDF; one without keeps the add-PDF import.
+export function paperMenuItems({hasPdf=false}={}){
   // 移动 replaces every membership; 复制 only adds one. Both open the same folder tree.
-  return [{id:'open',label:'在新标签页打开'},{id:'copy',label:'复制论文链接'},{id:'rename',label:'重命名'},{id:'attachments',label:'附件…'},{id:'move',label:'移动到…',submenu:true},{id:'copyTo',label:'复制到…',submenu:true},
+  return [{id:'open',label:'在新标签页打开'},{id:'copy',label:'复制论文链接'},{id:'rename',label:'重命名'},{id:'attachments',label:'附件…'},...(hasPdf?[{id:'replacePdf',label:'替换 PDF'}]:[]),{id:'move',label:'移动到…',submenu:true},{id:'copyTo',label:'复制到…',submenu:true},
     {id:'separator',separator:true},{id:'delete',label:'删除文献',danger:true}];
 }
 

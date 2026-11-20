@@ -28,7 +28,7 @@ def test_same_field_race_allows_one_save_and_preserves_losing_draft(paper):
 def test_unrelated_importance_and_reading_updates_are_preserved(paper):
     initial=current(paper)
     assert client.patch('/api/papers/'+paper['id'],json={'importance':4}).status_code==200
-    assert client.post('/api/papers/'+paper['id']+'/reading-position',json={'page':2,'read_offset':.4,'interaction':'navigate'}).status_code==200
+    assert client.post('/api/papers/'+paper['id']+'/reading-position',json={'page':2,'read_offset':.4,'interaction':'navigate','pdf_sha256':initial['sha256']}).status_code==200
     recent=current(paper)
     response=client.patch('/api/papers/'+paper['id'],json={'remarks':'only this dirty field',
         'expected_fields':{'remarks':initial['remarks']}})

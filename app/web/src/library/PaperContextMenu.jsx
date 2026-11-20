@@ -164,7 +164,7 @@ function ContextMenu({label,items,anchor,className='',onClose,onAction,renderSub
 // 新建文件夹; a created folder is shown and focused, and the user still picks the target.
 export function PaperContextMenu({paper,folders,anchor,onClose,onAction,onCreateFolder}){
   const held=folderIds(paper),empty=emptyTreeText({kind:'paper',folderCount:folders.length});
-  return <ContextMenu label={paper.title} items={paperMenuItems()} anchor={anchor} onClose={onClose} onAction={onAction}
+  return <ContextMenu label={paper.title} items={paperMenuItems({hasPdf:!!paper.filename})} anchor={anchor} onClose={onClose} onAction={onAction}
     renderSubmenu={(id,props)=>id==='copyTo'
       ?<MoveTargets {...props} label={tr('复制到…')} folders={folders} root={null} mark="check" emptyText={empty} isCurrent={target=>held.includes(target)} onPick={targetId=>onAction('copyTo',{targetId})} onCreate={onCreateFolder}/>
       :<MoveTargets {...props} label={tr('移动到…')} folders={folders} root={{label:tr('未分类'),icon:<Inbox size={14}/>,currentTitle:tr('已在未分类')}} emptyText={empty} isCurrent={target=>moveTargetUnchanged(paper,target)} onPick={targetId=>onAction('move',{targetId})} onCreate={onCreateFolder}/>}/>;

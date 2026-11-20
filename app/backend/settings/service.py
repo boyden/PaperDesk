@@ -164,7 +164,7 @@ def save(ctx, body):
 
 
 def backup(ctx):
-    """Build the full backup ZIP (database snapshot, manifest, every PDF) in a new temporary directory.
+    """Build the full backup ZIP (database snapshot, manifest, every PDF, the replaced-PDF backups) in a new temporary directory.
 
     Returns (zip path, cleanup); the caller streams the file and calls cleanup() afterwards. Real libraries can be
     several GB, so the ZIP is built on disk rather than in memory. On failure the directory is removed here."""
@@ -180,6 +180,11 @@ def backup(ctx):
                 z.writestr('manifest.json', json.dumps({'app': 'PaperDesk', 'version': 1, 'created': time.time()}))
                 for p in ctx.files.glob('*.pdf'):
                     z.write(p, 'pdfs/' + p.name)
+                # Old PDFs and their anchors kept by PDF replacement (PD-REF-003), restored by restore_library.merge.
+                replaced = ctx.data / restore_library.REPLACED_DIR
+                for p in sorted(replaced.rglob('*')) if replaced.is_dir() else []:
+                    if p.is_file() and restore_library.replaced_entry(p.relative_to(ctx.data).as_posix()):
+                        z.write(p, p.relative_to(ctx.data).as_posix())
         return archive, temp.cleanup
     except BaseException:
         temp.cleanup()

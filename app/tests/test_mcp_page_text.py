@@ -28,7 +28,7 @@ def lib(tmp_path):
           CREATE TABLE papers(id TEXT PRIMARY KEY,short_id TEXT,title TEXT,tags TEXT,pages INTEGER,filename TEXT,updated REAL,
             last_read_at REAL,page INTEGER,read_offset REAL,reading_progress REAL,status TEXT);
           CREATE TABLE notes(id TEXT PRIMARY KEY,paper_id TEXT,page INTEGER,kind TEXT,content TEXT,quote TEXT,
-            rects TEXT,segments TEXT,geometry TEXT,tags TEXT,color TEXT,created REAL,updated REAL,sort_order REAL);
+            rects TEXT,segments TEXT,geometry TEXT,tags TEXT,color TEXT,created REAL,updated REAL,sort_order REAL,anchor_sha TEXT);
           CREATE TABLE translation_task_notes(note_id TEXT,paper_id TEXT,task_token TEXT,provider TEXT,target TEXT,model TEXT);
           CREATE TABLE note_history(seq INTEGER PRIMARY KEY,paper_id TEXT,before_json TEXT,after_json TEXT,undone INTEGER);
           CREATE TABLE folders(id TEXT PRIMARY KEY,name TEXT,parent_id TEXT);
@@ -39,7 +39,8 @@ def lib(tmp_path):
             c.execute('INSERT INTO papers VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', (pid, short, 'Paper ' + pid[0], '[]', pages, filename, 1, 7, 2, .25, 40, 'reading'))
         c.executemany('INSERT INTO page_text VALUES(?,?,?)', [(PID, page, text) for page, text in PAGES.items()] + [(OTHER, 1, 'Other alpha.')])
         for nid, pid in (('note-own', PID), ('note-other', OTHER)):
-            c.execute('INSERT INTO notes VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', (nid, pid, 2, 'excerpt', 'Mine', 'alpha', '[]', '[]', '{}', '[]', 'yellow', 1, 1, 0))
+            c.execute('INSERT INTO notes(id,paper_id,page,kind,content,quote,rects,segments,geometry,tags,color,created,updated,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', (nid, pid, 2, 'excerpt', 'Mine', 'alpha', '[]', '[]', '{}', '[]', 'yellow', 1, 1, 0))
+        c.execute('ALTER TABLE papers ADD COLUMN sha256 TEXT')  # the current PDF a note anchor is compared with (PD-REF-003)
     state = {'writes': [], 'path': path}
 
     @contextmanager

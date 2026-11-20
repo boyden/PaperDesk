@@ -188,6 +188,11 @@ def create_note(ctx, body, c=None):
         raise InvalidInput('历史笔记只能关联当前结果所属的一个批次')
     result_id = body['history_result_id'] if historical else ''
     creation_token = body.get('creation_token')
+    # The reader sends the SHA-256 of the PDF it has open; a reader still showing a replaced PDF must not anchor a
+    # note into the new file (PD-REF-003). Entries without it (MCP, history saves) take their source from the server.
+    pdf_sha256 = body.get('pdf_sha256')
+    if pdf_sha256 is not None and not isinstance(pdf_sha256, str):
+        raise InvalidInput('PDF 版本无效')
     if tokens and creation_token is not None:
         raise InvalidInput('任务笔记请使用任务编号，不混用普通创建编号')
     if not tokens and (not isinstance(creation_token, str) or not re.fullmatch(r'[A-Za-z0-9_-]{16,128}', creation_token)):
@@ -197,11 +202,15 @@ def create_note(ctx, body, c=None):
     if c is None:
         with ctx.lock, ctx.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            return store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id)
-    return store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id)
+            return store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id, pdf_sha256)
+    return store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id, pdf_sha256)
 
 
-def store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id):
+def store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id, pdf_sha256=None):
+    if pdf_sha256 is not None:
+        current = c.execute('SELECT sha256 FROM papers WHERE id=?', (p['id'],)).fetchone()
+        if current is None or (current['sha256'] or '') != pdf_sha256:
+            raise Conflict(PDF_REPLACED)
     if creation_token:
         receipt = c.execute('SELECT * FROM note_creation_receipts WHERE token=?', (creation_token,)).fetchone()
         if receipt:
@@ -285,7 +294,8 @@ def update_note(ctx, nid, body, c=None):
     if 'page' in body:
         p = ctx.paper(n['paper_id'])
         requested = body['page']
-        if type(requested) != int or not (1 <= requested <= max(1, p['pages']) or requested == 0 and n['page'] == 0):
+        # Resending the stored page is no move, even when it lies beyond a replacing PDF's last page.
+        if type(requested) != int or requested != n['page'] and not 1 <= requested <= max(1, p['pages']):
             raise InvalidInput('页码无效')
         # Editors may resend the current value while changing content.
         # Only a different value is a move; preserving unknown (0) must
@@ -296,6 +306,8 @@ def update_note(ctx, nid, body, c=None):
             if n['quote'] or json.loads(n['rects']) or json.loads(n['segments']) or json.loads(n['geometry']):
                 raise InvalidInput('锚定原文的笔记不能移动到其他页')
             values['page'] = requested
+            # An explicitly chosen page belongs to the current PDF, also for a note from a replaced one.
+            values['anchor_sha'] = None
     values['updated'] = time.time()
     c.execute('UPDATE notes SET ' + ','.join(k + '=?' for k in values) + ' WHERE id=?', list(values.values()) + [nid])
     record(c, n['paper_id'], before, snapshot(c, [nid]))
@@ -379,7 +391,7 @@ def reorder(ctx, pid, body):
                     raise InvalidInput('笔记来源无法确认，原记录未修改')
                 if anchored:
                     raise InvalidInput('锚定笔记不能跨页移动，请保留原文来源')
-                c.execute('UPDATE notes SET page=? WHERE id=?', (target, moving_id))
+                c.execute('UPDATE notes SET page=?,anchor_sha=NULL WHERE id=?', (target, moving_id))
         elif len({n['page'] for n in before}) != 1:
             raise InvalidInput('只能在同一文献的同一页内调整顺序；自由笔记请先修改页码')
         for order, nid in enumerate(ids):
@@ -459,6 +471,7 @@ def recent_organized_count(c, start, end, excluded):
 # ---------------------------------------------------------------- note reads (web list, exports, MCP, ReadPaper report)
 # A note with its paper title and the translation task it came from; rows go through records.unpack.
 NOTE_VIEW = '''SELECT n.*,p.title paper_title,COALESCE(t.task_token,'') task_token,
+    (n.anchor_sha IS NOT NULL AND n.anchor_sha IS NOT p.sha256) old_file_anchor,
     COALESCE(t.provider,'') source_provider,COALESCE(t.target,'') translation_target,
     COALESCE(t.model,'') translation_model FROM notes n JOIN papers p ON p.id=n.paper_id
     LEFT JOIN translation_task_notes t ON t.note_id=n.id AND t.paper_id=n.paper_id'''
@@ -469,7 +482,7 @@ def paper_notes(ctx, paper_id=''):
     """NOTE_VIEW rows of one paper (or of every paper when paper_id is empty), newest first, unpacked."""
     with ctx.connect() as c:
         rows = c.execute(NOTE_VIEW + (' WHERE n.paper_id=?' if paper_id else '') + ' ORDER BY n.created DESC', (paper_id,) if paper_id else ()).fetchall()
-    return [unpack(r) for r in rows]
+    return [unpack(r) | {'old_file_anchor': bool(r['old_file_anchor'])} for r in rows]
 
 
 def note_views(c, nid=None):
@@ -512,3 +525,41 @@ def insert_converted(c, values):
     values: (id, paper_id, page, kind, content, quote, rects, color, tags, created, updated, segments, sort_order)."""
     c.execute('''INSERT OR IGNORE INTO notes(id,paper_id,page,kind,content,quote,rects,color,tags,created,updated,segments,sort_order)
                             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''', values)
+
+
+PDF_REPLACED = 'PDF 已被替换，请重新打开论文；本次修改未保存'
+
+
+def _has_file_anchor(n):
+    """Whether a note row or snapshot points into its PDF: a page, quoted text or coordinates (PD-REF-003)."""
+    try:
+        return bool((type(n.get('page')) is int and n['page'] > 0) or n.get('quote') or
+                    any(json.loads(n.get(field) or empty) for field, empty in (('rects', '[]'), ('segments', '[]'), ('geometry', '{}'))))
+    except (ValueError, TypeError):
+        return True  # unreadable coordinates are never trusted on another file
+
+
+def file_anchors(c, pid):
+    """Page, quote and coordinates of every note of the paper that points into its current PDF, for the replacement
+    backup (id, kind, page, quote, rects, segments, geometry)."""
+    rows = c.execute('SELECT id,kind,page,quote,rects,segments,geometry,anchor_sha FROM notes WHERE paper_id=? ORDER BY page,sort_order,created', (pid,))
+    return [unpack(r) for r in rows if r['anchor_sha'] is None and _has_file_anchor(dict(r))]
+
+
+def mark_old_file_anchors(c, pid, sha):
+    """Inside the caller's transaction, mark the paper's notes anchored to its current PDF as anchored to the PDF with
+    `sha`, which is being replaced. The undo history snapshots get the same mark, so undo/redo never brings an old
+    anchor back as one on the new file. Content, quotes and coordinates are kept. Returns the marked note IDs."""
+    rows = c.execute('SELECT id,page,quote,rects,segments,geometry FROM notes WHERE paper_id=? AND anchor_sha IS NULL', (pid,)).fetchall()
+    ids = [r['id'] for r in rows if _has_file_anchor(dict(r))]
+    c.executemany('UPDATE notes SET anchor_sha=? WHERE id=?', [(sha, nid) for nid in ids])
+    for h in c.execute('SELECT seq,before_json,after_json FROM note_history WHERE paper_id=?', (pid,)).fetchall():
+        sides = [json.loads(h['before_json']), json.loads(h['after_json'])]
+        changed = False
+        for n in (n for side in sides for n in side):
+            if not n.get('anchor_sha') and _has_file_anchor(n):
+                n['anchor_sha'] = sha
+                changed = True
+        if changed:
+            c.execute('UPDATE note_history SET before_json=?,after_json=? WHERE seq=?', (json.dumps(sides[0]), json.dumps(sides[1]), h['seq']))
+    return ids

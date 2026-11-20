@@ -1,6 +1,7 @@
 // Display-only reading of a saved vocabulary note (PD-NTE-012). Nothing is rewritten or generated:
 // phonetics and meanings come only from the stored content; anything not safely recognised is
 // shown as the original text.
+import {isOldFileAnchor,OLD_FILE_REASON} from './noteAnchorModel.js';
 import {dictionarySections} from '../shared/requestPreviewActions.js';
 import {vocabularyContext} from './noteReviewModel.js';
 
@@ -24,6 +25,7 @@ export function vocabularySource(note={}){
   const page=Number.isSafeInteger(note.page)&&note.page>0?note.page:null;
   const title=String(note.paper_title||'').trim();
   const hasPaper=Boolean(note.paper_id);
-  const reason=!hasPaper?'没有可用的来源论文':!page?'来源页码未知，只能打开论文，不能精确定位':'';
-  return {page,title,hasPaper,canLocate:hasPaper&&Boolean(page),reason,context:vocabularyContext(note)};
+  const oldFile=isOldFileAnchor(note);
+  const reason=!hasPaper?'没有可用的来源论文':oldFile?OLD_FILE_REASON:!page?'来源页码未知，只能打开论文，不能精确定位':'';
+  return {page,title,hasPaper,canLocate:hasPaper&&Boolean(page)&&!oldFile,reason,context:vocabularyContext(note)};
 }

@@ -19,7 +19,7 @@ export function PaperCard({paper:p,selected,onSelect,onStatus,onEdit,notify,sele
   return <article className={'paper-card'+(selected?' selected':'')} draggable onDragStart={event=>beginPaperDrag(event,p.id,selection,count=>tr`移动 ${count} 篇`)} {...paperMenuRowProps(paperMenu,p,menuScope)}>
     <input className="paper-card-select" type="checkbox" aria-label={tr('选择文献：')+p.title} checked={selected} onChange={event=>onSelect(p,event.target.checked)}/>
     <a className="paper-card-thumb" href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={tr('打开论文')} tabIndex={-1} aria-hidden="true" data-paper-menu-title="">
-      {p.filename&&!coverFailed?<img loading="lazy" src={`/api/papers/${p.id}/page/1/image?scale=.3`} alt="" onError={()=>setCoverFailed(true)}/>:<FileText size={26}/>}
+      {p.filename&&!coverFailed?<img loading="lazy" src={`/api/papers/${p.id}/page/1/image?scale=.3&v=${(p.sha256||'').slice(0,16)}`} alt="" onError={()=>setCoverFailed(true)}/>:<FileText size={26}/>}
     </a>
     <div className="paper-card-text">
       {paperMenu?.isRenaming(p.id,menuScope)&&onSaveFields

@@ -39,7 +39,7 @@ def stored(p):
 
 def save(p,page=8,offset=.4,interaction='scroll',when=NOW):
     with patch.object(time,'time',return_value=when):
-        return client.post(f"/api/papers/{p['id']}/reading-position",json={'page':page,'read_offset':offset,'interaction':interaction})
+        return client.post(f"/api/papers/{p['id']}/reading-position",json={'page':page,'read_offset':offset,'interaction':interaction,'pdf_sha256':stored(p)['sha256'] or ''})
 
 
 def source(p,record):

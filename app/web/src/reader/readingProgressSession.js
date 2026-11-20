@@ -1,8 +1,10 @@
 import {progressPatch} from '../viewer/ReaderBridge.js';
 const interactions=new Set(['scroll','navigate','selection','annotation','resume']);
-export function createReadingProgressSession({position,write,onSaved=()=>{},onError=()=>{},schedule=setTimeout,cancelSchedule=clearTimeout,delay=500,maxWait=5000}){
+// pdfSha: SHA-256 of the PDF this reader opened; every save names it, so a save from a reader of a replaced PDF is refused
+// by the server instead of writing an old position into the new file (PD-REF-003).
+export function createReadingProgressSession({position,write,pdfSha,onSaved=()=>{},onError=()=>{},schedule=setTimeout,cancelSchedule=clearTimeout,delay=500,maxWait=5000}){
   let revision=0,confirmed=0,failedRevision=0,lastType=null,timer=null,deadline=null,pending=null,waiting=null,active=true;
-  const snapshot=()=>{if(revision<=confirmed||!lastType)return null;const patch=progressPatch(position());return patch.page?{...patch,interaction:lastType}:null;};
+  const snapshot=()=>{if(revision<=confirmed||!lastType)return null;const patch=progressPatch(position());return patch.page?{...patch,interaction:lastType,...(pdfSha!==undefined?{pdf_sha256:pdfSha||''}:{})}:null;};
   function clearTimers(){if(timer!==null)cancelSchedule(timer);if(deadline!==null)cancelSchedule(deadline);timer=deadline=null;}
   function queue(){
     if(!active||waiting||revision<=confirmed||revision<=failedRevision)return;

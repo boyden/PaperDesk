@@ -52,7 +52,7 @@ def test_complete_reading_and_backup_workflow():
     folder = client.post('/api/folders', json={'name': 'Test research'}).json()
     child = client.post('/api/folders', json={'name': 'Methods', 'parent_id': folder['id']}).json()
     client.patch(f'/api/papers/{pid}', json={'folder_id': child['id'], 'tags': ['方法'], 'importance': 4, 'status': 'reading'})
-    updated = client.post(f'/api/papers/{pid}/reading-position', json={'page':2,'read_offset':0,'interaction':'navigate'})
+    updated = client.post(f'/api/papers/{pid}/reading-position', json={'page':2,'read_offset':0,'interaction':'navigate','pdf_sha256':client.get(f'/api/papers/{pid}').json()['sha256']})
     assert updated.json()['page'] == 2
     w = info['words'][0]
     rect = [w['x'], w['y'], w['w'], w['h']]

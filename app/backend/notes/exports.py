@@ -247,6 +247,7 @@ EXPORT_REASONS = {
     'markdown': 'Markdown 格式以源文本写入批注',
     'formula': '公式以 TeX 源文本写入批注',
     'image': '插图不能写入批注，只保留图片标记文字',
+    'old_file': '出处属于替换前的旧 PDF，未写入当前文件',
 }
 
 
@@ -255,6 +256,8 @@ def annotate(doc, n):
 
     status is 'exported', 'simplified' or 'skipped'. Unknown pages are never guessed,
     and a note that fails part-way leaves no partial annotations behind."""
+    if n.get('old_file_anchor'):
+        return 'skipped', ['old_file']  # its page and coordinates belong to a replaced PDF (PD-REF-003)
     created = []
     try:
         status, reasons, body = write_annotations(doc, n, created)
@@ -375,7 +378,7 @@ def notes_document(ctx, p, kind):
         if not organized_note(n['kind'], n['content'], n['quote']):
             continue
         included += 1
-        heading = {'summary': '总结', 'excerpt': '摘录', 'vocabulary': '单词与短语', 'highlight': '高亮', 'screenshot': '截图'}[n['kind']] + (' · 第 ' + str(n['page']) + ' 页' if n['page'] else ' · 未关联页码')
+        heading = {'summary': '总结', 'excerpt': '摘录', 'vocabulary': '单词与短语', 'highlight': '高亮', 'screenshot': '截图'}[n['kind']] + (' · 第 ' + str(n['page']) + ' 页' if n['page'] else ' · 未关联页码') + (' · 旧 PDF' if n.get('old_file_anchor') else '')
         text += '## ' + heading + '\n\n'
         html_parts.append('<section><h2>' + heading + '</h2>')
         if n['tags']:
@@ -392,7 +395,11 @@ def notes_document(ctx, p, kind):
         if quoted:
             text += '> ' + quoted.replace('\n', '\n> ') + '\n\n'
             html_parts.append('<blockquote>' + html.escape(quoted) + '</blockquote>')
-        if n['kind'] == 'screenshot' and n['rects']:
+        if n['kind'] == 'screenshot' and n['rects'] and n.get('old_file_anchor'):
+            # The region belongs to the replaced PDF; cropping the current file would show something else.
+            text += '（截图区域属于替换前的旧 PDF，旧文件保存在本机替换备份中）\n\n'
+            html_parts.append('<p class="note-tags">截图区域属于替换前的旧 PDF，旧文件保存在本机替换备份中</p>')
+        elif n['kind'] == 'screenshot' and n['rects']:
             r = n['rects'][0]
             png = crop_png(ctx.pdf, pid, n['page'], *r)
             data_url = 'data:image/png;base64,' + base64.b64encode(png).decode()

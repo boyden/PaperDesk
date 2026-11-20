@@ -5,24 +5,35 @@ progress (MCP tasks) passes `record(c, result)`, which runs in that same transac
 (('local', '') for a web upload, ('web', url) for the browser extension) is recorded on the returned paper, new or
 duplicate, in that transaction too; callers without a known origin (MCP, ReadPaper, demo) pass none.
 `demo` builds the demonstration PDF (PyMuPDF) once and imports it like any other.
+`replace_pdf` swaps the PDF of a paper that already has one (PD-REF-003), keeping a recoverable local backup.
 """
 import hashlib
+import json
+import os
 import re
+import shutil
+import sqlite3
 import time
 import uuid
 from pathlib import Path
 
 import pymupdf as fitz
 
-from backend.shared.errors import Conflict, InvalidInput, NotFound, TooLarge
+from backend.shared.errors import Conflict, InvalidInput, NotFound, OperationFailed, TooLarge
+from backend.analysis import service as analysis_service
 from backend.library import folders as library_folders
 from backend.library import ids as paper_ids
+from backend.library import page_text
 from backend.library import records
 from backend.library import sources as paper_sources
 from backend.library.records import unpack
+from backend.notes import service as notes_service
+from backend.reading import service as reading_service
 
 MAX_BYTES = 80 * 1024 * 1024
 MAX_PAGES = 1500
+# Local, recoverable copies of replaced PDFs with their anchors: <data>/replaced-pdfs/<paper id>/<UTC time>-<old sha>/
+REPLACED_DIR = 'replaced-pdfs'
 
 
 def read_pdf(raw, name):
@@ -122,6 +133,131 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
             c.rollback()
             if written is not None:
                 written.unlink(missing_ok=True)
+            raise
+        finally:
+            c.close()
+
+
+def _write_synced(path, data):
+    with open(path, 'xb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _sync_directory(path):
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _other_paper(c, digest, pid):
+    other = c.execute('SELECT id,title FROM papers WHERE sha256=? AND id<>?', (digest, pid)).fetchone()
+    if other:
+        title = (other['title'] or '').strip()
+        raise Conflict('这个 PDF 已属于文献库中的另一篇：《' + (title[:120] + ('…' if len(title) > 120 else '')) + '》；未替换，两篇文献都未改动')
+
+
+def replace_pdf(ctx, pid, raw, name):
+    """Replace the PDF of a paper that already has one (PD-REF-003). Returns {'paper', 'replaced', ...}.
+
+    The paper keeps its ID, metadata, folders, tags, attachments and notes. Validation is the import's (signature,
+    80 MB, 1500 pages, readable and unencrypted). The same bytes as the current PDF change nothing ('same_file');
+    bytes of another paper raise Conflict and neither paper changes. A paper without a PDF raises Conflict: it takes
+    the add-PDF import (attach_to) instead.
+
+    Order, all under the write lock: parse outside the lock; BEGIN IMMEDIATE; write the new file to a temporary path
+    in the PDF directory and fsync it; copy the old PDF and a JSON snapshot of its anchors (notes' pages, quotes and
+    coordinates, stored figure regions, the reading position) to replaced-pdfs/<id>/<time>-<old sha>/; update the
+    paper's file fields and page texts, mark its anchored notes as old-file anchors, retire its figure regions and
+    reset its reading position to an unknown page 1; move the new file over the old one (atomic rename); commit. A
+    failure before the commit restores the old file, rolls back and removes the temporary file and backup folder."""
+    if len(raw) > MAX_BYTES:
+        raise TooLarge('单个 PDF 最大 80 MB')
+    digest = hashlib.sha256(raw).hexdigest()
+    paper = ctx.paper(pid)
+    if not paper['filename']:
+        raise Conflict('这条文献还没有 PDF，请使用“添加 PDF”')
+    if paper['sha256'] == digest:
+        with ctx.connect() as c:
+            return {'paper': _paper_result(c, pid), 'replaced': False, 'same_file': True}
+    with ctx.connect() as c:
+        _other_paper(c, digest, pid)
+    parsed = read_pdf(raw, name)
+    with ctx.lock:
+        c = ctx.connect()
+        temp = backup = target = restore = None
+        moved = False
+        try:
+            c.execute('BEGIN IMMEDIATE')
+            current = c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone()
+            if current is None:
+                raise NotFound('文献不存在')
+            current = dict(current)
+            if not current['filename']:
+                raise Conflict('这条文献还没有 PDF，请使用“添加 PDF”')
+            if current['sha256'] == digest:
+                c.rollback()
+                return {'paper': _paper_result(c, pid), 'replaced': False, 'same_file': True}
+            _other_paper(c, digest, pid)
+            old_sha = current['sha256'] or ''
+            target = ctx.files / current['filename']
+            temp = ctx.files / ('.replacing-' + pid + '-' + uuid.uuid4().hex + '.pdf')
+            _write_synced(temp, raw)
+            now = time.time()
+            folder = ctx.data / REPLACED_DIR / pid
+            folder.mkdir(parents=True, exist_ok=True)
+            backup = folder / (time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(now)) + '-' + (old_sha[:12] or 'unknown') + '-' + uuid.uuid4().hex[:6])
+            backup.mkdir()
+            previous = None
+            if target.is_file():
+                previous = backup / 'previous.pdf'
+                _write_synced(previous, target.read_bytes())
+                restore = previous
+            anchors = notes_service.file_anchors(c, pid)
+            regions = analysis_service.retire_figure_regions(c, pid)
+            position = {k: current.get(k) for k in ('status', 'page', 'read_offset', 'reading_progress', 'last_read_at', 'read_position_known', 'read_position_evidence')}
+            snapshot = {'app': 'PaperDesk', 'kind': 'replaced_pdf', 'version': 1, 'paper_id': pid, 'title': current['title'], 'replaced_at': now,
+                        'previous': {'sha256': old_sha, 'pages': current['pages'], 'filename': current['filename'], 'file': previous.name if previous else None},
+                        'replacement': {'sha256': digest, 'pages': parsed['pages'], 'name': Path(name or '').name[:300]},
+                        'reading_position': position, 'notes': anchors, 'figure_regions': regions}
+            _write_synced(backup / 'anchors.json', json.dumps(snapshot, ensure_ascii=False, indent=1).encode('utf-8'))
+            _sync_directory(backup)
+            c.execute('UPDATE papers SET sha256=?,pages=?,fulltext=?,updated=? WHERE id=?', (digest, parsed['pages'], parsed['full'], now, pid))
+            page_text.replace(c, pid, parsed['texts'])
+            marked = notes_service.mark_old_file_anchors(c, pid, old_sha)
+            # A fresh open: page 1, no trusted position; the old position stays in the backup only.
+            reading_service.store_position(c, pid, current['status'], 1, 0, 0, current.get('last_read_at') or 0, 0, 'pdf_replaced')
+            result = {'paper': _paper_result(c, pid), 'replaced': True, 'same_file': False,
+                      'backup': backup.relative_to(ctx.data).as_posix(), 'old_file_notes': len(marked), 'retired_figure_regions': len(regions)}
+            os.replace(temp, target)
+            moved = True
+            _sync_directory(ctx.files)
+            c.commit()
+            return result
+        except BaseException as error:
+            c.rollback()
+            if moved:
+                # The new file was already moved into place: put the old one back.
+                if restore is not None:
+                    back = ctx.files / ('.restoring-' + pid + '-' + uuid.uuid4().hex + '.pdf')
+                    shutil.copyfile(restore, back)
+                    os.replace(back, target)
+                else:
+                    target.unlink(missing_ok=True)
+            elif temp is not None:
+                temp.unlink(missing_ok=True)
+            if backup is not None:
+                shutil.rmtree(backup, ignore_errors=True)
+            if isinstance(error, (OSError, sqlite3.Error)):
+                raise OperationFailed('PDF 未能写入，替换已取消；原 PDF、笔记和阅读位置未改动（' + type(error).__name__ + '）') from error
             raise
         finally:
             c.close()

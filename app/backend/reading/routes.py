@@ -21,9 +21,11 @@ def router(ctx):
 
     @api.post('/api/papers/{pid}/reading-position')
     def save_reading_position(pid: str, body: dict):
-        if set(body)!={'page','read_offset','interaction'} or not isinstance(body.get('interaction'),str) or body['interaction'] not in reading.INTERACTIONS:
+        if not {'page','read_offset','interaction'}<=set(body)<={'page','read_offset','interaction','pdf_sha256'} or not isinstance(body.get('interaction'),str) or body['interaction'] not in reading.INTERACTIONS:
             raise HTTPException(400,'请使用真实 PDF 阅读交互保存位置')
-        return reading.save_position(ctx, pid, body['page'], body['read_offset'], body['interaction'])
+        if not isinstance(body.get('pdf_sha256',''),str):
+            raise HTTPException(400,'PDF 版本无效')
+        return reading.save_position(ctx, pid, body['page'], body['read_offset'], body['interaction'], body.get('pdf_sha256'))
 
     @api.post('/api/papers/{pid}/activity')
     def activity(pid: str, body: dict):

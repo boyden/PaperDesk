@@ -9,7 +9,10 @@ rename-and-copy below gives the translation task note tables their result_id key
 
 def migrate(c):
     additions = {'papers': {'takeaway': "TEXT DEFAULT ''", 'last_read_at': 'REAL DEFAULT 0', 'reading_progress': 'REAL DEFAULT 0', 'remarks': "TEXT DEFAULT ''", 'importance': 'INTEGER DEFAULT 0', 'impact_factor': "TEXT DEFAULT ''", 'quartile': "TEXT DEFAULT ''", 'metric_year': "TEXT DEFAULT ''", 'read_offset': 'REAL DEFAULT 0', 'version_group': "TEXT DEFAULT ''"},
-                 'notes': {'segments': "TEXT DEFAULT '[]'", 'geometry': "TEXT DEFAULT '{}'", 'sort_order': 'REAL DEFAULT 0'}}
+                 'notes': {'segments': "TEXT DEFAULT '[]'", 'geometry': "TEXT DEFAULT '{}'", 'sort_order': 'REAL DEFAULT 0',
+                           # SHA-256 of the PDF the note's page/quote/coordinates belong to when that PDF was replaced
+                           # (PD-REF-003); NULL means the paper's current PDF.
+                           'anchor_sha': 'TEXT DEFAULT NULL'}}
     additions['papers'].update(read_position_known='INTEGER DEFAULT NULL',read_position_evidence="TEXT DEFAULT ''")
     for table, fields in additions.items():
         existing = {r[1] for r in c.execute('PRAGMA table_info(' + table + ')')}

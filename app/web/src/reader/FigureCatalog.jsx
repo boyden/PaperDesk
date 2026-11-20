@@ -19,7 +19,7 @@ function FigureMenu({figure,onPin,onEdit,onReframe,onRemove,busy}){
   </details>;
 }
 
-export function FigureCatalog({pid,figures,onFigure,onLocate,onPin,onCapture,reload,notify,loading=false,analysis=null,onRetry}){
+export function FigureCatalog({pid,pdfSha,figures,onFigure,onLocate,onPin,onCapture,reload,notify,loading=false,analysis=null,onRetry}){
   const [filter,setFilter]=useState('all'),[hidden,setHidden]=useState([]),[showHidden,setShowHidden]=useState(false),[busy,setBusy]=useState(false),[edit,setEdit]=useState(null),[deleting,setDeleting]=useState(null);
   const tableCount=figures.filter(f=>f.kind==='table').length;
   const visible=figures.filter(f=>filter==='all'||f.kind===filter);
@@ -41,14 +41,14 @@ export function FigureCatalog({pid,figures,onFigure,onLocate,onPin,onCapture,rel
       {deleting?.id===f.id&&<div className="inline-confirm">{tr("只删除此目录条目，原 PDF 和已有截图笔记会保留。确认删除？")}<button disabled={busy} onClick={()=>remove(f)}>{tr("确认删除")}</button><button onClick={()=>setDeleting(null)}>{tr("取消")}</button></div>}
     </article>)}
     {!loading&&analysis?.status!=='failed'&&!visible.length&&<Empty icon={ScanLine} title={filter==='table'?tr("尚未识别到表格"):tr("暂无此类图表")} text={tr("点击添加，在 PDF 上框选图表区域。扫描表、无框表或复杂布局可能需要手动校正。")}/>}
-    {edit&&<FigureRegionEditor pid={pid} figure={edit} figures={figures} onClose={()=>setEdit(null)} onSaved={async()=>{await reload();setEdit(null);notify(tr("图表已保存"));}}/>}
+    {edit&&<FigureRegionEditor pid={pid} pdfSha={pdfSha} figure={edit} figures={figures} onClose={()=>setEdit(null)} onSaved={async()=>{await reload();setEdit(null);notify(tr("图表已保存"));}}/>}
   </div>;
 }
 
-export function FigureRegionEditor({pid,figure,figures=[],onClose,onSaved}){
+export function FigureRegionEditor({pid,pdfSha,figure,figures=[],onClose,onSaved}){
   const initial=useRef(figure.originalFigure||figure),[draft,setDraft]=useState(()=>createFigureDraft(figure)),[busy,setBusy]=useState(false),[error,setError]=useState(''),[leaving,setLeaving]=useState(false),[reframing,setReframing]=useState(!!figure.startReframe),[drawing,setDrawing]=useState(null),[savedFigure,setSavedFigure]=useState(null);
   const saving=useRef(false),session=useRef(null),leavePanel=useRef(null),closeState=useRef(null),lastFocus=useRef(null);
-  if(!session.current)session.current=createFigureSaveSession(async payload=>{const saved=await api(`/papers/${pid}/figures`,json(payload));setSavedFigure(saved);return saved;},saved=>onSaved(saved));
+  if(!session.current)session.current=createFigureSaveSession(async payload=>{const saved=await api(`/papers/${pid}/figures`,json(pdfSha?{...payload,pdf_sha256:pdfSha}:payload));setSavedFigure(saved);return saved;},saved=>onSaved(saved));
   const dirty=!savedFigure&&figureDraftDirty(initial.current,draft),validError=figureDraftError(figure,draft),previewRect=drawing?rectFromPoints(drawing.start,drawing.end):draft.rect;
   const duplicate=draft.label.trim()&&figures.some(f=>f.id!==figure.id&&figureLabel(f).replace(/[\s.]/g,'').toLowerCase()===draft.label.replace(/[\s.]/g,'').toLowerCase());
   const change=(field,value)=>{setDraft(d=>({...d,[field]:value}));setError('');};

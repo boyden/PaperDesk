@@ -20,7 +20,7 @@ def reads(tmp_path):
             tags TEXT,status TEXT,importance INTEGER,updated REAL,created REAL,last_read_at REAL,pages INTEGER,
             filename TEXT,fulltext TEXT,abstract TEXT,takeaway TEXT,folder_id TEXT,page INTEGER,read_offset REAL,reading_progress REAL);
           CREATE TABLE notes(id TEXT PRIMARY KEY,paper_id TEXT,page INTEGER,kind TEXT,content TEXT,quote TEXT,
-            rects TEXT,segments TEXT,geometry TEXT,tags TEXT,color TEXT,created REAL,updated REAL,sort_order REAL);
+            rects TEXT,segments TEXT,geometry TEXT,tags TEXT,color TEXT,created REAL,updated REAL,sort_order REAL,anchor_sha TEXT);
           CREATE TABLE translation_task_notes(note_id TEXT,paper_id TEXT,task_token TEXT,provider TEXT,target TEXT,model TEXT);
           CREATE TABLE note_history(seq INTEGER PRIMARY KEY,paper_id TEXT,before_json TEXT,after_json TEXT,undone INTEGER);
           CREATE TABLE folders(id TEXT PRIMARY KEY,name TEXT,parent_id TEXT);
@@ -30,10 +30,11 @@ def reads(tmp_path):
         for index in range(25):
             pid = f'{index:032x}'
             c.execute('INSERT INTO papers VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', (pid, 'abcdef' if index == 0 else None, f'Title {index:02}', 'Researcher', str(2020+index%3), 'Journal', f'10.0/{index}', json.dumps(['a', 'b'] if index%2 == 0 else ['a']), 'reading' if index%2 == 0 else 'unread', int(index%2 == 0), index//2, index, index, 5, 'private-name.pdf', 'NEVER RETURN PDF FULLTEXT', 'Long abstract', 'Why read it', '', 2, .5, 30))
-            c.execute('INSERT INTO notes VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', (f'note-{index:02}', pid, 2, 'excerpt', ('personal analysis '+str(index)+' ') * 30, 'Real stored source '+str(index), json.dumps([[.1,.2,.3,.04]]), '[]', '{}', json.dumps(['tag']), 'yellow', index//2, index, 0))
+            c.execute('INSERT INTO notes(id,paper_id,page,kind,content,quote,rects,segments,geometry,tags,color,created,updated,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', (f'note-{index:02}', pid, 2, 'excerpt', ('personal analysis '+str(index)+' ') * 30, 'Real stored source '+str(index), json.dumps([[.1,.2,.3,.04]]), '[]', '{}', json.dumps(['tag']), 'yellow', index//2, index, 0))
         c.execute('INSERT INTO paper_folders VALUES(?,?)', ('0'*32, 'folder'))
         c.execute('INSERT INTO translation_task_notes VALUES(?,?,?,?,?,?)', ('note-00','0'*32,'saved-task','microsoft','zh',''))
         c.execute('INSERT INTO note_history VALUES(?,?,?,?,?)', (1,'0'*32,'[]','[]',0))
+        c.execute('ALTER TABLE papers ADD COLUMN sha256 TEXT')  # the current PDF a note anchor is compared with (PD-REF-003)
     state = {'writes': [], 'calls': {'library': 0, 'memberships': 0, 'unpack': 0}, 'path': path}
 
     @contextmanager

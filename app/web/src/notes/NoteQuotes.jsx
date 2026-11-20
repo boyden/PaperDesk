@@ -26,7 +26,7 @@ export function NoteQuotes({segments,onLocate}){
   },[text,expanded]);
   return <>
     <div ref={box} id={id} className={'note-quotes'+(expanded?' expanded':'')}>
-      {segments.map((segment,index)=><blockquote key={index} onClick={()=>{if(segment.page>0)onLocate(segment);}}>{segments.length>1&&<small>{tr("第 ")}{segment.page}{tr(" 页 · ")}</small>}{segment.quote}</blockquote>)}
+      {segments.map((segment,index)=><blockquote key={index} onClick={()=>{if(segment.page>0&&onLocate)onLocate(segment);}}>{segments.length>1&&<small>{tr("第 ")}{segment.page}{tr(" 页 · ")}</small>}{segment.quote}</blockquote>)}
     </div>
     {(overflow||expanded)&&<button type="button" className="note-quote-toggle" aria-expanded={expanded} aria-controls={id} onClick={()=>setExpanded(value=>!value)}>{expanded?<ChevronUp size={12} aria-hidden="true"/>:<ChevronDown size={12} aria-hidden="true"/>}{tr(expanded?'收起原文':'展开原文')}</button>}
   </>;

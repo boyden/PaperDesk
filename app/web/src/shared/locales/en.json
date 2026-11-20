@@ -1919,5 +1919,14 @@
   "已保存 API 密钥": "API key saved",
   "尚未保存 API 密钥": "No API key saved",
   "粘贴 API 密钥": "Paste API key",
-  "保存后将清除此服务已保存的密钥。": "Saving will clear the key saved for this service."
+  "保存后将清除此服务已保存的密钥。": "Saving will clear the key saved for this service.",
+  "替换 PDF": "Replace PDF",
+  "正在替换 PDF…": "Replacing PDF…",
+  "已替换 PDF，旧文件已备份": "PDF replaced; the previous file was backed up",
+  "所选文件与当前 PDF 相同，未替换": "The selected file is the same as the current PDF; nothing was replaced",
+  "选择新的 PDF 替换当前文件；题录、笔记和附件保留，旧文件备份在本机": "Choose a new PDF to replace the current file; metadata, notes and attachments are kept and the old file is backed up locally",
+  "旧文件": "Previous PDF",
+  "来自替换前的旧 PDF，不能在当前文件中定位": "From the PDF before it was replaced; it can't be located in the current file",
+  "截图区域属于替换前的旧 PDF，旧文件已保存在本机替换备份中": "This screenshot region belongs to the replaced PDF; the old file is kept in the local replacement backup",
+  "出处属于替换前的旧 PDF，未写入当前文件": "Source belongs to the replaced PDF; not written into the current file"
 }

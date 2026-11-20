@@ -1,4 +1,4 @@
-"""Merge a PaperDesk backup ZIP into the library. Existing records are never overwritten.
+"""Merge a PaperDesk backup ZIP into the library. Existing records and files are never overwritten.
 
 New papers go through the library's one new-paper write (records.new_paper_row with the legacy author rule, then
 records.insert_paper); every other column of a restored paper is copied as stored in the backup.
@@ -13,6 +13,38 @@ from pathlib import Path
 
 from backend.library import ids as paper_ids
 from backend.library import records as library_records
+
+# Backups of replaced PDFs (library.pdf_import.replace_pdf): replaced-pdfs/<paper id>/<folder>/previous.pdf|anchors.json.
+REPLACED_DIR = 'replaced-pdfs'
+REPLACED_ENTRY = re.compile(r'replaced-pdfs/[a-f0-9]{32}/[A-Za-z0-9_-]{1,80}/(?:previous\.pdf|anchors\.json)')
+
+
+def replaced_entry(name):
+    """Whether a ZIP member name is one replaced-PDF backup file (and so safe to write under the data directory)."""
+    return bool(REPLACED_ENTRY.fullmatch(name))
+
+
+def merge_replaced(ctx, z):
+    """Write the backup's replaced-PDF files that this data directory does not have yet; returns how many."""
+    written = 0
+    for info in z.infolist():
+        if info.is_dir() or not replaced_entry(info.filename):
+            continue
+        target = ctx.data / info.filename
+        if target.exists():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with z.open(info) as incoming, open(target, 'xb') as out:
+                shutil.copyfileobj(incoming, out, length=1024 * 1024)
+        except FileExistsError:
+            continue
+        except BaseException:
+            target.unlink(missing_ok=True)
+            raise
+        written += 1
+    return written
+
 
 # Paper-owned and library tables merged after the papers, in this order.
 TABLES = ('folders', 'folder_order', 'paper_folders', 'sidebar_order', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'chats', 'translations', 'translation_batches', 'attachments', 'reading_activity', 'translation_jobs', 'translation_job_units', 'figure_regions', 'paper_sources')
@@ -91,4 +123,6 @@ def merge(ctx, z):
             c.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) SELECT ?,? WHERE EXISTS(SELECT 1 FROM folders WHERE id=?)',
                           [(pid, fid, fid) for pid, fid in legacy_folders])
         old.close()
+    with ctx.lock:
+        merge_replaced(ctx, z)
     return {'imported': imported, 'skipped': len(papers) - imported}

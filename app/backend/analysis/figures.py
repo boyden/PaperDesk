@@ -293,6 +293,11 @@ class FigureCatalog:
                     cells = candidates[0][1]
         now = time.time()
         with self.ctx.lock, self.ctx.connect() as c:
+            # A reader still showing a replaced PDF must not store its regions on the new one (PD-REF-003).
+            if 'pdf_sha256' in body:
+                current = c.execute('SELECT sha256 FROM papers WHERE id=?', (pid,)).fetchone()
+                if current is None or (current['sha256'] or '') != body['pdf_sha256']:
+                    raise Conflict('PDF 已被替换，请重新打开论文；本次修改未保存')
             c.execute('''INSERT INTO figure_regions(id,paper_id,page,rect,caption,kind,source,cells,hidden,created,updated)
               VALUES(?,?,?,?,?,?,?,?,0,?,?) ON CONFLICT(id) DO UPDATE SET page=excluded.page,rect=excluded.rect,
               caption=excluded.caption,kind=excluded.kind,cells=excluded.cells,hidden=0,updated=excluded.updated''',

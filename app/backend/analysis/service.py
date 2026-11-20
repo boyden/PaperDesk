@@ -1,5 +1,6 @@
 """Analysis use cases behind the web routes: a paper's references matched against the library, explicit
-prioritization, and the figure list with this data directory's corrections.
+prioritization, the figure list with this data directory's corrections, and the retirement of a paper's stored
+figure regions when its PDF is replaced.
 
 Each returns the analysis state while it is queued, running or failed (`status` is not 'complete'); the route
 answers that as pending (architecture 06 D4)."""
@@ -33,3 +34,12 @@ def figures(ctx, pid):
     if state['status'] != 'complete':
         return state
     return {'status': 'complete', 'items': ctx.figures.overlay(pid, state['result'])}
+
+
+def retire_figure_regions(c, pid):
+    """Inside the caller's transaction, remove the paper's stored figure regions (manual regions, corrections and
+    hidden marks) because they belong to a PDF that is being replaced (PD-REF-003); returns them as stored, for the
+    caller's recoverable backup. Automatic results need no change: the analysis cache is keyed by the PDF's SHA-256."""
+    rows = [dict(r) for r in c.execute('SELECT * FROM figure_regions WHERE paper_id=? ORDER BY page,id', (pid,))]
+    c.execute('DELETE FROM figure_regions WHERE paper_id=?', (pid,))
+    return rows

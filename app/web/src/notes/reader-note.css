@@ -40,3 +40,7 @@
 .note-color-list>button:hover,.note-color-list>button:focus-visible{background:var(--brand-soft,#f1f5f9)}
 .note-color-list>button.selected{font-weight:600}
 @media(forced-colors:active){.note-swatch{forced-color-adjust:none}.note-color-list{border:1px solid CanvasText}}
+/* PD-REF-003: a note anchored to a replaced PDF; its locate control is disabled with the reason as tooltip. */
+.note-old-file{display:inline-block;margin-left:6px;padding:0 5px;border:1px solid #fcd34d;border-radius:4px;background:#fffbeb;color:#92400e;font-size:10px;line-height:16px;font-weight:600;vertical-align:middle}
+.notes-panel>.reader-note .note-card-actions>.note-locate:disabled{opacity:.4;cursor:not-allowed}
+.note-old-file-crop{margin:4px 0;color:#92400e;font-size:11px}

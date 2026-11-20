@@ -113,7 +113,7 @@ def test_folder_cycles_bulk_changes_and_searchable_remarks(paper):
     assert client.patch('/api/folders/'+a,json={'parent_id':b}).status_code==400
     assert client.patch('/api/folders/'+b,json={'name':'Renamed','parent_id':None}).status_code==200
     pid=paper['id'];client.patch('/api/papers/'+pid,json={'remarks':'unique-remark-research','importance':4})
-    client.post('/api/papers/'+pid+'/reading-position',json={'page':1,'read_offset':.62,'interaction':'scroll'})
+    client.post('/api/papers/'+pid+'/reading-position',json={'page':1,'read_offset':.62,'interaction':'scroll','pdf_sha256':paper['sha256']})
     assert pid in client.get('/api/search',params={'q':'unique-remark-research'}).json()
     r=client.post('/api/papers/bulk-update',json={'ids':[pid],'values':{'folder_ids':[b],'status':'done','add_tags':['methods']}})
     assert r.status_code==200,r.text

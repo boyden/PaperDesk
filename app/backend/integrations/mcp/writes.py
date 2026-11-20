@@ -441,7 +441,7 @@ class WriteTools:
 
     def _changed_since(self, c, note, expected):
         """Editable fields that differ from the caller's baseline, found in the shared note history; None if unknown."""
-        joined = {key: note[key] for key in ('paper_title', 'task_token', 'source_provider', 'translation_target', 'translation_model') if key in note}
+        joined = {key: note[key] for key in ('paper_title', 'task_token', 'source_provider', 'translation_target', 'translation_model', 'old_file_anchor') if key in note}
         for row in notes.history_snapshots(c, note['paper_id']):
             for snapshot in json.loads(row['after_json'] or '[]') + json.loads(row['before_json'] or '[]'):
                 if snapshot.get('id') == note['note_id']:

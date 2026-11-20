@@ -26,7 +26,7 @@ NOTE_KINDS = {'summary', 'excerpt', 'vocabulary', 'highlight', 'screenshot', 'dr
 NOTE_COLORS = {'yellow', 'blue', 'pink', 'purple', 'orange'}
 PAPER_FIELDS = ('title', 'authors', 'year', 'journal', 'doi', 'keywords', 'affiliations', 'abstract', 'takeaway', 'remarks', 'tags', 'status', 'importance', 'impact_factor', 'quartile', 'metric_year', 'created', 'updated', 'last_read_at', 'reading_progress', 'page', 'pages', 'read_offset', 'note_count', 'folder_ids', 'version_group')
 PAPER_LIST_FIELDS = set(PAPER_FIELDS) - {'abstract', 'remarks', 'read_offset', 'version_group', 'impact_factor', 'quartile', 'metric_year'}
-NOTE_FIELDS = ('paper_id', 'page', 'kind', 'content', 'quote', 'rects', 'segments', 'geometry', 'color', 'tags', 'created', 'updated', 'sort_order', 'paper_title', 'task_token', 'source_provider', 'translation_target', 'translation_model')
+NOTE_FIELDS = ('paper_id', 'page', 'kind', 'content', 'quote', 'rects', 'segments', 'geometry', 'color', 'tags', 'created', 'updated', 'sort_order', 'paper_title', 'task_token', 'source_provider', 'translation_target', 'translation_model', 'old_file_anchor')
 ARGUMENTS = {
     'get_status': set(), 'get_preferences': set(), 'get_paper': {'paper_id'}, 'get_note': {'note_id'},
     'list_papers': {'query', 'folder_id', 'tags', 'importance_min', 'status', 'sort', 'cursor', 'limit'},
@@ -176,7 +176,10 @@ def history_revision(rows, paper_id):
 
 
 def _note(row):
-    return {**{field: row[field] for field in NOTE_FIELDS if field in row}, 'note_id': row['id']}
+    note = {**{field: row[field] for field in NOTE_FIELDS if field in row}, 'note_id': row['id']}
+    if 'old_file_anchor' in note:
+        note['old_file_anchor'] = bool(note['old_file_anchor'])
+    return note
 
 
 def _source_rects(value):
@@ -202,7 +205,10 @@ def _source_geometry(value):
 
 
 def note_source_refs(note, paper, note_revision):
-    """Only stored provenance becomes a ref. Personal content is never a quote."""
+    """Only stored provenance becomes a ref. Personal content is never a quote. A note anchored to a replaced PDF
+    (old_file_anchor) has no ref: its page and coordinates do not belong to the current file (PD-REF-003)."""
+    if note.get('old_file_anchor'):
+        return []
     sources = note.get('segments') or [{'page': note.get('page'), 'quote': note.get('quote', ''), 'rects': note.get('rects', []), 'geometry': note.get('geometry', {})}]
     result = []
     for index, source in enumerate(sources):

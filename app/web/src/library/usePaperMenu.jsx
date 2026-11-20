@@ -10,7 +10,8 @@ import {PaperContextMenu} from './PaperContextMenu';
 import {createFolder} from './LibraryTools';
 import {useFolderMove,usePaperCopy} from './folderMoves.js';
 import {PaperDeleteDialog} from './PaperDeleteDialog';
-import {Modal} from '../shared/ui';
+import {api,Modal} from '../shared/ui';
+import {choosePdfFile,replacePdf,replacePdfMessage} from './replacePdf.js';
 import {AttachmentManager} from '../reader/AttachmentManager';
 
 // Shift+F10 or the ContextMenu key on a focused title (or row).
@@ -73,6 +74,12 @@ export function usePaperMenu({folders,papers,reload,notify,onOpen,findTarget,mov
     else if(action==='rename')setRenaming({id:paper.id,scope});
     // 附件…: the same attachment list as the reader's 资料 panel, for this paper (PD-REF-004).
     else if(action==='attachments')setAttachments({id:paper.id,title:paper.title,scope});
+    // 替换 PDF (PD-REF-003): the chosen file replaces this paper's PDF at once; cancelling the picker changes nothing.
+    else if(action==='replacePdf'){focus(scope,paper.id);choosePdfFile(async file=>{
+      notify(tr('正在替换 PDF…'));
+      try{notify(tr(replacePdfMessage(await replacePdf(api,paper.id,file))));}catch(error){notify(error.message);}
+      reload().catch(()=>{});
+    });}
     else if(action==='move'){
       if(extra.targetId&&!folders.some(folder=>folder.id===extra.targetId)){notify(tr('目标文件夹已不存在，请刷新后重试'));return;}
       // The move commits at once (r26); focus stays on the paper.
