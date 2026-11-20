@@ -13,7 +13,7 @@ from backend.shared.errors import InvalidInput, NotFound
 
 MODES = {'dictionary', 'translate_selection', 'translate_page', 'translate_full', 'unknown'}
 LABELS = {'microsoft': '微软翻译', 'youdao_dict': '有道词典', 'youdao': '有道翻译',
-          'ollama': '本机 Ollama', 'compatible': '兼容模型 API', 'openai': 'OpenAI API',
+          'ollama': '本机 Ollama', 'compatible': '兼容模型 API', 'deepseek': 'DeepSeek', 'openai': 'OpenAI API',
           'tencent': '腾讯翻译', 'baidu': '百度翻译', 'deepl': 'DeepL'}
 
 

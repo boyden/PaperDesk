@@ -1,7 +1,8 @@
 /* PD-FLD-008: menu for one sidebar paper. Fixed to the viewport, flipped and constrained by paperMenuModel. */
 .paper-menu-layer{position:fixed;inset:0;z-index:400;pointer-events:none}
-.paper-menu{position:fixed;pointer-events:auto;box-sizing:border-box;width:220px;max-width:calc(100vw - 16px);overflow:auto;padding:4px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--ink);box-shadow:0 10px 30px #1e293b33;font-size:12px}
-.paper-menu-item{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:7px 10px;border-radius:5px;text-align:left;font-size:12px;line-height:1.4}
+/* HOF-20261120-011: about 190px wide, narrower only when the viewport needs it (8px margins); long items wrap. */
+.paper-menu{position:fixed;pointer-events:auto;box-sizing:border-box;width:190px;max-width:calc(100vw - 16px);overflow:auto;padding:3px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--ink);box-shadow:0 10px 30px #1e293b33;font-size:12px}
+.paper-menu-item{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;min-height:28px;padding:4px 8px;border-radius:5px;text-align:left;font-size:12px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
 .paper-menu-item:hover:not(:disabled),.paper-menu-item:focus-visible,.paper-menu-item[aria-expanded=true]{background:var(--brand-soft);color:var(--brand-ink);outline:none}
 .paper-menu-item:disabled{color:var(--muted);opacity:.55;cursor:default}
 /* PD-FLD-003: the folder menu is sized to its items, without a title. */

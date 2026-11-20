@@ -1,0 +1,42 @@
+/* Reader notes panel cards (PD-NTE-004 density). Cards size to their content: one 4 px gap between heading, quote,
+   screenshot, body and tags instead of stacked margins; actions share the heading row like vocabulary entries
+   (PD-NTE-012). Scoped to the reader panel so library cards keep their own layout. */
+.notes-panel>.reader-note{margin-bottom:6px}
+.notes-panel>.reader-note:not(.vocab-card){display:flex;flex-direction:column;gap:4px;padding:8px}
+.notes-panel>.note-page-label{margin:10px 0 4px}
+.notes-panel>.reader-note .note-heading{margin:0;min-height:24px;gap:4px;flex-wrap:wrap}
+.notes-panel>.reader-note .note-heading>span{padding:1px 6px 1px 2px}
+.notes-panel>.reader-note .note-heading .note-drag-handle{min-width:20px;min-height:20px;justify-content:center}
+.note-card-actions{display:flex;align-items:center;gap:0;margin-left:auto;min-width:0}
+.notes-panel>.reader-note .note-card-actions>.note-locate,.notes-panel>.reader-note .note-card-actions>.note-edit,.notes-panel>.reader-note .note-card-actions .note-card-menu>.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;min-width:24px;min-height:24px;padding:0;border-radius:5px;color:#64748b}
+.notes-panel>.reader-note .note-card-actions .note-card-menu>.icon-btn svg{width:14px;height:14px}
+.notes-panel>.reader-note .note-card-actions>button:hover,.notes-panel>.reader-note .note-card-actions .note-card-menu>.icon-btn:hover{background:#eef2ff;color:#2563eb}
+.notes-panel>.reader-note .note-card-actions .note-card-menu{display:inline-flex}
+
+/* Quotes: at most three lines until expanded; the toggle is a real button (aria-expanded), not a hover effect. */
+.note-quotes{display:flex;flex-direction:column;gap:4px;min-width:0}
+.notes-panel>.reader-note .note-quotes>blockquote{margin:0;padding:3px 0 3px 8px;line-height:1.6}
+.note-quotes:not(.expanded)>blockquote{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.note-quote-toggle{align-self:flex-start;display:inline-flex;align-items:center;gap:3px;min-height:20px;padding:0 2px;border-radius:3px;color:#2563eb;font-size:11px;line-height:16px}
+.note-quote-toggle:hover{text-decoration:underline}
+.note-quote-toggle:focus-visible{outline:2px solid #2563eb;outline-offset:1px}
+
+.notes-panel>.reader-note>.figure-preview-button{margin:0}
+.notes-panel>.reader-note .note-crop{margin:0}
+.notes-panel>.reader-note>.markdown{line-height:1.6}
+.notes-panel>.reader-note>.markdown>:first-child{margin-top:0}
+.notes-panel>.reader-note>.markdown>:last-child{margin-bottom:0}
+.notes-panel>.reader-note>.markdown p{margin:0 0 4px}
+.notes-panel>.reader-note>.markdown h1,.notes-panel>.reader-note>.markdown h2,.notes-panel>.reader-note>.markdown h3{margin:8px 0 4px}
+
+/* Colour: current dot + name; the other colours open on demand below the trigger and overlay later cards. */
+.note-color-picker{position:relative;display:inline-flex}
+.notes-panel>.reader-note .note-color-trigger{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 4px;border-radius:5px;font-size:11px;color:#475569;white-space:nowrap}
+.notes-panel>.reader-note .note-color-trigger:hover,.notes-panel>.reader-note .note-color-trigger[aria-expanded=true]{background:#eef2ff}
+.note-swatch{display:inline-block;flex:none;width:10px;height:10px;border-radius:999px;box-shadow:inset 0 0 0 1px #0f172a33}
+.note-color-list{position:absolute;right:0;top:calc(100% + 2px);z-index:6;min-width:112px;padding:4px;background:#fff;border:1px solid #d8e0eb;border-radius:6px;box-shadow:0 8px 24px #142d4d2b;display:flex;flex-direction:column}
+.notes-panel>.reader-note .note-color-list>button{display:flex;align-items:center;gap:8px;min-height:28px;padding:4px 8px;border-radius:4px;font-size:12px;color:#334155;text-align:left}
+.note-color-list>button>svg{margin-left:auto;color:var(--accent,#2563eb)}
+.note-color-list>button:hover,.note-color-list>button:focus-visible{background:var(--brand-soft,#f1f5f9)}
+.note-color-list>button.selected{font-weight:600}
+@media(forced-colors:active){.note-swatch{forced-color-adjust:none}.note-color-list{border:1px solid CanvasText}}

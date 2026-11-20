@@ -14,9 +14,9 @@ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getIte
 test.after(()=>{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;});
 // DOMPurify requires a browser. These controlled synthetic note strings need
 // only the Markdown component boundary; sanitization is not under this test.
-const output=await build({stdin:{contents:"export {NoteControls,NoteCategoryMenu} from './notes/NoteControls';export {NotesPanel} from './notes/NotesPanel';export {setLanguage} from './shared/i18n';",resolveDir:fileURLToPath(new URL('../web/src',import.meta.url)),loader:'jsx'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'dompurify-browser-boundary',setup(builder){builder.onResolve({filter:/^dompurify$/},()=>({path:'dompurify',namespace:'test-boundary'}));builder.onLoad({filter:/.*/,namespace:'test-boundary'},()=>({contents:'export default {sanitize: value=>value};',loader:'js'}));}}]});
+const output=await build({stdin:{contents:"export {NoteControls,NoteCategoryMenu} from './notes/NoteControls';export {NotesPanel} from './notes/NotesPanel';export {NoteQuotes,quoteNeedsToggle} from './notes/NoteQuotes';export {NoteColorPicker} from './notes/NoteColorPicker';export {setLanguage} from './shared/i18n';",resolveDir:fileURLToPath(new URL('../web/src',import.meta.url)),loader:'jsx'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'dompurify-browser-boundary',setup(builder){builder.onResolve({filter:/^dompurify$/},()=>({path:'dompurify',namespace:'test-boundary'}));builder.onLoad({filter:/.*/,namespace:'test-boundary'},()=>({contents:'export default {sanitize: value=>value};',loader:'js'}));}}]});
 const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,module,module.exports);
-const {NoteControls,NoteCategoryMenu,NotesPanel,setLanguage}=module.exports;
+const {NoteControls,NoteCategoryMenu,NotesPanel,NoteQuotes,quoteNeedsToggle,NoteColorPicker,setLanguage}=module.exports;
 const render=(component,props)=>renderToStaticMarkup(React.createElement(component,props));
 const note=(id,kind,values={})=>({id,kind,paper_id:'paper',page:2,content:'Personal thought',quote:'Original',tags:[],rects:[],created:1,sort_order:0,...values});
 const records=[note('summary','summary'),note('excerpt','excerpt'),note('screenshot','screenshot'),note('vocabulary','vocabulary'),note('highlight','highlight',{content:''}),note('thought','highlight'),note('drawing','drawing'),note('text','text')];
@@ -64,8 +64,9 @@ test('reader matches unique objects for every menu category and preserves origin
     assert.match(html,new RegExp(`<small aria-live="polite">${ids.length}</small>`));
     assert.doesNotMatch(html,/class="side-heading"|class="note-filters"|<details|side-description|显示 \d+ 条/);
     assert.equal((html.match(/class="note-drag-handle"/g)||[]).length,ids.length);
-    // Every note keeps one edit control: text button on cards, 14 px icon on compact vocabulary entries (PD-NTE-012).
-    assert.equal((html.match(/>编辑<\/button>/g)||[]).length+(html.match(/class="vocab-icon" aria-label="编辑笔记 /g)||[]).length,ids.length);
+    // Every note keeps one labelled 14 px edit icon in its heading row, cards and vocabulary entries alike (PD-NTE-004/012).
+    assert.equal((html.match(/class="(note-edit|vocab-icon)" aria-label="编辑笔记 /g)||[]).length,ids.length);
+    assert.equal((html.match(/aria-label="笔记操作"/g)||[]).length,ids.length);
     const shared=filterReviewNotes(records,{section:category.section,kind:category.kind}).map(n=>n.id).sort();
     assert.deepEqual([...ids].sort(),shared);
   }
@@ -173,4 +174,52 @@ test('notes panel empty state: clear only for extra filters, switch category whe
   assert.doesNotMatch(other,/清除筛选/);assert.match(other,/查看全部标注/);
   const filtered=render(NotesPanel,{pid:'paper',notes:[summary],page:1,filter:'all',conditions:{tag:'missing',color:'any',source:'any'},setConditions(){},setFilter(){},compose(){},onLocate(){},onFigure(){},notify(){},reload(){}});
   assert.match(filtered,/没有符合筛选的笔记/);assert.match(filtered,/清除筛选/);
+});
+
+const panel=(notes,props={})=>render(NotesPanel,{pid:'paper',notes,page:2,filter:'all',setFilter(){},compose(){},onLocate(){},onFigure(){},notify(){},reload(){},...props});
+const longQuote='Long original sentence that keeps going across the narrow reader panel. '.repeat(4);
+
+test('compact cards: short notes render no empty quote, body or tag rows and actions share the heading row (PD-NTE-004)',()=>{
+  const html=panel([note('short','summary',{quote:'',content:'Idea'})])+panel([note('mark','highlight',{content:'',quote:'word',color:'blue'})],{filter:'marks'});
+  assert.doesNotMatch(html,/class="note-actions"|class="tag-list"><\/div>|class="markdown"><\/div>/);
+  assert.equal((html.match(/<blockquote/g)||[]).length,1);
+  assert.doesNotMatch(html,/note-quote-toggle/);
+  for(const id of ['short','mark']){
+    const card=html.slice(html.indexOf(`data-note-id="${id}"`)),heading=card.slice(card.indexOf('class="note-heading"'),card.indexOf('</article>'));
+    assert.match(heading,/class="note-card-actions"/);
+    for(const control of ['note-drag-handle','note-edit','aria-label="笔记操作"'])assert.ok(heading.includes(control),id+' keeps '+control);
+  }
+  // Tags, screenshot and personal body remain when present.
+  const full=panel([note('shot','screenshot',{content:'**Body**',tags:['method'],rects:[[0,0,1,1]]})]);
+  assert.match(full,/#method<\/button>/);assert.match(full,/class="figure-preview-button"/);assert.match(full,/<strong>Body<\/strong>/);
+});
+
+test('long quotes start collapsed behind an accessible expand button; short quotes have no toggle',()=>{
+  assert.equal(quoteNeedsToggle([{quote:'word'}]),false);
+  assert.equal(quoteNeedsToggle([{quote:longQuote}]),true);
+  assert.equal(quoteNeedsToggle([{quote:'a\nb\nc\nd'}]),true);
+  const html=panel([note('long','excerpt',{quote:longQuote}),note('short','excerpt',{quote:'brief'})]);
+  assert.equal((html.match(/class="note-quote-toggle"/g)||[]).length,1);
+  const toggle=html.match(/<button type="button" class="note-quote-toggle" aria-expanded="(\w+)" aria-controls="([^"]+)">/);
+  assert.ok(toggle,'toggle is a real button');assert.equal(toggle[1],'false');
+  assert.match(html,new RegExp(`id="${toggle[2]}" class="note-quotes"`));
+  assert.match(html,/展开原文<\/button>/);
+  // The full stored quote stays in the document (clamped visually), so nothing is lost or rewritten.
+  assert.ok(html.includes(longQuote.trim()));
+  // Expanding is local presentation state only: the quote component has no API path.
+  assert.doesNotMatch(NoteQuotes.toString(),/api\(|fetch\(/);
+  setLanguage('en');assert.match(panel([note('long','excerpt',{quote:longQuote})]),/class="note-quote-toggle" aria-expanded="false"/);setLanguage('zh');
+});
+
+test('annotation colour shows only the current colour until requested; other colours are not rendered on the card',()=>{
+  const html=panel([note('mark','highlight',{content:'',quote:'word',color:'blue'})],{filter:'marks'});
+  assert.match(html,/class="note-color-trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="标注颜色：蓝色"/);
+  assert.match(html,/<span>蓝色<\/span>/);
+  assert.doesNotMatch(html,/role="listbox"|role="option"|class="mark-colors"/);
+  for(const name of ['黄色','粉色','紫色','橙色'])assert.ok(!html.includes(name),name+' hidden until requested');
+  // Notes view keeps colour out of the card entirely, as before.
+  assert.doesNotMatch(panel([note('mark','highlight',{content:'',quote:'word',color:'blue'})]),/note-color-trigger/);
+  const standalone=render(NoteColorPicker,{value:'yellow',onChange(){}});
+  assert.equal((standalone.match(/<button /g)||[]).length,1);
+  assert.match(standalone,/aria-label="标注颜色：黄色"/);
 });

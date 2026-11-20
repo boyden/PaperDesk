@@ -34,3 +34,23 @@ export function readerSources(sources) {
   const items=[...urls.map(url=>({kind:'web',url})),...(list.some(s=>s?.kind==='local')?[{kind:'local'}]:[])];
   return items.length?items:[{kind:'unknown'}];
 }
+
+// PD-RDR-002 / PD-LIB-011: the summary stars use the same 0–5 importance as the library list.
+export function readerImportance(value) {
+  const number=Number(value);
+  return Number.isInteger(number)&&number>=0&&number<=5?number:0;
+}
+
+// One click saves immediately: show the target at once, send it with the confirmed value as the
+// expected one (a concurrent change is rejected, not overwritten), and fall back to the confirmed
+// value when the save fails. Only importance is submitted, so other fields and drafts are untouched.
+export async function saveReaderImportance({confirmed,next,save,show}) {
+  const before=readerImportance(confirmed),target=readerImportance(next);
+  if(target===before)return {ok:true,value:before};
+  show(target);
+  try{
+    const saved=await save({importance:target,expected_fields:{importance:before}});
+    const value=readerImportance(saved?.importance??target);show(value);
+    return {ok:true,value,saved};
+  }catch(error){show(before);return {ok:false,value:before,error};}
+}

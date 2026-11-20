@@ -66,14 +66,16 @@ test('row handlers open the menu for the hit paper and scope only, and leave oth
   assert.equal(keyOpensPaperMenu({key:'ContextMenu',target:r.tr},r.tr),true,'focused row');
 });
 
-test('从此文件夹移出 only in an explicit folder scope; the list passes its folder id or nothing',()=>{
-  const paper={id:'p',title:'P',folder_ids:['a','b']};
-  assert.deepEqual(actionItems(paperMenuItems({paper,scopeId:''})).map(item=>item.id),['open','copy','rename','attachments','move','copyTo','delete']);
-  assert.ok(actionItems(paperMenuItems({paper,scopeId:'a'})).some(item=>item.id==='remove'));
-  assert.ok(!actionItems(paperMenuItems({paper,scopeId:'c'})).some(item=>item.id==='remove'),'not a member of that folder');
+test('the menu is the same in every scope; the list passes its folder id (or nothing) for the delete choice',()=>{
+  // HOF-20261120-011: 从此文件夹移除 moved into the 删除文献 confirmation (PD-LIB-013); the menu has no removal item.
+  assert.deepEqual(actionItems(paperMenuItems()).map(item=>item.id),['open','copy','rename','attachments','move','copyTo','delete']);
   const shell=read('app/AppShell.jsx');
   assert.match(shell,/const listMenuScope=currentFolder\?\.id\|\|'';/);
   assert.equal((shell.match(/paperMenu=\{listPaperMenu\} menuScope=\{listMenuScope\}/g)||[]).length,2,'table and cards');
+  const hook=read('library/usePaperMenu.jsx');
+  assert.match(hook,/else if\(action==='delete'\)setDeleting\(\{id:paper\.id,scope\}\);/,'the delete carries the menu scope');
+  assert.match(hook,/<PaperDeleteDialog paper=\{deletePaper\} scopeId=\{deleting\.scope\}/);
+  assert.doesNotMatch(hook,/action==='remove'/);
 });
 
 test('table and card titles are marked as menu titles, keep their new-tab link, and 重命名 edits in place',()=>{
@@ -91,7 +93,7 @@ test('table and card titles are marked as menu titles, keep their new-tab link, 
 test('the shared menu never touches the multi-selection; the sidebar and the list use the same hook',()=>{
   const hook=read('library/usePaperMenu.jsx');
   assert.doesNotMatch(hook,/setSelected|selected/);
-  assert.match(read('library/FolderTree.jsx'),/usePaperMenu\(\{folders,papers,reload,notify,onDelete,onOpen:onPaperOpen,moving,/);
+  assert.match(read('library/FolderTree.jsx'),/usePaperMenu\(\{folders,papers,reload,notify,onOpen:onPaperOpen,moving,/);
   assert.doesNotMatch(read('library/FolderTree.jsx'),/<PaperContextMenu/,'mounted only through the hook');
   assert.match(read('app/AppShell.jsx'),/usePaperMenu\(\{folders:lib\.folders,papers:lib\.papers,reload,notify,onDelete:setPendingDelete,/);
 });

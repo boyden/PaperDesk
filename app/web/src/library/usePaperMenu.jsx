@@ -8,7 +8,8 @@ import {tr} from '../shared/i18n';
 import {copyPaperLink,paperPath} from '../shared/paperRoutes';
 import {PaperContextMenu} from './PaperContextMenu';
 import {createFolder} from './LibraryTools';
-import {removePaperFromFolder,useFolderMove,usePaperCopy} from './folderMoves.js';
+import {useFolderMove,usePaperCopy} from './folderMoves.js';
+import {PaperDeleteDialog} from './PaperDeleteDialog';
 import {Modal} from '../shared/ui';
 import {AttachmentManager} from '../reader/AttachmentManager';
 
@@ -48,8 +49,8 @@ export function paperMenuRowProps(paperMenu,paper,scope=''){
   };
 }
 
-export function usePaperMenu({folders,papers,reload,notify,onDelete,onOpen,findTarget,moving}){
-  const [menu,setMenu]=useState(null),[renaming,setRenaming]=useState(null),[attachments,setAttachments]=useState(null),attachmentGuard=useRef(null);
+export function usePaperMenu({folders,papers,reload,notify,onOpen,findTarget,moving}){
+  const [menu,setMenu]=useState(null),[renaming,setRenaming]=useState(null),[attachments,setAttachments]=useState(null),[deleting,setDeleting]=useState(null),attachmentGuard=useRef(null);
   const ownMove=useFolderMove({folders,papers,reload,notify}),copying=usePaperCopy({folders,reload,notify}),mover=moving||ownMove;
   const byId=new Map(papers.map(paper=>[paper.id,paper]));
   const focus=(scope,id)=>requestAnimationFrame(()=>findTarget(scope,id)?.focus({preventScroll:true}));
@@ -77,9 +78,9 @@ export function usePaperMenu({folders,papers,reload,notify,onDelete,onOpen,findT
       // The move commits at once (r26); focus stays on the paper.
       focus(scope,paper.id);
       mover.requestMove([paper.id],extra.targetId||'');
-    }else if(action==='remove'){focus(scope,paper.id);await removePaperFromFolder({paper,folderId:scope,folders,reload,notify});}
-    else if(action==='copyTo'){focus(scope,paper.id);copying.copy(paper,extra.targetId);}
-    else if(action==='delete')onDelete?.(paper);
+    }else if(action==='copyTo'){focus(scope,paper.id);copying.copy(paper,extra.targetId);}
+    // 删除文献: one confirmation; inside a real folder it also offers 从此文件夹移除 (PD-LIB-013).
+    else if(action==='delete')setDeleting({id:paper.id,scope});
   }
   // 新建文件夹 inside a target tree: the folder stays even if the move/copy is then cancelled; nothing is moved.
   async function createFromMenu(name,parentId){
@@ -87,7 +88,9 @@ export function usePaperMenu({folders,papers,reload,notify,onDelete,onOpen,findT
     try{await reload();}catch(error){notify(error.message);}
     return folder;
   }
-  const paper=menu&&byId.get(menu.id);
+  const paper=menu&&byId.get(menu.id),deletePaper=deleting&&byId.get(deleting.id);
+  // Closing returns focus to the paper while it is still listed here (cancel, or a removal that keeps it in view).
+  function closeDelete(){const current=deleting;setDeleting(null);if(current)focus(current.scope,current.id);}
   function closeAttachments(){const current=attachments,guard=attachmentGuard.current,done=()=>{setAttachments(null);if(current)focus(current.scope,current.id);};if(guard&&!guard.requestLeave(done))return;done();}
   return {
     menu,open,fromPointer,fromKey,
@@ -95,7 +98,8 @@ export function usePaperMenu({folders,papers,reload,notify,onDelete,onOpen,findT
     // In-place title editing started from 重命名; finishRename returns focus to the title.
     isRenaming:(id,scope='')=>renaming?.id===id&&renaming.scope===scope,
     finishRename(scope,id){setRenaming(null);focus(scope,id);},
-    element:<>{paper&&<PaperContextMenu paper={paper} scopeId={menu.scope} folders={folders} anchor={menu.anchor} onClose={close} onAction={run} onCreateFolder={createFromMenu}/>}
-      {attachments&&<Modal title={tr('附件')+' · '+attachments.title} onClose={closeAttachments}><AttachmentManager paperId={attachments.id} notify={notify} leaveGuardRef={attachmentGuard}/><footer><button type="button" className="btn" onClick={closeAttachments}>{tr('完成')}</button></footer></Modal>}</>,
+    element:<>{paper&&<PaperContextMenu paper={paper} folders={folders} anchor={menu.anchor} onClose={close} onAction={run} onCreateFolder={createFromMenu}/>}
+      {attachments&&<Modal title={tr('附件')+' · '+attachments.title} onClose={closeAttachments}><AttachmentManager paperId={attachments.id} notify={notify} leaveGuardRef={attachmentGuard}/><footer><button type="button" className="btn" onClick={closeAttachments}>{tr('完成')}</button></footer></Modal>}
+      {deletePaper&&<PaperDeleteDialog paper={deletePaper} scopeId={deleting.scope} folders={folders} reload={reload} notify={notify} onClose={closeDelete}/>}</>,
   };
 }

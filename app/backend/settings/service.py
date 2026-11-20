@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 from backend.shared.errors import Conflict, InvalidInput, OperationFailed
 from backend.settings import restore as restore_library
-from backend.translation.transports import DICTIONARY_PROVIDERS, ENGINES, dictionary_engines, service_availability
+from backend.translation.transports import DICTIONARY_PROVIDERS, ENGINES, MODEL_SERVICES, dictionary_engines, service_availability
 
 
 SETTINGS_EDIT_FIELDS = {'provider', 'base_url', 'model', 'context_chars', 'translation_provider',
@@ -33,6 +33,9 @@ def read_settings(ctx):
     s['has_key'] = bool(s.pop('api_key', ''))
     s['has_translation_key'] = bool(s.pop('translation_key', ''))
     s['translation_profiles'] = {p: {'url': v['url'], 'has_key': bool(v.get('key'))} for p, v in s.pop('translation_keys').items()}
+    s['model_services'] = MODEL_SERVICES
+    s['model_profiles'] = {p: {'base_url': v.get('base_url', ''), 'model': v.get('model', ''), 'has_key': bool(v.get('key'))}
+                           for p, v in s.pop('model_profiles').items()}
     s['data_dir'] = str(ctx.data)
     return s
 
@@ -74,8 +77,25 @@ def save_settings(ctx, body):
     if 'expected_revision' in body and (not isinstance(body['expected_revision'], str) or body['expected_revision'] != s.get('settings_revision', '')):
         raise Conflict('设置版本已变化，请保留凭据草稿并重新核对')
     previous_provider = s['translation_provider']
+    previous_model = {k: s[k] for k in ('provider', 'base_url', 'model', 'api_key')}
     for k in fields:
         s[k] = normalized(k, body[k])
+    if 'provider' in fields and s['provider'] not in MODEL_SERVICES:
+        raise InvalidInput('模型服务类型无效')
+    service = MODEL_SERVICES.get(s['provider'], {})
+    if s['provider'] != previous_model['provider']:
+        # Switching services keeps each service's own address, model and key (PD-NET-003): the one left is stored
+        # under its name, the one chosen comes back from its stored profile or else from its preset.
+        profiles = s['model_profiles']
+        profiles[previous_model['provider']] = {'base_url': previous_model['base_url'], 'model': previous_model['model'], 'key': previous_model['api_key']}
+        stored = profiles.pop(s['provider'], {})
+        if 'base_url' not in fields:
+            s['base_url'] = stored.get('base_url') or service['url']
+        if 'model' not in fields:
+            s['model'] = stored.get('model') or service['model']
+        s['api_key'] = stored.get('key', '')
+    if service.get('fixed_url') and s['base_url'] != service['url']:
+        raise InvalidInput('此模型服务使用官方接口地址')
     if s['dictionary_provider'] not in DICTIONARY_PROVIDERS:
         raise InvalidInput('查词服务类型无效')
     if s['selection_action'] not in {'translate', 'toolbar'}:

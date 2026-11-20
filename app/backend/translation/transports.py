@@ -22,6 +22,16 @@ ENGINES = {
     'google': {'name': 'Google Cloud 官方 API', 'url': 'https://translation.googleapis.com/language/translate/v2', 'key_label': 'API 密钥', 'required_key': True, 'custom_url': True},
 }
 
+# AI model services (PD-NET-003): the AI assistant and the "current AI service" translation use the selected one.
+# Each is an OpenAI-compatible /chat/completions endpoint. A fixed_url service always uses its official address;
+# text_only marks a service whose image input is not verified, so figure questions are refused rather than assumed.
+MODEL_SERVICES = {
+    'ollama': {'name': 'Ollama · 本地模型', 'url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b'},
+    'compatible': {'name': 'OpenAI 兼容服务', 'url': '', 'model': ''},
+    'deepseek': {'name': 'DeepSeek', 'url': 'https://api.deepseek.com', 'model': 'deepseek-chat', 'models': ['deepseek-chat', 'deepseek-reasoner'],
+                 'fixed_url': True, 'required_key': True, 'text_only': True},
+}
+
 
 def build_request(provider, text, target):
     """No credentials here: this exact text-bearing request is shown for review."""
@@ -177,7 +187,7 @@ def service_availability(settings, provider, dictionary=False):
     if not reason and provider == 'model':
         if not str(settings.get('model', '')).strip():
             reason = '当前模型尚未配置'
-        elif settings.get('provider') == 'openai' and not settings.get('api_key'):
+        elif MODEL_SERVICES.get(settings.get('provider'), {}).get('required_key') and not settings.get('api_key'):
             reason = '当前模型服务尚未配置 API 密钥'
         else:
             try:

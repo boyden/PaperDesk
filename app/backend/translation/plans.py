@@ -17,7 +17,7 @@ from backend.reading import selection_text as selection_text
 from backend.reading import selection_anchors
 from backend.translation import jobs as translation_jobs
 from backend.reading.pdf_pages import crop_png
-from backend.translation.transports import (DICTIONARY_PROVIDERS, ENGINES, build_request, dictionary_engines,
+from backend.translation.transports import (DICTIONARY_PROVIDERS, ENGINES, MODEL_SERVICES, build_request, dictionary_engines,
                                   model_translation_target)
 
 
@@ -152,7 +152,9 @@ def model_selection_plan(pid, p, settings, text, number, pages=None, source_fing
     if len(text) + len(system) > settings['context_chars']:
         raise InvalidInput('选区超过本机模型的上下文上限，请缩小选区')
     messages = [{'role': 'system', 'content': system}, {'role': 'user', 'content': text}]
-    payload = {'model': settings['model'], 'messages': messages, 'temperature': .2, 'max_tokens': 8192, 'reasoning_effort': 'none'}
+    payload = {'model': settings['model'], 'messages': messages, 'temperature': .2, 'max_tokens': 8192}
+    if settings['provider'] != 'deepseek':
+        payload['reasoning_effort'] = 'none'
     item = {'engine': 'ai', 'payload': payload, 'pid': pid, 'question': '翻译所选文字', 'mode': 'translate_selection',
             'context': text, 'pages': pages or [number], 'settings': settings, 'remote': remote, 'expires': time.time() + 900,
             'settings_fingerprint': source_fingerprint or settings_fingerprint(settings),
@@ -342,6 +344,8 @@ def assistant_preview(ctx, body):
     if not any(r['text'].strip() for r in pages) and not figure:
         raise InvalidInput('此 PDF 没有可提取的文字，请先使用 OCR 处理')
     limit = s['context_chars']
+    if figure and MODEL_SERVICES.get(s['provider'], {}).get('text_only'):
+        raise InvalidInput('当前模型服务只接入了文本能力，图表提问请改用支持图像输入的模型服务')
     if figure:
         try:
             figure_page = int(figure['page'])

@@ -103,6 +103,8 @@ class AppContext:
 
     def get_settings(self):
         defaults = {'provider': 'ollama', 'base_url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'api_key': '', 'context_chars': 24000,
+                    # Stored configuration of every AI model service other than the selected one (PD-NET-003).
+                    'model_profiles': {},
                     'translation_provider': 'microsoft', 'translation_url': ENGINES['microsoft']['url'], 'translation_keys': {}, 'translation_target': 'zh',
                     'dictionary_provider': 'microsoft', 'selection_action': 'translate'}
         if self.settings_path.exists():
