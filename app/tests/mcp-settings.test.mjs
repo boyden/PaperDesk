@@ -61,16 +61,33 @@ test('loaded UI labels a past protocol test honestly, disables revoked configura
   assert.match(html,/协议测试通过/);assert.match(html,/最近工具调用：/);assert.match(html,/已撤销/);assert.match(html,/权限：读取与阅读器控制/);assert.match(html,/允许导入的目录：<span class="mcp-roots"><code>\/Synthetic\/papers<\/code><\/span>/);assert.equal((html.match(/允许导入的目录：/g)||[]).length,1);assert.match(html,/翻译任务：已允许AI发起/);assert.equal((html.match(/翻译任务：/g)||[]).length,1);assert.match(html,/权限：读取、控制并整理资料/);
   assert.doesNotMatch(html,/>已连接<|PAPERDESK_MCP_TOKEN/);assert.equal((html.match(/<select/g)||[]).length,1);assert.match(html,/<option value="read" selected="">读取与阅读器控制<\/option><option value="organize">读取、控制并整理资料<\/option>/);
   assert.equal((html.match(/disabled=""/g)||[]).length,5); // empty create + 4 revoked actions
-  // PD-MCP-001 hierarchy: status and toggle, then connections, then creation with its permission/egress scope, then on-demand help.
+  // PD-MCP-001 r5 hierarchy: status and toggle, connections, then the create form and its button first,
+  // with the selected permission's short impact (incl. client/model processing) visible under the select;
+  // full capabilities, egress and setup steps follow in a closed disclosure, then the tool help.
   const at=text=>{const index=html.indexOf(text);assert.ok(index>=0,text);return index;};
-  const order=['MCP已启用','关闭全部MCP连接','已有连接','Synthetic client','重新载入','<h4 id="mcp-create-title">新建连接','可读取文献信息、页文','另可直接修改资料字段','可能离开本机的内容','客户端可读取授权资料，其模型可能处理这些内容。','远程服务会收到原文','<form class="mcp-create"','<details class="mcp-help">','paperdesk_list_papers'].map(at);
+  const order=['MCP已启用','关闭全部MCP连接','已有连接','Synthetic client','重新载入','<h4 id="mcp-create-title">新建连接','<form class="mcp-create"','aria-describedby="mcp-permission-impact"','<p id="mcp-permission-impact" class="fineprint mcp-permission-impact">所选权限只读取资料并控制已打开的阅读器，不修改资料。客户端可读取授权资料，其模型可能处理这些内容。</p>','>新建连接</button>','<details class="mcp-create-details"><summary>权限详情、可能外发的内容与配置步骤</summary>','可读取文献信息、页文','另可直接修改资料字段','可能离开本机的内容','远程服务会收到原文','创建后点“复制连接配置”','<details class="mcp-help">','paperdesk_list_papers'].map(at);
   assert.deepEqual(order,[...order].sort((a,b)=>a-b));
-  assert.doesNotMatch(html,/请先启用MCP连接/);
+  const create=html.slice(at('<h4 id="mcp-create-title">'),at('<details class="mcp-create-details">'));
+  assert.doesNotMatch(create,/可读取文献信息|可能离开本机的内容|<dl|info-box/);
+  assert.doesNotMatch(html,/<details[^>]* open/);
+  assert.doesNotMatch(html,/请先启用MCP连接|下一步：/);
+  // Switching the create permission changes the one-line impact; the read line disappears.
+  index=0;const organize=renderToStaticMarkup(React.createElement(load({...React,useEffect(){},useRef:value=>({current:value}),useState:value=>{const i=index++;return [i===0?state:i===6?'organize':typeof value==='function'?value():value,()=>{}];}}).default));
+  assert.match(organize,/<option value="organize" selected="">/);
+  assert.match(organize,/<p id="mcp-permission-impact" class="fineprint mcp-permission-impact">所选权限另可直接修改资料字段、文件夹和笔记。客户端可读取授权资料，其模型可能处理这些内容。<\/p>/);
+  assert.doesNotMatch(organize,/所选权限只读取资料/);
+});
+test('the connection just created shows its copy-and-test next step beside it until it passes a test',()=>{
+  const state={enabled:true,available:true,node_available:true,connections:[{id:'new',name:'New client',connected:false,scope_revision:'a',scopes:['read']},{id:'old',name:'Old client',connected:false,scope_revision:'b',scopes:['read']}]};
+  let index=0;const component=load({...React,useEffect(){},useRef:value=>({current:value}),useState:value=>{const i=index++;return [i===0?state:i===10?'new':typeof value==='function'?value():value,()=>{}];}}).default;
+  const html=renderToStaticMarkup(React.createElement(component));
+  assert.equal((html.match(/下一步：点“复制连接配置”，在AI客户端中粘贴并启动，再点“测试连接”。/g)||[]).length,1);
+  assert.ok(html.indexOf('New client')<html.indexOf('下一步：')&&html.indexOf('下一步：')<html.indexOf('Old client'));
 });
 test('while MCP is disabled the status, enable action and blocked creation reason come before the help',()=>{
   let index=0;const component=load({...React,useEffect(){},useRef:value=>({current:value}),useState:value=>[index++===0?{enabled:false,available:true,node_available:true,connections:[]}:typeof value==='function'?value():value,()=>{}]}).default;
   const html=renderToStaticMarkup(React.createElement(component));
-  const positions=['MCP未启用','启用MCP','尚无连接。','<form class="mcp-create"','请先启用MCP连接','<details class="mcp-help">'].map(text=>html.indexOf(text));
+  const positions=['MCP未启用','启用MCP','尚无连接。','<form class="mcp-create"','请先启用MCP连接','<details class="mcp-create-details">','<details class="mcp-help">'].map(text=>html.indexOf(text));
   assert.ok(positions.every(position=>position>=0));assert.deepEqual(positions,[...positions].sort((a,b)=>a-b));
   assert.equal((html.match(/disabled=""/g)||[]).length,3); // name, permission and create stay disabled until enabled
 });
