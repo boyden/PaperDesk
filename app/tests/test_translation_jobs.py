@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
-from test_workflows import client, connect
+from test_workflows import client, connect, ctx
 from test_reader_details import paper, clean_added_records
 from backend.translation import jobs as jobs
 
@@ -14,7 +14,7 @@ from backend.translation import jobs as jobs
 def local_model():
     settings = {'provider': 'ollama', 'base_url': 'http://localhost:11434/v1',
                 'model': 'local-test', 'context_chars': 4000, 'api_key': 'never-persist-me'}
-    with patch.dict(jobs.C, {'get_settings': lambda: settings}):
+    with patch.object(ctx, 'get_settings', lambda: settings):
         yield settings
 
 
@@ -59,12 +59,12 @@ def test_pause_commits_current_unit_and_resume_has_no_duplicates(paper):
         if len(seen) == 1:
             assert client.post('/api/translation-jobs/' + job['id'] + '/pause', json={}).json()['status'] == 'pausing'
         return '译文 page ' + str(unit['page'])
-    jobs.run_job(job['id'], translate)
-    current = jobs.get_job(job['id'])
+    jobs.run_job(ctx, job['id'], translate)
+    current = jobs.get_job(ctx, job['id'])
     assert current['status'] == 'paused' and current['completed'] == 1
     resume(job['id'])
-    jobs.run_job(job['id'], translate)
-    assert jobs.get_job(job['id'])['status'] == 'completed'
+    jobs.run_job(ctx, job['id'], translate)
+    assert jobs.get_job(ctx, job['id'])['status'] == 'completed'
     assert seen == [1, 2, 3]
     with connect() as c:
         rows = c.execute('SELECT page FROM translations WHERE batch=? ORDER BY created', (job['id'],)).fetchall()
@@ -78,14 +78,14 @@ def test_failure_retry_keeps_completed_units(paper):
         if unit['page'] == 2:
             raise ValueError('local test failure')
         return 'first page translation'
-    jobs.run_job(job['id'], failure)
-    value = jobs.get_job(job['id'])
+    jobs.run_job(ctx, job['id'], failure)
+    value = jobs.get_job(ctx, job['id'])
     assert value['status'] == 'error' and value['completed'] == 1
     assert value['current_page'] == 2 and 'local test failure' in value['error']
     resume(job['id'])
     seen = []
-    jobs.run_job(job['id'], lambda j, u: seen.append(u['page']) or 'retry translation')
-    assert seen == [2, 3] and jobs.get_job(job['id'])['completed'] == 3
+    jobs.run_job(ctx, job['id'], lambda j, u: seen.append(u['page']) or 'retry translation')
+    assert seen == [2, 3] and jobs.get_job(ctx, job['id'])['completed'] == 3
 
 
 def test_restart_pauses_pending_work_without_erasing_results(paper):
@@ -94,12 +94,12 @@ def test_restart_pauses_pending_work_without_erasing_results(paper):
     def first(job, unit):
         client.post('/api/translation-jobs/' + job['id'] + '/pause', json={})
         return 'persisted'
-    jobs.run_job(job['id'], first)
+    jobs.run_job(ctx, job['id'], first)
     with connect() as c:
         c.execute("UPDATE translation_jobs SET status='running' WHERE id=?", (job['id'],))
         c.execute("UPDATE translation_job_units SET status='running' WHERE job_id=? AND seq=1", (job['id'],))
         jobs.migrate(c)
-    current = jobs.get_job(job['id'])
+    current = jobs.get_job(ctx, job['id'])
     assert current['status'] == 'paused' and current['completed'] == 1
     assert current['units'][1]['status'] == 'pending'
 
@@ -110,18 +110,18 @@ def test_backup_restore_retains_completed_units_and_pauses_snapshot(paper):
     def first(job, unit):
         client.post('/api/translation-jobs/' + job['id'] + '/pause', json={})
         return 'backed up translation'
-    jobs.run_job(job['id'], first)
+    jobs.run_job(ctx, job['id'], first)
     resume(job['id'])  # Snapshot during a running task; no worker was launched by this helper.
     backup = client.get('/api/backup')
     assert backup.status_code == 200
     client.delete('/api/papers/' + paper['id'])
     result = client.post('/api/restore', files={'file': ('jobs-backup.zip', backup.content)})
     assert result.status_code == 200, result.text
-    current = jobs.get_job(job['id'])
+    current = jobs.get_job(ctx, job['id'])
     assert current['status'] == 'paused' and current['completed'] == 1
     resume(job['id'])
     seen = []
-    jobs.run_job(job['id'], lambda j, u: seen.append(u['page']) or 'restored next translation')
+    jobs.run_job(ctx, job['id'], lambda j, u: seen.append(u['page']) or 'restored next translation')
     assert seen == [2, 3]
     with connect() as c:
         rows = c.execute('SELECT translated FROM translations WHERE batch=? ORDER BY created', (job['id'],)).fetchall()
@@ -140,7 +140,7 @@ def test_live_worker_duplicate_resume_pause_and_cancel_preserve_completed(paper)
     with patch.object(jobs, 'translate_unit', blocked), patch.object(jobs, 'launch', wraps=jobs.launch) as launch:
         first = client.post('/api/translation-jobs/' + job['id'] + '/resume', json={})
         assert first.status_code == 200 and started.wait(2)
-        worker = jobs.THREADS[job['id']]
+        worker = ctx.translation_jobs.threads[job['id']]
         again = client.post('/api/translation-jobs/' + job['id'] + '/resume', json={})
         assert again.status_code == 200 and launch.call_count == 1
         assert client.post('/api/translation-jobs/' + job['id'] + '/pause', json={}).json()['status'] == 'pausing'
@@ -148,9 +148,9 @@ def test_live_worker_duplicate_resume_pause_and_cancel_preserve_completed(paper)
         release.set()
         worker.join(3)
         assert not worker.is_alive()
-    assert seen == [1] and jobs.get_job(job['id'])['status'] == 'paused'
+    assert seen == [1] and jobs.get_job(ctx, job['id'])['status'] == 'paused'
     client.post('/api/translation-jobs/' + job['id'] + '/cancel', json={})
-    cancelled = jobs.get_job(job['id'])
+    cancelled = jobs.get_job(ctx, job['id'])
     assert cancelled['status'] == 'cancelled' and cancelled['completed'] == 1
     with connect() as c:
         assert c.execute('SELECT COUNT(*) FROM translations WHERE batch=?', (job['id'],)).fetchone()[0] == 1
@@ -173,9 +173,9 @@ def test_restored_endpoint_is_revalidated_before_request(paper):
         assert client.post('/api/translation-jobs/' + job['id'] + '/resume', json={}).status_code == 400
         with connect() as c:
             c.execute("UPDATE translation_jobs SET status='running' WHERE id=?", (job['id'],))
-        jobs.run_job(job['id'])
+        jobs.run_job(ctx, job['id'])
         remote.assert_not_called()
-    assert jobs.get_job(job['id'])['status'] == 'error'
+    assert jobs.get_job(ctx, job['id'])['status'] == 'error'
 
 
 def test_cancel_and_deleted_paper_during_request(paper):
@@ -184,16 +184,16 @@ def test_cancel_and_deleted_paper_during_request(paper):
     def cancelled(job, unit):
         client.post('/api/translation-jobs/' + job['id'] + '/cancel', json={})
         return 'must not commit cancelled request'
-    jobs.run_job(job['id'], cancelled)
-    assert jobs.get_job(job['id'])['status'] == 'cancelled'
-    assert jobs.get_job(job['id'])['completed'] == 0
+    jobs.run_job(ctx, job['id'], cancelled)
+    assert jobs.get_job(ctx, job['id'])['status'] == 'cancelled'
+    assert jobs.get_job(ctx, job['id'])['completed'] == 0
     assert client.post('/api/translation-jobs/' + job['id'] + '/resume', json={}).status_code == 400
     other = preview(paper)
     resume(other['id'])
     def deleted(job, unit):
         client.delete('/api/papers/' + paper['id'])
         return 'deleted paper'
-    jobs.run_job(other['id'], deleted)
+    jobs.run_job(ctx, other['id'], deleted)
     assert client.get('/api/translation-jobs/' + other['id']).status_code == 404
 
 

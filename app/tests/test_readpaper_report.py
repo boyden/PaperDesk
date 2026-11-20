@@ -10,7 +10,6 @@ from api_contract_helpers import update_note
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
-from backend.integrations.readpaper import report as readpaper_report
 from backend.integrations.readpaper import annotations as readpaper_annotations
 from backend.library.readpaper_sources import stable
 
@@ -53,7 +52,7 @@ def test_report_counts_native_id_and_geometry_not_editable_tags_and_preserves_ra
         c=sqlite3.connect(backend.ctx.db.as_uri()+'?mode=ro',uri=True)
         c.row_factory=sqlite3.Row
         return c
-    with (patch.dict(readpaper_report.C,{'connect':readonly}),
+    with (patch.object(backend.ctx,'connect',readonly),
           patch.object(readpaper_annotations,'convert_sources') as convert,
           patch.object(httpx,'AsyncClient') as remote):
         response=client.get('/api/readpaper-migration-report')

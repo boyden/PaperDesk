@@ -11,9 +11,10 @@ import threading
 import time
 import uuid
 
-from fastapi import HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from backend.integrations.mcp import readers as mcp_readers
 from backend.integrations.mcp.reads import READ_TOOLS
 from backend.integrations.mcp.readers import READER_TOOLS
 from backend.integrations.mcp.tasks import IMPORT_TOOLS, TASK_TOOLS, TRANSLATION_TOOLS, normalize_roots, translation_allowed
@@ -41,8 +42,8 @@ class McpAccess:
     def __init__(self, data, root, reads, writes=None):
         self.path = Path(data) / 'mcp-connections.json'
         self.root, self.reads, self.writes = Path(root), reads, writes
-        self.readers = None  # mcp_readers.ReaderHub, attached by install()
-        self.tasks = None  # mcp_tasks.TaskTools, attached by install()
+        self.readers = None  # mcp_readers.ReaderHub, attached by build()
+        self.tasks = None  # mcp_tasks.TaskTools, attached by build()
         self.lock = threading.RLock()
         self.browser_sessions = {}
         self.runtime_id = uuid.uuid4().hex
@@ -357,23 +358,30 @@ class McpAccess:
         return {key: payload[key] for key in ('ok', 'protocol_version', 'tools', 'server_version')}
 
 
-def install(app, ctx):
+def build(ctx, save_settings):
+    """The MCP access object of one data directory, with its read, write, reader and task tools.
+    `save_settings(body)` is the settings domain's save for this `ctx`."""
     from backend.integrations.mcp.reads import ReadTools
     from backend.integrations.mcp.writes import WriteTools
-    from backend.integrations.mcp.readers import ReaderHub, install as install_readers
+    from backend.integrations.mcp.readers import ReaderHub
     from backend.integrations.mcp.tasks import TaskTools
     from backend.integrations.mcp.translations import TranslationTasks
     from backend.integrations.mcp.preferences import Preferences
     from backend.translation.transports import DICTIONARY_PROVIDERS, ENGINES, service_availability
     from backend.translation import history as translation_history
+    from backend.translation import plans as translation_plans
+    from backend.library import exports as paper_exports
+    from backend.library import folders as library_folders
+    from backend.library import pdf_import as paper_import
     from backend.library import records as library_records
+    from backend.analysis import references as reference_parser
     from backend.integrations.mcp.reads import ReadError
 
     # Figures/references come from the background analysis (architecture 06 D4). An AI asking counts as an
     # explicit request; until the result exists the read says so instead of blocking or computing inline.
     def analysis(kind, pid):
-        paper = ctx['paper'](pid)
-        state = ctx['ANALYSIS'].request(kind, paper['sha256'], ctx['pdf_path'](paper), 'explicit')
+        paper = ctx.paper(pid)
+        state = ctx.analysis.request(kind, paper['sha256'], ctx.pdf_path(paper), 'explicit')
         if state['status'] != 'complete':
             failed = state['status'] == 'failed'
             raise ReadError('APP_UNAVAILABLE', 'PDF analysis failed; it can be retried.' if failed else 'PDF analysis is still running; retry shortly.',
@@ -382,26 +390,26 @@ def install(app, ctx):
         return state['result']
 
     def figures(pid, include_hidden):
-        return ctx['figures'].overlay(pid, analysis('figures', pid), include_hidden)
+        return ctx.figures.overlay(pid, analysis('figures', pid), include_hidden)
 
     def references(pid):
         parsed = analysis('references', pid)
-        with ctx['connect']() as c:
+        with ctx.connect() as c:
             library = library_records.reference_targets(c)
-        return ctx['references'].with_local_matches(parsed, library, pid)
+        return reference_parser.with_local_matches(parsed, library, pid)
 
-    preferences = Preferences(settings=ctx['get_settings'], save=ctx['save_settings'], engines=ENGINES,
+    preferences = Preferences(settings=ctx.get_settings, save=save_settings, engines=ENGINES,
                               availability=service_availability, dictionary_providers=DICTIONARY_PROVIDERS)
-    reads = ReadTools(connect=ctx['connect'], library_rows=ctx['library_rows'],
-                      memberships=ctx['library_folders'].memberships, unpack=ctx['unpack'],
+    reads = ReadTools(connect=ctx.connect, library_rows=library_records.library_rows,
+                      memberships=library_folders.memberships, unpack=library_records.unpack,
                       figures=figures, references=references,
                       translations=translation_history.history, preferences=preferences)
-    writes = WriteTools(app_context=ctx['app_context'], connect=ctx['connect'], lock=ctx['LOCK'],
-                        update_paper=ctx['update_paper_transaction'], add_folder=ctx['add_folder_transaction'],
-                        folders=ctx['library_folders'], library_rows=ctx['library_rows'],
-                        memberships=ctx['library_folders'].memberships, unpack=ctx['unpack'], preferences=preferences)
-    access = McpAccess(ctx['DATA'], ctx['ROOT'], reads, writes)
-    access.readers = writes.commands = ReaderHub(connect=ctx['connect'], lock=ctx['LOCK'], access=access,
+    writes = WriteTools(app_context=ctx, connect=ctx.connect, lock=ctx.lock,
+                        update_paper=library_records.update_paper_transaction, add_folder=library_folders.create,
+                        folders=library_folders, library_rows=library_records.library_rows,
+                        memberships=library_folders.memberships, unpack=library_records.unpack, preferences=preferences)
+    access = McpAccess(ctx.data, ctx.root, reads, writes)
+    access.readers = writes.commands = ReaderHub(connect=ctx.connect, lock=ctx.lock, access=access,
                                                  sources=lambda c, pid, refs: writes._sources(c, {'id': pid}, refs))
 
     def papers(c, identifiers):
@@ -414,8 +422,8 @@ def install(app, ctx):
         return rows
 
     def folders_exist(ids):
-        with ctx['connect']() as c:
-            return [fid for fid in ids if not ctx['library_folders'].exists(c, fid)]
+        with ctx.connect() as c:
+            return [fid for fid in ids if not library_folders.exists(c, fid)]
 
     def current_connection(identifier):
         try:
@@ -425,63 +433,74 @@ def install(app, ctx):
         found = next((c for c in state['connections'] if c['id'] == identifier and not c['revoked']), None)
         return access._public(found) if state['enabled'] and found else None
 
-    access.tasks = writes.tasks = TaskTools(connect=ctx['connect'], lock=ctx['LOCK'], ingest=ctx['ingest'], export=ctx['export'],
+    access.tasks = writes.tasks = TaskTools(connect=ctx.connect, lock=ctx.lock,
+                                            ingest=lambda raw, name, folders, attach_to, record: paper_import.ingest(ctx, raw, name, folders, attach_to, record=record),
+                                            export=lambda kind, paper_ids, batch, figure_id: paper_exports.mcp_export(ctx, kind, paper_ids, batch, figure_id),
                                             papers=papers, folders_exist=folders_exist, connection=current_connection,
-                                            exports_dir=Path(ctx['DATA']) / 'mcp-exports')
+                                            exports_dir=Path(ctx.data) / 'mcp-exports')
     access.tasks.readers = access.readers
-    access.tasks.translations = TranslationTasks(access.tasks, plan=ctx['translation_plan'], settings=ctx['translation_settings'],
-                                                 current_settings=ctx['get_settings'], paper=ctx['paper'],
+    access.tasks.translations = TranslationTasks(access.tasks, plan=lambda body, target: translation_plans.translation_plan(ctx, body, target),
+                                                 settings=lambda mode, service, target: translation_plans.effective_settings(ctx, mode, service, target),
+                                                 current_settings=ctx.get_settings, paper=ctx.paper,
                                                  sources=lambda c, pid, refs: writes._sources(c, {'id': pid}, refs))
-    install_readers(app, access, access.readers)
-    app.state.mcp_access = access
+    return access
 
-    @app.middleware('http')
-    async def mcp_no_cache(request, call_next):
-        response = await call_next(request)
-        if request.url.path.startswith('/api/mcp/'):
-            response.headers['Cache-Control'] = 'no-store'
-        return response
 
-    @app.post('/api/mcp/browser-session')
+async def no_cache(request, call_next):
+    """HTTP middleware: MCP responses are never cached."""
+    response = await call_next(request)
+    if request.url.path.startswith('/api/mcp/'):
+        response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def router(access):
+    """HTTP routes of one `build()` access object: pairing admin, MCP session/tools and browser readers."""
+    api = APIRouter()
+    api.include_router(mcp_readers.router(access.readers))
+
+    @api.post('/api/mcp/browser-session')
     def browser_session(request: Request):
         return access.browser_session(request)
 
-    @app.get('/api/mcp/admin')
+    @api.get('/api/mcp/admin')
     def admin(request: Request):
         return access.admin_state(request)
 
-    @app.put('/api/mcp/admin')
+    @api.put('/api/mcp/admin')
     def enabled(request: Request, body: dict):
         return access.enabled(request, body)
 
-    @app.post('/api/mcp/connections')
+    @api.post('/api/mcp/connections')
     def create(request: Request, body: dict):
         return access.create(request, body)
 
-    @app.patch('/api/mcp/connections/{identifier}')
+    @api.patch('/api/mcp/connections/{identifier}')
     def modify(identifier: str, request: Request, body: dict):
         return access.modify(request, identifier, body)
 
-    @app.post('/api/mcp/connections/{identifier}/revoke')
+    @api.post('/api/mcp/connections/{identifier}/revoke')
     def revoke(identifier: str, request: Request, body: dict):
         return access.modify(request, identifier, body, True)
 
-    @app.post('/api/mcp/connections/{identifier}/configuration')
+    @api.post('/api/mcp/connections/{identifier}/configuration')
     def configuration(identifier: str, request: Request, body: dict):
         return access.configuration(request, identifier, body)
 
-    @app.post('/api/mcp/connections/{identifier}/test')
+    @api.post('/api/mcp/connections/{identifier}/test')
     def test(identifier: str, request: Request, body: dict):
         return access.test(request, identifier, body)
 
-    @app.post('/api/mcp/session')
+    @api.post('/api/mcp/session')
     def session(request: Request, body: dict):
         return access.session(request, body)
 
-    @app.post('/api/mcp/resources/read')
+    @api.post('/api/mcp/resources/read')
     def resource(request: Request, body: dict):
         return access.resource(request, body)
 
-    @app.post('/api/mcp/tools/{name}')
+    @api.post('/api/mcp/tools/{name}')
     def tool(name: str, request: Request, body: dict):
         return access.tool(request, name, body)
+
+    return api

@@ -11,7 +11,7 @@ import pymupdf as fitz
 import pytest
 
 from api_contract_helpers import update_note
-from test_workflows import client, connect
+from test_workflows import client, connect, ctx
 from test_reader_details import paper, clean_added_records
 from test_pm_delivery import services
 from test_translation_task_notes import execute_selection
@@ -82,13 +82,13 @@ def test_model_aggregate_retains_all_source_segments_without_fake_row_page(paper
 def test_background_original_full_scope_keeps_blank_and_missing_extraction_pages(paper, services):
     with connect() as c:
         c.execute('DELETE FROM page_text WHERE paper_id=? AND page=2', (paper['id'],))
-    with patch.dict(jobs.C, {'get_settings': lambda: services}):
+    with patch.object(ctx, 'get_settings', lambda: services):
         prepared = client.post(f"/api/papers/{paper['id']}/translation-jobs/preview", json={'scope': 'full'}).json()
     assert prepared['mode'] == 'translate_full'
     assert prepared['source_pages'][1]['has_text'] is False
     with connect() as c:
         c.execute("UPDATE translation_jobs SET status='running' WHERE id=?", (prepared['id'],))
-    jobs.run_job(prepared['id'], lambda job, unit: '译文 ' + str(unit['page']))
+    jobs.run_job(ctx, prepared['id'], lambda job, unit: '译文 ' + str(unit['page']))
     actual = [r for r in rows(paper) if r['batch'] == prepared['id']]
     assert all(r['mode'] == 'translate_full' and r['completeness_known'] and not r['partial'] for r in actual)
     assert actual[0]['source_pages'] == [1,2,3] and actual[0]['skipped_pages'] == [2]

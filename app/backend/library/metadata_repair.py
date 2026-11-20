@@ -7,7 +7,7 @@ import unicodedata
 from difflib import SequenceMatcher
 
 import httpx
-from fastapi import HTTPException
+from fastapi import APIRouter, HTTPException
 
 ENDPOINT = 'https://api.crossref.org/works'
 FIELDS = ('doi', 'year', 'journal')
@@ -26,9 +26,11 @@ def candidate(item, title):
                 similarity=round(SequenceMatcher(None, normalized(title), normalized(name)).ratio(), 4))
 
 
-def install(app, context):
-    connect, lock = context['connect'], context['LOCK']
-    previews = {}
+def router(ctx):
+    api = APIRouter()
+    connect, lock = ctx.connect, ctx.lock
+    # Pending batches (preview -> run -> review -> apply) belong to this data directory.
+    previews = ctx.repair_batches
 
     def get_preview(body, stage):
         item = previews.get(body.get('token', ''))
@@ -36,7 +38,7 @@ def install(app, context):
             raise HTTPException(400, '预览已过期或已使用，请重新预览')
         return item
 
-    @app.post('/api/metadata-repair/preview')
+    @api.post('/api/metadata-repair/preview')
     def preview(body: dict):
         ids = body.get('ids')
         if not isinstance(ids, list) or not ids or len(ids) > 50 or not all(isinstance(pid, str) for pid in ids):
@@ -55,7 +57,7 @@ def install(app, context):
         previews[token] = dict(rows=rows, expires=time.time()+1800, stage='preview')
         return dict(token=token, endpoint=ENDPOINT, titles=[r['title'] for r in rows], count=len(rows))
 
-    @app.post('/api/metadata-repair/run')
+    @api.post('/api/metadata-repair/run')
     async def run(body: dict):
         item = get_preview(body, 'preview')
         if body.get('approval') not in {'Send', 'I approve submission'}:
@@ -87,7 +89,7 @@ def install(app, context):
         item.update(stage='review', results=results, expires=time.time()+3600)
         return dict(token=body['token'], results=results)
 
-    @app.post('/api/metadata-repair/apply')
+    @api.post('/api/metadata-repair/apply')
     def apply(body: dict):
         item = get_preview(body, 'review')
         ids = body.get('ids')
@@ -110,3 +112,5 @@ def install(app, context):
                     updated += 1
         item['stage'] = 'applied'
         return dict(updated=updated, stale=stale)
+
+    return api

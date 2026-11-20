@@ -1,4 +1,9 @@
-"""Durable page-by-page translation, exclusively against the local Ollama service."""
+"""Durable page-by-page translation, exclusively against the local Ollama service.
+
+Each data directory owns its worker registry (`AppContext.translation_jobs`), so two app instances never see,
+block or stop each other's job threads. Jobs left running when the service stopped are marked paused by
+`migrate` at startup and continue only when the user resumes them.
+"""
 import json
 import re
 import threading
@@ -7,11 +12,17 @@ import uuid
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
-from fastapi import HTTPException
+from fastapi import APIRouter, HTTPException
 
-C = {}
-THREADS = {}
-WORKER_LOCK = threading.RLock()
+from backend.translation.transports import model_translation_target
+
+
+class Workers:
+    """Live job threads of one data directory, keyed by job id; `lock` serializes launch and resume checks."""
+
+    def __init__(self):
+        self.threads = {}
+        self.lock = threading.RLock()
 
 
 def migrate(c):
@@ -68,10 +79,10 @@ def split_text(text, size=2200):
     return result
 
 
-def get_job(jid, c=None):
+def get_job(ctx, jid, c=None):
     if c is None:
-        with C['connect']() as conn:
-            return get_job(jid, conn)
+        with ctx.connect() as conn:
+            return get_job(ctx, jid, conn)
     row = c.execute('SELECT * FROM translation_jobs WHERE id=?', (jid,)).fetchone()
     if not row:
         raise HTTPException(404, '翻译任务不存在')
@@ -112,12 +123,12 @@ def translate_unit(job, unit):
     return re.sub(r'<think>[\s\S]*?</think>', '', content).strip()
 
 
-def run_job(jid, translate=None):
+def run_job(ctx, jid, translate=None):
     """Worker entry point also usable with an injected translator in isolated tests."""
     translate = translate or translate_unit
     try:
         while True:
-            with C['LOCK'], C['connect']() as c:
+            with ctx.lock, ctx.connect() as c:
                 row = c.execute('SELECT * FROM translation_jobs WHERE id=?', (jid,)).fetchone()
                 if not row:
                     return
@@ -148,11 +159,11 @@ def run_job(jid, translate=None):
                     message = '无法完成本机模型请求，请确认 Ollama 正在运行；已完成内容保留。'
                 else:
                     message = str(exc)[:500] or '本机翻译失败，请重试。'
-                with C['LOCK'], C['connect']() as c:
+                with ctx.lock, ctx.connect() as c:
                     c.execute("UPDATE translation_job_units SET status='error',error=? WHERE id=?", (message, unit['id']))
                     c.execute("UPDATE translation_jobs SET status='error',error=?,updated=? WHERE id=?", (message, time.time(), jid))
                 return
-            with C['LOCK'], C['connect']() as c:
+            with ctx.lock, ctx.connect() as c:
                 state = c.execute('SELECT status FROM translation_jobs WHERE id=?', (jid,)).fetchone()
                 if not state:
                     return  # The paper was deleted while Ollama was running.
@@ -173,28 +184,30 @@ def run_job(jid, translate=None):
                     return
     except Exception:
         # Prevent an unexpected backend failure from leaving a permanent running badge.
-        with C['LOCK'], C['connect']() as c:
+        with ctx.lock, ctx.connect() as c:
             c.execute("UPDATE translation_jobs SET status='error',error='翻译任务意外中断，已完成译文保留，可继续重试。',updated=? WHERE id=? AND status IN ('running','pausing')", (time.time(), jid))
             c.execute("UPDATE translation_job_units SET status='pending' WHERE job_id=? AND status='running'", (jid,))
     finally:
-        with WORKER_LOCK:
-            if THREADS.get(jid) is threading.current_thread():
-                THREADS.pop(jid, None)
+        workers = ctx.translation_jobs
+        with workers.lock:
+            if workers.threads.get(jid) is threading.current_thread():
+                workers.threads.pop(jid, None)
 
 
-def launch(jid):
-    thread = threading.Thread(target=run_job, args=(jid,), daemon=True, name='paperdesk-translate-' + jid[:8])
-    THREADS[jid] = thread
+def launch(ctx, jid):
+    thread = threading.Thread(target=run_job, args=(ctx, jid), daemon=True, name='paperdesk-translate-' + jid[:8])
+    ctx.translation_jobs.threads[jid] = thread
     thread.start()
 
 
-def install(app, context):
-    C.update(context)
+def router(ctx):
+    api = APIRouter()
+    workers = ctx.translation_jobs
 
-    @app.post('/api/papers/{pid}/translation-jobs/preview')
+    @api.post('/api/papers/{pid}/translation-jobs/preview')
     def preview(pid: str, body: dict):
-        p = C['paper'](pid)
-        settings = C['get_settings']()
+        p = ctx.paper(pid)
+        settings = ctx.get_settings()
         if settings['provider'] != 'ollama':
             raise HTTPException(400, '请先在设置中选择本机 Ollama，再创建逐页任务')
         endpoint = local_endpoint(settings['base_url'])
@@ -204,7 +217,7 @@ def install(app, context):
             raise HTTPException(400, '翻译范围无效')
         size = max(300, min(2200, int(settings.get('context_chars', 12000)) - 800))
         jid = uuid.uuid4().hex
-        with C['LOCK'], C['connect']() as c:
+        with ctx.lock, ctx.connect() as c:
             extracted = {r['page']: r['text'] for r in c.execute('SELECT page,text FROM page_text WHERE paper_id=? ORDER BY page', (pid,))}
             requested = range(1, p['pages'] + 1) if scope == 'full' else [number]
             pages = [{'page': n, 'text': extracted.get(n, '')} for n in requested]
@@ -214,7 +227,7 @@ def install(app, context):
                 raise HTTPException(400, '文本超过本地任务容量，请分篇或逐页处理')
             source_pages = [{'page': r['page'], 'characters': len(r['text']), 'has_text': bool(r['text'].strip())} for r in pages]
             now = time.time()
-            _, target_label = C['model_translation_target']({**settings, 'translation_target': settings.get('translation_target', 'zh')})
+            _, target_label = model_translation_target({**settings, 'translation_target': settings.get('translation_target', 'zh')})
             c.execute('INSERT INTO translation_jobs VALUES(?,?,?,?,?,?,?,?,?,?)',
                       (jid, pid, 'ready', settings['model'], endpoint, target_label, json.dumps(source_pages), now, now, ''))
             seq = 0
@@ -229,25 +242,25 @@ def install(app, context):
                 mode,source_pages,completeness_known,classification_basis,skipped_pages) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                 (jid, pid, 1, 0, seq, 'ollama', settings.get('translation_target', 'zh'), settings['model'],
                  'translate_full' if scope == 'full' else 'translate_page', json.dumps([r['page'] for r in pages]), 1, 'task_snapshot', json.dumps([r['page'] for r in pages if not r['text'].strip()])))
-        return get_job(jid)
+        return get_job(ctx, jid)
 
-    @app.get('/api/papers/{pid}/translation-jobs')
+    @api.get('/api/papers/{pid}/translation-jobs')
     def jobs(pid: str):
-        C['paper'](pid)
-        with C['connect']() as c:
+        ctx.paper(pid)
+        with ctx.connect() as c:
             ids = [r[0] for r in c.execute('SELECT id FROM translation_jobs WHERE paper_id=? ORDER BY created DESC LIMIT 20', (pid,))]
-            return [get_job(jid, c) for jid in ids]
+            return [get_job(ctx, jid, c) for jid in ids]
 
-    @app.get('/api/translation-jobs/{jid}')
+    @api.get('/api/translation-jobs/{jid}')
     def status(jid: str):
-        return get_job(jid)
+        return get_job(ctx, jid)
 
-    @app.post('/api/translation-jobs/{jid}/{action}')
+    @api.post('/api/translation-jobs/{jid}/{action}')
     def control(jid: str, action: str):
         if action not in {'resume', 'pause', 'cancel'}:
             raise HTTPException(400, '未知任务操作')
-        with WORKER_LOCK, C['LOCK'], C['connect']() as c:
-            job = get_job(jid, c)
+        with workers.lock, ctx.lock, ctx.connect() as c:
+            job = get_job(ctx, jid, c)
             state = job['status']
             if action == 'resume':
                 local_endpoint(job['endpoint'], complete=True)
@@ -255,17 +268,19 @@ def install(app, context):
                     return job
                 if state == 'cancelled':
                     raise HTTPException(400, '任务已取消，请重新创建')
-                if state == 'pausing' or (jid in THREADS and THREADS[jid].is_alive()):
+                if state == 'pausing' or (jid in workers.threads and workers.threads[jid].is_alive()):
                     raise HTTPException(409, '当前段落正在结束，请稍后继续')
                 other = c.execute("SELECT id FROM translation_jobs WHERE id!=? AND status IN ('running','pausing') LIMIT 1", (jid,)).fetchone()
-                if other or any(key != jid and thread.is_alive() for key, thread in THREADS.items()):
+                if other or any(key != jid and thread.is_alive() for key, thread in workers.threads.items()):
                     raise HTTPException(409, '另一个本机翻译任务正在运行，请完成或暂停后再开始')
                 c.execute("UPDATE translation_job_units SET status='pending',error='' WHERE job_id=? AND status!='completed'", (jid,))
                 c.execute("UPDATE translation_jobs SET status='running',error='',updated=? WHERE id=?", (time.time(), jid))
                 c.commit()
-                launch(jid)
+                launch(ctx, jid)
             elif action == 'pause' and state in {'ready', 'running', 'error'}:
                 c.execute('UPDATE translation_jobs SET status=?,updated=? WHERE id=?', ('pausing' if state == 'running' else 'paused', time.time(), jid))
             elif action == 'cancel' and state != 'completed':
                 c.execute("UPDATE translation_jobs SET status='cancelled',updated=? WHERE id=?", (time.time(), jid))
-        return get_job(jid)
+        return get_job(ctx, jid)
+
+    return api

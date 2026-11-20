@@ -16,7 +16,7 @@ import uuid
 import webbrowser
 from urllib.parse import quote, unquote
 
-from fastapi import HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from backend.integrations.mcp.reads import ReadError, page_ref, revision
 from backend.library import page_text as library_pages
@@ -739,25 +739,28 @@ class ReaderHub:
         return result
 
 
-def install(app, access, hub):
+def router(hub):
     """Browser-side reader routes. Same-origin page requests only; each reader also proves its own token."""
+    api = APIRouter()
 
-    @app.post('/api/mcp/readers')
+    @api.post('/api/mcp/readers')
     def register(request: Request, body: dict):
         return hub.register(request, body)
 
-    @app.post('/api/mcp/readers/{reader_id}/state')
+    @api.post('/api/mcp/readers/{reader_id}/state')
     def update(reader_id: str, request: Request, body: dict):
         return hub.update(request, reader_id, body)
 
-    @app.post('/api/mcp/readers/{reader_id}/poll')
+    @api.post('/api/mcp/readers/{reader_id}/poll')
     async def poll(reader_id: str, request: Request):
         return await hub.poll(request, reader_id)
 
-    @app.post('/api/mcp/readers/{reader_id}/commands/{operation_id}')
+    @api.post('/api/mcp/readers/{reader_id}/commands/{operation_id}')
     def command(reader_id: str, operation_id: str, request: Request, body: dict):
         return hub.command_action(request, reader_id, operation_id, body)
 
-    @app.post('/api/mcp/readers/{reader_id}/close')
+    @api.post('/api/mcp/readers/{reader_id}/close')
     def close(reader_id: str, request: Request):
         return hub.close(request, reader_id)
+
+    return api

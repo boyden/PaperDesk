@@ -379,7 +379,7 @@ def test_real_app_public_responses_and_backup_never_include_pairing_secrets(tmp_
     monkeypatch.setattr(backend.ctx, 'db', data / 'library.sqlite3')
     monkeypatch.setattr(backend.ctx, 'files', pdfs)
     backend.ctx.initialize()
-    access = backend.app.state.mcp_access
+    access = backend.ctx.mcp_access
     monkeypatch.setattr(access, 'path', data / 'mcp-connections.json')
     monkeypatch.setattr(access, 'browser_sessions', {})
     monkeypatch.setattr(access, 'reads', Reads())

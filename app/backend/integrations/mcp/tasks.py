@@ -177,8 +177,8 @@ class TaskTools:
         papers(c, ids) -> rows or NOT_FOUND; connection(id) -> current public connection or None when revoked/disabled."""
         self.connect, self.lock, self.ingest, self.export_function = connect, lock, ingest, export
         self.papers, self.folders_exist, self.connection, self.exports = papers, folders_exist, connection, Path(exports_dir)
-        self.readers = None  # mcp_readers.ReaderHub for cancelling reader commands, attached by mcp_access.install
-        self.translations = None  # mcp_translations.TranslationTasks, attached by mcp_access.install
+        self.readers = None  # mcp_readers.ReaderHub for cancelling reader commands, attached by mcp_access.build
+        self.translations = None  # mcp_translations.TranslationTasks, attached by mcp_access.build
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='paperdesk-mcp-task')
         self.events = {}
         self.mutex = threading.Lock()

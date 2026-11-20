@@ -1,8 +1,8 @@
 """PaperDesk: single-user, loopback-only research workspace.
 
 Application assembly only: `create_app(ctx)` builds the app for one data directory (`AppContext`), owns its
-startup (schema initialization, analysis service) and shutdown, the local-only middleware, registers the
-domain routers and installs with explicit dependencies, and registers the SPA page/static fallback last.
+startup (schema initialization, analysis service) and shutdown, the local-only and MCP no-cache middleware, includes
+every router built from that `ctx`, and registers the SPA page/static fallback last.
 `uvicorn backend.app:app` serves the instance for `PAPERDESK_DATA` (default `app/data`); importing this
 module writes nothing.
 """
@@ -16,25 +16,18 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.integrations.extension import access as extension_access
-from backend.library import folders as library_folders
 from backend.integrations.mcp import access as mcp_access
 from backend.library import metadata_repair as metadata_repair
-from backend.library import exports as paper_exports
-from backend.library import pdf_import as paper_import
 from backend.integrations.readpaper import report as readpaper_report
 from backend.translation import jobs as translation_jobs
-from backend.analysis import references as reference_parser
 from backend.analysis import routes as analysis
 from backend.integrations.extension import routes as extension
 from backend.library import routes as library
 from backend.notes import routes as notes
 from backend.reading import routes as reading
 from backend.settings import routes as settings
-from backend.translation import plans as translation_plans
 from backend.translation import routes as translation
 from backend.context import AppContext
-from backend.library.records import library_rows, unpack, update_paper_transaction
-from backend.translation.transports import model_translation_target
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -75,24 +68,13 @@ def create_app(ctx):
 
     app = FastAPI(title='PaperDesk Local', docs_url=None, redoc_url=None, lifespan=lifespan)
     app.middleware('http')(local_only)
+    app.middleware('http')(mcp_access.no_cache)
 
-    for domain in (settings, library, reading, analysis, translation, extension, notes):
+    # Saving settings is shared by the settings page and the MCP preferences tool.
+    ctx.mcp_access = mcp_access.build(ctx, save_settings=lambda body: settings.save_settings(ctx, body))
+    for domain in (settings, library, reading, analysis, translation, extension, notes, readpaper_report, metadata_repair, translation_jobs):
         app.include_router(domain.router(ctx))
-    # Domain modules receive only the dependencies they use.
-    readpaper_report.install(app, {'connect': ctx.connect, 'FILES': ctx.files})
-    metadata_repair.install(app, {'connect': ctx.connect, 'LOCK': ctx.lock})
-    translation_jobs.install(app, {'connect': ctx.connect, 'LOCK': ctx.lock, 'paper': ctx.paper, 'get_settings': ctx.get_settings,
-                                   'model_translation_target': model_translation_target})
-    mcp_access.install(app, {'connect': ctx.connect, 'LOCK': ctx.lock, 'paper': ctx.paper, 'pdf_path': ctx.pdf_path,
-                             'ANALYSIS': ctx.analysis, 'DATA': ctx.data, 'ROOT': ctx.root, 'unpack': unpack,
-                             'library_rows': library_rows, 'update_paper_transaction': update_paper_transaction,
-                             'add_folder_transaction': library_folders.create, 'app_context': ctx,
-                             'library_folders': library_folders, 'figures': ctx.figures,
-                             'references': reference_parser, 'get_settings': ctx.get_settings, 'save_settings': lambda body: settings.save_settings(ctx, body),
-                             'ingest': lambda raw, name, folders, attach_to, record: paper_import.ingest(ctx, raw, name, folders, attach_to, record=record),
-                             'export': lambda kind, paper_ids, batch, figure_id: paper_exports.mcp_export(ctx, kind, paper_ids, batch, figure_id),
-                             'translation_plan': lambda body, target: translation_plans.translation_plan(ctx, body, target),
-                             'translation_settings': lambda mode, service, target: translation_plans.effective_settings(ctx, mode, service, target)})
+    app.include_router(mcp_access.router(ctx.mcp_access))
 
     dist = ctx.root / 'dist'
     if dist.exists():

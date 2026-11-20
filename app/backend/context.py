@@ -1,9 +1,10 @@
 """Explicit runtime dependencies of one PaperDesk data directory (architecture roadmap 6.2, S4).
 
 The application assembly (`backend.app`) creates one `AppContext` per data directory, initializes it and
-passes it to the API routers and the remaining domain installs. Importing this module performs no I/O, and nothing
-here imports the assembly back. Data paths, the write lock, the request-preview snapshots, the analysis
-service and the figure catalog all live on the instance, so two contexts never share a library, settings or preview tokens.
+passes it to the API routers. Importing this module performs no I/O, and nothing here imports the assembly back.
+Data paths, the write lock, the request-preview snapshots, the analysis service, the figure catalog, the
+translation job threads, the metadata-repair batches and the MCP access object all live on the instance, so two
+contexts never share a library, settings, preview tokens or background work.
 """
 import json
 import sqlite3
@@ -45,6 +46,12 @@ class AppContext:
         }, engine='pymupdf-' + fitz.VersionBind)
         # Figure corrections of this data directory over its own analysis results.
         self.figures = figures.FigureCatalog(self)
+        # Live local translation job threads; jobs of another data directory are never seen or stopped here.
+        self.translation_jobs = translation_jobs.Workers()
+        # Crossref metadata-repair batches awaiting Send, review or apply, keyed by single-use token.
+        self.repair_batches = {}
+        # MCP access (pairing, tools, readers, tasks) of this data directory; created by the app assembly.
+        self.mcp_access = None
 
     def connect(self):
         c = sqlite3.connect(self.db, timeout=30)

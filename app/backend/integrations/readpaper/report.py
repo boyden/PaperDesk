@@ -3,12 +3,11 @@ import hashlib
 import json
 import math
 
-from fastapi import HTTPException
+from fastapi import APIRouter, HTTPException
 from backend.library import readpaper_sources
 from backend.library.readpaper_sources import source_items, stable
 from backend.notes import service as notes
 
-C = {}
 DEFINITIONS = {
     'retained': '原始载荷中仍保留的 marks/words 条目数；不代表已转换或位置准确。不可解析来源计数未知，不计入已知合计。',
     'conversion': '有迁移台账表示曾执行转换；entries 含去重后的批注及总结，不是页数。',
@@ -34,7 +33,7 @@ def valid_rects(value):
         min(r) >= 0 and r[2] > 0 and r[3] > 0 and r[0]+r[2] <= 1.01 and r[1]+r[3] <= 1.01 for r in value)
 
 
-def inspect_source(c, source, details=False):
+def inspect_source(c, source, files, details=False):
     raw, ledger_raw = source['source_json'], source['report_json']
     report = parsed(ledger_raw, {})
     issues = report.get('issues', []) if isinstance(report.get('issues', []), list) else []
@@ -49,7 +48,7 @@ def inspect_source(c, source, details=False):
         result['migration_state']='report_unreadable'
         result['error']='迁移台账无法解析，原始台账仍保留'
     native_notes, seen = [], set()
-    pdf_available = bool(source['filename'] and (C['FILES']/source['filename']).is_file())
+    pdf_available = bool(source['filename'] and (files/source['filename']).is_file())
     try:
         result['source_records']=len(json.loads(raw))
         for kind,key,item in source_items(raw):
@@ -90,13 +89,13 @@ def inspect_source(c, source, details=False):
     return result
 
 
-def install(app, context):
-    C.update(context)
+def router(ctx):
+    api = APIRouter()
 
-    @app.get('/api/readpaper-migration-report')
+    @api.get('/api/readpaper-migration-report')
     def report():
-        with C['connect']() as c:
-            sources=[inspect_source(c,dict(row)) for row in readpaper_sources.report_rows(c)]
+        with ctx.connect() as c:
+            sources=[inspect_source(c,dict(row),ctx.files) for row in readpaper_sources.report_rows(c)]
         summary={'sources':len(sources),'source_annotations':sum(s['raw_counts']['annotations'] or 0 for s in sources),
                  'converted_sources':sum(s['migration_state']=='recorded' for s in sources),
                  'invalid_sources':sum(bool(s['error']) or s['migration_state']=='report_unreadable' for s in sources)}
@@ -106,10 +105,12 @@ def install(app, context):
         summary['counts_complete']=not any(s['migration_state']=='source_unreadable' for s in sources)
         return {'definitions':DEFINITIONS,'summary':summary,'sources':sources}
 
-    @app.get('/api/readpaper-migration-report/{source_id}')
+    @api.get('/api/readpaper-migration-report/{source_id}')
     def source_report(source_id: str):
-        with C['connect']() as c:
+        with ctx.connect() as c:
             row=readpaper_sources.report_row(c,source_id)
             if not row:
                 raise HTTPException(404,'迁移来源记录不存在')
-            return inspect_source(c,dict(row),details=True)
+            return inspect_source(c,dict(row),ctx.files,details=True)
+
+    return api

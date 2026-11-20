@@ -16,7 +16,7 @@ def mcp(tmp_path, monkeypatch):
     monkeypatch.setattr(backend.ctx, 'db', data / 'library.sqlite3')
     monkeypatch.setattr(backend.ctx, 'files', data / 'pdfs')
     backend.ctx.initialize()
-    access = backend.app.state.mcp_access
+    access = backend.ctx.mcp_access
     monkeypatch.setattr(access, 'path', data / 'mcp-connections.json')
     monkeypatch.setattr(access, 'browser_sessions', {})
     client.access = access

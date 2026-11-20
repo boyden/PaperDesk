@@ -128,3 +128,38 @@
 - **留待后续（不在本阶段）**：
   - 领域之间仍直接读对方的表：reading 读 `readpaper_sources`，translation 读 `page_text`，notes 视图联表 `papers`，translation 历史读 `notes`。交接没有要求处理，留给架构师判断。
   - `readpaper/report.py` 的 `install()` 与模块级 `C` 归阶段 E。
+
+<a id="stage-e"></a>
+### 阶段 E｜依赖显式化与实例隔离（MSG-20261120-ENG-013）
+
+- **删除的模块级状态和 `install()`，以及它们现在所在的位置**：
+  - `translation/jobs.py` 的 `C`、`THREADS`、`WORKER_LOCK`：新建 `Workers` 对象（线程表和锁），每个 ctx 一份，即 `ctx.translation_jobs`。`get_job`、`run_job`、`launch` 改为以 ctx 为第一个参数；`install` 改为 `router(ctx)`。
+  - `integrations/readpaper/report.py` 的 `C`：删除。`inspect_source` 改为接收文件目录参数；`install` 改为 `router(ctx)`。
+  - `library/metadata_repair.py` 闭包中的待确认批次：移到 `ctx.repair_batches`；`install` 改为 `router(ctx)`。
+  - `integrations/mcp/access.py` 的 `install()` 拆成三部分：`build(ctx, save_settings)` 组装 MCP 对象，保存在 `ctx.mcp_access`（原 `app.state.mcp_access`）；`no_cache` 中间件；`router(access)`。
+  - `integrations/mcp/readers.py` 的 `install()` 改为 `router(hub)`，仍最先注册。
+  - 其他：没有 `global`；剩下的模块级 dict/set 都是常量，没有任何修改它们的代码。
+- **`app.py`**：只做以下几件事，不再有任何 `install(` 调用。
+  - 生命周期。
+  - 中间件，顺序与原来相同：先 `local_only`，再 `no_cache`。
+  - 用 `mcp_access.build` 组装 MCP。设置保存仍放在 `settings.routes`，所以只有 `app.py` import 路由模块。
+  - 按原顺序 `include_router`，最后注册静态站点。
+- **后台翻译任务**：
+  - 线程只登记在 `ctx.translation_jobs`。启动、结束清理与恢复都按原来的取锁顺序：先 `workers.lock`，再 `ctx.lock`，最后 `connect()`。
+  - 重启语义不变：`migrate()` 把运行中的任务改为已暂停、把运行中的单元改回待处理；启动时不会自动重新执行；关闭时也不停止线程（仍是守护线程）。
+- **新增测试** `tests/test_instance_isolation.py`（取代阶段 A 的 `test_notes_instances.py`）：在同一进程中用两个临时数据目录各建一个实例，覆盖以下操作，每项都只在本实例可见：
+  - 笔记新建、修改、撤销。
+  - 论文新建与修改、设置保存。
+  - MCP `create_folder` 的操作台账：A 有 1 条、B 有 0 条。
+  - 本机翻译任务（用替身翻译函数，不访问外部服务）：A 的线程仍在运行时，B 能恢复并完成自己的任务。
+  - 关闭 A 的生命周期后，B 仍能正常读写，A 的线程只从 A 的登记表中移除。
+  - 阶段 A、C 在测试中加的“保存并恢复模块级字典”的权宜代码已删除。
+- **验证**：
+  - 全仓没有 `install(`、`global`，也没有被修改的模块级容器。
+  - 锁与事务：`jobs.py` 中 7 处 `with ctx.lock, ctx.connect()` 与原来的 `C['LOCK']` 位置一一对应，`workers.lock` 用在原 `WORKER_LOCK` 的两处，其余文件的 `lock` / `connect` 位置不变。
+  - 路由与 MCP 工具与基线逐字节一致；路由注册顺序、中间件顺序也与 HEAD 一致（只有中间件函数名由 `mcp_no_cache` 改为 `no_cache`）。
+  - 全量 QA `20261120-143833-746624-full` PASS（Python 824 项）。
+- **行为说明**：只有多实例时才有差别。原来进程级的线程表会让一个实例的运行中任务阻止另一个实例恢复，现在按实例隔离，这正是本阶段的目标；生产环境只有一个实例，行为不变。
+- **发现但未修**：
+  - 元数据修复批次在 `run` 中途遇到循环外的异常时，会一直停在 running，直到过期。
+  - 关闭时不暂停也不等待翻译线程，中断的任务要到下次启动时由 `migrate` 恢复（与原来相同）。
