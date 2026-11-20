@@ -19,8 +19,9 @@ data = a.data_dir.resolve()
 db = data / 'library.sqlite3'
 if not db.is_file():
     p.error('Target library does not exist')
-from backend.readpaper_annotations import convert_sources
-from backend import reader_features, library_folders
+from backend.integrations.readpaper.annotations import convert_sources
+from backend import reader_features
+from backend.library import folders as library_folders
 with tempfile.TemporaryDirectory() as temp:
     staged = Path(temp) / 'library.sqlite3'
     with sqlite3.connect(db) as source, sqlite3.connect(staged) as target:

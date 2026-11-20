@@ -19,7 +19,7 @@
 | 本人改动与原因 | 文件或入口 | 数据是否已应用／行为结果 |
 |---|---|---|
 | E2：`annotate` 改为返回每条笔记结果（exported / simplified / skipped＋原因码），新增 `annotation_export` 汇总；页码未知不猜页，跨页片段只写有效页并列明；单条写入中途失败时删除已建的部分批注并列为“无法生成” | `app/backend/reader_features.py`（`EXPORT_REASONS`、`annotate`、`write_annotations`、`annotation_export`） | 不写库、不改原 PDF；仅改导出副本的生成与报告 |
-| E2：用与 PDF 导出同一笔记解析器判断正文中的 Markdown 格式、`$…$` 公式、插图，只用于列明降级，正文仍原样写入批注 | `app/backend/reading_exports.py`（`pdf_comment_simplifications`） | 只读判断 |
+| E2：用与 PDF 导出同一笔记解析器判断正文中的 Markdown 格式、`$…$` 公式、插图，只用于列明降级，正文仍原样写入批注 | `app/backend/notes/exports.py`（`pdf_comment_simplifications`） | 只读判断 |
 | E2：新增 `GET /api/papers/{pid}/export/pdf/report`（下载前清单，与下载用同一例程）；`/export/pdf` 响应附 `X-PaperDesk-Annotation-Report: exported=…; simplified=…; skipped=…` 计数，避免 API 调用方静默得到不完整文件 | `app/backend/app.py`（`export_pdf_report`、`export_paper`） | 新增只读入口；原有下载入口保持唯一 |
 | E2：导出菜单“带标注的 PDF…”改为打开清单对话框：列出简化写入与不写入的笔记（类型、页码/未关联页码、摘要、原因），提供 Markdown/HTML 完整独立笔记导出链接，标明纯标注不在独立笔记导出中；核对后才出现下载链接 | `app/web/src/AnnotatedPdfExport.jsx`（新）、`ReaderExportMenu.jsx`、`reader-export-menu.css` | 其他四个导出项仍是原生下载链接 |
 | E3：远程/兼容模型的本页、全文改为按请求分段：每段仅含一页的一部分文字，校验“翻译要求＋本段请求文字＋等长译文预留 ≤ context_chars”，单段上限 4000 字符以留在 8192 token 输出预留内；保留 20 万码点总上限；预留不足时 400 并提示提高上限、缩小范围或改本机 Ollama 逐页任务；空白页不发送并记为跳过 | `app/backend/app.py`（`model_document_requests`、`model_document_preview`；`ai_preview` 页/全文分支改走它，删除旧的整任务对 `context_chars` 比较及旧单请求页/全文路径） | 预览阶段零传输 |

@@ -13,17 +13,17 @@ from pathlib import Path
 import pymupdf as fitz
 from fastapi import HTTPException
 
-from backend import extension_access
-from backend import library_folders
-from backend import mcp_writes
-from backend import paper_ids
-from backend import paper_terms
+from backend.integrations.extension import access as extension_access
+from backend.library import folders as library_folders
+from backend.integrations.mcp import writes as mcp_writes
+from backend.library import ids as paper_ids
+from backend.library import terms as paper_terms
 from backend import reader_features as features
-from backend import schema_upgrades
-from backend import translation_jobs
+from backend.storage import schema_upgrades as schema_upgrades
+from backend.translation import jobs as translation_jobs
 from backend.analysis import figures, references
 from backend.analysis.jobs import AnalysisService
-from backend.translations import ENGINES
+from backend.translation.transports import ENGINES
 
 
 class AppContext:

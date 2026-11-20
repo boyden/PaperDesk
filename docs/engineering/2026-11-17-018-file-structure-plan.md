@@ -88,12 +88,12 @@ S2证据在archive/engineering/ENG-20261117-018/S2/，包含归档映射和独�
 | 文件 | 职责 |
 |---|---|
 | `backend/context.py` | `AppContext(root, data)`：数据/PDF/库/设置路径、写锁、请求预览、分析服务实例；`connect/initialize/get_settings/paper/pdf_path/pdf`。导入无 I/O，不反向引用装配层 |
-| `backend/api/library.py` | `router(ctx)`：文献库列表与概况、导入、改/删文献、文件夹增删、全局搜索、BibTeX、Crossref 预览/发送、元数据新建、示例文献 |
-| `backend/api/reading.py` | `router(ctx)`：打开详情/阅读位置、PDF/页面/图像/页内搜索/截图、参考文献与分析优先级、笔记增删改查、导出 |
-| `backend/api/translation.py` | `router(ctx)`：AI 对话记录、AI/模型翻译预览与发送、翻译/查词预览与发送；选区与模型分段等纯函数在模块级 |
-| `backend/api/settings.py` | `router(ctx)`：health、设置读取/保存、整库备份/恢复 |
-| `backend/paper_records.py` | `unpack`、`library_rows`、`update_paper_transaction`（网页与 MCP 共用的记录读取和字段校验事务） |
-| `backend/pdf_pages.py` | `check_page`、`crop_png`（阅读截图、导出截图与 AI 图表预览共用） |
+| `backend/library/routes.py` | `router(ctx)`：文献库列表与概况、导入、改/删文献、文件夹增删、全局搜索、BibTeX、Crossref 预览/发送、元数据新建、示例文献 |
+| `backend/reading/routes.py` | `router(ctx)`：打开详情/阅读位置、PDF/页面/图像/页内搜索/截图、参考文献与分析优先级、笔记增删改查、导出 |
+| `backend/translation/routes.py` | `router(ctx)`：AI 对话记录、AI/模型翻译预览与发送、翻译/查词预览与发送；选区与模型分段等纯函数在模块级 |
+| `backend/settings/routes.py` | `router(ctx)`：health、设置读取/保存、整库备份/恢复 |
+| `backend/library/records.py` | `unpack`、`library_rows`、`update_paper_transaction`（网页与 MCP 共用的记录读取和字段校验事务） |
+| `backend/reading/pdf_pages.py` | `check_page`、`crop_png`（阅读截图、导出截图与 AI 图表预览共用） |
 | 既有模块新增 | `library_folders.create`（原 `add_folder_transaction`）、`reading_exports.bibtex`、`translations.DICTIONARY_PROVIDERS/model_translation_target/service_availability/dictionary_engines(settings)` |
 
 没有新建 `services/` 或 `storage/`：唯一独立的共享事务（文献更新、文件夹新建）放入同风格的平铺领域模块；不建空目录。既有 `reader_features/readpaper_report/metadata_repair/reading_exports/translation_jobs/figure_catalog/mcp_access` 保留 `install(app, deps)`，但由装配层传入只含所用键的显式字典，不再传 `globals()`。`mcp_access.py` 只改一行：`server_version` 源码指纹由 `backend/*.py` 改为递归含 `backend/api/`（顶层文件字节输入不变），否则路由代码变化不会反映到 MCP 版本标识；需告知并行修改 MCP 的开发。

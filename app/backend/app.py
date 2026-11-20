@@ -15,22 +15,26 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend import extension_access
-from backend import library_folders
-from backend import mcp_access
-from backend import metadata_repair
-from backend import paper_exports
-from backend import paper_import
+from backend.integrations.extension import access as extension_access
+from backend.library import folders as library_folders
+from backend.integrations.mcp import access as mcp_access
+from backend.library import metadata_repair as metadata_repair
+from backend.library import exports as paper_exports
+from backend.library import pdf_import as paper_import
 from backend import reader_features as features
-from backend import reading_exports
-from backend import readpaper_report
-from backend import translation_jobs
+from backend.notes import exports as reading_exports
+from backend.integrations.readpaper import report as readpaper_report
+from backend.translation import jobs as translation_jobs
 from backend.analysis import references as reference_parser
 from backend.analysis import routes as analysis
-from backend.api import extension, library, reading, settings, translation
+from backend.integrations.extension import routes as extension
+from backend.library import routes as library
+from backend.reading import routes as reading
+from backend.settings import routes as settings
+from backend.translation import routes as translation
 from backend.context import AppContext
-from backend.paper_records import library_rows, unpack, update_paper_transaction
-from backend.translations import model_translation_target
+from backend.library.records import library_rows, unpack, update_paper_transaction
+from backend.translation.transports import model_translation_target
 
 ROOT = Path(__file__).resolve().parent.parent
 

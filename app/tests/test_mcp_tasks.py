@@ -9,7 +9,7 @@ import time
 import pymupdf
 import pytest
 
-from backend import mcp_tasks
+from backend.integrations.mcp import tasks as mcp_tasks
 from test_mcp_access import pair
 
 

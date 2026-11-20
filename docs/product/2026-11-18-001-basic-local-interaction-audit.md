@@ -74,7 +74,7 @@
 |---|---|---|
 | B09 | 自由笔记拖到另一页组时前端直接拒绝，提示先改页码；已有编辑页码替代路径。应按自由/锚定分开验：自由笔记可跨页落位并一步撤销，锚定笔记拒绝且保留来源。ReadPaper旧日志2022-07-21明确自由笔记可跨页拖动。 | [PD-NTE-009](../PRODUCT_PROMPT.md#pd-nte-009)；[ReaderTools.jsx](../../app/web/src/ReaderTools.jsx:26)、[reader_features.py](../../app/backend/reader_features.py:465) |
 | B10 | 同页两个不连续选区翻译→重开历史：现列表按页、定位用find取该页第一个片段，第二个无独立入口。应按片段分别展示并定位各自坐标，未知坐标才退页。 | [PD-AI-007](../PRODUCT_PROMPT.md#pd-ai-007)、[PD-STC-008](../PRODUCT_PROMPT.md#pd-stc-008)；[TranslationHistory.jsx](../../app/web/src/TranslationHistory.jsx:47) |
-| B11 | 保存结果为笔记→删除笔记→重开历史：后端已回note_deleted，前端忽略而再次显示保存，用户填完才409。打开就显示关联笔记已删，保留复制，禁止旧任务复活；本轮仅澄清呈现时机，不删防重放保护。 | [PD-STC-008](../PRODUCT_PROMPT.md#pd-stc-008)；[TranslationHistory.jsx](../../app/web/src/TranslationHistory.jsx:49)、[translation_history.py](../../app/backend/translation_history.py:76) |
+| B11 | 保存结果为笔记→删除笔记→重开历史：后端已回note_deleted，前端忽略而再次显示保存，用户填完才409。打开就显示关联笔记已删，保留复制，禁止旧任务复活；本轮仅澄清呈现时机，不删防重放保护。 | [PD-STC-008](../PRODUCT_PROMPT.md#pd-stc-008)；[TranslationHistory.jsx](../../app/web/src/TranslationHistory.jsx:49)、[translation_history.py](../../app/backend/translation/history.py:76) |
 | B12 | 历史查词朗读时切笔记标签/收起右栏，组件仍挂载且未传active状态。需实机有可用本机声音时验证离开即停、切回不自动播、零新查询；未播放或调用服务。 | [PD-STC-006](../PRODUCT_PROMPT.md#pd-stc-006)；[main.jsx](../../app/web/src/main.jsx:510)、[DictionaryResult.jsx](../../app/web/src/DictionaryResult.jsx:22) |
 
 ## 本轮不再误报的已有能力

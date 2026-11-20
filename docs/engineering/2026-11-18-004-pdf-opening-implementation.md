@@ -31,7 +31,7 @@
 |---|---|---|
 | D2：单篇 `library_rows` 用相关子查询只对命中论文计 `organized_note`；全库路径原样不变 | `app/backend/app.py` | 单篇与全库笔记计数逐篇一致（回归用例），单篇只评估本篇笔记 |
 | D2：启动迁移 `CREATE INDEX IF NOT EXISTS notes_paper ON notes(paper_id)` | `app/backend/app.py` | 单篇计数查询计划走 `notes_paper` |
-| D2：`memberships` 对 ≤64 篇按 `paper_id IN (...)` 查（走主键覆盖索引），否则全表；两条路径都 `ORDER BY rowid` | `app/backend/library_folders.py` | 实测发现按主键查会改成按文件夹 id 排序，加 `ORDER BY rowid` 保持原插入顺序；单篇与全库 `folder_ids` 逐项一致 |
+| D2：`memberships` 对 ≤64 篇按 `paper_id IN (...)` 查（走主键覆盖索引），否则全表；两条路径都 `ORDER BY rowid` | `app/backend/library/folders.py` | 实测发现按主键查会改成按文件夹 id 排序，加 `ORDER BY rowid` 保持原插入顺序；单篇与全库 `folder_ids` 逐项一致 |
 | D1：新增分析加载器，挂载时不请求；`onReady` 后空闲（`requestIdleCallback`，2 s 上限，无该 API 时 200 ms 定时）请求两项；打开/恢复到图表或引文栏、恢复了固定图表时立即请求；同类请求共享、失败可由下一触发重试、离开论文取消 | `app/web/src/analysisLoader.js`、`app/web/src/main.jsx` | 打开路径只剩元数据→PDF→目标页 |
 | D1 附带：固定图表自动取消改为“图表至少加载过一次后仍不在列表”才触发 | `main.jsx` | 避免延迟加载误清用户保存的固定图表 |
 | D1 点击：`openLink` 对正文 [n]、作者年份、图号，若数据未到先等这一次加载，再按原逻辑显示；失败沿用原有空数据提示 | `main.jsx` | 原点击结果不变，只是不再因“还没加载”显示未识别 |

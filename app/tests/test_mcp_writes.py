@@ -201,9 +201,9 @@ def test_get_operation_is_per_connection_and_expired_keys_are_tombstones_not_ree
     # The same request_id on another connection is an independent operation.
     assert mcp.call('create_folder', {'request_id': 'ledger-folder-01', 'name': 'Ledger other'}, other_auth)['operation_id'] != first['operation_id']
     folders = mcp.count('folders')
-    import backend.mcp_writes as writes
+    import backend.integrations.mcp.writes as writes
     later = writes.time.time() + writes.RETENTION_SECONDS + 1
-    with patch('backend.mcp_writes.time.time', return_value=later):
+    with patch('backend.integrations.mcp.writes.time.time', return_value=later):
         failed(mcp.call('get_operation', {'operation_id': first['operation_id']}), 'OPERATION_EXPIRED')
         failed(mcp.call('create_folder', {'request_id': 'ledger-folder-01', 'name': 'Ledger'}), 'OPERATION_EXPIRED')
     assert mcp.count('folders') == folders

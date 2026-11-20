@@ -71,7 +71,7 @@
 ## 6. 可立即做的小型删除（只列出，未执行）
 
 1. `app/backend/app.py` `get_settings` 第 159–162 行旧 `translation_key` 吸收：正式设置无该键、设置不入备份，可单独删除（XS）。
-2. `app/backend/paper_ids.py` `migrate` 中对全部论文的 `assign` 循环：改为只处理 `paper_short_ids` 中缺号的论文，避免每次启动 1184 次 UPDATE（XS；行为不变）。
+2. `app/backend/library/ids.py` `migrate` 中对全部论文的 `assign` 循环：改为只处理 `paper_short_ids` 中缺号的论文，避免每次启动 1184 次 UPDATE（XS；行为不变）。
 3. 前端三处 `paper.folder_id` 回退（`paperEditModel.js:12`、`libraryEmptyState.js:11`、`libraryFolderActions.js:1`）：列表与详情接口都已返回 `folder_ids`，但导入响应目前不含 `folder_ids`，因此**应与 M1 同批删除**，不单独做。
 
 ## 7. 建议实施批次

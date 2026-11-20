@@ -7,7 +7,8 @@ import pytest
 from api_contract_helpers import create_note
 from test_workflows import client
 from test_reader_details import paper, clean_added_records
-from backend import app as backend, paper_ids
+from backend import app as backend
+from backend.library import ids as paper_ids
 
 
 def old_database():

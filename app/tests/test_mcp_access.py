@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-from backend.mcp_access import McpAccess, TOOLS, connection_tools
+from backend.integrations.mcp.access import McpAccess, TOOLS, connection_tools
 
 
 class Reads:
@@ -177,7 +177,7 @@ def test_non_ascii_invalid_secret_returns_auth_failure_without_exception_or_stat
 def test_probe_json_nonobject_is_a_controlled_failure_and_not_connected(client, stdout):
     connection, _ = pair(client)
     install_probe_files(client)
-    with patch('backend.mcp_access.subprocess.run', return_value=subprocess.CompletedProcess([], 0, stdout, '')):
+    with patch('backend.integrations.mcp.access.subprocess.run', return_value=subprocess.CompletedProcess([], 0, stdout, '')):
         result = client.post(f"/api/mcp/connections/{connection['id']}/test", headers=client.admin_headers, json={})
     assert result.status_code == 503
     current = client.access._load()['connections'][0]
@@ -222,7 +222,7 @@ def test_tool_token_cannot_manage_even_when_combined_with_a_valid_browser_cookie
     sessions = dict(client.access.browser_sessions)
     if body and 'expected_revision' in body:
         body = {**body, 'expected_revision': connection['scope_revision']}
-    with patch('backend.mcp_access.subprocess.run') as process:
+    with patch('backend.integrations.mcp.access.subprocess.run') as process:
         response = client.request(method, target.format(id=connection['id']), headers={**client.admin_headers, **auth}, json=body)
     assert response.status_code == 403
     process.assert_not_called()
@@ -320,7 +320,7 @@ def test_revocation_or_global_disable_during_probe_never_marks_connection_connec
         started.set()
         assert release.wait(3), 'test did not release synthetic probe'
         return subprocess.CompletedProcess(args[0], 0, json.dumps(probe_success()), '')
-    with patch('backend.mcp_access.subprocess.run', side_effect=pending_probe), ThreadPoolExecutor(max_workers=1) as executor:
+    with patch('backend.integrations.mcp.access.subprocess.run', side_effect=pending_probe), ThreadPoolExecutor(max_workers=1) as executor:
         result = executor.submit(client.post, f"/api/mcp/connections/{connection['id']}/test", headers=client.admin_headers, json={})
         try:
             assert started.wait(3)
@@ -349,7 +349,7 @@ def test_actual_probe_rejects_invalid_nonloopback_configuration_without_contacti
         result = actual_configuration(request, identifier, body)
         result['configuration']['env']['PAPERDESK_ORIGIN'] = 'http://testserver'
         return result
-    with patch.object(client.access, 'configuration', side_effect=malformed_configuration), patch('backend.mcp_access.subprocess.run', wraps=real_run) as launched:
+    with patch.object(client.access, 'configuration', side_effect=malformed_configuration), patch('backend.integrations.mcp.access.subprocess.run', wraps=real_run) as launched:
         result = client.post(f"/api/mcp/connections/{connection['id']}/test", headers=client.admin_headers, json={})
     assert launched.call_count == 1
     assert launched.call_args.kwargs['env']['PAPERDESK_ORIGIN'] == 'http://testserver'
@@ -410,7 +410,7 @@ def test_admin_session_expires_at_its_deadline_without_a_last_instant_write(clie
     cookie = client.cookies.get('paperdesk_mcp_admin')
     expires = client.access.browser_sessions[cookie][1]
     before = client.access.path.read_bytes()
-    with patch('backend.mcp_access.time.time', return_value=expires):
+    with patch('backend.integrations.mcp.access.time.time', return_value=expires):
         response = client.put('/api/mcp/admin', headers=client.admin_headers, json={'enabled': False})
     assert response.status_code == 403
     assert client.access.path.read_bytes() == before
@@ -441,7 +441,7 @@ def test_probe_success_requires_typed_protocol_and_capability_evidence(client, c
     connection, _ = pair(client)
     install_probe_files(client)
     payload = {**probe_success(), **changes}
-    with patch('backend.mcp_access.subprocess.run', return_value=subprocess.CompletedProcess([], 0, json.dumps(payload), '')):
+    with patch('backend.integrations.mcp.access.subprocess.run', return_value=subprocess.CompletedProcess([], 0, json.dumps(payload), '')):
         response = client.post(f"/api/mcp/connections/{connection['id']}/test", headers=client.admin_headers, json={})
     assert response.status_code == 503
     assert not client.access._load()['connections'][0]['connected']
@@ -452,7 +452,7 @@ def test_probe_diagnostics_cannot_return_a_secret_outside_explicit_configuration
     install_probe_files(client)
     secret = auth['Authorization'][7:]
     payload = {**probe_success(), 'diagnostic': {'connection_token': secret}}
-    with patch('backend.mcp_access.subprocess.run', return_value=subprocess.CompletedProcess([], 0, json.dumps(payload), '')):
+    with patch('backend.integrations.mcp.access.subprocess.run', return_value=subprocess.CompletedProcess([], 0, json.dumps(payload), '')):
         response = client.post(f"/api/mcp/connections/{connection['id']}/test", headers=client.admin_headers, json={})
     assert response.status_code in {200, 503}
     leaked = secret in response.text

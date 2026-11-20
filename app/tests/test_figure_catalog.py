@@ -11,7 +11,7 @@ from pathlib import Path
 import pymupdf as fitz
 import pytest
 from test_workflows import client, connect, ctx
-from backend import paper_exports
+from backend.library import exports as paper_exports
 from api_contract_helpers import figure_items
 
 

@@ -13,8 +13,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend import extension_access, paper_import
-from backend.api import extension, library, settings
+from backend.integrations.extension import access as extension_access
+from backend.library import pdf_import as paper_import
+from backend.integrations.extension import routes as extension
+from backend.library import routes as library
+from backend.settings import routes as settings
 from backend.app import local_only
 from backend.context import AppContext
 

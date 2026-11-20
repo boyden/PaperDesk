@@ -1,7 +1,7 @@
 """MCP reader control (PD-MCP-006): reader registration, commands, receipts and deadlines against a synthetic library."""
 import pytest
 
-from backend import mcp_readers
+from backend.integrations.mcp import readers as mcp_readers
 from test_mcp_access import pair
 
 

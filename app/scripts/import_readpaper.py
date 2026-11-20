@@ -15,7 +15,7 @@ a = p.parse_args()
 if not a.apply:
     p.error('Inspect the export and back up the target database before using --apply')
 from backend.context import AppContext
-from backend.readpaper_import import merge_export
+from backend.integrations.readpaper.importer import merge_export
 ctx = AppContext(Path(__file__).resolve().parents[1], a.data_dir)
 ctx.initialize()
 with ctx.connect() as c:

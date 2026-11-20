@@ -10,9 +10,9 @@ from api_contract_helpers import update_note
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
-from backend import readpaper_report
-from backend import readpaper_annotations
-from backend.readpaper_import import stable
+from backend.integrations.readpaper import report as readpaper_report
+from backend.integrations.readpaper import annotations as readpaper_annotations
+from backend.integrations.readpaper.importer import stable
 
 
 def add_source(paper,records,ledger=None):

@@ -1,4 +1,4 @@
-from backend.translations import dictionary_result
+from backend.translation.transports import dictionary_result
 
 
 def test_real_dictionary_shape_preserves_uk_us_all_senses_and_inflections():

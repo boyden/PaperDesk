@@ -8,9 +8,9 @@ from api_contract_helpers import create_note
 from test_workflows import client
 from test_reader_details import clean_added_records  # noqa: F401  (autouse cleanup fixture)
 from backend import app as backend
-from backend import library_folders
+from backend.library import folders as library_folders
 from backend import reader_features as features
-from backend.paper_records import library_rows
+from backend.library.records import library_rows
 
 
 def imported(label):

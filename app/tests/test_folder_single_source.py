@@ -4,7 +4,7 @@ import json
 import sqlite3
 import zipfile
 
-from backend import schema_upgrades
+from backend.storage import schema_upgrades as schema_upgrades
 from test_workflows import client
 from test_reader_details import paper, clean_added_records  # noqa: F401  (fixtures)
 import pymupdf

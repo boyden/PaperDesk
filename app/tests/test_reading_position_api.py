@@ -15,7 +15,7 @@ import pytest
 from test_workflows import client,connect
 from test_reader_details import clean_added_records
 from backend import app as backend
-from backend.readpaper_annotations import convert_sources
+from backend.integrations.readpaper.annotations import convert_sources
 
 NOW=1800000000
 DAY=86400

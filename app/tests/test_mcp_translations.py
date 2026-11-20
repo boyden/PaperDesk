@@ -9,7 +9,7 @@ import time
 import httpx
 import pytest
 
-from backend import mcp_tasks
+from backend.integrations.mcp import tasks as mcp_tasks
 from test_mcp_access import pair
 from test_mcp_tasks import failed, mcp, ok, tools  # noqa: F401  (mcp is the shared isolated-library fixture)
 

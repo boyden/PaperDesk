@@ -11,9 +11,9 @@
 
 | 改动 | 文件／入口 | 本次结果与边界 |
 |---|---|---|
-| 把原归档载荷转换为原生标注、词汇和总结，保留异常及转换台账 | [readpaper_annotations.py](../../app/backend/readpaper_annotations.py)、[迁移命令](../../app/scripts/migrate_readpaper_annotations.py)；衔接 `readpaper_import.py`、`library_folders.py` | 正式库转换 3,921 marks：3,889 文字高亮、3 区域截图、29 待校对摘录；86 生词、15 总结；原载荷保留，颜色统一黄色 |
+| 把原归档载荷转换为原生标注、词汇和总结，保留异常及转换台账 | [readpaper_annotations.py](../../app/backend/integrations/readpaper/annotations.py)、[迁移命令](../../app/scripts/migrate_readpaper_annotations.py)；衔接 `readpaper_import.py`、`library_folders.py` | 正式库转换 3,921 marks：3,889 文字高亮、3 区域截图、29 待校对摘录；86 生词、15 总结；原载荷保留，颜色统一黄色 |
 | 导入阅读状态、百分比及最近阅读时间，保护已有本地位置 | `readpaper_annotations.py`、`reader_features.py`、`app.py`、`libraryList.js` | 1,179 源组映射，5 源组保留本地位置；百分比为近似定位；补算保留位置的进度，资料更新时间与阅读时间分开 |
-| Crossref 标题预览、明确 Send、候选核对后仅填空缺 | [metadata_repair.py](../../app/backend/metadata_repair.py)、[MetadataRepair.jsx](../../app/web/src/MetadataRepair.jsx) | 每批最多 50 篇，支持选批次；题录已变化或候选不确定时不自动应用。只做模拟和本地预览，没有真实查询 |
+| Crossref 标题预览、明确 Send、候选核对后仅填空缺 | [metadata_repair.py](../../app/backend/library/metadata_repair.py)、[MetadataRepair.jsx](../../app/web/src/MetadataRepair.jsx) | 每批最多 50 篇，支持选批次；题录已变化或候选不确定时不自动应用。只做模拟和本地预览，没有真实查询 |
 | 首页默认继续阅读、中文默认值、全空指标列分别隐藏 | `main.jsx`、`i18n.js`、`index.html`、`PaperTable.jsx`、`libraryList.js`、`paper-table.css`、`locales/en.json` | 保留已有语言选择；指标按完整筛选范围判断 |
 | 右栏统一翻译范围与本次引擎切换，删除顶栏／AI 页重复按钮 | `ReaderTools.jsx`、`main.jsx`、`app.py` | 选区／本页／全文；常用引擎收敛，其余高级；本面板远程请求先完整预览再 Send。不是旧路径确认契约已全部统一的声明 |
 | 一句话结论、跨论文时间／标签回看与分页 | [NotesReview.jsx](../../app/web/src/NotesReview.jsx)、`ReaderTools.jsx`、`PaperTable.jsx`、`main.jsx`、`app.py` | 高亮中 1,410 条想法／译注进入笔记回看与计数、Markdown／HTML 导出；纯高亮仍可独立浏览 |

@@ -10,8 +10,8 @@
 
 | 改动 | 文件 | 结果 |
 |---|---|---|
-| 设置页管理会话（同源 Fetch Metadata＋HttpOnly cookie＋内存 CSRF，拒绝带 Authorization） | `app/backend/settings_admin.py`（新） | 供扩展配对使用；MCP 仍用 `mcp_access` 内同等检查（本次禁止改 MCP 文件），待后续迁到此模块 |
-| 配对与导入：设置生成一次性配对码（8位、10分钟、5次错码作废、只存内存）；扩展从 `chrome-extension://<id>` 来源兑换，服务端绑定该来源并只回一次密钥（仅存 SHA-256，`extension-connections.json` 0600，不入备份）；同来源重配撤销旧连接；撤销后 403 | `app/backend/extension_access.py`（新）、`app/backend/api/extension.py`（新） | 新数据表 `extension_imports(connection_id,request_id→paper_id,status)`，随 `context.initialize` 建表 |
+| 设置页管理会话（同源 Fetch Metadata＋HttpOnly cookie＋内存 CSRF，拒绝带 Authorization） | `app/backend/settings/admin.py`（新） | 供扩展配对使用；MCP 仍用 `mcp_access` 内同等检查（本次禁止改 MCP 文件），待后续迁到此模块 |
+| 配对与导入：设置生成一次性配对码（8位、10分钟、5次错码作废、只存内存）；扩展从 `chrome-extension://<id>` 来源兑换，服务端绑定该来源并只回一次密钥（仅存 SHA-256，`extension-connections.json` 0600，不入备份）；同来源重配撤销旧连接；撤销后 403 | `app/backend/integrations/extension/access.py`（新）、`app/backend/integrations/extension/routes.py`（新） | 新数据表 `extension_imports(connection_id,request_id→paper_id,status)`，随 `context.initialize` 建表 |
 | 导入走同一 `paper_import.ingest`（80 MB/1500页/哈希去重/无文件夹/不改已有论文）；先验 `%PDF-` 签名；request_id 结果在导入事务内记账，回包丢失可 `imports/lookup` 对账或原 id 重发而不重复导入；论文删除后记账级联消失 | 同上 | 返回 imported/existing＋id/short_id/title；失败返回原因 |
 | 文件夹：仅本连接导入过的论文、用户显式“加入”（只增不替换） | `POST /api/extension/v1/folders`、`/imports/folder` | — |
 | 中间件：仅 `/api/extension/v1/*` 且来源为合法扩展 ID 时免跨站拒绝；不发 CORS 头；扩展 API 响应 no-store | `app/backend/app.py` | 普通网页、其他路径不受影响 |

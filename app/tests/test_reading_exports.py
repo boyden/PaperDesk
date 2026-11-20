@@ -8,7 +8,7 @@ import pytest
 from api_contract_helpers import create_note
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
-from backend.reading_exports import markdown_html
+from backend.notes.exports import markdown_html
 
 
 def test_offline_html_has_formatting_math_and_safe_images(paper):

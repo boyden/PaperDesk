@@ -29,7 +29,7 @@
 
 1. **浏览器侧不是瓶颈。** 后端无分析时，全部样本 0.26–0.38 s 可读，含 120 页恢复到第 100 页。本次测量中，非首页恢复等待 `pagesPromise` 没有可测开销。
 2. **慢全部来自后端分析与阅读请求共用一个 Python 进程。** 图表/参考文献分析几乎全程持有 GIL，Uvicorn 事件循环线程本身也要等 GIL，因此影响面是整个服务：
-   - **单篇元数据被拖慢**：[library_rows](../../app/backend/paper_records.py) 的单篇查询仍对全库 4,026 条笔记逐条调用 Python 函数 `organized_note`，[memberships](../../app/backend/library_folders.py) 读取 `paper_folders` 全表；空闲 0.01 s，分析期间 18–22 s。新论文的 PDF 在元数据返回前不会开始加载，这是“连续打开几篇时卡十几秒”的主因。
+   - **单篇元数据被拖慢**：[library_rows](../../app/backend/library/records.py) 的单篇查询仍对全库 4,026 条笔记逐条调用 Python 函数 `organized_note`，[memberships](../../app/backend/library/folders.py) 读取 `paper_folders` 全表；空闲 0.01 s，分析期间 18–22 s。新论文的 PDF 在元数据返回前不会开始加载，这是“连续打开几篇时卡十几秒”的主因。
    - **PDF 传输被拖慢**：Starlette `FileResponse` 每 64 KB 一块经线程读取，PDF.js 还会追加分段请求；与本篇分析重叠时下载被拉长。大文件几乎必然重叠（30.9 MB 冷打开 19–27 s），小文件取决于先后次序（偶发 10–20 s）。
    - **参考文献无缓存**：图表已缓存的大文件再次打开仍需 3.7 s。
 3. **对照实验支持改法。** 屏蔽两项分析请求后全部样本回到约 0.3 s（30.9 MB 样本 25 s → 0.32 s）。在同一副本上把单篇查询改为只查本篇，分析期间耗时 18–22 s → 0.2–0.4 s，笔记数与文件夹归属结果一致。

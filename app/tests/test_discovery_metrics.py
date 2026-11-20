@@ -13,7 +13,7 @@ from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
 from backend import reader_features as features
-from backend.readpaper_import import stable
+from backend.integrations.readpaper.importer import stable
 from test_readpaper_report import add_source
 
 

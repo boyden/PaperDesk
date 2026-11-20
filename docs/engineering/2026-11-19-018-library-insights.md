@@ -12,7 +12,7 @@ MSG-20261119-ENG-039（回复 MSG-20261119-PM-052）：接收 ENG 部分并实�
 
 ## 数据与升级
 
-- 新 `backend/paper_terms.py` 的 `migrate()` 在缺列时执行 `ALTER TABLE papers ADD COLUMN keywords TEXT`、`ALTER TABLE papers ADD COLUMN affiliations TEXT`：可空、无默认，不改既有行；NULL 读作 `[]`；无转换故不登记 schema_upgrades、无恢复点。
+- 新 `backend/library/terms.py` 的 `migrate()` 在缺列时执行 `ALTER TABLE papers ADD COLUMN keywords TEXT`、`ALTER TABLE papers ADD COLUMN affiliations TEXT`：可空、无默认，不改既有行；NULL 读作 `[]`；无转换故不登记 schema_upgrades、无恢复点。
 - 存储为字符串 JSON 数组：去首尾空白、丢空项、完全重复保留一次、保序；上限 200 项、每项 500 字。读经 `paper_records.unpack`；写经 `update_paper_transaction` 带 `expected_fields` CAS；MCP 读写（`mcp_reads`/`mcp_writes`/`catalog.mjs`）同步，每篇 MCP 修订哈希因此变一次。导出：BibTeX `keywords`/`affiliation`，RIS `KW`/`AD`。备份为整库复制自然包含；旧备份无此两列恢复为空。编辑：完整资料表单与阅读器资料表单新增“关键词（每行一个）”“单位（每行一个）”。
 - 导入来源：ReadPaper 导入、Crossref 补全、PDF 导入均无可靠结构化关键词/单位，保持为空；不从标题、正文或 AI 推断，不联网。
 

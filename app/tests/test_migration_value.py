@@ -7,8 +7,8 @@ import pymupdf
 import pytest
 from test_workflows import client, connect
 from backend import app as module
-from backend.readpaper_annotations import convert_sources
-from backend.readpaper_import import stable
+from backend.integrations.readpaper.annotations import convert_sources
+from backend.integrations.readpaper.importer import stable
 
 
 def native_fixture():

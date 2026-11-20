@@ -11,13 +11,13 @@ from urllib.parse import quote
 import pymupdf as fitz
 from fastapi import File, HTTPException, UploadFile
 from fastapi.responses import Response
-from backend.pdf_coordinates import display_matrix, extracted_rect
-from backend import translation_history
-from backend import paper_authors
-from backend import paper_terms
-from backend import library_folders
-from backend import selection_text
-from backend import reading_exports
+from backend.reading.pdf_coordinates import display_matrix, extracted_rect
+from backend.translation import history as translation_history
+from backend.library import authors as paper_authors
+from backend.library import terms as paper_terms
+from backend.library import folders as library_folders
+from backend.reading import selection_text as selection_text
+from backend.notes import exports as reading_exports
 
 C = {}
 COLORS = {'yellow': '#facc15', 'blue': '#60a5fa', 'pink': '#f472b6', 'purple': '#a78bfa', 'orange': '#fb923c'}
@@ -746,7 +746,7 @@ def install(app, context):
                 papers.append(dict(p))
             if 'status' in values and values['status'] not in {'unread', 'reading', 'done'}:
                 raise HTTPException(400, '阅读状态无效')
-            from backend.library_folders import replace, validate
+            from backend.library.folders import replace, validate
             folder_ids = validate(c, values['folder_ids']) if 'folder_ids' in values else None
             added = tags(values.get('add_tags', []))
             for p in papers:

@@ -10,8 +10,8 @@
 
 | 改动与原因 | 文件 | 数据／行为结果 |
 |---|---|---|
-| 新表 `sidebar_order(scope, paper_id, position)`，`scope` 为文件夹 ID，空串＝未分类独立顺序；只存用户排过的列表。显示顺序＝有位置者按位置，其余成员按原显示顺序（更新时间倒序）追加。因此从未手动放置的列表保持现有顺序，新增／移入论文默认追加 | `app/backend/sidebar_order.py`（新）、`library_folders.py` | 加性建表（`CREATE TABLE IF NOT EXISTS`，随 `library_folders.migrate`），不改任何既有数据，因此**无需一次性升级函数／恢复点／ledger 行** |
-| 一次写入：`POST /api/sidebar-order`｛scope, paper_ids, before_id, expected_order, move｝。`expected_order` 是客户端所见该列表顺序，与服务端当前顺序不同即 409“列表已变化”并零写入（CAS，不静默插错）。`move=false` 只重排、不动归属；`move=true` 在同一 `BEGIN IMMEDIATE` 事务内按 FLD-005 替换归属（目标成为唯一归属，未分类＝清空）并写插入顺序。结果与原顺序相同且归属不变时返回 `changed:false`，不写库 | `app/backend/sidebar_order.py`、`app/backend/api/library.py` | 同列表重排保留来源相对顺序；多归属论文在各夹顺序独立 |
+| 新表 `sidebar_order(scope, paper_id, position)`，`scope` 为文件夹 ID，空串＝未分类独立顺序；只存用户排过的列表。显示顺序＝有位置者按位置，其余成员按原显示顺序（更新时间倒序）追加。因此从未手动放置的列表保持现有顺序，新增／移入论文默认追加 | `app/backend/library/sidebar_order.py`（新）、`library_folders.py` | 加性建表（`CREATE TABLE IF NOT EXISTS`，随 `library_folders.migrate`），不改任何既有数据，因此**无需一次性升级函数／恢复点／ledger 行** |
+| 一次写入：`POST /api/sidebar-order`｛scope, paper_ids, before_id, expected_order, move｝。`expected_order` 是客户端所见该列表顺序，与服务端当前顺序不同即 409“列表已变化”并零写入（CAS，不静默插错）。`move=false` 只重排、不动归属；`move=true` 在同一 `BEGIN IMMEDIATE` 事务内按 FLD-005 替换归属（目标成为唯一归属，未分类＝清空）并写插入顺序。结果与原顺序相同且归属不变时返回 `changed:false`，不写库 | `app/backend/library/sidebar_order.py`、`app/backend/library/routes.py` | 同列表重排保留来源相对顺序；多归属论文在各夹顺序独立 |
 | 论文离开某列表时清除其在该列表的位置（`replace`）；删文件夹清该范围；删论文随外键级联 | `library_folders.py`、`api/library.py` | 回到某夹的论文追加在末尾，不复用旧位置 |
 | `GET /api/library` 增加 `sidebar_order`（每个非空范围的当前显示顺序） | `api/library.py` | 前端按此显示，也作为 `expected_order` |
 | 备份：整库 SQLite 在线备份已含新表；恢复合并白名单加入 `sidebar_order` | `api/settings.py` | 往返测试通过；旧备份无此表则按旧顺序 |

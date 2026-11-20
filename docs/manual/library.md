@@ -205,7 +205,7 @@
 
 更新时间：2026-11-18。本页按本轮共享源码核对实际入口与限制，仅作工程文档同步；没有由本页作者重新操作正式库、浏览器或Crossref。统一自动回归通过不等于浏览器全量验收，详见[ENG-20261118-001](../engineering/2026-11-18-001-basic-local-interactions.md)。
 
-- 当前操作依据：[AppShell.jsx](../../app/web/src/app/AppShell.jsx)（文献库、导入、编辑与删除）、[LibraryTools.jsx](../../app/web/src/library/LibraryTools.jsx)、[PaperTable.jsx](../../app/web/src/library/PaperTable.jsx)、[FolderTree.jsx](../../app/web/src/library/FolderTree.jsx)、[MetadataRepair.jsx](../../app/web/src/library/MetadataRepair.jsx)、[metadata_repair.py](../../app/backend/metadata_repair.py)。
+- 当前操作依据：[AppShell.jsx](../../app/web/src/app/AppShell.jsx)（文献库、导入、编辑与删除）、[LibraryTools.jsx](../../app/web/src/library/LibraryTools.jsx)、[PaperTable.jsx](../../app/web/src/library/PaperTable.jsx)、[FolderTree.jsx](../../app/web/src/library/FolderTree.jsx)、[MetadataRepair.jsx](../../app/web/src/library/MetadataRepair.jsx)、[metadata_repair.py](../../app/backend/library/metadata_repair.py)。
 - 当前范围：[功能状态总表](../FEATURE_STATUS.md)。完整目标：[产品需求](../PRODUCT_PROMPT.md)，PD-LIB、PD-FLD、PD-RDR-001。目录导入仍无预演确认；本文不将其他目标补写成已有能力。
 - 本地参考：`archive/references/readpaper-pre-agent/sources/manage.txt` 及旧变更日志。参考其任务组织，不把旧站云同步写成 PaperDesk 能力。
 

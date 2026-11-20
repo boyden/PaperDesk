@@ -62,7 +62,7 @@
 
 | 本人改动 | 文件 | 结果 |
 |---|---|---|
-| 一次性升级 `remove_starred`：先用 SQLite 在线备份写恢复点 `before-remove-starred-<时间>.sqlite3`（integrity_check），再在一个事务里 `ALTER TABLE papers DROP COLUMN starred`，事务内复核论文/笔记/文件夹/归属数量与按 id 的重要度摘要不变，写 `schema_upgrades` 记录（丢弃的收藏数、`converted_to: null`、恢复点名、计数、重要度摘要）；任一核对失败回滚并阻止启动 | `app/backend/schema_upgrades.py`、`app/backend/app.py` | 收藏不转重要度，重要度原值保留；第二次启动无操作 |
+| 一次性升级 `remove_starred`：先用 SQLite 在线备份写恢复点 `before-remove-starred-<时间>.sqlite3`（integrity_check），再在一个事务里 `ALTER TABLE papers DROP COLUMN starred`，事务内复核论文/笔记/文件夹/归属数量与按 id 的重要度摘要不变，写 `schema_upgrades` 记录（丢弃的收藏数、`converted_to: null`、恢复点名、计数、重要度摘要）；任一核对失败回滚并阻止启动 | `app/backend/storage/schema_upgrades.py`、`app/backend/app.py` | 收藏不转重要度，重要度原值保留；第二次启动无操作 |
 | 新库 schema 不再建 `starred`；PATCH 白名单去掉；恢复/导入按当前列交集复制，旧包的 starred 自然被忽略 | `app/backend/app.py` | 不能经恢复复活 |
 | MCP `list_papers` 去掉 `starred`，改为 `importance_min`（0–5）；输出不再含 starred，不留别名 | `mcp_reads.py`、`mcp/catalog.mjs` | — |
 | 网页删除列表末列星标、卡片星标、阅读器顶栏星标、左侧“星标文献”工作区及其筛选/标题/样式/文案 | `PaperTable.jsx`、`main.jsx`、`LibraryNavigation.jsx`、`libraryEmptyState.js`、CSS、`en.json` | 左栏剩“全部文献/继续阅读/全部笔记” |
@@ -152,7 +152,7 @@
   - 后端 `paper_authors.py`：API/MCP 写入只收字符串数组（去首尾空白、空名拒绝、不去重），CAS `expected_fields.authors` 按顺序比较；新导入 PDF 元数据作者整串一项；ReadPaper 导入、Crossref 发现保留全部作者（取消前30位截断），`/api/metadata` 只收数组并取消2000字符截断；BibTeX `and` 连接、RIS 逐位 `AU`、简式引用与 Markdown/HTML 导出逐位；旧备份包恢复时一次性转换；MCP 列表搜索按姓名匹配。
   - 前端 `AuthorList.jsx`/`authorListModel.js`：表格只显前两位＋“+N”，铅笔或+N打开 320 px 浮层（每行≥32 px，最高 320 px 内滚）；单击姓名原位改名、底部添加（成功后留空框继续）、×移除、手柄拖动或上下键调序；每次操作一笔带 `expected_fields` 的写入，写入中防重复，冲突显示原值/最新/我的修改；外点有姓名草稿先提交、Esc 先撤这一项。完整资料表单与阅读器资料表单用同一列表，只改表单草稿。排序按作者数组连接、本地搜索命中任一作者。
 - **L1f（LIB-005/006/011）**：删除表格题名下进度副行；状态控件悬停 300 ms 或键盘聚焦显示不占行提示，菜单首项为只读进度摘要；只显可信已保存值（无记录“尚无阅读记录”，位置不可信“阅读位置未知”，缺项省略）。列头/显示列菜单/单元格入口/资料表单统一为“来源”，journal 数据、列 ID、宽度偏好不变。
-- **L1g（STC-003/005）**：新增 `backend/selection_text.py` 与前端 `selectionSendText` 同一规则：去首尾 Unicode 空白，LF/CRLF/CR 连同相邻空白合成一个空格，其他空格/制表符/连字符/字面量 `\n` 不改，幂等。`selection_translation_input` 被普通引擎与模型两条路径共用，在判空/长度校验/分块前清理；`source_quote`/`source_segments` 仍为原选区及坐标，历史 `original` 为实际发送快照；保存笔记时按清理后快照对回原片段，原文和坐标不被清理后字符串替代。
+- **L1g（STC-003/005）**：新增 `backend/reading/selection_text.py` 与前端 `selectionSendText` 同一规则：去首尾 Unicode 空白，LF/CRLF/CR 连同相邻空白合成一个空格，其他空格/制表符/连字符/字面量 `\n` 不改，幂等。`selection_translation_input` 被普通引擎与模型两条路径共用，在判空/长度校验/分块前清理；`source_quote`/`source_segments` 仍为原选区及坐标，历史 `original` 为实际发送快照；保存笔记时按清理后快照对回原片段，原文和坐标不被清理后字符串替代。
 - **r10（LIB-005）**：`PaperCard.jsx`：复选框｜封面＋页数｜题名（两行省略、title 全文）与作者（单行省略、title 全列表），底部同一行状态（含进度）、重要度、仅元数据/笔记数、更多；封面加载失败回退图标；网格 `minmax(min(100%,300px),1fr)`，文字区≥120 px。
 - **r11（LIB-008）**：顶部原生“全部标签”下拉改为 `TagFilterButton`：按钮“标签”，选中后显示标签名及清除×；浮层含查找框、按名称排序的单选列表（当前项打勾）、“暂无标签/没有匹配的标签”；方向键在候选间移动、Enter/Space 选择、Esc 关闭回按钮、外点关闭；选同一标签只关闭，换标签/清除才改变筛选（沿用既有分页/选择重置）。
 

@@ -7,7 +7,8 @@ import sqlite3
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend import reader_features, translation_history
+from backend import reader_features
+from backend.translation import history as translation_history
 
 
 def main():

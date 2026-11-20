@@ -8,7 +8,7 @@ import pytest
 from api_contract_helpers import create_note
 from test_workflows import client, connect
 from backend import app as module
-from backend.readpaper_import import merge_export, stable
+from backend.integrations.readpaper.importer import merge_export, stable
 
 
 def export_fixture(path, broken=False):

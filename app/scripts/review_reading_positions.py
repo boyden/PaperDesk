@@ -10,7 +10,7 @@ import sqlite3
 import sys
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from backend.reading_positions import impact_review
+from backend.reading.positions import impact_review
 
 
 def main():

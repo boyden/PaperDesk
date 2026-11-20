@@ -61,7 +61,7 @@ erDiagram
 - `segments` 为跨页选区保存各页原文与矩形；`geometry` 为绘图保存类型和点。不能只用首个页码重建全部选区。
 - 前端 `CoordinateAdapter` 和后端 `pdf_coordinates` 分别处理 PDF.js 与 PyMuPDF 的坐标边界；修改时必须保留旋转、CropBox、UserUnit、跨页和旧标注回显的回归。
 
-依据：[CoordinateAdapter.js](../../app/web/src/viewer/CoordinateAdapter.js)、[pdf_coordinates.py](../../app/backend/pdf_coordinates.py)、[reader_features.py](../../app/backend/reader_features.py)。
+依据：[CoordinateAdapter.js](../../app/web/src/viewer/CoordinateAdapter.js)、[pdf_coordinates.py](../../app/backend/reading/pdf_coordinates.py)、[reader_features.py](../../app/backend/reader_features.py)。
 
 ## 4. 导入 PDF
 
@@ -106,7 +106,7 @@ Reader 用 ref 固定本次 `opening_position`，提示的×仅收起；同标�
 
 控制器恢复第 2 页及以后时仍等待 `viewer.pagesPromise`，目的是在前面页面尺寸确定后恢复位置。它涉及全篇页面对象初始化，不能等同于全篇光栅渲染。实际阅读时间独立于资料更新时间。
 
-依据：[api/reading.py](../../app/backend/api/reading.py)、[opening_position.py](../../app/backend/opening_position.py)、[reading_positions.py](../../app/backend/reading_positions.py)、[ReaderPage.jsx](../../app/web/src/reader/ReaderPage.jsx)、[readingProgressSession.js](../../app/web/src/reader/readingProgressSession.js)。保存调度和原生输入效果以该候选源码及工程测试为准，本页源码核对不替代 `PD-RDR-007` 的调度/失败/浏览器验收。
+依据：[api/reading.py](../../app/backend/reading/routes.py)、[opening_position.py](../../app/backend/reading/opening_position.py)、[reading_positions.py](../../app/backend/reading/positions.py)、[ReaderPage.jsx](../../app/web/src/reader/ReaderPage.jsx)、[readingProgressSession.js](../../app/web/src/reader/readingProgressSession.js)。保存调度和原生输入效果以该候选源码及工程测试为准，本页源码核对不替代 `PD-RDR-007` 的调度/失败/浏览器验收。
 
 页面显示、字可选中、位置稳定是三个不同的观察点。独立诊断见 [QA-20261117-002](../qa/2026-11-17-002-pdf-opening-performance.md)，其旧接口耗时不能直接当作本快照的性能结果。2026-11-18 的隔离浏览器实测见 [第 06 页](06-pdf-opening-performance.md#1-实测结论)：后端无分析时 120 页恢复到第 100 页约 0.26 秒可读，本次未测到 `pagesPromise` 等待的开销。
 

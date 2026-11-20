@@ -30,7 +30,7 @@ def test_upgrade_only_adds_nullable_columns_and_old_rows_stay_readable(tmp_path)
     with ctx.connect() as c:
         columns = {r[1]: r for r in c.execute('PRAGMA table_info(papers)')}
         row = dict(c.execute('SELECT * FROM papers WHERE id=?', ('old',)).fetchone())
-        from backend.paper_records import library_rows
+        from backend.library.records import library_rows
         listed = library_rows(c)[0]
     assert columns['keywords'][2] == 'TEXT' and columns['keywords'][3] == 0 and columns['keywords'][4] is None
     assert columns['affiliations'][4] is None, 'nullable, no default: no existing row is rewritten'
@@ -92,6 +92,7 @@ def test_old_backup_without_the_columns_restores_with_empty_lists(paper):
 
 
 def test_paper_dto_lists_the_fields_for_mcp():
-    from backend import mcp_reads, mcp_writes
+    from backend.integrations.mcp import reads as mcp_reads
+    from backend.integrations.mcp import writes as mcp_writes
     assert {'keywords', 'affiliations'} <= set(mcp_reads.PAPER_FIELDS) and {'keywords', 'affiliations'} <= set(mcp_writes.PAPER_PATCH)
     assert json.dumps(mcp_reads._paper({'id': 'x', 'keywords': ['k'], 'affiliations': []}))

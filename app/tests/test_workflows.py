@@ -305,6 +305,6 @@ def test_translation_preview_snapshot_partial_failure_and_no_fallback():
     ('youdao_dict', {'ec':{}}), ('tencent', {'header':{'ret_code':'fail'}, 'auto_translation':['error']}),
     ('caiyun', {'rc':1, 'target':'error'})])
 def test_web_translation_errors_are_not_success(provider, bad):
-    from backend.translations import parse_response
+    from backend.translation.transports import parse_response
     with pytest.raises((ValueError, KeyError, IndexError, TypeError)):
         parse_response(provider, bad)

@@ -32,7 +32,7 @@
 |---|---|---|
 | 新增通用纠正工具：默认只读 dry-run；`--apply` 时 BEGIN IMMEDIATE 锁住写入→integrity_check→另一只读连接做 SQLite online backup→备份 integrity_check 并与库逻辑指纹比对→逐篇重核→守卫式 UPDATE 仅改计划字段→核对 schema、其他全部表、papers 非位置列、非目标行指纹不变→单事务提交→再查 integrity/foreign_key。逐篇状态 applied / already_corrected / skipped（paper_missing、local_reading_evidence、before_mismatch+字段、assessment_mismatch、invalid_after_position）。成功后另写可直接执行的 revert plan。 | `app/scripts/correct_reading_positions.py` | 副本演练通过；正式库未执行 |
 | 本次授权的计划文件：7个 paper_id、短号及完整纠正前值（含 status、pages 守卫），统一 after，要求判定仍为 `legacy_derived_needs_review` | `app/scripts/reading_position_plans/hof-20261118-005.json` | 仅数据定义 |
-| 只读影响清单把 `legacy_derived_corrected` 视为“无已记录位置”，不再列入待核对 | `app/backend/reading_positions.py`（`CORRECTED_EVIDENCE` 常量及 `impact_review` 集合） | 只影响审查报告；打开策略逻辑未改 |
+| 只读影响清单把 `legacy_derived_corrected` 视为“无已记录位置”，不再列入待核对 | `app/backend/reading/positions.py`（`CORRECTED_EVIDENCE` 常量及 `impact_review` 集合） | 只影响审查报告；打开策略逻辑未改 |
 | 合成库测试6项：dry-run 只读；apply 只改位置字段、备份逐行一致、打开为第1页顶部无续读无警告、审查不再列入；二次运行无写入无备份；revert plan 精确还原；计划后出现 `pdf:*` 实际阅读则跳过；危险参数拒绝；正式计划仅含授权7篇 | `app/tests/test_correct_reading_positions.py` | PASS |
 
 开发中发现：同一连接持有写事务时无法对自身做 backup（Python `backup()` 在 SQLITE_LOCKED 上循环等待），首次副本演练因此挂起并被终止；终止时尚未写入，副本 SHA256 不变，空备份文件已删除。现改为写连接持 RESERVED 锁、另开只读连接复制，并在备份失败时删除不完整备份文件。

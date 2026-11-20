@@ -7,7 +7,7 @@ import pytest
 from fastapi import HTTPException
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
-from backend import translation_jobs as jobs
+from backend.translation import jobs as jobs
 
 
 @pytest.fixture(autouse=True)

@@ -10,7 +10,7 @@ from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from test_unlocated_note_edit import unlocated
 from backend import reader_features as features
-from backend import reading_exports
+from backend.notes import exports as reading_exports
 
 
 def made(paper, **values):

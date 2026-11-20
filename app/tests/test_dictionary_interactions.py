@@ -16,7 +16,7 @@ from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from test_pm_delivery import services
 from backend import app as backend
-from backend.translations import ENGINES
+from backend.translation.transports import ENGINES
 REAL_GET_SETTINGS = backend.ctx.get_settings
 
 

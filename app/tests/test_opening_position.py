@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.opening_position import RESUME_WINDOW_SECONDS, opening_position
+from backend.reading.opening_position import RESUME_WINDOW_SECONDS, opening_position
 
 
 NOW = 1_800_000_000

@@ -4,7 +4,7 @@ import sqlite3
 from contextlib import contextmanager
 
 import pytest
-from backend.mcp_reads import ReadTools, READ_TOOLS, RESOURCE_TEMPLATES, page_ref
+from backend.integrations.mcp.reads import ReadTools, READ_TOOLS, RESOURCE_TEMPLATES, page_ref
 
 
 CONNECTION = {'id': 'synthetic-client', 'name': 'Unit client', 'scopes': ['read'], 'scope_revision': 'scope-1'}

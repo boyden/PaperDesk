@@ -21,7 +21,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.reading_positions import paper_sources, position_evidence, valid_position
+from backend.reading.positions import paper_sources, position_evidence, valid_position
 
 POSITION_FIELDS = ('page', 'read_offset', 'reading_progress', 'last_read_at',
                    'read_position_known', 'read_position_evidence')

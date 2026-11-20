@@ -3,7 +3,7 @@ import json
 import sqlite3
 
 import pytest
-from backend import schema_upgrades
+from backend.storage import schema_upgrades as schema_upgrades
 from test_workflows import client
 
 

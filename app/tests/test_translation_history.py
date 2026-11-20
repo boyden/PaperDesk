@@ -15,10 +15,10 @@ from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from test_pm_delivery import services
 from test_translation_task_notes import execute_selection
-from backend.translations import ENGINES
+from backend.translation.transports import ENGINES
 from backend import reader_features as features
-from backend import translation_history as history
-from backend import translation_jobs as jobs
+from backend.translation import history as history
+from backend.translation import jobs as jobs
 
 
 def rows(paper):

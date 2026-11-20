@@ -28,9 +28,9 @@
 |---|---|---|
 | 新包与路由；图表用例改为 `FigureCatalog`，依赖来自 `ctx.connect/lock/paper/pdf/pdf_path/analysis` | `app/backend/analysis/*` | 行为不变；`ALGORITHM`、缓存键 `(sha256, kind, algorithm, engine, options)`、`_automatic_id` 公式、`figure_regions` 读写语义均未改 |
 | `AppContext` 创建 `analysis`（任务表模块字符串改为 `backend.analysis.figures`/`backend.analysis.references`）与 `figures = FigureCatalog(self)`；迁移调用 `figures.migrate` | `app/backend/context.py` | 每数据目录各一份；schema 不变 |
-| 装配：`analysis` 路由加入领域路由循环；删除 `figure_catalog.install`；MCP 依赖键改为 `figures: ctx.figures`、`references: backend.analysis.references` | `app/backend/app.py`、`app/backend/mcp_access.py` | MCP 图表/参考文献读取改走本实例目录 |
-| MCP `table_csv` 导出改用 `ctx.figures.table_csv_export`，删除调用时延迟导入 | `app/backend/paper_exports.py` | 字节与网页 CSV 一致（新断言） |
-| 删除已迁出的分析端点及其导入 | `app/backend/api/reading.py` | — |
+| 装配：`analysis` 路由加入领域路由循环；删除 `figure_catalog.install`；MCP 依赖键改为 `figures: ctx.figures`、`references: backend.analysis.references` | `app/backend/app.py`、`app/backend/integrations/mcp/access.py` | MCP 图表/参考文献读取改走本实例目录 |
+| MCP `table_csv` 导出改用 `ctx.figures.table_csv_export`，删除调用时延迟导入 | `app/backend/library/exports.py` | 字节与网页 CSV 一致（新断言） |
+| 删除已迁出的分析端点及其导入 | `app/backend/reading/routes.py` | — |
 | 测试导入改新路径；新增两实例分析隔离测试；CSV 测试补 MCP 导出同字节断言；导入不写盘测试加入 `backend.analysis.routes` | `app/tests/test_analysis_jobs.py`、`test_reference_catalog.py`、`test_app_assembly.py`、`test_figure_catalog.py` | 815 项 Python 通过 |
 | 现行架构文档的后端模块表、install 说明及后台缓存表更新为当前位置与现状 | `docs/architecture/02-module-boundaries.md` | 历史工程/QA/产品记录未改 |
 

@@ -11,8 +11,8 @@ import pytest
 
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
-from backend import reading_positions
-from backend.opening_position import opening_position
+from backend.reading import positions as reading_positions
+from backend.reading.opening_position import opening_position
 
 SCRIPT = APP / 'scripts/correct_reading_positions.py'
 FORMAL_PLAN = APP / 'scripts/reading_position_plans/hof-20261118-005.json'

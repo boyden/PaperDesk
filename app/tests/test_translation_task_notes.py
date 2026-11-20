@@ -10,7 +10,7 @@ import pytest
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from test_pm_delivery import services, model_response
-from backend.translations import ENGINES
+from backend.translation.transports import ENGINES
 from backend import reader_features as features
 
 

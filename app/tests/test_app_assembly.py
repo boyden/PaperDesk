@@ -16,7 +16,10 @@ from fastapi.testclient import TestClient
 
 from api_contract_helpers import analysis, figure_items
 from backend.analysis import routes as analysis_routes
-from backend.api import library, reading, settings, translation
+from backend.library import routes as library
+from backend.reading import routes as reading
+from backend.settings import routes as settings
+from backend.translation import routes as translation
 from backend.context import AppContext
 
 APP = Path(__file__).resolve().parents[1]
@@ -27,8 +30,8 @@ def test_imports_write_nothing_and_only_app_startup_initializes_the_data_directo
     data = tmp_path / 'created-only-at-startup'
     default_existed = (APP / 'data').exists()
     code = ('import os, sys\n'
-            'import backend.context, backend.paper_records, backend.pdf_pages\n'
-            'import backend.api.library, backend.api.reading, backend.api.translation, backend.api.settings, backend.analysis.routes\n'
+            'import backend.context, backend.library.records, backend.reading.pdf_pages\n'
+            'import backend.library.routes, backend.reading.routes, backend.translation.routes, backend.settings.routes, backend.integrations.extension.routes, backend.analysis.routes\n'
             'print("backend.app" in sys.modules)\n'
             'import backend.app\n'
             'print(os.path.exists(os.environ["PAPERDESK_DATA"]))\n'

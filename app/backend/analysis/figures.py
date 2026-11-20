@@ -15,8 +15,8 @@ import uuid
 
 import pymupdf as fitz
 from fastapi import HTTPException
-from backend.reading_exports import Export
-from backend.pdf_coordinates import extracted_bounds, extracted_rect, normalized_rect
+from backend.notes.exports import Export
+from backend.reading.pdf_coordinates import extracted_bounds, extracted_rect, normalized_rect
 
 # Bump when automatic results change for the same PDF; old cache entries then stop matching.
 ALGORITHM = 'figures-1'

@@ -10,21 +10,21 @@
 |---|---|---|
 | [app.py](../../app/backend/app.py) | 只做装配：创建应用、生命周期、中间件、按领域注册路由、安装功能模块、最后挂静态站点 | `AppContext`、`api/` 路由、各安装模块 |
 | [context.py](../../app/backend/context.py) | `AppContext`：数据目录、`connect()`（启用外键）、进程内锁、设置读写、单篇与PDF路径解析；由装配层显式传给路由和模块 | SQLite、数据目录文件 |
-| [api/](../../app/backend/api/) | 四个领域 `router(ctx)`：[library.py](../../app/backend/api/library.py)（导入、文献库、编辑、文件夹、搜索）、[reading.py](../../app/backend/api/reading.py)（单篇、阅读位置、页面接口）、[translation.py](../../app/backend/api/translation.py)（查词、选区/页/全文、AI 预览与执行）、[settings.py](../../app/backend/api/settings.py)（设置、备份与恢复） | `AppContext`、领域模块 |
-| [paper_records.py](../../app/backend/paper_records.py) | 文献行读取 `library_rows`/`unpack` 与带 `expected_fields` 的更新事务 `update_paper_transaction` | `papers`、`paper_folders`、笔记计数 |
+| [api/](../../app/backend/api/) | 四个领域 `router(ctx)`：[library.py](../../app/backend/library/routes.py)（导入、文献库、编辑、文件夹、搜索）、[reading.py](../../app/backend/reading/routes.py)（单篇、阅读位置、页面接口）、[translation.py](../../app/backend/translation/routes.py)（查词、选区/页/全文、AI 预览与执行）、[settings.py](../../app/backend/settings/routes.py)（设置、备份与恢复） | `AppContext`、领域模块 |
+| [paper_records.py](../../app/backend/library/records.py) | 文献行读取 `library_rows`/`unpack` 与带 `expected_fields` 的更新事务 `update_paper_transaction` | `papers`、`paper_folders`、笔记计数 |
 | [reader_features.py](../../app/backend/reader_features.py) | 笔记校验与增删改、60 步历史、标注导出辅助、译文、附件、批量整理、版本和阅读统计 | `notes`、`note_history`、`translations` 等，应用共享上下文 |
-| [translations.py](../../app/backend/translations.py) | 引擎清单、请求构建、凭据注入、响应与词典结果解析 | 相对独立的协议转换逻辑 |
-| [translation_jobs.py](../../app/backend/translation_jobs.py) | 本机逐页分段任务、状态机、暂停继续、失败和重启恢复 | 任务/段落表、后台线程、应用共享上下文 |
+| [translations.py](../../app/backend/translation/transports.py) | 引擎清单、请求构建、凭据注入、响应与词典结果解析 | 相对独立的协议转换逻辑 |
+| [translation_jobs.py](../../app/backend/translation/jobs.py) | 本机逐页分段任务、状态机、暂停继续、失败和重启恢复 | 任务/段落表、后台线程、应用共享上下文 |
 | [analysis/](../../app/backend/analysis/) | PDF 分析领域（ENG-20261120-004）：[jobs.py](../../app/backend/analysis/jobs.py) 调度单个 spawn 分析进程 [worker.py](../../app/backend/analysis/worker.py)，结果写 [cache.py](../../app/backend/analysis/cache.py) 持久缓存；[figures.py](../../app/backend/analysis/figures.py) 图片、矢量图、表格分析任务及每实例 `FigureCatalog`（人工区域、隐藏和修正、表格导出）；[references.py](../../app/backend/analysis/references.py) 参考文献条目解析、安全链接、与本地论文匹配；[routes.py](../../app/backend/analysis/routes.py) 以 `router(ctx)` 注册图表、参考文献和优先分析端点 | PDF、`analysis-cache.sqlite3`、`figure_regions`；`AppContext.analysis`/`AppContext.figures` 按数据目录各一份 |
-| [pdf_coordinates.py](../../app/backend/pdf_coordinates.py) | PyMuPDF 提取坐标与旋转后可视页面坐标转换 | 页面尺寸、旋转、CropBox / UserUnit 语义 |
-| [reading_exports.py](../../app/backend/reading_exports.py) | Markdown/公式的导出渲染与双栏原译文 PDF | 译文、PDF、应用共享上下文 |
-| [paper_ids.py](../../app/backend/paper_ids.py) | 六位短号、唯一性、迁移与恢复保留记录 | `papers.short_id`、`paper_short_ids` |
-| [library_folders.py](../../app/backend/library_folders.py) | 多重文件夹归属、校验、兼容旧主文件夹字段；同时建旧库来源表 | `paper_folders`、`folder_order`、ReadPaper 来源/台账 |
-| [metadata_repair.py](../../app/backend/metadata_repair.py) | 标题预览 → Crossref → 候选核对 → 仅补空缺 | 闭包中的临时批次、文献题录、httpx |
-| [readpaper_import.py](../../app/backend/readpaper_import.py) | 导出包校验、哈希去重、目录与题录导入、保留源载荷 | ZIP、PDF、SQLite、原生标注转换 |
-| [readpaper_annotations.py](../../app/backend/readpaper_annotations.py) | 旧 marks/words/总结转换、坐标与阅读状态映射、幂等台账 | ReadPaper 原载荷、笔记、PDF 页面 |
-| [opening_position.py](../../app/backend/opening_position.py) | 纯打开策略：显式页/可靠来源优先、30×24小时边界、初始目标和续读快照 | 调用方传入同一服务端时间与位置可信性；不取钟、不读写库 |
-| [reading_positions.py](../../app/backend/reading_positions.py) | 位置合法性与可信证据、源进度缺失/0/100区分、近似位置和只读影响清单 | 保存位置、`read_position_known/evidence`、保留的 ReadPaper 源载荷 |
+| [pdf_coordinates.py](../../app/backend/reading/pdf_coordinates.py) | PyMuPDF 提取坐标与旋转后可视页面坐标转换 | 页面尺寸、旋转、CropBox / UserUnit 语义 |
+| [reading_exports.py](../../app/backend/notes/exports.py) | Markdown/公式的导出渲染与双栏原译文 PDF | 译文、PDF、应用共享上下文 |
+| [paper_ids.py](../../app/backend/library/ids.py) | 六位短号、唯一性、迁移与恢复保留记录 | `papers.short_id`、`paper_short_ids` |
+| [library_folders.py](../../app/backend/library/folders.py) | 多重文件夹归属、校验、兼容旧主文件夹字段；同时建旧库来源表 | `paper_folders`、`folder_order`、ReadPaper 来源/台账 |
+| [metadata_repair.py](../../app/backend/library/metadata_repair.py) | 标题预览 → Crossref → 候选核对 → 仅补空缺 | 闭包中的临时批次、文献题录、httpx |
+| [readpaper_import.py](../../app/backend/integrations/readpaper/importer.py) | 导出包校验、哈希去重、目录与题录导入、保留源载荷 | ZIP、PDF、SQLite、原生标注转换 |
+| [readpaper_annotations.py](../../app/backend/integrations/readpaper/annotations.py) | 旧 marks/words/总结转换、坐标与阅读状态映射、幂等台账 | ReadPaper 原载荷、笔记、PDF 页面 |
+| [opening_position.py](../../app/backend/reading/opening_position.py) | 纯打开策略：显式页/可靠来源优先、30×24小时边界、初始目标和续读快照 | 调用方传入同一服务端时间与位置可信性；不取钟、不读写库 |
+| [reading_positions.py](../../app/backend/reading/positions.py) | 位置合法性与可信证据、源进度缺失/0/100区分、近似位置和只读影响清单 | 保存位置、`read_position_known/evidence`、保留的 ReadPaper 源载荷 |
 
 领域路由由 `domain.router(ctx)` 注册（含 `analysis/routes.py`）；`reader_features`、`translation_jobs`、`mcp_access` 等仍以 `install(app, {...})` 接收装配层显式给出的依赖字典（不再传 `globals()`），其中部分模块把字典存进模块级 `C`。因此同一进程内两个应用实例仍未完全隔离（ENG-20261117-018 S4 遗留）。
 

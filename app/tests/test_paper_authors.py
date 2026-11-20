@@ -3,7 +3,9 @@ import json
 import sqlite3
 
 import pytest
-from backend import paper_authors, schema_upgrades, selection_text
+from backend.library import authors as paper_authors
+from backend.storage import schema_upgrades as schema_upgrades
+from backend.reading import selection_text as selection_text
 from test_workflows import client
 from test_reader_details import paper, clean_added_records  # noqa: F401  (fixtures)
 
