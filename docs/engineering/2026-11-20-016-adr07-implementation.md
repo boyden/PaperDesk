@@ -416,3 +416,38 @@
   - 锁与事务方面，唯一的变化是两个函数改名（`add_reading_seconds`、`reading_statistics`），各自仍打开一个连接。
   - `lint-imports` 4 条全部通过，架构检查 10 项通过。
   - 全量 QA `20261120-182134-499103-full` PASS（Python 871 项）。
+
+<a id="stage-l"></a>
+### 阶段 L｜检查与文档（MSG-20261120-ENG-028）
+
+- **源码检查**：各项已在前面的阶段加入 `tests/test_architecture_sql.py`，共 10 项，都在 `run_qa.py full` 中执行。
+  - D8：领域模块不 import fastapi/starlette，适配器中没有 `except HTTPException`（阶段 H）。
+  - D9：`routes.py` 的 import 白名单（阶段 I）。
+  - D10：写入只在表的所有者中，阅读位置列只由 reading 更新（阶段 J）。
+  - D11：跨领域只 import `PUBLIC_MODULES`（阶段 J）。
+  - 纯规则模块：已加入 `reading/rules.py` 与 `library/rules.py`，规则改为“不读取时钟”（阶段 K）。
+- **文档**：[02 · 模块职责](../architecture/02-module-boundaries.md) 第 1 节后端表按最终结构重写。包括 shared、每个领域的公开模块与写入的表、适配器自有表，以及 D8–D11 检查的概要。只提交了本表；该文件中架构师尚未提交的改动没有并入本次提交。
+
+<a id="r3-completion"></a>
+## r3 完成判据核对（最终候选 HEAD `8226c6a` + 02 页）
+
+| # | 判据 | 结果与证据 |
+|---|---|---|
+| 1 | reading 中没有 `/api/notes` 和导出处理；library 不再查询 notes 表来列出笔记 | 满足。reading 中 0 处；library 中剩下 3 处 notes 读取（两处计数 join、一处搜索存在性 join），属于 D10 允许的只读查询 |
+| 2 | 领域模块与 `context.py` 不 import fastapi/starlette；`integrations/` 中 `except HTTPException` 为 0 | 满足。grep 结果为 0，D8 检查通过 |
+| 3 | 未找到、输入无效、冲突三类代表性错误，HTTP 与 MCP 两条路径都有断言 | 满足。`tests/test_domain_errors.py`；94 例错误对照与基线逐字节一致 |
+| 4 | 所有 `routes.py` 符合 import 白名单，不含 pymupdf、httpx、sqlite3、zipfile、tempfile | 满足。D9 检查通过 |
+| 5 | 写入所有权检查通过；`settings/restore.py` 不直接写其他领域的表 | 满足。D10 检查通过；restore 通过 `OWNERS` 交给各领域写入 |
+| 6 | 公开模块检查通过；每个领域的 `__init__.py` 列出额外公开模块及理由 | 满足。7 个领域都有 `PUBLIC_MODULES`，D11 检查通过 |
+| 7 | reading 按建议结构合并；少于约 50 行的文件已合并或写明理由；超过约 400 行的文件各有一句理由 | 满足。reading 为 5 个文件；保留的小文件和超长文件的理由见阶段 K |
+| 8 | 路由与 MCP 工具清单和新基线逐条一致；两实例隔离测试与全量 QA 通过；02 页已更新 | 满足。与 `baseline-d16542e` 逐字节一致（`f851964` 之后加入的功能只新增响应字段，没有新增路由）；`test_instance_isolation.py` 在全量 QA 中通过；全量 QA `20261120-182134-499103-full` PASS（之后只有文档改动）；02 页已更新 |
+
+- **r2 的 10 条判据仍然满足**：
+  - `reader_features` 0 处、`install(` 0 处、所有路由中 `execute(` 均为 0。
+  - 写 notes 的 SQL 只在 `notes/service.py`。
+  - import-linter 4 条契约全部通过。
+- **请架构师核对后关闭交接**，并更新以下内容：
+  - 07 页 D10 补入 `paper_sources`、`results`、`quarantine`。
+  - 07 页中旧模块名的引用：`library.authors`/`ids`/`terms` 已并入 `rules` 与 `records`，`reading/activity.py` 已并入 `service.py`，`mcp/preferences.py` 已并入 `reads.py`。
+  - 04 · ARCH-004 的状态。
+- 以上均为开发自测，不代表独立 QA。

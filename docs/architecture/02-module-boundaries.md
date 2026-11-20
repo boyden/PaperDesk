@@ -8,18 +8,21 @@
 
 | 模块 | 当前职责 | 主要依赖／持久数据 |
 |---|---|---|
-| [app.py](../../app/backend/app.py) | 只做装配：创建 `ctx`、生命周期、中间件（`local_only`、MCP `no_cache`）、按顺序 `include_router`、组装 MCP（`mcp_access.build`）、最后挂静态站点；唯一允许 import 各 `routes` 模块的地方，无 `install()` | `AppContext`、各领域 `router(ctx)` |
-| [context.py](../../app/backend/context.py) | `AppContext`：数据目录、`connect()`（启用外键、注册 SQLite 函数）、进程内锁、设置读写、单篇与 PDF 路径；每个实例自己的 `translation_jobs`（线程登记）、`repair_batches`、`mcp_access`、预览存储；`initialize()` 调用 storage 建表与升级 | SQLite、数据目录文件 |
-| [library/](../../app/backend/library/) | 文献领域：`records`（行读取、`new_paper_row`/`insert_paper` 唯一新建写入、条件更新、搜索、批量更新）、`ids`、`authors`、`terms`、`folders`、`sidebar_order`、`pdf_import`、`metadata_repair`、`exports`（BibTeX/引用/库导出）、`page_text`、`readpaper_sources`（旧库来源与转换台账） | `papers`、`paper_folders`、`folders`、`folder_order`、`page_text`、`paper_short_ids`、`readpaper_sources`/`readpaper_migrations` |
-| [reading/](../../app/backend/reading/) | 阅读领域：`service`（`store_position` 为阅读位置唯一写入、单篇详情）、`positions`（合法性与证据）、`opening_position`（纯打开策略，不取钟、不读写库）、`activity`（阅读时长与统计）、`pdf_pages`、`pdf_coordinates`、`selection_text`、`selection_anchors`（选区 `rects`/`segments`，翻译也使用） | `papers` 位置列、PDF 页面 |
-| [notes/](../../app/backend/notes/) | 笔记领域：`rules`（纯规则，不 import sqlite3/fastapi、不取钟）、`service`（增删改、60 步历史、撤销/重做、排序、附件、转换笔记写入；写 `notes` 的 SQL 只在此处）、`exports`（标注与双栏导出）、`routes` | `notes`、`note_history`、`attachments` |
-| [translation/](../../app/backend/translation/) | 翻译领域：`plans`（审核快照、设置指纹、一次性预览）、`runs`（按快照发送、保存结果、覆盖与对话）、`jobs`（本机逐页任务，线程按实例登记）、`history`、`transports`（引擎协议、凭据注入、响应解析） | 翻译任务/段落表、`translations`、`chats` |
-| [analysis/](../../app/backend/analysis/) | PDF 分析领域（ENG-20261120-004）：`jobs` 调度 spawn 分析进程 `worker`，结果写 `cache`；`figures`、`references` | 分析缓存库 |
-| [settings/](../../app/backend/settings/) | 设置与数据管理：`admin`（浏览器管理会话）、`restore`（备份合并恢复，经 library 新建写入）、`routes` | 设置文件、备份 ZIP |
-| [storage/](../../app/backend/storage/) | `schema`（建表与一次性升级，`initialize()` 中调用位置不变）、`schema_upgrades`；不依赖任何业务领域（作者转换函数由 `context` 传入） | 全部表结构 |
-| [integrations/](../../app/backend/integrations/) | 入口适配器，只做转接并检查本入口权限，业务表只经领域函数访问：`mcp/`（工具、读写、阅读器控制、任务、翻译任务）、`extension/`（浏览器扩展配对与导入）、`readpaper/`（ReadPaper 导入、标注转换、迁移报告）；三者互不 import | 自有表：`mcp_operations`、`mcp_tasks`、`mcp_artifacts`、`mcp_reader_commands`、`mcp_translation_tasks`、`mcp_translation_units`、`extension_imports` |
+| [app.py](../../app/backend/app.py) | 只做装配：创建 `ctx`、生命周期、中间件（`local_only`、MCP `no_cache`）、注册领域错误处理器（D8，把 `DomainError` 映射为原状态码与 `detail`）、按顺序 `include_router`、组装 MCP、挂静态站点；唯一允许 import `routes` 的模块 | `AppContext`、各领域 `router(ctx)` |
+| [context.py](../../app/backend/context.py) | `AppContext`：数据目录、`connect()`、进程内锁、设置读写、单篇与 PDF 路径；每实例的 `translation_jobs`、`repair_batches`、`mcp_access`、预览存储；`initialize()` 调 storage 建表与升级 | SQLite、数据目录文件 |
+| [shared/](../../app/backend/shared/) | 跨领域纯类型：`errors.py`（`DomainError` 及 11 个子类，每类固定 `code` 与状态）、`export.py`（下载值对象）；不依赖任何领域 | — |
+| [library/](../../app/backend/library/) | 文献领域。公开：`service`（文献列表、价值指标、文件夹、批量更新、页面文字、来源、导出分派与 BibTeX）、`rules`（作者/术语编解码、短号校验，纯）、`records`（论文行、唯一新建写入、短号分配，调用方事务内）、`folders`、`pdf_import`（PDF 导入与替换、文件适配）、`readpaper_sources`；另有 `metadata_repair`（Crossref 发现与补全）、`sidebar_order`、`routes` | 写入：`papers`（位置列除外）、`folders`、`folder_order`、`paper_folders`、`paper_short_ids`、`sidebar_order`、`page_text`、`paper_sources`、`readpaper_sources`/`readpaper_migrations` |
+| [reading/](../../app/backend/reading/) | 阅读领域，5 个文件：`routes`、`service`（`store_position` 为阅读位置唯一写入、详情、阅读时长与统计、来源记录）、`rules`（位置合法性、选区文字与锚点，纯）、`opening_position`（纯打开策略，ADR 样板）、`pdf`（页面、坐标、渲染清晰度、篇内搜索） | 写入：`reading_activity`、`papers` 阅读位置列 |
+| [notes/](../../app/backend/notes/) | 笔记领域：`rules`（纯）、`service`（增删改查、60 步历史、排序、附件、旧文件锚点标记、转换笔记）、`exports`（Markdown/HTML/带标注 PDF/双栏导出）、`routes`（`/api/notes` 与笔记导出报告） | 写入：`notes`、`note_history`、`note_creation_receipts`、`attachments`、`translation_task_notes`* |
+| [translation/](../../app/backend/translation/) | 翻译领域：`plans`（审核快照、设置指纹、一次性预览）、`service`（按快照发送、结果、覆盖、对话、历史）、`jobs`（本机逐页任务，线程按实例登记）、`transports`（服务目录含 DeepSeek、协议与凭据注入）、`routes` | 写入：`translations`、`translation_batches`、`translation_jobs`、`translation_job_units`、`chats` 等 |
+| [analysis/](../../app/backend/analysis/) | PDF 分析领域：`service`（参考文献匹配、优先分析、图表列表、图表区域）、`jobs` 调度 spawn 进程 `worker`、`cache`、`figures`、`references`、`routes` | 写入：`figure_regions`、分析缓存 `results`/`quarantine` |
+| [settings/](../../app/backend/settings/) | 设置与数据管理：`service`（读写设置与按服务密钥、浏览器管理会话、健康检查、备份打包、恢复入口）、`restore`（按 `OWNERS` 交给各领域 `merge_backup_rows` 写入，自身无写 SQL）、`routes` | 设置文件、备份 ZIP |
+| [storage/](../../app/backend/storage/) | `schema`（建表与一次性升级，含 `notes.anchor_sha` 等可重复执行的加列）、`schema_upgrades`；不依赖业务领域（所需函数由 `context` 注入） | 一次性升级可写任何表 |
+| [integrations/](../../app/backend/integrations/) | 入口适配器，只做转接、检查本入口权限、按领域错误 `code` 映射自己的错误码；业务表只经领域公开模块访问：`mcp/`（读写工具与偏好、阅读器控制、任务、翻译任务）、`extension/`、`readpaper/`；三者互不 import | 自有表：`mcp_operations`、`mcp_tasks`、`mcp_artifacts`、`mcp_reader_commands`、`mcp_translation_tasks`、`mcp_translation_units`、`extension_imports` |
 
-依赖规则由 [app/.importlinter](../../app/.importlinter) 的 4 条契约与 `app/tests/test_architecture_sql.py` 守住，均在 `run_qa.py full` 中执行，违反即 QA 失败：业务领域与 storage 不依赖 `integrations`/`app`；storage 不依赖业务领域；只有 `app.py` import `routes`；三个适配器互相独立；`routes.py` 不含 SQL；适配器只访问自有表；纯规则模块不做 I/O。见 [ENG-20261120-016](../engineering/2026-11-20-016-adr07-implementation.md)。
+\* 写入所有权以 [07 · D10](07-backend-architecture-style.md) 为准；本表依据 ENG-20261120-016 阶段 J 的所有权检查（另含 `paper_sources` 与分析缓存两表，待 07 页补入）。
+
+依赖规则由 [app/.importlinter](../../app/.importlinter) 的 4 条契约与 `app/tests/test_architecture_sql.py` 守住，均在 `run_qa.py full` 中执行，违反即 QA 失败：业务领域与 storage/shared 不依赖 `integrations`/`app`；storage/shared 不依赖业务领域；只有 `app.py` import `routes`；三个适配器互相独立；领域模块不 import fastapi/starlette、适配器无 `except HTTPException`（D8）；`routes.py` 只用白名单 import 且不含 SQL（D9）；写入只在表的所有者中、阅读位置列只由 reading 更新（D10）；跨领域只 import 各领域 `PUBLIC_MODULES`（D11）；纯规则模块不做 I/O、不读时钟。见 [ENG-20261120-016](../engineering/2026-11-20-016-adr07-implementation.md)。
 
 SQLite 连接由 `AppContext.connect()` 建立，启用外键；共享 `LOCK` 是进程内 `RLock`，并不是跨进程锁。部分写路径没有取得同一把锁，因而不能仅凭这个锁推断所有写入与备份严格串行。SQLite 自身仍承担数据库事务与锁定。
 
