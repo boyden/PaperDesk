@@ -14,7 +14,7 @@ from api_contract_helpers import create_note, update_settings
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
-from backend.translation.routes import SELECTION_TRANSLATION_SYSTEM
+from backend.translation.plans import SELECTION_TRANSLATION_SYSTEM
 from backend.translation.transports import ENGINES
 
 

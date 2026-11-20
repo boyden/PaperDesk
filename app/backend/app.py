@@ -30,6 +30,7 @@ from backend.library import routes as library
 from backend.notes import routes as notes
 from backend.reading import routes as reading
 from backend.settings import routes as settings
+from backend.translation import plans as translation_plans
 from backend.translation import routes as translation
 from backend.context import AppContext
 from backend.library.records import library_rows, unpack, update_paper_transaction
@@ -90,8 +91,8 @@ def create_app(ctx):
                              'references': reference_parser, 'get_settings': ctx.get_settings, 'save_settings': lambda body: settings.save_settings(ctx, body),
                              'ingest': lambda raw, name, folders, attach_to, record: paper_import.ingest(ctx, raw, name, folders, attach_to, record=record),
                              'export': lambda kind, paper_ids, batch, figure_id: paper_exports.mcp_export(ctx, kind, paper_ids, batch, figure_id),
-                             'translation_plan': lambda body, target: translation.translation_plan(ctx, body, target),
-                             'translation_settings': lambda mode, service, target: translation.effective_settings(ctx, mode, service, target)})
+                             'translation_plan': lambda body, target: translation_plans.translation_plan(ctx, body, target),
+                             'translation_settings': lambda mode, service, target: translation_plans.effective_settings(ctx, mode, service, target)})
 
     dist = ctx.root / 'dist'
     if dist.exists():

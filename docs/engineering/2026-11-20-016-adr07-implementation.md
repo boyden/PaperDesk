@@ -47,3 +47,27 @@
   - `integrations/readpaper/annotations.py` 有 `INSERT OR IGNORE INTO notes`，交接的 grep 匹配不到；归阶段 D。
   - 批量加标签用笔记标签规则（去 `#`、不区分大小写、截到 30 个），单篇修改用另一套规则（区分大小写、超过 30 个拒绝），两者不一致。
   - 附件上传/删除与阅读时长写入未取 `ctx.lock`；删除不存在的附件仍返回 `{ok: true}`。
+
+<a id="stage-b"></a>
+### 阶段 B｜翻译核心移出路由（MSG-20261120-ENG-010）
+
+- **新建模块**：
+  - `translation/plans.py`：审核快照（预览将发送什么）、设置指纹，以及一次性预览存储。
+  - `translation/runs.py`：按快照发送单元、保存结果、覆盖记录与对话。
+  - 原 `routes.py` 中的顶层函数和常量原样迁移，AST 对比一致。
+  - 端点内联主体提出为 `plans.assistant_preview`、`runs.run_model_single`、`runs.run_model_requests`、`runs.run_engine_requests`，函数内的语句与原来一致。
+- **`translation/routes.py`**：604 行减到 62 行，只剩 `router(ctx)`。网页入口自己的检查留在路由中，即预览令牌与过期、设置是否最新、Send / “I approve submission” 确认、取出并作废预览（ADR D3：各入口自行检查权限）。
+- **MCP**：`integrations/mcp/translations.py` 改为调用 `plans`、`runs`，不再 import `translation.routes`。`app.py` 中两个 MCP lambda 改调 `translation_plans`。
+- **与建议不同之处**：
+  - 拆成 `plans` / `runs` 两个模块，不合成一个 `service.py`：这对应“审核快照”和“执行”两步，MCP 的 prepare 与 execute/retry 也正好分属两边。合成一个文件约 580 行。
+  - `chats`、`translations` 两个 GET 端点仍在路由中（含 1 处 `execute(`），留到阶段 C 处理。
+  - `translation/jobs.py` 的模块级状态留到阶段 E。
+- **验证**：
+  - import `translation.routes` 的地方只剩 `app.py` 和 `tests/test_app_assembly.py`；后者正是测试路由装配。
+  - 对比含 `BEGIN IMMEDIATE`、锁、`commit()`、`rollback` 的函数，前后一致。隐式提交的 `with ctx.connect()` 块 12 → 12，各自留在原函数中，顺序不变。
+  - 路由与 MCP 工具与基线逐字节一致。
+  - 全量 QA `20261120-141017-077900-full` PASS。
+- **发现但未修**：
+  - 引擎整页/全文翻译的 `page` 没有校验：非数字时返回 500，越界时返回“没有可翻译的文字”而不是“页码无效”。
+  - 无分段的选区预览，其 `page` 也未校验。
+  - 单次选区翻译的对话记录和结果保存分在两个事务里，不是原子的；迁移前就是这样，未改变。
