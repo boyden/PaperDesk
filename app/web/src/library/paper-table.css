@@ -96,9 +96,7 @@
 .pt-takeaway-row{display:flex;align-items:center;gap:4px;min-width:0;margin-top:3px}
 .pt-takeaway-row .takeaway-pencil{opacity:0}
 .paper-table tbody tr:hover .pt-takeaway-row .takeaway-pencil,.paper-table tbody tr:focus-within .pt-takeaway-row .takeaway-pencil,.pt-takeaway-row .takeaway-pencil:focus-visible{opacity:1}
-.pt-takeaway-add{flex:none;opacity:0}
-.paper-table tbody tr:hover .pt-takeaway-add,.paper-table tbody tr:focus-within .pt-takeaway-add{opacity:1}
-@media (hover:none){.pt-takeaway-row .takeaway-pencil,.pt-takeaway-add{opacity:1}}
+@media (hover:none){.pt-takeaway-row .takeaway-pencil{opacity:1}}
 .takeaway-add{font-size:11px;white-space:nowrap}
 .takeaway-popover{width:360px}
 .takeaway-popover-label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#64748b}
