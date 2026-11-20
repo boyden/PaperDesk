@@ -1865,5 +1865,19 @@
   "添加于": "Added",
   "未命名文件": "Untitled file",
   "文件夹不能作为附件，请选择其中的文件。": "Folders can’t be attachments. Choose the files inside instead.",
-  "附件…": "Attachments…"
+  "附件…": "Attachments…",
+  "历史": "History",
+  "来源页": "Source pages",
+  "时间": "Time",
+  "服务": "Service",
+  "语言": "Language",
+  "状态": "Status",
+  "依据": "Basis",
+  "定位": "Locate",
+  "引擎": "Engine",
+  "只影响本次翻译，不改设置。": "Applies to this translation only; settings are unchanged.",
+  "远程本页和全文先预览，再点 Send。": "Remote page and full-text requests show a preview first; then click Send.",
+  "本机逐页翻译": "Local page-by-page translation",
+  "第 ": "Page ",
+  " 页": ""
 }

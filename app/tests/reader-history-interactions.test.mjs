@@ -85,7 +85,7 @@ test('history active state reaches dictionary results and source/batch switches 
   let requests=0;globalThis[key].api=()=>{requests++;return Promise.resolve([]);};
   const props=historyProps([row({mode:'dictionary',original:'word'})]),h=lifecycle(TranslationHistory,{...props,active:true});
   try{
-    button(h.render(),'查词').props.onClick();
+    nodes(h.render(),node=>node.type==='select'&&node.props['aria-label']==='历史类型筛选')[0].props.onChange({target:{value:'dictionary'}});
     const visible=h.render(),dictionary=nodes(visible,node=>node.type===DictionaryResult)[0];assert.equal(dictionary.props.active,true);
     const hidden=h.render({...props,active:false});assert.equal(nodes(hidden,node=>node.type===DictionaryResult)[0].props.active,false);
     const returned=h.render({...props,active:true});assert.equal(nodes(returned,node=>node.type===DictionaryResult)[0].props.active,true);assert.equal(requests,0);
@@ -132,4 +132,22 @@ test('search navigation exposes each official hit and Enter/ShiftEnter move with
     nodes(tree,node=>node.type==='input')[0].props.onKeyDown(event({}));assert.equal(actions.length,2);
     tree=h.render({...props,results:[],searchState:{query:'term',current:0,total:0,pending:false}});assert.ok(nodes(tree,node=>node.type==='button'&&['上一处','下一处'].includes(node.props['aria-label'])).every(control=>control.props.disabled));
   }finally{h.destroy();}
+});
+
+test('translation-first layout: one compact type selector, page switch only for several source pages, complete status not repeated',()=>{
+  const single=row(),h=lifecycle(TranslationHistory,historyProps([single]));
+  try{
+    let tree=h.render();
+    const type=nodes(tree,node=>node.type==='select'&&node.props['aria-label']==='历史类型筛选');assert.equal(type.length,1);
+    assert.deepEqual(nodes(type[0],node=>node.type==='option').map(node=>node.props.value),['translation','dictionary','all','unknown']);
+    assert.equal(nodes(tree,node=>node.props?.className==='translation-pages').length,0,'one source page: no page switch');
+    assert.equal(nodes(tree,node=>String(node.props?.className||'').startsWith('history-state')).length,0,'complete status is not repeated');
+    const article=nodes(tree,node=>node.type==='article')[0],kids=React.Children.toArray(article.props.children).filter(Boolean);
+    const order=kids.map(node=>node.props.className||node.type);assert.ok(order.indexOf('translation-result')<order.indexOf('history-original'),'result before original');
+    const original=nodes(tree,node=>node.type==='details'&&node.props.className==='history-original')[0];assert.ok(!original.props.open,'original collapsed by default');
+    assert.equal(nodes(tree,node=>node.type==='button'&&node.props['data-source-segment']).length,2);
+  }finally{h.destroy();}
+  const partial=lifecycle(TranslationHistory,historyProps([row({completeness_known:0,partial:true,completed:1,total:3,source_pages:[2,3],page:2})]));
+  try{const tree=partial.render();assert.ok(nodes(tree,node=>String(node.props?.className||'').startsWith('history-state')&&text(node).includes('未完成')).length);}
+  finally{partial.destroy();}
 });
