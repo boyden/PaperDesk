@@ -1,36 +1,17 @@
 """Reading routes: opening details and position, reading time, PDF pages/images/search/crops, notes and exports."""
 import math
-import time
 from typing import Optional
 
 import pymupdf as fitz
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, Response
 
-from backend.library import folders as library_folders
 from backend.library import exports as paper_exports
 from backend.notes import service as notes
 from backend.reading import activity as reading_activity
-from backend.reading import positions as reading_positions
-from backend.reading.opening_position import opening_position
-from backend.library.records import library_rows
+from backend.reading import service as reading
 from backend.reading.pdf_coordinates import normalized_rect
 from backend.reading.pdf_pages import check_page, crop_png
-
-
-def paper_opening_details(c,identifier,explicit_page,now):
-    rows=library_rows(c,identifier)
-    if not rows:
-        raise HTTPException(404,'文献不存在')
-    result=library_folders.memberships(c,rows)[0]
-    records,error=reading_positions.paper_sources(c,result['id'])
-    assessment=reading_positions.position_evidence(result,records,error)
-    now=time.time() if now is None else now
-    provenance_known=assessment['known'] or assessment['evidence']=='invalid_position' and result['pages']>0
-    result['opening_position']=opening_position(result,server_now=now,position_known=bool(provenance_known),explicit_page=explicit_page)
-    result['opening_position']['evidence']=assessment['evidence']
-    result['opening_position']['warnings'].extend(assessment['warnings'])
-    return result
 
 
 def router(ctx):
@@ -38,28 +19,13 @@ def router(ctx):
 
     @api.get('/api/papers/{identifier}')
     def get_paper_details(identifier: str, page: Optional[str] = None):
-        with ctx.connect() as c:
-            c.execute('BEGIN')
-            return paper_opening_details(c,identifier,page,None)
+        return reading.paper_details(ctx, identifier, page)
 
     @api.post('/api/papers/{pid}/reading-position')
     def save_reading_position(pid: str, body: dict):
-        if set(body)!={'page','read_offset','interaction'} or not isinstance(body.get('interaction'),str) or body['interaction'] not in {'scroll','navigate','selection','annotation','resume'}:
+        if set(body)!={'page','read_offset','interaction'} or not isinstance(body.get('interaction'),str) or body['interaction'] not in reading.INTERACTIONS:
             raise HTTPException(400,'请使用真实 PDF 阅读交互保存位置')
-        with ctx.lock,ctx.connect() as c:
-            c.execute('BEGIN IMMEDIATE')
-            row=c.execute('SELECT * FROM papers WHERE id=?',(pid,)).fetchone()
-            if not row:
-                raise HTTPException(404,'文献不存在')
-            p=dict(row);page,offset=body['page'],body['read_offset']
-            if not p['filename'] or not (ctx.files/p['filename']).is_file() or not reading_positions.valid_position({'pages':p['pages'],'page':page,'read_offset':offset}):
-                raise HTTPException(400,'实际阅读位置无效，原位置未修改')
-            now=time.time()
-            progress=(page-1+offset)/p['pages']*100
-            c.execute('''UPDATE papers SET page=?,read_offset=?,reading_progress=?,last_read_at=?,
-                read_position_known=1,read_position_evidence=?,status=? WHERE id=?''',
-                (page,offset,progress,now,'pdf:'+body['interaction'],'reading' if p['status']=='unread' else p['status'],pid))
-            return paper_opening_details(c,pid,None,now)
+        return reading.save_position(ctx, pid, body['page'], body['read_offset'], body['interaction'])
 
     @api.post('/api/papers/{pid}/activity')
     def activity(pid: str, body: dict):

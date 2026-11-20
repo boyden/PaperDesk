@@ -1,10 +1,8 @@
-"""Health, settings, and full-library backup/restore."""
-import hashlib
+"""Health, settings, and full-library backup/restore (the merge itself is settings/restore.py)."""
 import json
 import math
 import os
 import re
-import shutil
 import sqlite3
 import tempfile
 import time
@@ -17,8 +15,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
-from backend.library import authors as paper_authors
-from backend.library import ids as paper_ids
+from backend.settings import restore as restore_library
 from backend.translation.transports import DICTIONARY_PROVIDERS, ENGINES, dictionary_engines, service_availability
 
 
@@ -182,77 +179,7 @@ def router(ctx):
             # fileno() publicly rolls a SpooledTemporaryFile onto disk. A duplicate
             # descriptor supplies seekable() on Python 3.9 without closing the upload.
             with os.fdopen(os.dup(file.file.fileno()), 'rb') as uploaded, zipfile.ZipFile(uploaded) as z:
-                entries = z.infolist()
-                # SQLite contains all legal attachment bytes and can itself exceed
-                # 512 MiB. Keep the archive/expanded/entry-count budgets, exempting
-                # only the one required database member from the per-resource cap.
-                if (len(entries) > 50000 or len({i.filename for i in entries}) != len(entries)
-                        or sum(i.file_size for i in entries) > 20 * 1024 ** 3
-                        or any(i.file_size > 512 * 1024 ** 2 and i.filename != 'library.sqlite3' for i in entries)):
-                    raise ValueError('backup too large')
-                manifest = json.loads(z.read('manifest.json'))
-                if manifest.get('app') != 'PaperDesk' or manifest.get('version') != 1:
-                    raise ValueError('unsupported backup')
-                with tempfile.TemporaryDirectory() as temp:
-                    source = Path(temp) / 'library.sqlite3'
-                    with z.open('library.sqlite3') as incoming, source.open('wb') as target:
-                        shutil.copyfileobj(incoming, target, length=1024 * 1024)
-                    old = sqlite3.connect('file:' + str(source) + '?mode=ro', uri=True)
-                    old.row_factory = sqlite3.Row
-                    old.execute('PRAGMA trusted_schema=OFF')
-                    tables = {r[0] for r in old.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                    if not {'papers', 'folders', 'notes', 'page_text', 'chats'}.issubset(tables):
-                        raise ValueError('invalid schema')
-                    papers = [dict(r) for r in old.execute('SELECT * FROM papers')]
-                    for p in papers:
-                        if not re.fullmatch(r'[a-f0-9]{32}', p['id']):
-                            raise ValueError('invalid paper id')
-                        if p['filename'] and p['filename'] != p['id'] + '.pdf':
-                            raise ValueError('invalid filename')
-                        if p['filename']:
-                            content = z.read('pdfs/' + p['filename'])
-                            if hashlib.sha256(content).hexdigest() != p['sha256']:
-                                raise ValueError('PDF checksum mismatch')
-                    imported = 0
-                    legacy_folders = []
-                    with ctx.lock, ctx.connect() as c:
-                        accepted = set()
-                        if 'paper_short_ids' in tables:
-                            paper_ids.restore_reservations(c, old.execute('SELECT short_id,paper_id FROM paper_short_ids'))
-                        for p in papers:
-                            exists = c.execute('SELECT id FROM papers WHERE id=? OR (sha256 IS NOT NULL AND sha256=?)', (p['id'], p['sha256'])).fetchone()
-                            if exists:
-                                continue
-                            cols = [r[1] for r in c.execute('PRAGMA table_info(papers)') if r[1] in p and r[1] != 'short_id']
-                            # Old packages stored authors as one string: converted once here (PD-DAT-009), never kept as text.
-                            p['authors'] = paper_authors.encode(paper_authors.from_legacy(p.get('authors'))[0])
-                            # Old packages kept a single folder in papers.folder_id: it becomes a membership once folders exist.
-                            if p.get('folder_id'):
-                                legacy_folders.append((p['id'], p['folder_id']))
-                            c.execute('INSERT INTO papers(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [p[k] for k in cols])
-                            paper_ids.assign(c, p['id'], p.get('short_id'))
-                            if p['filename']:
-                                (ctx.files / p['filename']).write_bytes(z.read('pdfs/' + p['filename']))
-                            accepted.add(p['id'])
-                            imported += 1
-                        for table in ('folders', 'folder_order', 'paper_folders', 'sidebar_order', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'chats', 'translations', 'translation_batches', 'attachments', 'reading_activity', 'translation_jobs', 'translation_job_units', 'figure_regions'):
-                            if table not in tables:
-                                continue
-                            old_cols = {r[1] for r in old.execute('PRAGMA table_info(' + table + ')')}
-                            cols = [r[1] for r in c.execute('PRAGMA table_info(' + table + ')') if r[1] in old_cols]
-                            for row in old.execute('SELECT * FROM ' + table):
-                                d = dict(row)
-                                if table not in ('folders', 'folder_order') and d['paper_id'] not in accepted:
-                                    continue
-                                if table == 'translation_jobs' and d.get('status') in {'running', 'pausing'}:
-                                    d['status'] = 'paused'
-                                if table == 'translation_job_units' and d.get('status') == 'running':
-                                    d['status'] = 'pending'
-                                c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols])
-                        c.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) SELECT ?,? WHERE EXISTS(SELECT 1 FROM folders WHERE id=?)',
-                                      [(pid, fid, fid) for pid, fid in legacy_folders])
-                    old.close()
-            return {'imported': imported, 'skipped': len(papers) - imported}
+                return restore_library.merge(ctx, z)
         except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error):
             raise HTTPException(400, '备份包无效或已损坏，请使用 PaperDesk 导出的完整备份')
 

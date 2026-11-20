@@ -164,6 +164,27 @@ def update(c, fid, body):
         move(c, fid, parent)  # the same placement rules as dragging; the end of the new parent
 
 
+def ordered(c):
+    """Every folder in sidebar order: stored position, then name and id."""
+    return [dict(r) for r in c.execute('SELECT f.* FROM folders f LEFT JOIN folder_order o ON o.folder_id=f.id ORDER BY COALESCE(o.sort_order,2147483647),f.name,f.id')]
+
+
+def arrange(ctx, fid, parent, before_id, expected, expected_parent):
+    """move() in its own write transaction."""
+    with ctx.lock, ctx.connect() as c:
+        c.execute('BEGIN IMMEDIATE')
+        return move(c, fid, parent, before_id, expected, expected_parent)
+
+
+def delete(ctx, fid):
+    """Delete a folder: its memberships and stored paper order go, its children move to the top level."""
+    with ctx.lock, ctx.connect() as c:
+        c.execute('DELETE FROM paper_folders WHERE folder_id=?', (fid,))
+        sidebar_order.forget_scope(c, fid)
+        detach_children(c, fid)
+        c.execute('DELETE FROM folders WHERE id=?', (fid,))
+
+
 def create(c, body):
     name = str(body.get('name', '')).strip()[:80]
     if not name:

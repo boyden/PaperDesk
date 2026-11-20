@@ -447,3 +447,19 @@ def delete_attachment(ctx, aid):
     with ctx.connect() as c:
         c.execute('DELETE FROM attachments WHERE id=?', (aid,))
     return {'ok': True}
+
+
+def organized_count(c):
+    """Number of organized notes in the library (the sidebar's note total)."""
+    return c.execute('SELECT COUNT(*) FROM notes WHERE organized_note(kind,content,quote)=1').fetchone()[0]
+
+
+def recent_organized_count(c, start, end, excluded):
+    """Organized notes created in [start, end] except the (paper_id, note_id) pairs that excluded(c) returns.
+
+    The count and excluded(c) are read in one snapshot (BEGIN first); errors from excluded propagate."""
+    c.execute('BEGIN')
+    skip = excluded(c)
+    return sum((row['paper_id'], row['id']) not in skip for row in c.execute(
+        'SELECT id,paper_id FROM notes WHERE created>=? AND created<=? AND organized_note(kind,content,quote)=1',
+        (start, end)))

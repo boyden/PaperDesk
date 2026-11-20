@@ -15,8 +15,7 @@ def router(ctx):
 
     @api.get('/api/papers/{pid}/chats')
     def chats(pid: str):
-        with ctx.connect() as c:
-            return [dict(r) for r in c.execute('SELECT * FROM chats WHERE paper_id=? ORDER BY created', (pid,))]
+        return runs.chats(ctx, pid)
 
     @api.get('/api/papers/{pid}/translations')
     def translations(pid: str):

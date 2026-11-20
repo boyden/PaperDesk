@@ -13,8 +13,8 @@ import pymupdf as fitz
 from fastapi import HTTPException
 
 from backend.library import folders as library_folders
-from backend.library import authors as paper_authors
 from backend.library import ids as paper_ids
+from backend.library import records
 from backend.library.records import unpack
 
 MAX_BYTES = 80 * 1024 * 1024
@@ -98,11 +98,13 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None):
                 if attach_to:
                     c.execute('UPDATE papers SET filename=?,sha256=?,pages=?,fulltext=?,updated=? WHERE id=?', (filename, digest, parsed['pages'], parsed['full'], now, pid))
                 else:
-                    c.execute('INSERT INTO papers(id,title,authors,year,doi,filename,sha256,pages,created,updated,fulltext,demo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-                              (pid, parsed['title'][:600], paper_authors.encode([parsed['author']] if parsed['author'] else []), parsed['year'], parsed['doi'],
-                               filename, digest, parsed['pages'], now, now, parsed['full'], int(demo)))
+                    records.insert_paper(c, records.new_paper_row({
+                        'id': pid, 'title': parsed['title'][:600], 'authors': [parsed['author']], 'year': parsed['year'], 'doi': parsed['doi'],
+                        'filename': filename, 'sha256': digest, 'pages': parsed['pages'], 'created': now, 'updated': now,
+                        'fulltext': parsed['full'], 'demo': int(demo)}, 'source'))
                 c.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid, fid) for fid in folders])
-                paper_ids.assign(c, pid)
+                if attach_to:
+                    paper_ids.assign(c, pid)
                 c.executemany('INSERT INTO page_text VALUES(?,?,?)', [(pid, n + 1, t) for n, t in enumerate(parsed['texts'])])
                 result = {'paper': _paper_result(c, pid), 'duplicate': False}
             if record is not None:

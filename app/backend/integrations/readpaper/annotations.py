@@ -11,6 +11,7 @@ from pathlib import Path
 import pymupdf as fitz
 from backend.integrations.readpaper.importer import stable, stamp
 from backend.reading import positions as reading_positions
+from backend.reading import service as reading
 
 REASONS = {'PDF missing': '缺少对应 PDF', 'No source rectangles': '原导出没有选区坐标',
            'Invalid source rectangle': '原选区坐标无效', 'Page outside PDF': '原页码超出 PDF 范围',
@@ -146,8 +147,7 @@ def convert_sources(c, data_dir):
                 known=int(progress is not None and p['pages']>0)
                 last=reading_positions.source_time(recent)
                 if progress is not None or last or status != p['status']:
-                    c.execute('UPDATE papers SET status=?,page=?,read_offset=?,reading_progress=?,last_read_at=?,read_position_known=?,read_position_evidence=? WHERE id=?',
-                        (status,pn,offset,progress if progress is not None else 0,last,known,evidence,pid))
+                    reading.store_position(c,pid,status,pn,offset,progress if progress is not None else 0,last,known,evidence)
                     reading_report.update(page=pn,read_offset=offset,position_known=bool(known))
                     report['reading_mapped'] += 1
                 else:

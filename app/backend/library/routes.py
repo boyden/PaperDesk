@@ -1,7 +1,6 @@
 """Library routes: import, paper records, folders, global search, BibTeX, discovery, metadata and demo."""
 import secrets
 import time
-import uuid
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -10,14 +9,14 @@ import pymupdf as fitz
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from backend.library import folders as library_folders
+from backend.library import records
 from backend.library import sidebar_order as sidebar_order
 from backend.library import authors as paper_authors
-from backend.library import ids as paper_ids
 from backend.library import pdf_import as paper_import
-from backend.notes import exports as reading_exports
+from backend.notes import service as notes
 from backend.integrations.readpaper import report as readpaper_report
 from backend.library import exports as paper_exports
-from backend.library.records import bulk_update, library_rows, unpack, update_paper_transaction
+from backend.library.records import bulk_update, library_rows, unpack
 
 
 def router(ctx):
@@ -31,10 +30,10 @@ def router(ctx):
         with ctx.connect() as c:
             papers = library_rows(c)
             library_folders.memberships(c, papers)
-            folders = [dict(r) for r in c.execute('SELECT f.* FROM folders f LEFT JOIN folder_order o ON o.folder_id=f.id ORDER BY COALESCE(o.sort_order,2147483647),f.name,f.id')]
-            notes = c.execute('SELECT COUNT(*) FROM notes WHERE organized_note(kind,content,quote)=1').fetchone()[0]
+            folders = library_folders.ordered(c)
+            note_count = notes.organized_count(c)
             order = sidebar_order.orders(c)
-        return {'papers': papers, 'folders': folders, 'note_count': notes, 'sidebar_order': order}
+        return {'papers': papers, 'folders': folders, 'note_count': note_count, 'sidebar_order': order}
 
     @api.get('/api/value-metrics')
     def value_metrics(tz: str = 'America/New_York'):
@@ -43,15 +42,14 @@ def router(ctx):
         except (ZoneInfoNotFoundError, ValueError):
             raise HTTPException(400, '时区无效')
         start = datetime.combine(now.date() - timedelta(days=6), datetime.min.time(), tzinfo=now.tzinfo).timestamp()
-        with ctx.connect() as c:
-            c.execute('BEGIN')  # Keep provenance and the recent-note count in one read snapshot.
+        def imported(c):
             try:
-                imported = readpaper_report.imported_native_ids(c)
+                return readpaper_report.imported_native_ids(c)
             except (ValueError, TypeError):
                 raise HTTPException(503, 'ReadPaper 来源记录无法确认，暂不能计算笔记概况；请查看迁移记录并重试')
-            recent = sum((row['paper_id'],row['id']) not in imported for row in c.execute(
-                'SELECT id,paper_id FROM notes WHERE created>=? AND created<=? AND organized_note(kind,content,quote)=1',
-                (start,now.timestamp())))
+        with ctx.connect() as c:
+            # Provenance and the recent-note count are read in one snapshot.
+            recent = notes.recent_organized_count(c, start, now.timestamp(), imported)
         return dict(new_notes_7d=recent, timezone=tz, period_start=start)
 
     @api.post('/api/import')
@@ -61,19 +59,11 @@ def router(ctx):
 
     @api.patch('/api/papers/{pid}')
     def update_paper(pid: str, body: dict):
-        with ctx.lock, ctx.connect() as c:
-            c.execute('BEGIN IMMEDIATE')
-            return update_paper_transaction(c, pid, body)
+        return records.update_paper(ctx, pid, body)
 
     @api.delete('/api/papers/{pid}')
     def delete_paper(pid: str):
-        p = ctx.paper(pid)
-        with ctx.lock, ctx.connect() as c:
-            c.execute('DELETE FROM papers WHERE id=?', (pid,))
-            if p['filename']:
-                (ctx.files / p['filename']).unlink(missing_ok=True)
-        if p['sha256']:
-            ctx.analysis.forget(p['sha256'])
+        records.delete_paper(ctx, pid)
         return {'ok': True}
 
     @api.post('/api/sidebar-order')
@@ -81,9 +71,7 @@ def router(ctx):
         # One write: same-list reorder, or (move=true) FLD-005 membership replacement plus insertion.
         if not isinstance(body, dict) or set(body) - {'scope', 'paper_ids', 'before_id', 'expected_order', 'move'}:
             raise HTTPException(400, '排序请求无效')
-        with ctx.lock, ctx.connect() as c:
-            c.execute('BEGIN IMMEDIATE')
-            return sidebar_order.place(c, body.get('scope', ''), body.get('paper_ids'), body.get('before_id'), body.get('expected_order'), bool(body.get('move')))
+        return sidebar_order.arrange(ctx, body.get('scope', ''), body.get('paper_ids'), body.get('before_id'), body.get('expected_order'), bool(body.get('move')))
 
     @api.post('/api/folders')
     def add_folder(body: dict):
@@ -97,9 +85,7 @@ def router(ctx):
                 or not isinstance(body.get('expected_order'), list) or not all(isinstance(i, str) for i in body['expected_order']) \
                 or not all(body.get(k) is None or isinstance(body[k], str) for k in ('parent_id', 'before_id', 'expected_parent')):
             raise HTTPException(400, '排序请求无效')
-        with ctx.lock, ctx.connect() as c:
-            c.execute('BEGIN IMMEDIATE')
-            return library_folders.move(c, fid, body.get('parent_id'), body.get('before_id'), body['expected_order'], body.get('expected_parent', False))
+        return library_folders.arrange(ctx, fid, body.get('parent_id'), body.get('before_id'), body['expected_order'], body.get('expected_parent', False))
 
     @api.patch('/api/folders/{fid}')
     def folder_update(fid: str, body: dict):
@@ -126,27 +112,16 @@ def router(ctx):
 
     @api.delete('/api/folders/{fid}')
     def delete_folder(fid: str):
-        with ctx.lock, ctx.connect() as c:
-            c.execute('DELETE FROM paper_folders WHERE folder_id=?', (fid,))
-            sidebar_order.forget_scope(c, fid)
-            library_folders.detach_children(c, fid)
-            c.execute('DELETE FROM folders WHERE id=?', (fid,))
+        library_folders.delete(ctx, fid)
         return {'ok': True}
 
     @api.get('/api/search')
     def global_search(q: str = ''):
-        if not q.strip():
-            return []
-        with ctx.connect() as c:
-            rows = c.execute('SELECT DISTINCT p.id FROM papers p LEFT JOIN notes n ON n.paper_id=p.id WHERE instr(lower(p.fulltext),lower(?))>0 OR instr(lower(n.content),lower(?))>0 OR instr(lower(n.quote),lower(?))>0 OR instr(lower(p.remarks),lower(?))>0', (q, q, q, q)).fetchall()
-        return [r['id'] for r in rows]
+        return records.search(ctx, q)
 
     @api.get('/api/export/bibtex')
     def export_bibtex(ids: str = ''):
-        with ctx.connect() as c:
-            rows = c.execute('SELECT * FROM papers').fetchall()
-        selected = set(ids.split(',')) if ids else None
-        return reading_exports.bibtex_export([dict(p) for p in rows if selected is None or p['id'] in selected]).response()
+        return paper_exports.library_bibtex(ctx, ids).response()
 
     @api.get('/api/discover')
     async def discover(q: str):
@@ -189,30 +164,11 @@ def router(ctx):
 
     @api.post('/api/metadata')
     def add_metadata(body: dict):
-        doi = str(body.get('doi', '')).strip()
-        title = str(body.get('title', '')).strip()
-        if not title:
-            raise HTTPException(400, '标题不能为空')
-        with ctx.connect() as c:
-            if doi:
-                row = c.execute('SELECT * FROM papers WHERE lower(doi)=lower(?)', (doi,)).fetchone()
-                if row:
-                    return {'paper': unpack(row), 'duplicate': True}
-            pid = uuid.uuid4().hex
-            now = time.time()
-            try:
-                authors = paper_authors.clean(body.get('authors', []))
-            except paper_authors.AuthorError as error:
-                raise HTTPException(400, str(error))
-            c.execute('INSERT INTO papers(id,title,authors,year,journal,doi,created,updated) VALUES(?,?,?,?,?,?,?,?)', (pid, title[:600], paper_authors.encode(authors), str(body.get('year', ''))[:10], str(body.get('journal', ''))[:500], doi[:300], now, now))
-            paper_ids.assign(c, pid)
-        with ctx.connect() as c:
-            return {'paper': library_folders.memberships(c, [unpack(ctx.paper(pid))])[0], 'duplicate': False}
+        return records.create_from_metadata(ctx, body)
 
     @api.post('/api/demo')
     def demo():
-        with ctx.connect() as c:
-            existing = c.execute('SELECT * FROM papers WHERE demo=1').fetchone()
+        existing = records.demo_paper(ctx)
         if existing:
             return {'paper': unpack(existing), 'duplicate': True}
         doc = fitz.open()

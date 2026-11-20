@@ -71,3 +71,29 @@
   - 引擎整页/全文翻译的 `page` 没有校验：非数字时返回 500，越界时返回“没有可翻译的文字”而不是“页码无效”。
   - 无分段的选区预览，其 `page` 也未校验。
   - 单次选区翻译的对话记录和结果保存分在两个事务里，不是原子的；迁移前就是这样，未改变。
+
+<a id="stage-c"></a>
+### 阶段 C｜路由去 SQL、同一实体单一写入（MSG-20261120-ENG-011）
+
+- **结果**：7 个 `routes.py` 中的 `execute(` 全部为 0（library 15、settings 11、reading 4、analysis 1、translation 1 已移出；notes 和 extension 原本就是 0）。SQL 移到所属领域：
+  - library：`records.update_paper` / `delete_paper` / `search` / `create_from_metadata` / `demo_paper` / `reference_targets`、`folders.ordered` / `arrange` / `delete`、`sidebar_order.arrange`、`exports.library_bibtex`。
+  - notes：`organized_count` 和 `recent_organized_count` 两个统计函数。
+  - 新建 `reading/service.py`，包含 `paper_details`、`save_position`、`store_position`。
+  - 新建 `settings/restore.py`，即 `merge` 的主体；路由只保留 413 检查、打开 ZIP 和 400 映射。
+  - `translation/runs.chats`。
+- **阅读位置写入只有一处**：`reading.service.store_position`。阅读器保存与 ReadPaper 标注都调用它。两条路径各自原有的校验保留不变：阅读器检查文件存在并调用 `valid_position`，ReadPaper 调用 `approximate_position`。没有加共同校验，因为那会改变 ReadPaper 导入的结果。
+- **新建论文共用一套写入**：手动新建、PDF 导入、ReadPaper 导入、恢复四条路径都改用 `records.new_paper_row(values, authors=…)` 与 `insert_paper(c, row, short_id)`。
+  - 作者规则用参数显式区分：手动 `user`、导入 `source`、恢复 `legacy`。
+  - 有意保留的差异：只有手动新建会截断标题、年份、期刊、DOI 的长度，ReadPaper 导入的标题会修剪并在缺失时补上默认值，恢复原样复制；只有 ReadPaper 会限定重要度范围；新建时都不去掉 doi.org 前缀。
+  - 同一事务内 `ids.assign` 提前执行，结果不可见。
+  - 新增 `tests/test_new_paper_write.py`：逐字段核对四条路径的存储值。同一测试在 HEAD 代码上也通过，所以存储值没有变化。
+- **验证**：
+  - 对比含 `BEGIN IMMEDIATE`、锁、`commit`、`rollback` 的代码块和 `ctx.connect()` 块：每个迁移的块形状和顺序都不变，没有增删提交或回滚。
+  - 路由与 MCP 工具与基线逐字节一致。
+  - 全量 QA `20261120-142101-261912-full` PASS（Python 819 项）。
+- **发现但未修**：
+  - `POST /api/metadata` 写入时没取锁，DOI 查重与插入不是原子的；DOI 重复时先返回已存在的论文，不再校验作者。
+  - 手动新建不校验年份（PATCH 要求 1000–9999），也不去 DOI 前缀。
+  - 恢复出错时只读连接没有关闭，整个合并在 `async` 路由里同步执行。
+  - `delete_paper` 在锁外读取论文。
+  - 脚本 `scripts/correct_reading_positions.py` 仍直接写阅读位置，不在本批范围内。

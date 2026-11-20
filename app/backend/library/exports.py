@@ -13,7 +13,7 @@ from backend.library import authors as paper_authors
 from backend.library import terms as paper_terms
 from backend.notes import exports as reading_exports
 from backend.notes.rules import organized_note
-from backend.library.records import unpack
+from backend.library.records import all_rows, unpack
 from backend.reading.pdf_pages import crop_png
 
 NOTES_SQL = '''SELECT n.*,p.title paper_title,COALESCE(t.task_token,'') task_token,
@@ -21,6 +21,14 @@ NOTES_SQL = '''SELECT n.*,p.title paper_title,COALESCE(t.task_token,'') task_tok
     COALESCE(t.model,'') translation_model FROM notes n JOIN papers p ON p.id=n.paper_id
     LEFT JOIN translation_task_notes t ON t.note_id=n.id AND t.paper_id=n.paper_id'''
 KINDS = ('pdf', 'original', 'bib', 'md', 'html')
+
+
+def library_bibtex(ctx, ids=''):
+    """BibTeX of the listed papers (comma-separated IDs), or of the whole library when ids is empty."""
+    with ctx.connect() as c:
+        rows = all_rows(c)
+    selected = set(ids.split(',')) if ids else None
+    return reading_exports.bibtex_export([dict(p) for p in rows if selected is None or p['id'] in selected])
 
 
 def paper_notes(ctx, paper_id=''):

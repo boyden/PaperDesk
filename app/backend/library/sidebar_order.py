@@ -115,3 +115,10 @@ def place(c, scope, ids, before_id, expected, move=False):
     forget_scope(c, scope)
     c.executemany('INSERT INTO sidebar_order(scope,paper_id,position) VALUES(?,?,?)', [(scope, pid, n) for n, pid in enumerate(result)])
     return {'changed': True, 'order': result}
+
+
+def arrange(ctx, scope, ids, before_id, expected, move=False):
+    """place() in its own write transaction."""
+    with ctx.lock, ctx.connect() as c:
+        c.execute('BEGIN IMMEDIATE')
+        return place(c, scope, ids, before_id, expected, move)

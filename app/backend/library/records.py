@@ -1,14 +1,16 @@
-"""Paper records shared by the web API and MCP: row decoding, library listing, the checked update transaction
-and the bulk update of status, folders and added tags."""
+"""Paper records shared by the web API and MCP: row decoding, library listing, the one new-paper write, manual
+creation, the checked update transaction, deletion, search and the bulk update of status, folders and added tags."""
 import json
 import math
 import re
 import time
+import uuid
 
 from fastapi import HTTPException
 
 from backend.library import folders as library_folders
 from backend.library import authors as paper_authors
+from backend.library import ids as paper_ids
 from backend.library import terms as paper_terms
 from backend.notes import rules as note_rules
 
@@ -41,6 +43,95 @@ def library_rows(c, identifier=None):
           WHERE organized_note(kind,content,quote)=1
           GROUP BY paper_id) n ON n.paper_id=p.id ORDER BY p.updated DESC''')
     return [unpack(r) for r in rows]
+
+
+# How each way of creating a paper reads its author list; every one stores the JSON name array (PD-LIB-016).
+AUTHOR_RULES = {'user': paper_authors.clean, 'source': paper_authors.from_source,
+                'legacy': lambda value: paper_authors.from_legacy(value)[0]}
+
+
+def new_paper_row(values, authors='user'):
+    """Stored columns of a new paper, shared by manual creation, PDF and ReadPaper import and restore.
+
+    Converts the author list by its entry's rule (AUTHOR_RULES; 'user' raises paper_authors.AuthorError) and a tag
+    list to JSON. Length limits and other field rules differ per entry and stay with the caller."""
+    row = dict(values)
+    if 'authors' in row:
+        row['authors'] = paper_authors.encode(AUTHOR_RULES[authors](row['authors']))
+    if isinstance(row.get('tags'), list):
+        row['tags'] = json.dumps(row['tags'], ensure_ascii=False)
+    return row
+
+
+def insert_paper(c, row, short_id=None):
+    """The one INSERT of a new paper (a new_paper_row) inside the caller's transaction; reserves its short ID."""
+    c.execute('INSERT INTO papers(' + ','.join(row) + ') VALUES(' + ','.join('?' * len(row)) + ')', list(row.values()))
+    return paper_ids.assign(c, row['id'], short_id)
+
+
+def create_from_metadata(ctx, body):
+    """Manual creation from title/authors/year/journal/DOI; an existing DOI returns that paper as the duplicate."""
+    doi = str(body.get('doi', '')).strip()
+    title = str(body.get('title', '')).strip()
+    if not title:
+        raise HTTPException(400, '标题不能为空')
+    with ctx.connect() as c:
+        if doi:
+            row = c.execute('SELECT * FROM papers WHERE lower(doi)=lower(?)', (doi,)).fetchone()
+            if row:
+                return {'paper': unpack(row), 'duplicate': True}
+        pid = uuid.uuid4().hex
+        now = time.time()
+        try:
+            row = new_paper_row({'id': pid, 'title': title[:600], 'authors': body.get('authors', []), 'year': str(body.get('year', ''))[:10],
+                                 'journal': str(body.get('journal', ''))[:500], 'doi': doi[:300], 'created': now, 'updated': now})
+        except paper_authors.AuthorError as error:
+            raise HTTPException(400, str(error))
+        insert_paper(c, row)
+    with ctx.connect() as c:
+        return {'paper': library_folders.memberships(c, [unpack(ctx.paper(pid))])[0], 'duplicate': False}
+
+
+def demo_paper(ctx):
+    """The demonstration paper's row, or None."""
+    with ctx.connect() as c:
+        return c.execute('SELECT * FROM papers WHERE demo=1').fetchone()
+
+
+def all_rows(c):
+    return c.execute('SELECT * FROM papers').fetchall()
+
+
+def reference_targets(c):
+    """id, title and DOI of every paper, for matching parsed references to the library."""
+    return [dict(row) for row in c.execute('SELECT id,title,doi FROM papers')]
+
+
+def search(ctx, q):
+    """IDs of papers whose full text, remarks or note content/quote contain q (case-insensitive)."""
+    if not q.strip():
+        return []
+    with ctx.connect() as c:
+        rows = c.execute('SELECT DISTINCT p.id FROM papers p LEFT JOIN notes n ON n.paper_id=p.id WHERE instr(lower(p.fulltext),lower(?))>0 OR instr(lower(n.content),lower(?))>0 OR instr(lower(n.quote),lower(?))>0 OR instr(lower(p.remarks),lower(?))>0', (q, q, q, q)).fetchall()
+    return [r['id'] for r in rows]
+
+
+def update_paper(ctx, pid, body):
+    """The web edit: update_paper_transaction in its own write transaction."""
+    with ctx.lock, ctx.connect() as c:
+        c.execute('BEGIN IMMEDIATE')
+        return update_paper_transaction(c, pid, body)
+
+
+def delete_paper(ctx, pid):
+    """Delete a paper row, its stored PDF and its analysis cache."""
+    p = ctx.paper(pid)
+    with ctx.lock, ctx.connect() as c:
+        c.execute('DELETE FROM papers WHERE id=?', (pid,))
+        if p['filename']:
+            (ctx.files / p['filename']).unlink(missing_ok=True)
+    if p['sha256']:
+        ctx.analysis.forget(p['sha256'])
 
 
 def update_paper_transaction(c, pid, body):

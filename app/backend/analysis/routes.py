@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
 from backend.analysis import references as reference_parser
+from backend.library import records as library_records
 
 
 def pending_response(state):
@@ -28,7 +29,7 @@ def router(ctx):
         if state['status'] != 'complete':
             return pending_response(state)
         with ctx.connect() as c:
-            library = [dict(row) for row in c.execute('SELECT id,title,doi FROM papers')]
+            library = library_records.reference_targets(c)
         return {'status': 'complete', **reference_parser.with_local_matches(state['result'], library, pid)}
 
     @api.post('/api/papers/{pid}/analysis/prioritize')

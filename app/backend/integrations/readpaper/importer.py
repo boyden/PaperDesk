@@ -13,8 +13,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 from backend.library import folders as library_folders
-from backend.library import ids as paper_ids
-from backend.library import authors as paper_authors
+from backend.library import records as library_records
 from backend.reading import positions as reading_positions
 
 
@@ -89,8 +88,8 @@ def merge_export(c, archive, data_dir, progress=lambda value: None):
                         paper = doc.get('paper') or {}
                         title = next((str(v).strip() for v in [doc.get('userEditedDocName'), doc.get('metaDocName'), doc.get('docName'), doc.get('paperTitle'), paper.get('title')] if v and str(v).strip()), f'ReadPaper {sid}')
                         authors = doc.get('displayAuthors') or doc.get('metaAuthors') or paper.get('authors') or []
-                        # Every source author is kept in order as one name (PD-LIB-016); an unstructured string stays whole.
-                        authors = paper_authors.from_source((a.get('literal') or a.get('name') or ' '.join(filter(None,[a.get('given'),a.get('family')]))) if isinstance(a,dict) else str(a) for a in authors) if isinstance(authors, list) else paper_authors.from_source([authors])
+                        # Every source author is kept in order as one name (PD-LIB-016, library 'source' rule); an unstructured string stays whole.
+                        authors = [(a.get('literal') or a.get('name') or ' '.join(filter(None,[a.get('given'),a.get('family')]))) if isinstance(a,dict) else str(a) for a in authors] if isinstance(authors, list) else [authors]
                         filename, pages, texts = '', 0, []
                         if content is not None:
                             with fitz.open(stream=content, filetype='pdf') as pdf:
@@ -118,10 +117,12 @@ def merge_export(c, archive, data_dir, progress=lambda value: None):
                             journal = '; '.join(v.get('name','') if isinstance(v,dict) else str(v) for v in doc['displayVenues'])
                         recent,ambiguous=reading_positions.latest_source(records)
                         _,position_evidence=reading_positions.source_progress(recent)
-                        c.execute('''INSERT INTO papers(id,title,authors,year,journal,doi,abstract,filename,sha256,pages,tags,remarks,importance,created,updated,fulltext,read_position_known,read_position_evidence)
-                            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', (pid,title,paper_authors.encode(authors),year.group(0) if year else '',journal,str(doc.get('userEditedDoi') or doc.get('metaDoi') or ''),paper.get('abstract') or '',filename,digest,pages,json.dumps(own_tags,ensure_ascii=False),doc.get('remark') or '',max(0,min(5,int(doc.get('importanceScore') or 0))),stamp(doc.get('createdAt')),stamp(doc.get('updatedAt')),'\n'.join(texts),0,'source_progress_conflict' if ambiguous else position_evidence))
+                        library_records.insert_paper(c, library_records.new_paper_row(dict(id=pid,title=title,authors=authors,year=year.group(0) if year else '',journal=journal,
+                            doi=str(doc.get('userEditedDoi') or doc.get('metaDoi') or ''),abstract=paper.get('abstract') or '',filename=filename,sha256=digest,pages=pages,
+                            tags=own_tags,remarks=doc.get('remark') or '',importance=max(0,min(5,int(doc.get('importanceScore') or 0))),created=stamp(doc.get('createdAt')),
+                            updated=stamp(doc.get('updatedAt')),fulltext='\n'.join(texts),read_position_known=0,
+                            read_position_evidence='source_progress_conflict' if ambiguous else position_evidence), 'source'))
                         c.executemany('INSERT INTO page_text(paper_id,page,text) VALUES(?,?,?)', [(pid,i+1,text) for i,text in enumerate(texts)])
-                        paper_ids.assign(c, pid)
                         report['added'] += 1
                     # ReadPaper uses folderId=0 for its unfiled root.
                     memberships = list(dict.fromkeys(folder_ids[str(r['folderId'])] for item in records for r in item.get('folderRelations') or [] if str(r['folderId']) != '0'))

@@ -89,6 +89,12 @@ def record_coverage(c, pid, batch, completed, total):
               (int(completed < total), completed, total, batch, pid))
 
 
+def chats(ctx, pid):
+    """The paper's AI reading conversation, oldest first."""
+    with ctx.connect() as c:
+        return [dict(r) for r in c.execute('SELECT * FROM chats WHERE paper_id=? ORDER BY created', (pid,))]
+
+
 def record_chat(c, pid, question, content):
     now = time.time()
     c.executemany('INSERT INTO chats VALUES(?,?,?,?,?)', [(uuid.uuid4().hex, pid, 'user', question, now), (uuid.uuid4().hex, pid, 'assistant', content, now + .001)])
