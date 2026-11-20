@@ -11,8 +11,8 @@ import pytest
 from api_contract_helpers import analysis, figure_items
 from test_workflows import client
 import backend.app as server
-from backend.analysis_cache import AnalysisCache
-from backend.analysis_jobs import AnalysisService
+from backend.analysis.cache import AnalysisCache
+from backend.analysis.jobs import AnalysisService
 
 TASKS = {name: ('analysis_tasks', name, 'test-1', '{}') for name in ('pages', 'sleepy', 'brief', 'burn', 'crash', 'broken')}
 
@@ -219,7 +219,7 @@ def test_cache_evicts_least_recently_read_results_over_the_budget(tmp_path):
 
 
 def test_automatic_ids_keep_the_pre_cache_formula_so_corrections_still_match(imported):
-    from backend.figure_catalog import _automatic_id
+    from backend.analysis.figures import _automatic_id
     item = {'page': 2, 'kind': 'image', 'rect': [0.1, 0.123457, 0.5, 0.25]}
     legacy = 'auto_' + hashlib.sha256(json.dumps([imported['id'], 2, 'image', [0.1, 0.123457, 0.5, 0.25]], separators=(',', ':')).encode()).hexdigest()[:24]
     assert _automatic_id(imported['id'], item) == legacy

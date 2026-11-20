@@ -1,4 +1,9 @@
-"""Local raster/vector/table catalog with durable manual corrections."""
+"""Local raster/vector/table catalog with durable manual corrections.
+
+The module-level functions (`scan` and its helpers) are the analysis-process task and stay importable in a
+spawned child. `FigureCatalog` holds one data directory's dependencies, so each app instance reads and
+corrects only its own library and analysis cache.
+"""
 import csv
 import hashlib
 import io
@@ -10,11 +15,9 @@ import uuid
 
 import pymupdf as fitz
 from fastapi import HTTPException
-from backend.analysis_jobs import pending_response
 from backend.reading_exports import Export
 from backend.pdf_coordinates import extracted_bounds, extracted_rect, normalized_rect
 
-C = {}
 # Bump when automatic results change for the same PDF; old cache entries then stop matching.
 ALGORITHM = 'figures-1'
 CAPTION = re.compile(r'^\s*(?:Fig(?:ure)?\.?|Table|图|表)\s*[\dIVX]+', re.I)
@@ -199,11 +202,6 @@ def scan(doc, progress):
     return result
 
 
-def automatic_state(pid, priority='reading'):
-    paper = C['paper'](pid)
-    return C['ANALYSIS'].request('figures', paper['sha256'], C['pdf_path'](paper), priority)
-
-
 def _stored(row):
     # A stored region is a complete copy: manual regions, or corrected/hidden automatic ones.
     manual = row['source'] == 'manual'
@@ -214,31 +212,6 @@ def _stored(row):
 
 def _sorted(items):
     return sorted(items, key=lambda v: (v['page'], v['rect'][1], v['rect'][0]))
-
-
-def overlay(pid, automatic, include_hidden=False):
-    """Visible list: automatic results with manual corrections, hidden flags and manual regions applied.
-    include_hidden keeps hidden entries (MCP get_figure / include_hidden reads)."""
-    result = [{**item, 'id': _automatic_id(pid, item), 'hidden': 0, 'manual': False, 'corrected': False} for item in automatic]
-    with C['connect']() as c:
-        stored = {r['id']: _stored(r) for r in c.execute('SELECT * FROM figure_regions WHERE paper_id=?', (pid,))}
-    automatic_ids = {v['id'] for v in result}
-    result = [stored.get(item['id'], item) for item in result]
-    result.extend(item for fid, item in stored.items() if fid not in automatic_ids and item['manual'])
-    return _sorted(v for v in result if include_hidden or not v['hidden'])
-
-
-def _visible_figure(pid, fid):
-    """One visible figure. Manual regions never wait for automatic analysis."""
-    with C['connect']() as c:
-        row = c.execute('SELECT * FROM figure_regions WHERE paper_id=? AND id=?', (pid, fid)).fetchone()
-    if row is not None and row['source'] == 'manual':
-        return None if row['hidden'] else _stored(row)
-    state = automatic_state(pid)
-    if state['status'] != 'complete':
-        # Automatic figures are edited from a loaded list; this only happens after cache loss.
-        raise HTTPException(409, '图表识别尚未完成，请稍后重试')
-    return next((v for v in overlay(pid, state['result']) if v['id'] == fid), None)
 
 
 def _region(body, paper):
@@ -257,107 +230,117 @@ def _region(body, paper):
     return page, rect, kind, str(body.get('caption', '')).strip()[:1800]
 
 
-def _save(pid, body):
-    paper = C['paper'](pid)
-    page, rect, kind, caption = _region(body, paper)
-    fid = body.get('id')
-    if fid:
-        known = _visible_figure(pid, fid)
-        if not known:
-            raise HTTPException(404, '图表不存在或已隐藏')
-        source = known['source']
-    else:
-        fid, source = 'manual_' + uuid.uuid4().hex, 'manual'
-    cells = []
-    if kind == 'table':
-        with C['pdf'](pid) as doc:
-            p = doc[page-1]
-            clip = fitz.Rect(rect[0]*p.rect.width, rect[1]*p.rect.height,
-                             (rect[0]+rect[2])*p.rect.width, (rect[1]+rect[3])*p.rect.height)
-            clip = extracted_rect(p, clip)
-            candidates = _tables(p, clip)
-            if len(candidates) == 1:
-                cells = candidates[0][1]
-    now = time.time()
-    with C['LOCK'], C['connect']() as c:
-        c.execute('''INSERT INTO figure_regions(id,paper_id,page,rect,caption,kind,source,cells,hidden,created,updated)
-          VALUES(?,?,?,?,?,?,?,?,0,?,?) ON CONFLICT(id) DO UPDATE SET page=excluded.page,rect=excluded.rect,
-          caption=excluded.caption,kind=excluded.kind,cells=excluded.cells,hidden=0,updated=excluded.updated''',
-          (fid, pid, page, json.dumps(rect), caption, kind, source, json.dumps(cells, ensure_ascii=False), now, now))
-    # Same shape as the list entry; a new manual region never waits for automatic analysis.
-    return {'id': fid, 'page': page, 'rect': rect, 'caption': caption, 'kind': kind, 'source': source,
-            'cells': cells, 'hidden': 0, 'manual': source == 'manual', 'corrected': source != 'manual'}
-
-
 def _spreadsheet_value(value):
     # Spreadsheet programs may execute a cell starting with a formula marker.
     return "'"+value if value.lstrip().startswith(('=', '+', '-', '@')) else value
 
 
-def install(app, context):
-    C.update(context)
+class FigureCatalog:
+    """Figures of one data directory: automatic results from its analysis service plus its stored corrections."""
 
-    @app.get('/api/papers/{pid}/figures')
-    def figures(pid: str):
-        # 06 D4: complete list, or 202 while the analysis process works on it.
-        state = automatic_state(pid)
+    def __init__(self, ctx):
+        # `ctx` supplies connect, lock, paper, pdf, pdf_path and analysis of exactly one data directory.
+        self.ctx = ctx
+
+    def automatic_state(self, pid, priority='reading'):
+        paper = self.ctx.paper(pid)
+        return self.ctx.analysis.request('figures', paper['sha256'], self.ctx.pdf_path(paper), priority)
+
+    def overlay(self, pid, automatic, include_hidden=False):
+        """Visible list: automatic results with manual corrections, hidden flags and manual regions applied.
+        include_hidden keeps hidden entries (MCP get_figure / include_hidden reads)."""
+        result = [{**item, 'id': _automatic_id(pid, item), 'hidden': 0, 'manual': False, 'corrected': False} for item in automatic]
+        with self.ctx.connect() as c:
+            stored = {r['id']: _stored(r) for r in c.execute('SELECT * FROM figure_regions WHERE paper_id=?', (pid,))}
+        automatic_ids = {v['id'] for v in result}
+        result = [stored.get(item['id'], item) for item in result]
+        result.extend(item for fid, item in stored.items() if fid not in automatic_ids and item['manual'])
+        return _sorted(v for v in result if include_hidden or not v['hidden'])
+
+    def visible_figure(self, pid, fid):
+        """One visible figure. Manual regions never wait for automatic analysis."""
+        with self.ctx.connect() as c:
+            row = c.execute('SELECT * FROM figure_regions WHERE paper_id=? AND id=?', (pid, fid)).fetchone()
+        if row is not None and row['source'] == 'manual':
+            return None if row['hidden'] else _stored(row)
+        state = self.automatic_state(pid)
         if state['status'] != 'complete':
-            return pending_response(state)
-        return {'status': 'complete', 'items': overlay(pid, state['result'])}
+            # Automatic figures are edited from a loaded list; this only happens after cache loss.
+            raise HTTPException(409, '图表识别尚未完成，请稍后重试')
+        return next((v for v in self.overlay(pid, state['result']) if v['id'] == fid), None)
 
-    @app.post('/api/papers/{pid}/figures')
-    def save_figure(pid: str, body: dict):
-        return _save(pid, body)
+    def save(self, pid, body):
+        paper = self.ctx.paper(pid)
+        page, rect, kind, caption = _region(body, paper)
+        fid = body.get('id')
+        if fid:
+            known = self.visible_figure(pid, fid)
+            if not known:
+                raise HTTPException(404, '图表不存在或已隐藏')
+            source = known['source']
+        else:
+            fid, source = 'manual_' + uuid.uuid4().hex, 'manual'
+        cells = []
+        if kind == 'table':
+            with self.ctx.pdf(pid) as doc:
+                p = doc[page-1]
+                clip = fitz.Rect(rect[0]*p.rect.width, rect[1]*p.rect.height,
+                                 (rect[0]+rect[2])*p.rect.width, (rect[1]+rect[3])*p.rect.height)
+                clip = extracted_rect(p, clip)
+                candidates = _tables(p, clip)
+                if len(candidates) == 1:
+                    cells = candidates[0][1]
+        now = time.time()
+        with self.ctx.lock, self.ctx.connect() as c:
+            c.execute('''INSERT INTO figure_regions(id,paper_id,page,rect,caption,kind,source,cells,hidden,created,updated)
+              VALUES(?,?,?,?,?,?,?,?,0,?,?) ON CONFLICT(id) DO UPDATE SET page=excluded.page,rect=excluded.rect,
+              caption=excluded.caption,kind=excluded.kind,cells=excluded.cells,hidden=0,updated=excluded.updated''',
+              (fid, pid, page, json.dumps(rect), caption, kind, source, json.dumps(cells, ensure_ascii=False), now, now))
+        # Same shape as the list entry; a new manual region never waits for automatic analysis.
+        return {'id': fid, 'page': page, 'rect': rect, 'caption': caption, 'kind': kind, 'source': source,
+                'cells': cells, 'hidden': 0, 'manual': source == 'manual', 'corrected': source != 'manual'}
 
-    @app.get('/api/papers/{pid}/figures/hidden')
-    def hidden_figures(pid: str):
+    def hidden(self, pid):
         # Hidden regions are complete copies in the library, so this never waits for analysis.
-        C['paper'](pid)
-        with C['connect']() as c:
+        self.ctx.paper(pid)
+        with self.ctx.connect() as c:
             rows = c.execute('SELECT * FROM figure_regions WHERE paper_id=? AND hidden=1', (pid,)).fetchall()
         items = _sorted(_stored(row) for row in rows)
         return {'count': len(items), 'items': items}
 
-    @app.post('/api/papers/{pid}/figures/restore')
-    def restore_figures(pid: str, body: dict):
-        C['paper'](pid)
+    def restore(self, pid, body):
+        self.ctx.paper(pid)
         ids = body.get('ids')
         if not isinstance(ids, list) or not ids or any(not isinstance(fid, str) for fid in ids) or len(set(ids)) != len(ids):
             raise HTTPException(400, '请选择要恢复的图表')
-        with C['LOCK'], C['connect']() as c:
+        with self.ctx.lock, self.ctx.connect() as c:
             hidden = {row['id'] for row in c.execute('SELECT id FROM figure_regions WHERE paper_id=? AND hidden=1', (pid,))}
             if any(fid not in hidden for fid in ids):
                 raise HTTPException(409, '隐藏图表已变化，请刷新列表后重试')
             c.executemany('UPDATE figure_regions SET hidden=0 WHERE paper_id=? AND id=?', [(pid, fid) for fid in ids])
         return {'ok': True}
 
-    @app.delete('/api/papers/{pid}/figures/{fid}')
-    def remove_figure(pid: str, fid: str):
-        figure = _visible_figure(pid, fid)
+    def remove(self, pid, fid):
+        figure = self.visible_figure(pid, fid)
         if not figure:
             raise HTTPException(404, '图表不存在')
         if figure['manual']:
-            with C['LOCK'], C['connect']() as c:
+            with self.ctx.lock, self.ctx.connect() as c:
                 c.execute('DELETE FROM figure_regions WHERE paper_id=? AND id=?', (pid, fid))
         else:
-            _save(pid, figure)
-            with C['LOCK'], C['connect']() as c:
+            self.save(pid, figure)
+            with self.ctx.lock, self.ctx.connect() as c:
                 c.execute('UPDATE figure_regions SET hidden=1 WHERE paper_id=? AND id=?', (pid, fid))
         return {'ok': True}
 
-    @app.get('/api/papers/{pid}/figures/{fid}/table.csv')
-    def table_csv(pid: str, fid: str):
-        return table_csv_export(pid, fid).response()
-
-
-def table_csv_export(pid, fid):
-    """All cells of one visible table as CSV (shared by the figure panel and MCP export)."""
-    figure = _visible_figure(pid, fid)
-    if not figure or not figure['cells']:
-        raise HTTPException(404, '没有可导出的表格单元格，请先核对或框选表格范围')
-    out = io.StringIO(newline='')
-    writer = csv.writer(out)
-    writer.writerows([_spreadsheet_value(v) for v in row] for row in figure['cells'])
-    return Export('table-page-%d.csv' % figure['page'], 'text/csv; charset=utf-8', ('\ufeff' + out.getvalue()).encode('utf-8'),
-                  details={'figure_id': fid, 'page': figure['page'], 'rows': len(figure['cells']),
-                           'columns': max(map(len, figure['cells'])), 'complete': True})
+    def table_csv_export(self, pid, fid):
+        """All cells of one visible table as CSV (shared by the figure panel and MCP export)."""
+        figure = self.visible_figure(pid, fid)
+        if not figure or not figure['cells']:
+            raise HTTPException(404, '没有可导出的表格单元格，请先核对或框选表格范围')
+        out = io.StringIO(newline='')
+        writer = csv.writer(out)
+        writer.writerows([_spreadsheet_value(v) for v in row] for row in figure['cells'])
+        return Export('table-page-%d.csv' % figure['page'], 'text/csv; charset=utf-8', ('﻿' + out.getvalue()).encode('utf-8'),
+                      details={'figure_id': fid, 'page': figure['page'], 'rows': len(figure['cells']),
+                               'columns': max(map(len, figure['cells'])), 'complete': True})

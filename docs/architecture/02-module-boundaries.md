@@ -15,8 +15,7 @@
 | [reader_features.py](../../app/backend/reader_features.py) | 笔记校验与增删改、60 步历史、标注导出辅助、译文、附件、批量整理、版本和阅读统计 | `notes`、`note_history`、`translations` 等，应用共享上下文 |
 | [translations.py](../../app/backend/translations.py) | 引擎清单、请求构建、凭据注入、响应与词典结果解析 | 相对独立的协议转换逻辑 |
 | [translation_jobs.py](../../app/backend/translation_jobs.py) | 本机逐页分段任务、状态机、暂停继续、失败和重启恢复 | 任务/段落表、后台线程、应用共享上下文 |
-| [figure_catalog.py](../../app/backend/figure_catalog.py) | 图片、矢量图、表格分析；人工区域、隐藏和修正；表格导出 | PDF、进程内缓存、`figure_regions` |
-| [reference_catalog.py](../../app/backend/reference_catalog.py) | 参考文献条目解析、安全链接、与本地论文匹配 | PDF 文字和链接、文献列表，无专门参考文献持久表 |
+| [analysis/](../../app/backend/analysis/) | PDF 分析领域（ENG-20261120-004）：[jobs.py](../../app/backend/analysis/jobs.py) 调度单个 spawn 分析进程 [worker.py](../../app/backend/analysis/worker.py)，结果写 [cache.py](../../app/backend/analysis/cache.py) 持久缓存；[figures.py](../../app/backend/analysis/figures.py) 图片、矢量图、表格分析任务及每实例 `FigureCatalog`（人工区域、隐藏和修正、表格导出）；[references.py](../../app/backend/analysis/references.py) 参考文献条目解析、安全链接、与本地论文匹配；[routes.py](../../app/backend/analysis/routes.py) 以 `router(ctx)` 注册图表、参考文献和优先分析端点 | PDF、`analysis-cache.sqlite3`、`figure_regions`；`AppContext.analysis`/`AppContext.figures` 按数据目录各一份 |
 | [pdf_coordinates.py](../../app/backend/pdf_coordinates.py) | PyMuPDF 提取坐标与旋转后可视页面坐标转换 | 页面尺寸、旋转、CropBox / UserUnit 语义 |
 | [reading_exports.py](../../app/backend/reading_exports.py) | Markdown/公式的导出渲染与双栏原译文 PDF | 译文、PDF、应用共享上下文 |
 | [paper_ids.py](../../app/backend/paper_ids.py) | 六位短号、唯一性、迁移与恢复保留记录 | `papers.short_id`、`paper_short_ids` |
@@ -27,7 +26,7 @@
 | [opening_position.py](../../app/backend/opening_position.py) | 纯打开策略：显式页/可靠来源优先、30×24小时边界、初始目标和续读快照 | 调用方传入同一服务端时间与位置可信性；不取钟、不读写库 |
 | [reading_positions.py](../../app/backend/reading_positions.py) | 位置合法性与可信证据、源进度缺失/0/100区分、近似位置和只读影响清单 | 保存位置、`read_position_known/evidence`、保留的 ReadPaper 源载荷 |
 
-领域路由由 `domain.router(ctx)` 注册；`reader_features`、`translation_jobs`、`figure_catalog`、`mcp_access` 等仍以 `install(app, {...})` 接收装配层显式给出的依赖字典（不再传 `globals()`），其中部分模块把字典存进模块级 `C`。因此同一进程内两个应用实例仍未完全隔离（ENG-20261117-018 S4 遗留）。
+领域路由由 `domain.router(ctx)` 注册（含 `analysis/routes.py`）；`reader_features`、`translation_jobs`、`mcp_access` 等仍以 `install(app, {...})` 接收装配层显式给出的依赖字典（不再传 `globals()`），其中部分模块把字典存进模块级 `C`。因此同一进程内两个应用实例仍未完全隔离（ENG-20261117-018 S4 遗留）。
 
 SQLite 连接由 `AppContext.connect()` 建立，启用外键；共享 `LOCK` 是进程内 `RLock`，并不是跨进程锁。部分写路径没有取得同一把锁，因而不能仅凭这个锁推断所有写入与备份严格串行。SQLite 自身仍承担数据库事务与锁定。
 
@@ -90,12 +89,11 @@ flowchart TB
 | 元数据补全批次 | `metadata_repair.install` 闭包字典 | 丢失，需要重新准备 |
 | 本机翻译任务与段落 | SQLite | 保留；初始化把运行中任务变为暂停、运行中段落变待处理 |
 | 本机翻译线程注册表 | `translation_jobs.THREADS` | 丢失；不会靠线程对象自动续跑 |
-| 自动图表分析结果 | `figure_catalog._CACHE`，最多 16 项 | 清空；按论文 ID 和 PDF 哈希识别缓存 |
+| 自动图表/参考文献分析结果 | 数据目录下 `analysis-cache.sqlite3`（`backend/analysis/cache.py`），按 PDF 哈希、类型、算法版本和引擎识别 | 保留；可随时删除重建，不进备份 |
+| 分析排队与进程 | `AppContext.analysis`（`backend/analysis/jobs.py`）内存队列和单个分析进程 | 丢失；下次请求重新排队 |
 | 人工图表修正 | `figure_regions` | 保留，与自动分析结果合并显示 |
 
-本机翻译目前限制同时执行一个任务。图表自动扫描使用独立模块锁，冷扫描期间持锁；不同论文的冷扫描也可能互相等待。参考文献解析没有缓存，每次请求重算。两类分析都在 API 进程内运行并持有 GIL，2026-11-18 实测会拖慢同时进行的元数据与 PDF 请求。任务与缓存目前各有实现，没有通用任务平台。
-
-已决定（未实施）：图表与参考文献分析移入单个分析工作进程，接口改为异步任务，结果写入独立持久缓存 `data/analysis-cache.sqlite3`，人工修正仍在 `figure_regions`。见 [06 · D3–D5](06-pdf-opening-performance.md#2-决定)；实施后同步更新上表。
+本机翻译目前限制同时执行一个任务。图表与参考文献分析由每个应用实例的单个分析进程逐项执行（显式请求优先），接口在完成前返回 202，结果写入该数据目录的 `analysis-cache.sqlite3`，人工修正仍在 `figure_regions`，见 [06 · D3–D5](06-pdf-opening-performance.md#2-决定)。任务与缓存目前各有实现，没有通用任务平台。
 
 ## 5. 测试与发布边界
 

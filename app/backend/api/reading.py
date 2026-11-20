@@ -1,4 +1,4 @@
-"""Reading routes: opening details and position, PDF pages/images/search/crops, analysis, notes and exports."""
+"""Reading routes: opening details and position, PDF pages/images/search/crops, notes and exports."""
 import math
 import time
 from typing import Optional
@@ -7,12 +7,10 @@ import pymupdf as fitz
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, Response
 
-from backend import analysis_jobs
 from backend import library_folders
 from backend import reader_features as features
 from backend import paper_exports
 from backend import reading_positions
-from backend import reference_catalog
 from backend.opening_position import opening_position
 from backend.paper_records import library_rows
 from backend.pdf_coordinates import normalized_rect
@@ -114,29 +112,6 @@ def router(ctx):
     @api.get('/api/papers/{pid}/crop')
     def crop(pid: str, page: int, x: float, y: float, w: float, h: float, scale: float = 1.6):
         return Response(crop_png(ctx.pdf, pid, page, x, y, w, h, scale), media_type='image/png')
-
-    @api.get('/api/papers/{pid}/references')
-    def references(pid: str):
-        # 06 D4: parsing runs in the analysis process; matching uses the library as it is now.
-        p = ctx.paper(pid)
-        state = ctx.analysis.request('references', p['sha256'], ctx.pdf_path(p))
-        if state['status'] != 'complete':
-            return analysis_jobs.pending_response(state)
-        with ctx.connect() as c:
-            library = [dict(row) for row in c.execute('SELECT id,title,doi FROM papers')]
-        return {'status': 'complete', **reference_catalog.with_local_matches(state['result'], library, pid)}
-
-    @api.post('/api/papers/{pid}/analysis/prioritize')
-    def prioritize_analysis(pid: str, body: dict):
-        # An explicit click moves the analysis ahead of others and retries a failed one.
-        kind = body.get('kind')
-        if kind not in ('figures', 'references'):
-            raise HTTPException(400, '请指定 figures 或 references')
-        p = ctx.paper(pid)
-        state = ctx.analysis.request(kind, p['sha256'], ctx.pdf_path(p), 'explicit')
-        if state['status'] == 'complete':
-            return {'status': 'complete'}
-        return analysis_jobs.pending_response(state)
 
     @api.get('/api/notes')
     def list_notes(paper_id: str = ''):

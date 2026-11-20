@@ -2,8 +2,9 @@
 
 Importing the context and the domain routers never loads the assembly (`backend.app`), and no import
 writes data: only app startup initializes the data directory. Routers built for two data directories
-keep library, files, settings and request previews apart. Domain modules still installed through `install(app, deps)` keep one module-level
-dependency map per process, so this test builds the per-context routers only.
+keep library, files, settings, request previews and PDF analysis (service, process, cache and figure corrections)
+apart. Domain modules still installed through `install(app, deps)` keep one module-level dependency map per process,
+so this test builds the per-context routers only.
 """
 import os
 from pathlib import Path
@@ -13,6 +14,8 @@ import sys
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from api_contract_helpers import analysis, figure_items
+from backend.analysis import routes as analysis_routes
 from backend.api import library, reading, settings, translation
 from backend.context import AppContext
 
@@ -25,7 +28,7 @@ def test_imports_write_nothing_and_only_app_startup_initializes_the_data_directo
     default_existed = (APP / 'data').exists()
     code = ('import os, sys\n'
             'import backend.context, backend.paper_records, backend.pdf_pages\n'
-            'import backend.api.library, backend.api.reading, backend.api.translation, backend.api.settings\n'
+            'import backend.api.library, backend.api.reading, backend.api.translation, backend.api.settings, backend.analysis.routes\n'
             'print("backend.app" in sys.modules)\n'
             'import backend.app\n'
             'print(os.path.exists(os.environ["PAPERDESK_DATA"]))\n'
@@ -44,7 +47,7 @@ def test_imports_write_nothing_and_only_app_startup_initializes_the_data_directo
 def routed(ctx):
     ctx.initialize()
     app = FastAPI()
-    for domain in (settings, library, reading, translation):
+    for domain in (settings, library, reading, analysis_routes, translation):
         app.include_router(domain.router(ctx))
     return TestClient(app)
 
@@ -71,3 +74,47 @@ def test_two_data_directories_keep_library_files_settings_and_previews_apart(tmp
     assert second.post('/api/discover/run', json={'token': token, 'approval': 'Send'}).status_code == 400
     assert token in a.previews
     assert a.lock is not b.lock and a.analysis is not b.analysis
+
+
+def figure_shapes(items):
+    # Automatic IDs include the paper ID, so compare the regions themselves across libraries.
+    return sorted((f['page'], f['kind'], tuple(f['rect']), f['caption']) for f in items)
+
+
+def test_two_data_directories_keep_analysis_service_cache_and_figure_corrections_apart(tmp_path):
+    # The same synthetic PDF in both libraries: identical SHA-256, so a shared cache or catalog would show.
+    a, b = AppContext(APP, tmp_path / 'a'), AppContext(APP, tmp_path / 'b')
+    try:
+        first, second = routed(a), routed(b)
+        pa = first.post('/api/import', files={'file': ('a.pdf', PDF, 'application/pdf')}).json()['paper']
+        pb = second.post('/api/import', files={'file': ('b.pdf', PDF, 'application/pdf')}).json()['paper']
+        assert pa['sha256'] == pb['sha256']
+        assert a.analysis is not b.analysis and a.analysis.cache.path != b.analysis.cache.path
+        assert a.figures is not b.figures and a.figures.ctx is a and b.figures.ctx is b
+
+        automatic = figure_items(first, pa['id'])
+        assert a.analysis.cache.get(a.analysis.key('figures', pa['sha256'])) is not None
+        # A's finished analysis is invisible to B, which has not started an analysis process of its own.
+        assert b.analysis.cache.get(b.analysis.key('figures', pb['sha256'])) is None and b.analysis.process is None
+        assert second.get('/api/papers/%s/figures' % pa['id']).status_code == 404
+
+        manual = first.post('/api/papers/%s/figures' % pa['id'],
+                            json={'page': 1, 'rect': [.1, .1, .3, .2], 'caption': 'Only in A', 'kind': 'image'}).json()
+        assert manual['id'] in [f['id'] for f in figure_items(first, pa['id'])]
+        in_b = figure_items(second, pb['id'])
+        assert figure_shapes(in_b) == figure_shapes(automatic) and 'Only in A' not in [f['caption'] for f in in_b]
+        assert second.delete('/api/papers/%s/figures/%s' % (pb['id'], manual['id'])).status_code == 404
+        assert analysis(second, pb['id'], 'references')['status'] == 'complete'
+        assert a.analysis.process.pid != b.analysis.process.pid
+
+        # Closing one instance's analysis leaves the other's service, process and cache working.
+        a.analysis.close()
+        assert a.analysis.process is None and b.analysis.process.is_alive()
+        b.analysis.forget(pb['sha256'])
+        assert b.analysis.cache.get(b.analysis.key('figures', pb['sha256'])) is None
+        assert figure_shapes(figure_items(second, pb['id'])) == figure_shapes(automatic)
+        assert a.analysis.cache.get(a.analysis.key('figures', pa['sha256'])) is not None
+        assert a.figures.hidden(pa['id'])['count'] == 0 and manual['id'] in [f['id'] for f in a.figures.overlay(pa['id'], [])]
+    finally:
+        a.analysis.close()
+        b.analysis.close()

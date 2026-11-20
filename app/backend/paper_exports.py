@@ -103,7 +103,6 @@ MCP_PAPER_KINDS = {'original_pdf': 'original', 'annotated_pdf': 'pdf', 'notes_ma
 
 
 def mcp_export(ctx, kind, paper_ids, batch=None, figure_id=None):
-    from backend import figure_catalog  # route-owning module, imported at call time
     if kind == 'bibtex':
         with ctx.connect() as c:
             rows = [dict(c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone()) for pid in paper_ids]
@@ -113,5 +112,5 @@ def mcp_export(ctx, kind, paper_ids, batch=None, figure_id=None):
     if kind == 'bilingual_pdf':
         return reading_exports.bilingual_export(paper_ids[0], batch)
     if kind == 'table_csv':
-        return figure_catalog.table_csv_export(paper_ids[0], figure_id)
+        return ctx.figures.table_csv_export(paper_ids[0], figure_id)
     raise HTTPException(400, 'Unsupported export kind')

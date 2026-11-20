@@ -1,7 +1,7 @@
 """Scheduler for full-PDF analysis outside the API process (architecture 06, D3–D5).
 
 The API process stays the only Uvicorn process. One analysis process (see
-`analysis_worker`) runs one task at a time; this scheduler orders the queue,
+`backend.analysis.worker`) runs one task at a time; this scheduler orders the queue,
 shares work between tabs, enforces time limits, restarts the process after a
 crash or timeout and publishes complete results to the persistent cache.
 """
@@ -9,10 +9,8 @@ import multiprocessing
 import threading
 import time
 
-from fastapi.responses import JSONResponse
-
-from backend import analysis_worker
-from backend.analysis_cache import AnalysisCache
+from backend.analysis import worker
+from backend.analysis.cache import AnalysisCache
 
 # Lower number runs first. A user's explicit click outranks the reader's own request.
 PRIORITY = {'explicit': 0, 'reading': 1}
@@ -150,7 +148,7 @@ class AnalysisService:
             return
         self._stop_process()
         parent, child = self.context.Pipe()
-        process = self.context.Process(target=analysis_worker.main, args=(child,), daemon=True, name='paperdesk-analysis')
+        process = self.context.Process(target=worker.main, args=(child,), daemon=True, name='paperdesk-analysis')
         process.start()
         child.close()
         self.process, self.conn = process, parent
@@ -204,9 +202,3 @@ class AnalysisService:
                 return ('failed', True, '服务正在关闭')
             return ('failed', True, '分析进程意外退出，可稍后重试')
 
-
-def pending_response(state):
-    """D4: 202 while queued/running; 200 with status=failed when it cannot finish."""
-    if state['status'] == 'failed':
-        return JSONResponse(state)
-    return JSONResponse(state, status_code=202)

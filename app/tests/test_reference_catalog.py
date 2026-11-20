@@ -4,7 +4,7 @@ import uuid
 
 import pymupdf as fitz
 import pytest
-from backend.reference_catalog import parse, safe_url, with_local_matches, _metadata
+from backend.analysis.references import parse, safe_url, with_local_matches, _metadata
 from test_workflows import client
 from api_contract_helpers import analysis
 

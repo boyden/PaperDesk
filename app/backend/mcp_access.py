@@ -381,13 +381,13 @@ def install(app, ctx):
         return state['result']
 
     def figures(pid, include_hidden):
-        return ctx['figure_catalog'].overlay(pid, analysis('figures', pid), include_hidden)
+        return ctx['figures'].overlay(pid, analysis('figures', pid), include_hidden)
 
     def references(pid):
         parsed = analysis('references', pid)
         with ctx['connect']() as c:
             library = [dict(row) for row in c.execute('SELECT id,title,doi FROM papers')]
-        return ctx['reference_catalog'].with_local_matches(parsed, library, pid)
+        return ctx['references'].with_local_matches(parsed, library, pid)
 
     preferences = Preferences(settings=ctx['get_settings'], save=ctx['save_settings'], engines=ENGINES,
                               availability=service_availability, dictionary_providers=DICTIONARY_PROVIDERS)

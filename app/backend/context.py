@@ -2,8 +2,8 @@
 
 The application assembly (`backend.app`) creates one `AppContext` per data directory, initializes it and
 passes it to the API routers and the domain installs. Importing this module performs no I/O, and nothing
-here imports the assembly back. Data paths, the write lock, the request-preview snapshots and the analysis
-service all live on the instance, so two contexts never share a library, settings or preview tokens.
+here imports the assembly back. Data paths, the write lock, the request-preview snapshots, the analysis
+service and the figure catalog all live on the instance, so two contexts never share a library, settings or preview tokens.
 """
 import json
 import sqlite3
@@ -13,17 +13,16 @@ from pathlib import Path
 import pymupdf as fitz
 from fastapi import HTTPException
 
-from backend import analysis_jobs
 from backend import extension_access
-from backend import figure_catalog
 from backend import library_folders
 from backend import mcp_writes
 from backend import paper_ids
 from backend import paper_terms
 from backend import reader_features as features
-from backend import reference_catalog
 from backend import schema_upgrades
 from backend import translation_jobs
+from backend.analysis import figures, references
+from backend.analysis.jobs import AnalysisService
 from backend.translations import ENGINES
 
 
@@ -38,10 +37,13 @@ class AppContext:
         # Reviewed outbound requests awaiting Send, keyed by single-use token.
         self.previews = {}
         # Full-PDF analysis runs in one separate process with a disposable cache (architecture 06, D3–D5).
-        self.analysis = analysis_jobs.AnalysisService(self.data / 'analysis-cache.sqlite3', {
-            'figures': ('backend.figure_catalog', 'scan', figure_catalog.ALGORITHM, '{}'),
-            'references': ('backend.reference_catalog', 'parse', reference_catalog.ALGORITHM, '{}'),
+        # Task modules are named by import path because the spawned analysis process imports them itself.
+        self.analysis = AnalysisService(self.data / 'analysis-cache.sqlite3', {
+            'figures': ('backend.analysis.figures', 'scan', figures.ALGORITHM, '{}'),
+            'references': ('backend.analysis.references', 'parse', references.ALGORITHM, '{}'),
         }, engine='pymupdf-' + fitz.VersionBind)
+        # Figure corrections of this data directory over its own analysis results.
+        self.figures = figures.FigureCatalog(self)
 
     def connect(self):
         c = sqlite3.connect(self.db, timeout=30)
@@ -76,7 +78,7 @@ class AppContext:
 
             features.migrate(c)
             translation_jobs.migrate(c)
-            figure_catalog.migrate(c)
+            figures.migrate(c)
             paper_ids.migrate(c)
             # Keywords/affiliations (PD-LIB-017): additive nullable columns, no row rewritten.
             paper_terms.migrate(c)
