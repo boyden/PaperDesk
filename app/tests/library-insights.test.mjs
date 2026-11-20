@@ -82,3 +82,25 @@ test('keywords and affiliations edit as one item per line and submit arrays with
   assert.deepEqual(paperEditSubmission(patch,paper).expected_fields,{keywords:['MRI'],affiliations:[]});
   assert.deepEqual(paperEditSnapshot({}).keywords,[]);
 });
+
+test('dashboard drills combine across dimensions, toggle per dimension and keep each chart’s own alternatives',async()=>{
+  const {applyDrills,toggleDrill,insightSummary,yearSeries}=await import('../web/src/library/libraryInsightsModel.js');
+  let drills=toggleDrill([],'year','2020');
+  assert.deepEqual(applyDrills(papers,drills,folders).map(p=>p.id),['a','d']);
+  drills=toggleDrill(drills,'authors','Ann');
+  assert.deepEqual(applyDrills(papers,drills,folders).map(p=>p.id),['a'],'different dimensions combine with AND');
+  assert.deepEqual(applyDrills(papers,drills,folders,'year').map(p=>p.id),['a'],'a chart ignores only its own drill');
+  drills=toggleDrill(drills,'year','2021');
+  assert.deepEqual(drills,[{dimension:'authors',key:'Ann'},{dimension:'year',key:'2021'}],'one selection per dimension');
+  assert.deepEqual(toggleDrill(drills,'year','2021'),[{dimension:'authors',key:'Ann'}],'clicking the selected item clears it');
+  assert.deepEqual(applyDrills(papers,[{dimension:'keywords',key:MISSING}],folders).map(p=>p.id),['c'],'missing is selectable');
+  assert.deepEqual(applyDrills(papers,[{dimension:'folders',key:MISSING}],folders).map(p=>p.id),['c','d'],'deleted folder counts as unfiled');
+  // The papers a chart item lists are exactly its counted IDs within the other selections.
+  const others=applyDrills(papers,[{dimension:'status',key:'done'}],folders,'authors');
+  const group=insightGroups(others,'authors',folders).groups.find(g=>g.key==='Li Wei');
+  assert.deepEqual(applyDrills(papers,[{dimension:'status',key:'done'},{dimension:'authors',key:'Li Wei'}],folders).map(p=>p.id),group.ids);
+  const summary=insightSummary(papers);
+  assert.deepEqual(summary,{total:4,firstYear:2020,lastYear:2021,authors:2,sources:2,status:{unread:1,reading:1,done:2}});
+  assert.deepEqual(yearSeries(insightGroups([{id:'x',year:'2018'},{id:'y',year:'2021'},{id:'z',year:'2021'}],'year')).map(c=>[c.key,c.count]),
+    [['2018',1],['2019',0],['2020',0],['2021',2]],'gaps between years stay visible');
+});

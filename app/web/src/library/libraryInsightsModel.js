@@ -61,3 +61,45 @@ export function groupPapers(papers,result,key){
   const wanted=new Set(ids);
   return papers.filter(paper=>wanted.has(paper.id));
 }
+
+// Cross-filtering (dashboard drill-down). A drill is {dimension,key}; key MISSING selects papers with no value.
+// Drills in different dimensions combine with AND; a dimension holds at most one drill.
+export function paperHasKey(paper,dimension,key,folderIds=new Set()){
+  const keys=paperKeys(paper,dimension,folderIds);
+  return key===MISSING?!keys.length:keys.includes(key);
+}
+
+// Papers matching every drill, optionally ignoring one dimension (a chart is drawn from the other drills,
+// so its own selection stays visible next to the alternatives).
+export function applyDrills(papers,drills,folders=[],exceptDimension=''){
+  const folderIds=new Set(folders.map(folder=>folder.id));
+  const active=drills.filter(drill=>drill.dimension!==exceptDimension);
+  return active.length?papers.filter(paper=>active.every(drill=>paperHasKey(paper,drill.dimension,drill.key,folderIds))):papers;
+}
+
+export function toggleDrill(drills,dimension,key){
+  const current=drills.find(drill=>drill.dimension===dimension);
+  const rest=drills.filter(drill=>drill.dimension!==dimension);
+  return current&&current.key===key?rest:[...rest,{dimension,key}];
+}
+
+// Headline numbers for the papers in view. Distinct authors/sources count exact trimmed text.
+export function insightSummary(papers){
+  const years=papers.map(paper=>text(paper.year)).filter(year=>YEAR.test(year)).map(Number);
+  const authors=new Set(),sources=new Set(),status={unread:0,reading:0,done:0};
+  for(const paper of papers){
+    for(const name of list(paper.authors))if(text(name))authors.add(text(name));
+    if(text(paper.journal))sources.add(text(paper.journal));
+    status[STATUSES.includes(paper.status)?paper.status:'unread']++;
+  }
+  return {total:papers.length,firstYear:years.length?Math.min(...years):null,lastYear:years.length?Math.max(...years):null,
+    authors:authors.size,sources:sources.size,status};
+}
+
+// Year groups as a continuous axis: years without papers become empty columns so gaps stay visible.
+export function yearSeries(result){
+  if(!result.groups.length)return [];
+  const byYear=new Map(result.groups.map(group=>[Number(group.key),group]));
+  const first=Math.min(...byYear.keys()),last=Math.max(...byYear.keys());
+  return Array.from({length:last-first+1},(_,i)=>{const year=first+i,group=byYear.get(year);return {key:String(year),label:String(year),count:group?group.ids.length:0};});
+}
