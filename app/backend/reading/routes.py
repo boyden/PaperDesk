@@ -1,4 +1,4 @@
-"""Reading routes: opening details and position, reading time, PDF pages/images/search/crops, notes and exports."""
+"""Reading routes: opening details and position, reading time, PDF pages/images/search/crops."""
 import math
 from typing import Optional
 
@@ -6,8 +6,6 @@ import pymupdf as fitz
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, Response
 
-from backend.library import exports as paper_exports
-from backend.notes import service as notes
 from backend.reading import activity as reading_activity
 from backend.reading import service as reading
 from backend.reading.pdf_coordinates import normalized_rect
@@ -87,30 +85,5 @@ def router(ctx):
     @api.get('/api/papers/{pid}/crop')
     def crop(pid: str, page: int, x: float, y: float, w: float, h: float, scale: float = 1.6):
         return Response(crop_png(ctx.pdf, pid, page, x, y, w, h, scale), media_type='image/png')
-
-    @api.get('/api/notes')
-    def list_notes(paper_id: str = ''):
-        return paper_exports.paper_notes(ctx, paper_id)
-
-    @api.post('/api/notes')
-    def create_note(body: dict):
-        return notes.create_note(ctx, body)
-
-    @api.patch('/api/notes/{nid}')
-    def update_note(nid: str, body: dict):
-        return notes.update_note(ctx, nid, body)
-
-    @api.delete('/api/notes/{nid}')
-    def delete_note(nid: str):
-        return notes.delete_note(ctx, nid)
-
-    @api.get('/api/papers/{pid}/export/pdf/report')
-    def export_pdf_report(pid: str):
-        """The exact simplified/not-written list of the annotated PDF export, before downloading (PD-EXP-001)."""
-        return paper_exports.annotation_report(ctx, pid)
-
-    @api.get('/api/papers/{pid}/export/{kind}')
-    def export_paper(pid: str, kind: str):
-        return paper_exports.paper_export(ctx, pid, kind).response()
 
     return api

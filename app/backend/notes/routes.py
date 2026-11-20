@@ -1,7 +1,8 @@
-"""Notes web routes: per-paper undo/redo history, note order, attachments and the bilingual export download.
+"""Notes web routes: note list/create/edit/delete, per-paper undo/redo history, note order, attachments, the
+annotated-PDF export report and the bilingual export download.
 
 Adapters only: parse the request, call the notes use cases with this data directory's `AppContext`, shape
-the response. Note create/edit/delete are routed with the reader (`reading/routes.py`) onto the same use cases.
+the response. The per-paper export download (`/export/{kind}`) is the library's single dispatch (`library/routes.py`).
 """
 from urllib.parse import quote
 
@@ -14,6 +15,22 @@ from backend.notes import service as notes
 
 def router(ctx):
     api = APIRouter()
+
+    @api.get('/api/notes')
+    def list_notes(paper_id: str = ''):
+        return notes.paper_notes(ctx, paper_id)
+
+    @api.post('/api/notes')
+    def create_note(body: dict):
+        return notes.create_note(ctx, body)
+
+    @api.patch('/api/notes/{nid}')
+    def update_note(nid: str, body: dict):
+        return notes.update_note(ctx, nid, body)
+
+    @api.delete('/api/notes/{nid}')
+    def delete_note(nid: str):
+        return notes.delete_note(ctx, nid)
 
     @api.get('/api/papers/{pid}/history')
     def history(pid: str):
@@ -56,6 +73,11 @@ def router(ctx):
     @api.delete('/api/attachments/{aid}')
     def delete_attachment(aid: str):
         return notes.delete_attachment(ctx, aid)
+
+    @api.get('/api/papers/{pid}/export/pdf/report')
+    def export_pdf_report(pid: str):
+        """The exact simplified/not-written list of the annotated PDF export, before downloading (PD-EXP-001)."""
+        return note_exports.annotation_report(ctx, pid)
 
     @api.get('/api/papers/{pid}/bilingual')
     def bilingual_pdf(pid, batch):

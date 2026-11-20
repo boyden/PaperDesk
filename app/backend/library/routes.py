@@ -1,4 +1,4 @@
-"""Library routes: import, paper records, folders, global search, BibTeX, discovery, metadata and demo."""
+"""Library routes: import, paper records, folders, global search, BibTeX, per-paper exports, discovery, metadata and demo."""
 import secrets
 import time
 from datetime import datetime, timedelta
@@ -110,6 +110,11 @@ def router(ctx):
     @api.get('/api/papers/{pid}/citation')
     def citation(pid: str, style: str = 'plain'):
         return paper_exports.citation(ctx.paper(pid), style)
+
+    @api.get('/api/papers/{pid}/export/{kind}')
+    def export_paper(pid: str, kind: str):
+        # One dispatch for every kind: original/bib by the library, pdf/md/html by the notes exports.
+        return paper_exports.paper_export(ctx, pid, kind).response()
 
     @api.delete('/api/folders/{fid}')
     def delete_folder(fid: str):

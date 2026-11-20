@@ -218,3 +218,30 @@
 - 接受 HOF-20261120-005 r3 全部范围：阶段 G–L，对应 ADR-07 补充决定 D8–D12。按 G→L 顺序实施，每个阶段单独提交，全量 QA 通过后部署，结果追加在下方。
 - 新基线：HEAD `f851964`，`app/` 无未提交改动。路由与 MCP 工具清单与 r2 基线逐字节相同（`archive/eng/ENG-20261120-016/baseline-f851964.json`）。
 - 阶段 H 要求错误响应不变，因此动手前先抓取代表性错误（未找到、输入无效、冲突）在 HTTP 和 MCP 两条路径上的状态码、`detail` 和错误码，作为对照基线。
+
+<a id="stage-g"></a>
+### 阶段 G｜笔记接口与笔记导出归 notes（MSG-20261120-ENG-018）
+
+- **先行基线**（动代码前采集，后续每个阶段都用来对照）：
+  - `archive/eng/ENG-20261120-016/errors.py` → `errors-1cbb271.json`：HTTP 52 例、MCP 34 例，覆盖未找到、输入无效、冲突、前置条件不满足四类，记录状态码、`detail` 与 MCP 错误码。
+  - `exports.py` → `exports-1cbb271.json`：用一篇包含 8 种笔记的固定样例论文，对 HTTP 和 MCP 两条路径的 md、html、带标注 PDF、bib、原文 PDF、报告与笔记列表的输出取 sha256。
+  - `route_match.py`：在 51,255 个“方法 + 路径”样本上，记录每个请求最先匹配到哪个路由处理函数。
+- **迁移**：
+  - `/api/notes` 的 GET、POST、PATCH、DELETE 从 `reading/routes.py` 移到 `notes/routes.py`；`/export/pdf/report` 移到 `notes/routes.py`。
+  - `paper_notes` 移到 `notes/service.py`。`NOTES_SQL` 与已有的 `NOTE_VIEW` 文本相同，删除后改用后者。
+  - `notes/exports.py` 新增 `annotation_report`、`annotated_pdf`、`notes_document`。
+  - `library/exports.py` 只保留文献相关部分：`library_bibtex`、`papers_bibtex`、`citation`，以及导出分派 `paper_export`。
+- **导出分派**：`GET /api/papers/{pid}/export/{kind}` 只有一个处理函数，在 `library/routes.py`，判断顺序不变：先拒绝不支持的类型（400），再查论文。`original`、`bib` 由 library 处理，`pdf`、`md`、`html` 交给 notes。
+- **MCP**：导出映射移到 `integrations/mcp/access.py` 的 `build()` 中，web 与 MCP 共用同一个分派函数。
+- **验证**：
+  - 路由与 MCP 工具与 `baseline-f851964` 逐字节一致。
+  - 错误对照与 `errors-1cbb271` 一致；导出字节对照与 `exports-1cbb271` 一致。
+  - 路由匹配结果迁移前后一致，只有 `/openapi.json` 中路径的排列顺序变了，路由集合不变。
+  - `lint-imports` 4 条通过。
+  - 全量 QA `20261120-152212-340915-full` PASS（Python 838 项）。
+- **library 中剩下的 notes 读取**：`records.py` 中两处笔记计数和一处搜索存在性 join，都属于 D10 允许的只读计数和存在性查询，不列出笔记。
+- **发现但未修**：
+  - 删除不存在的文件夹返回 200。
+  - `GET /api/notes?paper_id=<不存在>` 返回 `[]`，不是 404。
+  - 论文 PATCH 不带 `expected_fields` 时直接保存，不像笔记那样做比较后更新；这可能是有意设计。
+  - MCP 导出映射中“Unsupported export kind”分支实际执行不到。

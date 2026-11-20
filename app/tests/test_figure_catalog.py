@@ -11,7 +11,6 @@ from pathlib import Path
 import pymupdf as fitz
 import pytest
 from test_workflows import client, connect, ctx
-from backend.library import exports as paper_exports
 from api_contract_helpers import figure_items
 
 
@@ -72,7 +71,7 @@ def test_table_csv_contains_all_rows_and_neutralizes_formula_cells(figure_paper)
     assert rows[1][2] == "'=SUM(1,2)" and rows[-1] == ['Gamma','0.91','Last row']
     assert r.headers['content-disposition'].startswith('attachment;')
     # The MCP export reaches the same table through this app instance's figure catalog.
-    export = paper_exports.mcp_export(ctx, 'table_csv', [figure_paper['id']], None, table['id'])
+    export = ctx.mcp_access.tasks.export_function('table_csv', [figure_paper['id']], None, table['id'])
     assert export.content == r.content and export.details['rows'] == 4
 
 

@@ -15,6 +15,7 @@ import uuid
 
 from fastapi import HTTPException
 
+from backend.library.records import unpack
 from backend.notes import rules
 from backend.notes.rules import COLORS, KINDS, note_content, tags
 from backend.reading import selection_text as selection_text
@@ -470,13 +471,20 @@ def recent_organized_count(c, start, end, excluded):
         (start, end)))
 
 
-# ---------------------------------------------------------------- reads for other entries (MCP, ReadPaper report)
+# ---------------------------------------------------------------- note reads (web list, exports, MCP, ReadPaper report)
 # A note with its paper title and the translation task it came from; rows go through records.unpack.
 NOTE_VIEW = '''SELECT n.*,p.title paper_title,COALESCE(t.task_token,'') task_token,
     COALESCE(t.provider,'') source_provider,COALESCE(t.target,'') translation_target,
     COALESCE(t.model,'') translation_model FROM notes n JOIN papers p ON p.id=n.paper_id
     LEFT JOIN translation_task_notes t ON t.note_id=n.id AND t.paper_id=n.paper_id'''
 HISTORY_VIEW = 'SELECT seq,paper_id,before_json,after_json,undone FROM note_history'
+
+
+def paper_notes(ctx, paper_id=''):
+    """NOTE_VIEW rows of one paper (or of every paper when paper_id is empty), newest first, unpacked."""
+    with ctx.connect() as c:
+        rows = c.execute(NOTE_VIEW + (' WHERE n.paper_id=?' if paper_id else '') + ' ORDER BY n.created DESC', (paper_id,) if paper_id else ()).fetchall()
+    return [unpack(r) for r in rows]
 
 
 def note_views(c, nid=None):

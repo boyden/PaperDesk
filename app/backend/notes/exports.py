@@ -1,5 +1,7 @@
-"""Offline note formatting, annotated-PDF note writing, page-aware reflowing bilingual PDF export and the
-export result shared by web and MCP. The data directory is passed in explicitly (`ctx`)."""
+"""Note exports: the reading-notes Markdown/HTML document, the annotated PDF and its report, the page-aware
+reflowing bilingual PDF, offline note formatting and the export result shared by web and MCP. The data directory
+is passed in explicitly (`ctx`); the library's per-paper export dispatch calls the note kinds here."""
+import base64
 import html
 import re
 from dataclasses import dataclass, field
@@ -13,7 +15,9 @@ from latex2mathml.converter import convert as mathml
 from backend.library import authors as paper_authors
 from backend.library import terms as paper_terms
 from backend.notes.rules import COLORS, organized_note
+from backend.notes.service import paper_notes
 from backend.reading.pdf_coordinates import display_matrix, extracted_rect
+from backend.reading.pdf_pages import crop_png
 from backend.translation import history as translation_history
 
 
@@ -341,3 +345,72 @@ def annotation_export(doc, notes):
             'in_notes_export': organized_note(n['kind'], n['content'], n['quote']),
             'reasons': [{'code': code, 'label': EXPORT_REASONS[code]} for code in reasons]})
     return report
+
+
+def annotation_report(ctx, pid):
+    """The exact simplified/not-written list of the annotated PDF export (PD-EXP-001)."""
+    ctx.paper(pid)
+    notes = paper_notes(ctx, pid)
+    with ctx.pdf(pid) as doc:
+        return annotation_export(doc, notes)
+
+
+def annotated_pdf(ctx, pid):
+    """The paper's PDF with every note written as an annotation, and the report summary as a header."""
+    notes = paper_notes(ctx, pid)
+    with ctx.pdf(pid) as doc:
+        report = annotation_export(doc, notes)
+        summary = 'exported=%d; simplified=%d; skipped=%d' % (report['exported'], len(report['simplified']), len(report['skipped']))
+        return Export('annotated.pdf', 'application/pdf', doc.tobytes(), headers={'X-PaperDesk-Annotation-Report': summary},
+                      details={'notes': report['total'], 'exported': report['exported'], 'simplified': report['simplified'],
+                               'skipped': report['skipped'], 'complete': not report['skipped']})
+
+
+def notes_document(ctx, p, kind):
+    """The organized reading notes of paper row p as one Markdown (kind 'md') or HTML ('html') file (PD-EXP-002)."""
+    pid = p['id']
+    notes = paper_notes(ctx, pid)
+    byline = paper_authors.joined(paper_authors.names(p['authors'])) + ' · ' + p['year']
+    text = '# ' + p['title'] + '\n\n' + byline + '\n\n'
+    html_parts = ['<h1>' + html.escape(p['title']) + '</h1><p>' + html.escape(byline) + '</p>']
+    if p.get('takeaway'):
+        text += '## 阅读要点\n\n' + p['takeaway'] + '\n\n'
+        html_parts.append('<section><h2>阅读要点</h2><p>' + html.escape(p['takeaway']).replace('\n', '<br>') + '</p></section>')
+    included = 0
+    for n in sorted(notes, key=lambda n: (n['page'], n['sort_order'], n['created'])):
+        if not organized_note(n['kind'], n['content'], n['quote']):
+            continue
+        included += 1
+        heading = {'summary': '总结', 'excerpt': '摘录', 'vocabulary': '单词与短语', 'highlight': '高亮', 'screenshot': '截图'}[n['kind']] + (' · 第 ' + str(n['page']) + ' 页' if n['page'] else ' · 未关联页码')
+        text += '## ' + heading + '\n\n'
+        html_parts.append('<section><h2>' + heading + '</h2>')
+        if n['tags']:
+            tag_line = '标签：' + '、'.join(n['tags'])
+            text += tag_line + '\n\n'
+            html_parts.append('<p class="note-tags">' + html.escape(tag_line) + '</p>')
+        if n.get('task_token'):
+            provenance = '翻译来源：' + n['source_provider'] + ' · 目标语言：' + (n['translation_target'] or '未知')
+            if n.get('translation_model'):
+                provenance += ' · 模型：' + n['translation_model']
+            text += provenance + '\n\n'
+            html_parts.append('<p class="translation-source">' + html.escape(provenance) + '</p>')
+        quoted = '\n\n'.join('[第 %d 页] %s' % (seg['page'], seg['quote']) for seg in n['segments']) if n.get('segments') else n['quote']
+        if quoted:
+            text += '> ' + quoted.replace('\n', '\n> ') + '\n\n'
+            html_parts.append('<blockquote>' + html.escape(quoted) + '</blockquote>')
+        if n['kind'] == 'screenshot' and n['rects']:
+            r = n['rects'][0]
+            png = crop_png(ctx.pdf, pid, n['page'], *r)
+            data_url = 'data:image/png;base64,' + base64.b64encode(png).decode()
+            text += '![截图](' + data_url + ')\n\n'
+            html_parts.append('<img alt="截图" src="' + data_url + '">')
+        text += n['content'] + '\n\n'
+        safe_content = markdown_html(n['content'])
+        html_parts.append('<div class="note-text">' + safe_content + '</div></section>')
+    # Highlights without a personal thought and drawings stay out of organized notes (PD-EXP-002).
+    details = {'notes': included, 'excluded_unorganized': len(notes) - included, 'empty': not included, 'complete': True,
+               'images': 'embedded_data_urls', 'packaging': 'single_file'}
+    if kind == 'html':
+        content = note_document(p['title'], ''.join(html_parts))
+        return Export('reading-notes.html', 'text/html', content.encode('utf-8'), details=details)
+    return Export('notes.md', 'text/markdown', text.encode('utf-8'), details=details)

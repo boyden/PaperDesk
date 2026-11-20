@@ -371,6 +371,7 @@ def build(ctx, save_settings):
     from backend.translation import history as translation_history
     from backend.translation import plans as translation_plans
     from backend.library import exports as paper_exports
+    from backend.notes import exports as note_exports
     from backend.library import folders as library_folders
     from backend.library import pdf_import as paper_import
     from backend.library import records as library_records
@@ -433,9 +434,24 @@ def build(ctx, save_settings):
         found = next((c for c in state['connections'] if c['id'] == identifier and not c['revoked']), None)
         return access._public(found) if state['enabled'] and found else None
 
+    # MCP export kinds (PD-MCP-007) onto the functions the web export menu uses: per-paper kinds through the library's
+    # single export dispatch, BibTeX of the listed papers, bilingual from notes, a table from this instance's figures.
+    paper_kinds = {'original_pdf': 'original', 'annotated_pdf': 'pdf', 'notes_markdown': 'md', 'notes_html': 'html'}
+
+    def export(kind, paper_ids, batch, figure_id):
+        if kind == 'bibtex':
+            return paper_exports.papers_bibtex(ctx, paper_ids)
+        if kind in paper_kinds:
+            return paper_exports.paper_export(ctx, paper_ids[0], paper_kinds[kind])
+        if kind == 'bilingual_pdf':
+            return note_exports.bilingual_export(ctx, paper_ids[0], batch)
+        if kind == 'table_csv':
+            return ctx.figures.table_csv_export(paper_ids[0], figure_id)
+        raise HTTPException(400, 'Unsupported export kind')
+
     access.tasks = writes.tasks = TaskTools(connect=ctx.connect, lock=ctx.lock,
                                             ingest=lambda raw, name, folders, attach_to, record: paper_import.ingest(ctx, raw, name, folders, attach_to, record=record),
-                                            export=lambda kind, paper_ids, batch, figure_id: paper_exports.mcp_export(ctx, kind, paper_ids, batch, figure_id),
+                                            export=export,
                                             papers=papers, folders_exist=folders_exist, connection=current_connection,
                                             exports_dir=Path(ctx.data) / 'mcp-exports')
     access.tasks.readers = access.readers
