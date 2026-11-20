@@ -63,7 +63,7 @@ test('folder and unfiled workspaces activate the library icon',()=>{
 });
 test('the rail has three workspace buttons (no favourites), a brand, the language entry, its own discover icon and a settings gear that goes straight to settings',()=>{
   let calls=0;const html=render(LibraryNavigation,{view:'recent',onNavigate(){calls++;}});
-  assert.equal((html.match(/<button /g)||[]).length,7);assert.equal((html.match(/class="library-navigation-button/g)||[]).length,6);assert.ok(html.indexOf('aria-label="界面语言"')<html.indexOf('aria-label="发现文献"'),'discover sits under the language icon');assert.match(html,/aria-label="设置"/);assert.equal((html.match(/aria-label="界面语言"/g)||[]).length,1,'PD-GEN-002 r2 language entry, not a workspace');assert.doesNotMatch(html,/星标|starred/);
+  assert.equal((html.match(/<button /g)||[]).length,8);assert.equal((html.match(/class="library-navigation-button/g)||[]).length,7);assert.ok(html.indexOf('aria-label="界面语言"')<html.indexOf('aria-label="文献分析"')&&html.indexOf('aria-label="文献分析"')<html.indexOf('aria-label="发现文献"'),'insights sits between language and discover');assert.ok(html.indexOf('aria-label="界面语言"')<html.indexOf('aria-label="发现文献"'),'discover sits under the language icon');assert.match(html,/aria-label="设置"/);assert.equal((html.match(/aria-label="界面语言"/g)||[]).length,1,'PD-GEN-002 r2 language entry, not a workspace');assert.doesNotMatch(html,/星标|starred/);
   assert.equal((html.match(/aria-current="page"/g)||[]).length,1);assert.match(html,/aria-label="继续阅读"/);
   assert.doesNotMatch(html,/设置与发现|role="menuitem"|library-aux-menu"|library-footer-nav|nav-caption/);
   assert.equal(calls,0);
@@ -73,7 +73,7 @@ test('each workspace gets its matching accessible current state, including folde
     const html=render(LibraryNavigation,{view,onNavigate(){}});
     assert.match(html,new RegExp('aria-current="page" aria-label="'+label+'"'));
   }
-  for(const [view,label] of [['settings','设置'],['discover','发现文献']]){const html=render(LibraryNavigation,{view,onNavigate(){}});assert.equal((html.match(/aria-current="page"/g)||[]).length,1);assert.match(html,new RegExp('aria-current="page" aria-label="'+label+'"'));}
+  for(const [view,label] of [['settings','设置'],['discover','发现文献'],['insights','文献分析']]){const html=render(LibraryNavigation,{view,onNavigate(){}});assert.equal((html.match(/aria-current="page"/g)||[]).length,1);assert.match(html,new RegExp('aria-current="page" aria-label="'+label+'"'));}
 });
 
 // Exercise retained tree state and native anchor handlers with synthetic data.

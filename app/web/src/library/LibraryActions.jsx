@@ -1,10 +1,10 @@
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {ChartBar,ChevronDown,Download,Folder,MoreHorizontal,Plus,Wrench} from 'lucide-react';
+import {ChevronDown,Download,Folder,MoreHorizontal,Plus,Wrench} from 'lucide-react';
 import {tr} from '../shared/i18n';
 import './library-actions.css';
 
-export function LibraryActions({onImport,onImportFolder,onRepair,onInsights,exportHref,exportCount=0,onFolderEdit,folderName='',disabled=false}){
+export function LibraryActions({onImport,onImportFolder,onRepair,exportHref,exportCount=0,onFolderEdit,folderName='',disabled=false}){
   const [open,setOpen]=useState(null),[position,setPosition]=useState(null);
   const root=useRef(null),popup=useRef(null),importTrigger=useRef(null),moreTrigger=useRef(null),firstFocus=useRef(null);
   const id=useId(),trigger=()=>open==='import'?importTrigger.current:moreTrigger.current;
@@ -44,7 +44,6 @@ export function LibraryActions({onImport,onImportFolder,onRepair,onInsights,expo
     {open==='import'?<button role="menuitem" type="button" disabled={disabled||!onImportFolder} onClick={()=>act(onImportFolder)}><Folder size={15}/><span>{tr('导入文件夹')}<small>{folderName?tr('导入到当前文件夹')+' · '+folderName:tr('导入到顶层')}</small></span></button>:<>
       <button role="menuitem" type="button" disabled={disabled||!onRepair} onClick={()=>act(onRepair)}><Wrench size={15}/>{tr('补全元数据')}</button>
       {canExport?<a role="menuitem" href={exportHref} onClick={()=>close()}><Download size={15}/><span>{tr('导出当前筛选引用')}<small>{tr`当前筛选 ${exportCount} 篇`}</small></span></a>:<button role="menuitem" type="button" disabled title={tr('当前范围没有可导出的文献')}><Download size={15}/><span>{tr('导出当前筛选引用')}<small>{tr('当前范围没有可导出的文献')}</small></span></button>}
-      <button role="menuitem" type="button" disabled={disabled||!onInsights} onClick={()=>act(onInsights)}><ChartBar size={15}/>{tr('文献分析')}</button>
       {onFolderEdit&&<button role="menuitem" type="button" disabled={disabled} onClick={()=>act(onFolderEdit)}><Folder size={15}/><span>{tr('整理文件夹')}{folderName&&<small>{folderName}</small>}</span></button>}
     </>}
   </div>,document.body);
