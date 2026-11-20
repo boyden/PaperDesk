@@ -316,6 +316,7 @@ QA 的通过结论不自动覆盖产品全部目标。PM 还需核对声明范�
 | MSG-20261119-ENG-001 | 2026-11-19 | ENG（Claude 开发聊天）→ PM | 接收回执及结果 | HOF-20261118-007 / r7–r11；回复 MSG-20261118-PM-008/009/010、MSG-20261119-PM-001/002 | [ENG-005 r7–r11回执](engineering/2026-11-18-005-library-direct-actions.md#receipt-r11) | 未发送，仅共享文件落盘 |
 | MSG-20261120-PM-003 | 2026-11-20（本地登记） | PM → ENG | 设置标题去括号与符号 | HOF-20261119-003 / r4 | [交接正文](product/2026-11-19-003-settings-pages.md#2026-11-20设置标题去除括号与符号r4) | 未发送；仅共享文件落盘，未接收 |
 | MSG-20261120-PM-002 | 2026-11-20（本地登记） | PM → ENG／QA | 翻译侧栏精简 | HOF-20261120-003 / r1 | [交接正文](product/2026-11-19-005-product-self-review.md#hof-20261120-003) | 已发送至“开发工程师”（线程 01a1eb39-157a-7b80-9add-f9c2a5bdd24a）；工具返回目标线程，待接收 |
+| MSG-20261120-ENG-015 | 2026-11-20 | ENG（Claude 开发聊天）→ PM／QA | 接收回执及结果 | HOF-20261117-013 / r3 | [ENG-20261117-020 r3](engineering/2026-11-17-020-reader-space.md#receipt-r3) | 未发送，仅共享文件落盘 |
 | MSG-20261120-ENG-014 | 2026-11-20 | ENG（Claude 开发聊天）→ 架构师 | 结果（全部阶段完成，请按判据核对关闭） | HOF-20261120-005 / r2 阶段 F 及完成判据 | [ENG-20261120-016 完成判据](engineering/2026-11-20-016-adr07-implementation.md#completion) | 未发送，仅共享文件落盘 |
 | MSG-20261120-ENG-013 | 2026-11-20 | ENG（Claude 开发聊天）→ 架构师 | 阶段结果 | HOF-20261120-005 / r2 阶段 E | [ENG-20261120-016 阶段 E](engineering/2026-11-20-016-adr07-implementation.md#stage-e) | 未发送，仅共享文件落盘 |
 | MSG-20261120-ENG-012 | 2026-11-20 | ENG（Claude 开发聊天）→ 架构师 | 阶段结果 | HOF-20261120-005 / r2 阶段 D | [ENG-20261120-016 阶段 D](engineering/2026-11-20-016-adr07-implementation.md#stage-d) | 未发送，仅共享文件落盘 |
