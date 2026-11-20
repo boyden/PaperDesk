@@ -1,7 +1,7 @@
 import {VocabularyEntry} from './VocabularyEntry.jsx';
 import {noteEditSubmission} from './noteEditSubmission';
 import {noteTags,uniqueNotes,noteCategory} from './noteReviewModel';
-import {noteMatchesPanel,NOTE_PANEL_CONDITIONS} from './savedNoteReveal.js';
+import {noteMatchesPanel,notesPanelEmptyState,NOTE_PANEL_CONDITIONS} from './savedNoteReveal.js';
 import {NoteControls} from './NoteControls';
 import {NoteCardMenu} from './NoteCardMenu';
 import {canMoveNotePage} from './noteEditorModel';
@@ -43,6 +43,13 @@ export function NotesPanel({pid,notes,page,pages=1,compose,onLocate,onFigure,not
       {group==='marks'&&<ColorChoices value={n.color} onChange={color=>patch(n,{color})}/>}
       <div className="note-actions"><button onClick={()=>compose(n)}><Pencil size={12}/>{tr("编辑")}</button><NoteCardMenu note={n} onDelete={async()=>{try{await api('/notes/'+n.id,{method:'DELETE'});await reload();notify(tr("已删除，可撤销恢复"));}catch(e){notify(e.message);}}}/></div>
     </>}</article></React.Fragment>)}
-    {!shown.length&&<Empty icon={NotebookPen} title={group==='marks'?tr("暂无标注"):tr("暂无此类笔记")} text={conditions.length?tr('可清除筛选查看本篇完整范围。'):tr("选中原文保存摘录，或双击空白处记录自己的想法。")}><button className="btn small" onClick={clearFilters}>{tr('清除筛选')}</button></Empty>}<div className="note-blank" title={tr('双击此处新建笔记')} onDoubleClick={()=>compose({page},'summary')}>{!shown.length&&tr('双击此处新建笔记')}</div>
+    {!shown.length&&<NotesEmpty state={notesPanelEmptyState(uniqueNotes(notes),{category:filter,tag,color,source})} group={group} onClear={clearFilters} onCategory={setFilter} onCreate={()=>compose({page},'summary')}/>}<div className="note-blank" title={tr('双击此处新建笔记')} onDoubleClick={()=>compose({page},'summary')}/>
   </div>;
+}
+
+// One message and one useful next step per empty case (PD-NTE-004); clearing filters never changes the category.
+function NotesEmpty({state,group,onClear,onCategory,onCreate}){
+  if(state.kind==='filtered')return <Empty icon={NotebookPen} title={tr('没有符合筛选的笔记')} text={tr('清除标签、颜色或来源条件后，显示本分类的全部内容。')}><button className="btn small" onClick={onClear}>{tr('清除筛选')}</button></Empty>;
+  if(state.kind==='category')return <Empty icon={NotebookPen} title={group==='marks'?tr('暂无此类标注'):tr('暂无此类笔记')} text={tr('本篇的其他分类有内容。')}><button className="btn small" onClick={()=>onCategory(state.target)}>{tr`查看${tr(noteCategory(state.target).label)}`}</button></Empty>;
+  return <Empty icon={NotebookPen} title={group==='marks'?tr('暂无标注'):tr('暂无笔记')} text={group==='marks'?tr('在 PDF 上高亮、绘图或添加文字后会显示在这里。'):tr('选中原文保存摘录，或新建一条自己的笔记。')}><button className="btn small" onClick={onCreate}>{tr('新建笔记')}</button></Empty>;
 }

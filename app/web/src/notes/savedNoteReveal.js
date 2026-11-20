@@ -5,6 +5,17 @@ import {noteBelongsToSection,noteMatchesKind,hasNoteSource,noteColor,noteTags,no
 export const NOTE_PANEL_CONDITIONS=Object.freeze({tag:'',color:'any',source:'any'});
 const markKinds=['highlight','drawing','text'];
 
+/** What the notes panel says when nothing is shown (PD-NTE-004): 'filtered' only when the tag/colour/source
+ *  conditions hide notes of this category (clearing keeps the category); 'category' with the category to switch
+ *  to when this category is empty but another has notes; 'none' when the paper has no notes at all. */
+export function notesPanelEmptyState(notes,{category='all',...conditions}={}){
+  const has=value=>notes.some(note=>noteMatchesPanel(note,{category:value}));
+  if(has(category))return {kind:'filtered'};
+  const {section}=noteCategory(category),sectionAll=section==='marks'?'marks':'all',otherAll=section==='marks'?'all':'marks';
+  const target=[sectionAll,otherAll].find(value=>value!==category&&has(value));
+  return target?{kind:'category',target}:{kind:'none'};
+}
+
 export function noteMatchesPanel(note,{category='all',tag='',color='any',source='any'}={}){
   const {section,kind}=noteCategory(category);
   return noteBelongsToSection(note,section)&&noteMatchesKind(note,kind)&&

@@ -155,3 +155,22 @@ test('viewport watchers react to visual pan/resize and release every installed l
   watchNotePopoverViewport(withoutVisual,otherDocument,()=>{})();
   assert.equal(withoutVisual.listeners.size,0);assert.equal(otherDocument.listeners.size,0);
 });
+
+test('notes panel empty state: clear only for extra filters, switch category when others have notes, create when none (PD-NTE-004)',async()=>{
+  const {notesPanelEmptyState}=await import('../web/src/notes/savedNoteReveal.js');
+  const summary={id:'s',kind:'summary',content:'idea',tags:'',color:'yellow',page:1,quote:'',rects:[]};
+  const highlight={id:'h',kind:'highlight',content:'',tags:'',color:'blue',page:2,quote:'text',rects:[[0,0,1,1]]};
+  assert.deepEqual(notesPanelEmptyState([],{category:'all'}),{kind:'none'});
+  assert.deepEqual(notesPanelEmptyState([],{category:'all',tag:'x'}),{kind:'none'});
+  assert.deepEqual(notesPanelEmptyState([summary],{category:'all',tag:'missing'}),{kind:'filtered'});
+  assert.deepEqual(notesPanelEmptyState([summary],{category:'excerpt'}),{kind:'category',target:'all'});
+  assert.deepEqual(notesPanelEmptyState([summary],{category:'excerpt',tag:'missing'}),{kind:'category',target:'all'});
+  assert.deepEqual(notesPanelEmptyState([highlight],{category:'all'}),{kind:'category',target:'marks'});
+  assert.deepEqual(notesPanelEmptyState([summary],{category:'drawing'}),{kind:'category',target:'all'});
+  const empty=render(NotesPanel,{pid:'paper',notes:[],page:1,filter:'all',setFilter(){},compose(){},onLocate(){},onFigure(){},notify(){},reload(){}});
+  assert.doesNotMatch(empty,/清除筛选/);assert.match(empty,/新建笔记/);assert.doesNotMatch(empty,/双击此处新建笔记<\/div>/);
+  const other=render(NotesPanel,{pid:'paper',notes:[highlight],page:1,filter:'all',setFilter(){},compose(){},onLocate(){},onFigure(){},notify(){},reload(){}});
+  assert.doesNotMatch(other,/清除筛选/);assert.match(other,/查看全部标注/);
+  const filtered=render(NotesPanel,{pid:'paper',notes:[summary],page:1,filter:'all',conditions:{tag:'missing',color:'any',source:'any'},setConditions(){},setFilter(){},compose(){},onLocate(){},onFigure(){},notify(){},reload(){}});
+  assert.match(filtered,/没有符合筛选的笔记/);assert.match(filtered,/清除筛选/);
+});
