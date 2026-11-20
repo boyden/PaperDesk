@@ -325,14 +325,18 @@ function clearButton() {
 
 function siteCard() {
   const site = M.currentSite(tab, view.connection, sitePerm);
-  const label = site.kind === 'restricted' ? t('浏览器受限页面，扩展无法读取') : site.host;
-  const turnedOff = site.kind !== 'restricted' && S.siteTurnedOff(tab.url, siteOff);
+  // Browser-restricted pages (chrome://, the Web Store, …): one short state in the site row plus one full,
+  // untruncated line saying what still works. Distinct from a site that is merely not authorized (PD-EXT-002 r13).
+  if (site.kind === 'restricted') return el('section', {class: 'card'},
+    el('div', {class: 'line'}, el('div', {class: 'grow site-name'}, t('此页面')), el('span', {class: 'site-state'}, t('受浏览器限制'))),
+    el('p', {class: 'fine'}, t('扩展不能读取浏览器自带页面。打开论文页或PDF后再试；已下载的PDF可在PaperDesk中导入。')));
+  const turnedOff = S.siteTurnedOff(tab.url, siteOff);
   const right = turnedOff ? el('span', {class: 'site-state'}, t('已关闭'))
     : site.action === 'allow' ? el('button', {class: 'primary', onclick: () => requestOrigins([M.currentPattern(tab)], tab.url)}, t('允许此站点'))
     : site.action === 'allowed' ? el('button', {disabled: true}, t('已允许'))
     : site.kind === 'own' ? el('span', {class: 'site-state'}, t('PaperDesk本身')) : null;
   return el('section', {class: 'card'}, el('div', {class: 'line'},
-    el('div', {class: 'grow site-name ellipsis', title: site.kind === 'restricted' ? t('浏览器受限页面，扩展无法读取；请下载后在PaperDesk手动导入。') : site.host}, label), right));
+    el('div', {class: 'grow site-name ellipsis', title: site.host}, site.host), right));
 }
 
 /** "检查此页" reads the current tab once and lists what it declares; it never imports. */

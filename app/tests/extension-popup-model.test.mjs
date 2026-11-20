@@ -101,3 +101,16 @@ test('current site: one action that depends on the browser permission; restricte
   assert.equal(currentPattern({url: 'https://www.nature.com/articles/x'}), 'https://www.nature.com/*');
   assert.equal(currentPattern({url: 'chrome://extensions'}), '');
 });
+
+test('restricted browser page: short state in the site row and one full explanation line, no truncation (PD-EXT-002 r13)',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const src=readFileSync(new URL('../extension/popup.js',import.meta.url),'utf8');
+  const i18n=readFileSync(new URL('../extension/lib/i18n.js',import.meta.url),'utf8');
+  const card=src.slice(src.indexOf('function siteCard()'),src.indexOf('async function runCheck'));
+  assert.match(card,/if \(site\.kind === 'restricted'\) return el\('section'/);
+  assert.match(card,/t\('受浏览器限制'\)/);
+  assert.match(card,/el\('p', \{class: 'fine'\}, t\('扩展不能读取浏览器自带页面。/);
+  assert.doesNotMatch(card,/浏览器受限页面，扩展无法读取/);
+  assert.match(i18n,/'此页面': 'This page'/);
+  assert.doesNotMatch(i18n,/浏览器受限页面/);
+});
