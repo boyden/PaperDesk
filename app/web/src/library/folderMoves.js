@@ -8,7 +8,7 @@ import {api,json} from '../shared/ui';
 import {folderIds,folderMovePlan} from './libraryFolderActions';
 import {folderMoveSummary} from './sidebarOrderModel.js';
 import {folderPath} from './folderDragModel.js';
-import {foldersAfterCopy} from './paperMenuModel.js';
+import {foldersAfterCopy,foldersAfterRemoval} from './paperMenuModel.js';
 
 // Result wording: where the papers went and that it replaced their folders.
 export function paperMoveMessage(plan){
@@ -62,6 +62,18 @@ export async function copyPaperToFolder({paper,targetId,folders,reload,notify,re
   try{await request('/papers/'+paper.id,json({folder_ids:next,expected_fields:{folder_ids:held}},'PATCH'));}
   catch(error){await conflictOrError(error,reload,notify,tr('文献归属已变化，已刷新，请重试'));return false;}
   await refreshAfterWrite(reload,notify,tr`已复制到“${folderPath(folders,target.id)}”，原有文件夹保留`);
+  return true;
+}
+
+// 从此文件夹移出: drops only this folder's membership (the last one leaves the paper unfiled). Like a copy, the write
+// carries the memberships it read, so a concurrent change is refused (409) and reloaded rather than overwritten.
+export async function removePaperFromFolder({paper,folderId,folders,reload,notify,request=api}){
+  const held=folderIds(paper);
+  if(!folderId||!held.includes(folderId)){notify(tr('文献归属已变化，已刷新'));reload().catch(()=>{});return false;}
+  try{await request('/papers/'+paper.id,json({folder_ids:foldersAfterRemoval(paper,folderId),expected_fields:{folder_ids:held}},'PATCH'));}
+  catch(error){await conflictOrError(error,reload,notify,tr('文献归属已变化，已刷新，请重试'));return false;}
+  const name=folders.find(folder=>folder.id===folderId)?.name||'';
+  await refreshAfterWrite(reload,notify,held.length>1?tr`已从“${name}”移出，其他文件夹保留`:tr('已移出，文献现在在未分类'));
   return true;
 }
 

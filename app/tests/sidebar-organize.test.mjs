@@ -125,7 +125,7 @@ test('新建文件夹 in both trees, with or without folders; the new folder is 
   const create=src.slice(src.indexOf('async function create()'),src.indexOf('const rootCurrent'));
   assert.doesNotMatch(create,/onPick\(/);assert.match(create,/pendingFocus\.current=folder\.id/);
   assert.match(src,/event\.key==='Escape'\)\{event\.preventDefault\(\);event\.stopPropagation\(\);cancelCreate\(\);/,'Esc cancels only the name');
-  assert.match(read('library/FolderTree.jsx'),/async function createFromMenu\(name,parentId\)\{\s*const folder=await createFolder\(name,parentId\);/);
+  assert.match(read('library/usePaperMenu.jsx'),/async function createFromMenu\(name,parentId\)\{\s*const folder=await createFolder\(name,parentId\);/);
 });
 
 test('paper and folder rows share one More rule: 28x28, same gap, hover/focus/open visibility, always shown without hover',()=>{

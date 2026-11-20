@@ -1,0 +1,118 @@
+// HOF-20261118-007 r27 (PD-FLD-008, PD-RDR-001): the main library list (table and cards) opens the same paper menu
+// as the sidebar from a title or plain row space, for the hit paper only; controls keep their own right-click.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import {build} from 'esbuild';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {paperMenuItems,actionItems} from '../web/src/library/paperMenuModel.js';
+
+const require=createRequire(new URL('../package.json',import.meta.url));
+async function component(file){const result=await build({entryPoints:[fileURLToPath(new URL('../web/src/'+file,import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});const module={exports:{}};Function('require','module','exports',result.outputFiles[0].text)(require,module,module.exports);return module.exports;}
+const [{rowOpensPaperMenu,keyOpensPaperMenu,paperMenuRowProps},{PaperTable},{PaperCard},{removePaperFromFolder}]=await Promise.all([component('library/usePaperMenu.jsx'),component('library/PaperTable.jsx'),component('library/PaperCard.jsx'),component('library/folderMoves.js')]);
+const read=name=>readFileSync(new URL('../web/src/'+name,import.meta.url),'utf8');
+
+// A minimal element tree: enough of closest/matches/contains for the selectors the menu uses.
+function el(tag,attrs={},classes=[],children=[]){
+  const node={tag,attrs,classes,parent:null,children};
+  for(const child of children)child.parent=node;
+  const one=selector=>{
+    const s=selector.trim();
+    const attr=s.match(/^([a-z]*)\[([a-z-]+)(?:="([^"]*)")?\]$/);
+    if(attr){const [,t,name,value]=attr;return (!t||t===node.tag)&&name in node.attrs&&(value===undefined||String(node.attrs[name])===value);}
+    if(s.startsWith('.'))return s.slice(1).split('.').every(c=>node.classes.includes(c));
+    return s===node.tag;
+  };
+  node.matches=selector=>selector.split(',').some(one);
+  node.closest=selector=>{for(let n=node;n;n=n.parent)if(n.matches(selector))return n;return null;};
+  node.contains=other=>{for(let n=other;n;n=n.parent)if(n===node)return true;return false;};
+  return node;
+}
+function row(){
+  const titleText=el('span'),title=el('a',{href:'/papers/abcdef','data-paper-menu-title':'p1'},[],[titleText]);
+  const pencil=el('button',{type:'button'}),check=el('input',{type:'checkbox'}),textarea=el('textarea');
+  const editing=el('span',{},['inline-edit','editing'],[textarea]),blank=el('td'),year=el('span');
+  const yearCell=el('td',{},[],[year]),status=el('button',{type:'button'}),tagLink=el('a',{href:'https://example.org'});
+  const tr=el('tr',{},[],[el('td',{},[],[check]),el('td',{},[],[title,pencil]),el('td',{},[],[editing]),yearCell,el('td',{},[],[status]),blank,el('td',{},[],[tagLink])]);
+  return {tr,title,titleText,pencil,check,textarea,blank,year,status,tagLink};
+}
+
+test('right-click on the title or plain row space opens the paper menu; edit controls keep their own menu',()=>{
+  const r=row();
+  assert.equal(rowOpensPaperMenu(r.titleText,r.tr),true,'title text inside the link');
+  assert.equal(rowOpensPaperMenu(r.title,r.tr),true);
+  assert.equal(rowOpensPaperMenu(r.blank,r.tr),true,'empty cell');
+  assert.equal(rowOpensPaperMenu(r.year,r.tr),true,'non-control text');
+  for(const name of ['pencil','check','textarea','status','tagLink'])assert.equal(rowOpensPaperMenu(r[name],r.tr),false,name);
+  const portal=el('button');assert.equal(rowOpensPaperMenu(portal,r.tr),false,'popover content outside the row DOM');
+  const selected={isCollapsed:false,anchorNode:r.year};
+  assert.equal(rowOpensPaperMenu(r.year,r.tr,selected),false,'selected text keeps the copy menu');
+  assert.equal(rowOpensPaperMenu(r.title,r.tr,selected),true,'the title still opens it');
+});
+
+test('row handlers open the menu for the hit paper and scope only, and leave other right-clicks alone',()=>{
+  const r=row(),calls=[],menu={fromPointer:(event,paper,scope)=>calls.push(['pointer',paper.id,scope]),fromKey:(event,paper,scope)=>calls.push(['key',paper.id,scope])};
+  const props=paperMenuRowProps(menu,{id:'p1'},'fA');
+  props.onContextMenu({target:r.blank,currentTarget:r.tr});
+  props.onContextMenu({target:r.pencil,currentTarget:r.tr});
+  props.onKeyDown({key:'F10',shiftKey:true,target:r.title,currentTarget:r.tr});
+  props.onKeyDown({key:'ContextMenu',target:r.pencil,currentTarget:r.tr});
+  props.onKeyDown({key:'F10',shiftKey:false,target:r.title,currentTarget:r.tr});
+  assert.deepEqual(calls,[['pointer','p1','fA'],['key','p1','fA']]);
+  assert.deepEqual(paperMenuRowProps(null,{id:'p1'}),{},'no menu: native behaviour everywhere');
+  assert.equal(keyOpensPaperMenu({key:'ContextMenu',target:r.tr},r.tr),true,'focused row');
+});
+
+test('从此文件夹移出 only in an explicit folder scope; the list passes its folder id or nothing',()=>{
+  const paper={id:'p',title:'P',folder_ids:['a','b']};
+  assert.deepEqual(actionItems(paperMenuItems({paper,scopeId:''})).map(item=>item.id),['open','copy','rename','move','copyTo','delete']);
+  assert.ok(actionItems(paperMenuItems({paper,scopeId:'a'})).some(item=>item.id==='remove'));
+  assert.ok(!actionItems(paperMenuItems({paper,scopeId:'c'})).some(item=>item.id==='remove'),'not a member of that folder');
+  const shell=read('app/AppShell.jsx');
+  assert.match(shell,/const listMenuScope=currentFolder\?\.id\|\|'';/);
+  assert.equal((shell.match(/paperMenu=\{listPaperMenu\} menuScope=\{listMenuScope\}/g)||[]).length,2,'table and cards');
+});
+
+test('table and card titles are marked as menu titles, keep their new-tab link, and 重命名 edits in place',()=>{
+  const paper={id:'p1',short_id:'abcdef',title:'Synthetic paper',authors:[],folder_ids:[],filename:'x.pdf'};
+  const idle={isRenaming:()=>false,isOpen:()=>false};
+  const table=renderToStaticMarkup(React.createElement(PaperTable,{rows:[paper],selected:[],setSelected(){},onSort(){},onEdit(){},onImportance(){},onTag(){},onSaveFields(){},paperMenu:idle}));
+  assert.match(table,/<a href="\/papers\/abcdef" target="_blank" rel="noopener noreferrer" data-paper-menu-title="p1" aria-haspopup="menu" title="Synthetic paper">/);
+  const renaming={isRenaming:id=>id==='p1',isOpen:()=>false,finishRename(){}};
+  const editing=renderToStaticMarkup(React.createElement(PaperTable,{rows:[paper],selected:[],setSelected(){},onSort(){},onEdit(){},onImportance(){},onTag(){},onSaveFields(){},paperMenu:renaming}));
+  assert.match(editing,/<textarea[^>]*aria-label="重命名"[^>]*>Synthetic paper<\/textarea>/);
+  const card=renderToStaticMarkup(React.createElement(PaperCard,{paper,selected:false,selection:[],onSelect(){},onEdit(){},paperMenu:idle}));
+  assert.match(card,/class="paper-card-title" href="\/papers\/abcdef" target="_blank" rel="noopener noreferrer" data-paper-menu-title="p1" aria-haspopup="menu" title="Synthetic paper"/);
+});
+
+test('the shared menu never touches the multi-selection; the sidebar and the list use the same hook',()=>{
+  const hook=read('library/usePaperMenu.jsx');
+  assert.doesNotMatch(hook,/setSelected|selected/);
+  assert.match(read('library/FolderTree.jsx'),/usePaperMenu\(\{folders,papers,reload,notify,onDelete,onOpen:onPaperOpen,moving,/);
+  assert.doesNotMatch(read('library/FolderTree.jsx'),/<PaperContextMenu/,'mounted only through the hook');
+  assert.match(read('app/AppShell.jsx'),/usePaperMenu\(\{folders:lib\.folders,papers:lib\.papers,reload,notify,onDelete:setPendingDelete,/);
+});
+
+test('从此文件夹移出 drops only that membership with the memberships it read; 409 reloads, other failures keep state',async()=>{
+  const folders=[{id:'a',name:'A'},{id:'b',name:'B'}];
+  const harness=fail=>{const h={calls:[],notes:[],reloads:0};h.reload=async()=>{h.reloads++;};h.notify=text=>h.notes.push(text);h.request=async(path,options)=>{h.calls.push({path,method:options.method,body:JSON.parse(options.body)});if(fail){const e=new Error(fail.message);e.status=fail.status;throw e;}return {};};return h;};
+  const ok=harness();
+  assert.equal(await removePaperFromFolder({paper:{id:'p',folder_ids:['a','b']},folderId:'a',folders,reload:ok.reload,notify:ok.notify,request:ok.request}),true);
+  assert.deepEqual(ok.calls,[{path:'/papers/p',method:'PATCH',body:{folder_ids:['b'],expected_fields:{folder_ids:['a','b']}}}]);
+  assert.match(ok.notes[0],/已从“A”移出，其他文件夹保留/);
+  const last=harness();
+  await removePaperFromFolder({paper:{id:'p',folder_ids:['a']},folderId:'a',folders,reload:last.reload,notify:last.notify,request:last.request});
+  assert.deepEqual(last.calls[0].body.folder_ids,[]);assert.match(last.notes[0],/未分类/);
+  const stale=harness();
+  assert.equal(await removePaperFromFolder({paper:{id:'p',folder_ids:['b']},folderId:'a',folders,reload:stale.reload,notify:stale.notify,request:stale.request}),false);
+  assert.equal(stale.calls.length,0,'no longer in that folder: nothing written');
+  const conflict=harness({status:409,message:'stale'});
+  assert.equal(await removePaperFromFolder({paper:{id:'p',folder_ids:['a']},folderId:'a',folders,reload:conflict.reload,notify:conflict.notify,request:conflict.request}),false);
+  assert.equal(conflict.reloads,1);
+  const broken=harness({status:500,message:'disk full'});
+  await removePaperFromFolder({paper:{id:'p',folder_ids:['a']},folderId:'a',folders,reload:broken.reload,notify:broken.notify,request:broken.request});
+  assert.equal(broken.reloads,0);assert.equal(broken.notes[0],'disk full');
+});

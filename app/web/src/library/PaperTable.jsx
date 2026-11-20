@@ -8,6 +8,7 @@ import {TakeawayPreview} from '../shared/TakeawayField';
 import {PaperTags} from './PaperTags';
 import {InlineField,MetricsEditor,TagManager,ColumnMenu,visibleColumns} from './InlineEdit.jsx';
 import {beginPaperDrag} from './folderDragModel.js';
+import {paperMenuRowProps} from './usePaperMenu.jsx';
 import {AuthorCell} from './AuthorList.jsx';
 import {TakeawayEditor} from './TakeawayEditor.jsx';
 import {COLUMN_MIN,COLUMN_MAX,COLUMN_DEFAULT,FIXED_COLUMNS,RESIZABLE_COLUMNS,frozenWidths,resizeColumn,resetColumn,tableWidth,keyboardWidth} from './columnWidthModel.js';
@@ -71,7 +72,9 @@ function useColumnResize({table,widths,visibleIds,onCommit}){
     key(event,column){const current=base(),next=keyboardWidth(current[column],event.key,event.shiftKey);if(next==null)return;event.preventDefault();event.stopPropagation();onCommit?.(resizeColumn(current,column,next));}};
 }
 
-export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,onSort,onEdit,onImportance,onTag,onStatus,notify,onSaveFields,onTagChange,onLatest,allTags=[],columnPreference={},onColumnPreference,columnWidths={},onColumnWidths}){
+// paperMenu (usePaperMenu) and menuScope (the explicit folder id, else ''): right-click on a title or plain row space,
+// or Shift+F10 / ContextMenu on a focused title, opens the paper menu for that one paper (PD-FLD-008 r27).
+export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,onSort,onEdit,onImportance,onTag,onStatus,notify,onSaveFields,onTagChange,onLatest,allTags=[],columnPreference={},onColumnPreference,columnWidths={},onColumnWidths,paperMenu,menuScope=''}){
   const dateKey=sort==='last_read'?'last_read_at':sort==='created'?'created':'updated';
   const toggle=(p,checked)=>setSelected(current=>togglePageSelection(current,[p],checked));
   const headerCheck=useRef(null),pageState=pageSelection(rows,selected);
@@ -116,9 +119,9 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
       <SortHeader id={dateKey==='last_read_at'?'last_read':dateKey} label={dateKey==='last_read_at'?tr('最近阅读'):dateKey==='created'?tr('添加日期'):tr('更新日期')} className="pt-date" sort={sort} dir={dir} onSort={onSort} {...head('date')}/>
       <th className="pt-actions"><span className="sr-only">{tr('操作')}</span>{onColumnPreference&&<ColumnMenu visible={visible} isShown={id=>{const th=table.current?.querySelector('thead .'+COLUMN_CELL[id]);return !!th&&getComputedStyle(th).display!=='none';}} onToggle={(id,shown)=>onColumnPreference({...columnPreference,[id]:shown})} onResetWidths={onColumnWidths&&custom?()=>onColumnWidths({}):null}/>}</th>
     </tr></thead>
-    <tbody>{rows.map(p=>{const checked=selected.includes(p.id);return <tr key={p.id} className={checked?'selected':''} draggable onDragStart={e=>beginPaperDrag(e,p.id,selected,count=>tr`移动 ${count} 篇`)}>
+    <tbody>{rows.map(p=>{const checked=selected.includes(p.id);return <tr key={p.id} className={checked?'selected':''} draggable onDragStart={e=>beginPaperDrag(e,p.id,selected,count=>tr`移动 ${count} 篇`)} {...paperMenuRowProps(paperMenu,p,menuScope)}>
       <td className="pt-check"><input type="checkbox" aria-label={tr("选择文献：")+p.title} checked={checked} onChange={e=>toggle(p,e.target.checked)}/></td>
-      <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell">{cell(p,'title','修改标题',{reveal:'row',multiline:true,display:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" title={p.title}>{p.title}</a>})}{onSaveFields&&!String(p.takeaway||'').trim()&&<span className="pt-takeaway-add"><TakeawayEditor paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/></span>}</div>{String(p.takeaway||'').trim()&&<div className="pt-takeaway-row"><TakeawayPreview value={p.takeaway} compact/>{onSaveFields&&<TakeawayEditor paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>}</div>}{!p.filename&&<div className="pt-meta"><span><FileText size={11}/>{tr('仅元数据')}</span></div>}</td>
+      <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell">{paperMenu?.isRenaming(p.id,menuScope)&&onSaveFields?<InlineField key="rename" startEditing multiline value={p.title} display={null} editLabel="重命名" onSave={(values,options)=>save(p,typeof values==='string'?{title:values}:values,options)} onLatest={onLatest} onFinish={()=>paperMenu.finishRename(menuScope,p.id)}/>:cell(p,'title','修改标题',{reveal:'row',multiline:true,display:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" data-paper-menu-title={p.id} aria-haspopup={paperMenu?'menu':undefined} title={p.title}>{p.title}</a>})}{onSaveFields&&!String(p.takeaway||'').trim()&&<span className="pt-takeaway-add"><TakeawayEditor paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/></span>}</div>{String(p.takeaway||'').trim()&&<div className="pt-takeaway-row"><TakeawayPreview value={p.takeaway} compact/>{onSaveFields&&<TakeawayEditor paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>}</div>}{!p.filename&&<div className="pt-meta"><span><FileText size={11}/>{tr('仅元数据')}</span></div>}</td>
       <td className="pt-tags"><div className="pt-tags-cell"><PaperTags tags={p.tags} onTag={onTag}/>{onTagChange&&<TagManager paper={p} allTags={allTags} onChange={change=>onTagChange(p,change)}/>}</div></td>
       <td className="pt-authors">{onSaveFields?<AuthorCell paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:<span title={(p.authors||[]).join('; ')}>{(p.authors||[]).slice(0,2).join('; ')}{(p.authors||[]).length>2?' +'+((p.authors||[]).length-2):''}</span>}</td>
       <td className="pt-year">{cell(p,'year','修改年份',{inputMode:'numeric'})}</td>
