@@ -59,3 +59,10 @@ MSG-20261119-ENG-011 回复 MSG-20261119-PM-008：接受 HOF-20261119-002 r1 并
 - 本次接收：HOF-20261119-002 r1，正文见 `docs/product/2026-11-19-002-pdf-gesture-zoom.md`（主工作区文件）。
 - 交测试工程师：提测源码提交 `2dd284b`；入口为阅读器 PDF 区；自测与相邻回归见上；无数据与回退边界（还原提交即可）；验证范围见“限制与下一步”。
 - 交付状态：已实现、已自测；待 QA；真机验收 NOT_RUN。
+
+<a id="receipt-r2"></a>
+## MSG-20261119-ENG-035 接收回执与结果：r2 手势缩放分档（回复 MSG-20261119-PM-046）
+
+- 子代理实施、本人合入（`526d107` 的合入提交）。新纯函数 `gestureZoomStep(current, event, state, now)` 取代 `wheelZoomTarget` 与 `PINCH_SENSITIVITY`：捏合/Ctrl+滚轮的 |deltaY| 累积，每越过 `PINCH_STEP_THRESHOLD = 20`（约 20% 物理捏合）走一档 10 个百分点，大幅快速手势可多档；低于阈值的抖动不变；反向、空闲超过 `GESTURE_IDLE_MS = 250`、到达 40%/400% 或手动改倍率（输入/±/适宽）时清残余。按 RDR-008 不吸附整十：144% → 154%/134%。鼠标滚轮每格仍一档无残余。指针锚点与 rAF 合并不变。两个常量均注明需真机调试。
+- 测试：gesture-zoom 与 viewer-controller 28 通过；全量 `20261119-200329-157598-full` PASS。真实触控板手感、对齐 NOT_RUN。
+- 部署：2026-11-19 构建并重启 8421（后端有改动），服务资源 `index-DZw2kYCV.js` 与构建一致；各数据表指纹前后一致，settings.json 不变；`extension_imports` 首次启动按一次性升级去掉级联外键并保留全部 4 行（未另留副本）。
