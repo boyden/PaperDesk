@@ -7,7 +7,6 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, Response
 
-from backend.reading import activity as reading_activity
 from backend.reading import pdf as reading_pdf
 from backend.reading import service as reading
 
@@ -29,11 +28,11 @@ def router(ctx):
 
     @api.post('/api/papers/{pid}/activity')
     def activity(pid: str, body: dict):
-        return reading_activity.add_seconds(ctx, pid, body)
+        return reading.add_reading_seconds(ctx, pid, body)
 
     @api.get('/api/statistics')
     def statistics():
-        return reading_activity.statistics(ctx)
+        return reading.reading_statistics(ctx)
 
     @api.get('/api/papers/{pid}/pdf')
     def get_pdf(pid: str):

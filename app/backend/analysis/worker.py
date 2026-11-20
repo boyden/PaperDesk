@@ -4,6 +4,8 @@ The process never touches the library database or any application state. It
 receives (module, function, pdf path), opens the PDF itself, reports page
 progress and returns a JSON-serialisable result together with the SHA-256 of
 the exact bytes it analysed, so the API process can reject a changed file.
+
+Kept as its own small file (ADR-07 D12 rule 3): it is the separate process's entry and imports nothing of the API.
 """
 import hashlib
 import importlib

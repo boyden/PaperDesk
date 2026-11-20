@@ -1,18 +1,19 @@
-"""Paper records shared by the web API and MCP: row decoding, library listing, the one new-paper write, manual
-creation, the checked update transaction, deletion, search and the bulk update of status, folders and added tags."""
+"""Paper records shared by the web API and MCP: row decoding, library listing, the one new-paper write with its
+short-ID reservation (and the short-ID and keyword/affiliation column upgrades), manual creation, the checked update
+transaction, deletion, search and the bulk update of status, folders and added tags."""
 import json
 import math
 import re
+import secrets
+import string
 import time
 import uuid
 
 
 from backend.shared.errors import Conflict, InvalidInput, NotFound
 from backend.library import folders as library_folders
-from backend.library import authors as paper_authors
-from backend.library import ids as paper_ids
+from backend.library import rules as library_rules
 from backend.library import sidebar_order
-from backend.library import terms as paper_terms
 from backend.notes import rules as note_rules
 
 
@@ -22,10 +23,10 @@ def unpack(row):
         if k in d:
             d[k] = json.loads(d[k])
     if 'authors' in d and 'title' in d:
-        d['authors'] = paper_authors.decode(d['authors'])
-        for field in paper_terms.FIELDS:
+        d['authors'] = library_rules.decode_authors(d['authors'])
+        for field in library_rules.TERM_FIELDS:
             if field in d:
-                d[field] = paper_terms.decode(d[field])
+                d[field] = library_rules.decode_terms(d[field])
     d.pop('fulltext', None)
     return d
 
@@ -47,18 +48,18 @@ def library_rows(c, identifier=None):
 
 
 # How each way of creating a paper reads its author list; every one stores the JSON name array (PD-LIB-016).
-AUTHOR_RULES = {'user': paper_authors.clean, 'source': paper_authors.from_source,
-                'legacy': lambda value: paper_authors.from_legacy(value)[0]}
+AUTHOR_RULES = {'user': library_rules.clean_authors, 'source': library_rules.authors_from_source,
+                'legacy': lambda value: library_rules.authors_from_legacy(value)[0]}
 
 
 def new_paper_row(values, authors='user'):
     """Stored columns of a new paper, shared by manual creation, PDF and ReadPaper import and restore.
 
-    Converts the author list by its entry's rule (AUTHOR_RULES; 'user' raises paper_authors.AuthorError) and a tag
+    Converts the author list by its entry's rule (AUTHOR_RULES; 'user' raises library_rules.AuthorError) and a tag
     list to JSON. Length limits and other field rules differ per entry and stay with the caller."""
     row = dict(values)
     if 'authors' in row:
-        row['authors'] = paper_authors.encode(AUTHOR_RULES[authors](row['authors']))
+        row['authors'] = library_rules.encode_authors(AUTHOR_RULES[authors](row['authors']))
     if isinstance(row.get('tags'), list):
         row['tags'] = json.dumps(row['tags'], ensure_ascii=False)
     return row
@@ -67,7 +68,58 @@ def new_paper_row(values, authors='user'):
 def insert_paper(c, row, short_id=None):
     """The one INSERT of a new paper (a new_paper_row) inside the caller's transaction; reserves its short ID."""
     c.execute('INSERT INTO papers(' + ','.join(row) + ') VALUES(' + ','.join('?' * len(row)) + ')', list(row.values()))
-    return paper_ids.assign(c, row['id'], short_id)
+    return assign_short_id(c, row['id'], short_id)
+
+
+# Persistent six-letter public IDs (format rule: rules.valid_short_id); internal paper/annotation IDs never change.
+
+def short_id_candidate():
+    return ''.join(secrets.choice(string.ascii_lowercase) for _ in range(6))
+
+
+def assign_short_id(connection, paper_id, preferred=None):
+    existing = connection.execute('SELECT short_id FROM paper_short_ids WHERE paper_id=?', (paper_id,)).fetchone()
+    if existing:
+        code = existing[0]
+    else:
+        for attempt in range(128):
+            code = preferred if attempt == 0 and library_rules.valid_short_id(preferred) else short_id_candidate()
+            # Also handle partially migrated/restored libraries safely.
+            occupied = connection.execute('SELECT id FROM papers WHERE short_id=? AND id!=?', (code, paper_id)).fetchone()
+            if occupied:
+                continue
+            inserted = connection.execute('INSERT OR IGNORE INTO paper_short_ids(short_id,paper_id) VALUES(?,?)', (code, paper_id))
+            if inserted.rowcount:
+                break
+        else:
+            raise RuntimeError('暂时无法分配文献编号，请重试')
+    connection.execute('UPDATE papers SET short_id=? WHERE id=?', (code, paper_id))
+    return code
+
+
+def migrate_short_ids(connection):
+    columns = {row[1] for row in connection.execute('PRAGMA table_info(papers)')}
+    if 'short_id' not in columns:
+        connection.execute('ALTER TABLE papers ADD COLUMN short_id TEXT')
+    # No cascading foreign key: deleted papers keep their address reserved so
+    # an old bookmark can never open a different paper after an ID is reused.
+    connection.execute('''CREATE TABLE IF NOT EXISTS paper_short_ids(
+        short_id TEXT PRIMARY KEY CHECK(length(short_id)=6 AND short_id NOT GLOB '*[^a-z]*'),
+        paper_id TEXT NOT NULL UNIQUE)''')
+    connection.execute('CREATE UNIQUE INDEX IF NOT EXISTS papers_short_id_unique ON papers(short_id)')
+    # Only papers whose stored address is missing or differs from its reservation (architecture 05 M0);
+    # a healthy library is not rewritten on every start.
+    for row in connection.execute('''SELECT p.id,p.short_id FROM papers p LEFT JOIN paper_short_ids s ON s.paper_id=p.id
+                                     WHERE s.short_id IS NULL OR p.short_id IS NOT s.short_id''').fetchall():
+        assign_short_id(connection, row[0], row[1])
+
+
+def migrate_term_columns(c):
+    """Keywords/affiliations (PD-LIB-017): additive nullable TEXT columns, so the upgrade rewrites no existing row."""
+    existing = {r[1] for r in c.execute('PRAGMA table_info(papers)')}
+    for field in library_rules.TERM_FIELDS:
+        if field not in existing:
+            c.execute('ALTER TABLE papers ADD COLUMN ' + field + ' TEXT')
 
 
 def create_from_metadata(ctx, body):
@@ -86,7 +138,7 @@ def create_from_metadata(ctx, body):
         try:
             row = new_paper_row({'id': pid, 'title': title[:600], 'authors': body.get('authors', []), 'year': str(body.get('year', ''))[:10],
                                  'journal': str(body.get('journal', ''))[:500], 'doi': doi[:300], 'created': now, 'updated': now})
-        except paper_authors.AuthorError as error:
+        except library_rules.AuthorError as error:
             raise InvalidInput(str(error))
         insert_paper(c, row)
     with ctx.connect() as c:
@@ -194,7 +246,7 @@ def update_paper_transaction(c, pid, body):
         raise InvalidInput('资料更新不能写阅读位置，请通过真实 PDF 阅读交互保存')
     if 'folder_id' in body:
         raise InvalidInput('文件夹归属请使用 folder_ids 数组')
-    allowed = {'title', 'authors', 'year', 'journal', 'doi', 'abstract', 'tags', 'status', 'remarks', 'takeaway', 'importance', 'impact_factor', 'quartile', 'metric_year', *paper_terms.FIELDS}
+    allowed = {'title', 'authors', 'year', 'journal', 'doi', 'abstract', 'tags', 'status', 'remarks', 'takeaway', 'importance', 'impact_factor', 'quartile', 'metric_year', *library_rules.TERM_FIELDS}
     if 'expected_fields' in body:
         expected = body['expected_fields']
         submitted = set(body) & (allowed | {'folder_ids'})
@@ -206,7 +258,7 @@ def update_paper_transaction(c, pid, body):
                 if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                     raise InvalidInput('预期作者必须是姓名字符串数组')
                 return [v.strip() for v in value]
-            if field in paper_terms.FIELDS:
+            if field in library_rules.TERM_FIELDS:
                 if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                     raise InvalidInput('预期关键词或单位必须是字符串数组')
                 return list(dict.fromkeys(v.strip() for v in value if v.strip()))
@@ -252,14 +304,14 @@ def update_paper_transaction(c, pid, body):
             raise InvalidInput('填写影响因子或分区时须同时填写指标年份；原资料未修改')
     if 'authors' in values:
         try:
-            values['authors'] = paper_authors.encode(paper_authors.clean(values['authors']))
-        except paper_authors.AuthorError as error:
+            values['authors'] = library_rules.encode_authors(library_rules.clean_authors(values['authors']))
+        except library_rules.AuthorError as error:
             raise InvalidInput(str(error))
-    for field in paper_terms.FIELDS:
+    for field in library_rules.TERM_FIELDS:
         if field in values:
             try:
-                values[field] = paper_terms.encode(paper_terms.clean(values[field]))
-            except paper_terms.TermError as error:
+                values[field] = library_rules.encode_terms(library_rules.clean_terms(values[field]))
+            except library_rules.TermError as error:
                 raise InvalidInput(str(error))
     if 'status' in values and values['status'] not in {'unread', 'reading', 'done'}:
         raise InvalidInput('阅读状态无效')

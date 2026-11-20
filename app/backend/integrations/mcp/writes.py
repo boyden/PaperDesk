@@ -137,7 +137,7 @@ class WriteTools:
         self.app_context, self.connect, self.lock = app_context, connect, lock
         self.update_paper_transaction, self.add_folder_transaction, self.folders = update_paper, add_folder, folders
         self.library_rows, self.memberships, self.unpack = library_rows, memberships, unpack
-        self.preferences = preferences  # mcp_preferences.Preferences (settings.json; the ledger row commits right after)
+        self.preferences = preferences  # reads.Preferences (settings.json; the ledger row commits right after)
         self.commands = None  # reader command lifecycle (mcp_readers.ReaderHub), attached by mcp_access.build
         self.tasks = None  # background imports/exports (mcp_tasks.TaskTools), attached by mcp_access.build
 

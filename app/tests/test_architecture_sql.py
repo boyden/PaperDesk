@@ -4,7 +4,9 @@
   and written through the owning domain's public functions.
 - No `routes.py` runs SQL.
 - No business domain or storage module imports `backend.integrations`.
-- The pure-rule modules import no database, web framework or clock, and no backend module that is not itself pure.
+- The pure-rule modules import no database or web framework and no backend module that is not itself pure, and read
+  no clock (time.time, time.monotonic, datetime.now/utcnow/today, date.today, ...); parsing a recorded time
+  (datetime.fromisoformat) is allowed.
 - Business domains (except their routes.py) and context.py import no web framework; they raise domain errors
   (backend.shared.errors, D8), and no entry adapter catches HTTPException.
 - Every routes.py imports only the web framework, the few stdlib modules request/response shaping needs and its own
@@ -37,8 +39,12 @@ ALLOWED_ADAPTER_TABLES = {
     'readpaper': set(),
 }
 # Modules designed as pure rules (their docstrings say so): values in, decisions out. The domain errors they raise are pure too.
-PURE_RULE_MODULES = ('notes/rules.py', 'reading/opening_position.py', 'shared/errors.py')
-IMPURE_IMPORTS = {'sqlite3', 'fastapi', 'starlette', 'time', 'datetime'}
+PURE_RULE_MODULES = ('notes/rules.py', 'reading/rules.py', 'reading/opening_position.py', 'library/rules.py', 'shared/errors.py')
+IMPURE_IMPORTS = {'sqlite3', 'fastapi', 'starlette'}
+# Clock reads a pure module must not make (it takes the time from its caller); parsing or formatting a given time is fine.
+CLOCK_READS = {'time.' + name for name in ('time', 'time_ns', 'monotonic', 'monotonic_ns', 'perf_counter', 'perf_counter_ns',
+                                          'process_time', 'process_time_ns', 'localtime', 'gmtime', 'ctime', 'asctime', 'strftime')}
+CLOCK_READS |= {'datetime.datetime.now', 'datetime.datetime.utcnow', 'datetime.datetime.today', 'datetime.date.today'}
 TABLE = re.compile(r'\b(?:FROM|JOIN|INTO|UPDATE|TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+([A-Za-z_][A-Za-z0-9_]*)')
 
 
@@ -101,6 +107,32 @@ def imported_modules(path):
     return names
 
 
+def clock_reads(path=None, source=None):
+    """Every reference to a CLOCK_READS function in the module, by its full name (import aliases resolved), in order."""
+    tree = ast.parse(source if source is not None else path.read_text(), str(path))
+    aliases = {}  # local name -> full dotted name
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                aliases[alias.asname or alias.name.split('.')[0]] = alias.name if alias.asname else alias.name.split('.')[0]
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for alias in node.names:
+                aliases[alias.asname or alias.name] = node.module + '.' + alias.name
+
+    def full(node):
+        if isinstance(node, ast.Name):
+            return aliases.get(node.id)
+        if isinstance(node, ast.Attribute):
+            base = full(node.value)
+            return base and base + '.' + node.attr
+        return None
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Name, ast.Attribute)) and (name := full(node)) in CLOCK_READS:
+            found.append((node.lineno, node.col_offset, name))
+    return [name for _, _, name in sorted(found)]
+
+
 def test_pure_rule_modules_import_no_io():
     pure = {'backend.' + m[:-3].replace('/', '.') for m in PURE_RULE_MODULES}
     offenders = {}
@@ -113,7 +145,13 @@ def test_pure_rule_modules_import_no_io():
                 name == p or p.startswith(name + '.') or name.startswith(p + '.') for p in pure)
             if impure or foreign:
                 offenders.setdefault(module, []).append(name)
+        offenders.setdefault(module, []).extend(clock_reads(BACKEND / module))
+        if not offenders[module]:
+            del offenders[module]
     assert offenders == {}
+    # The clock check sees a clock read, so a broken walk cannot pass silently.
+    sample = 'import time\nfrom datetime import datetime as dt, date\nx = (time.time(), dt.now(), date.today(), dt.fromisoformat(s))\n'
+    assert clock_reads(source=sample) == ['time.time', 'datetime.datetime.now', 'datetime.date.today']
 
 
 def test_domains_raise_domain_errors_not_http():

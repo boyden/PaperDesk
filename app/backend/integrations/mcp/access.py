@@ -362,12 +362,11 @@ class McpAccess:
 def build(ctx, save_settings):
     """The MCP access object of one data directory, with its read, write, reader and task tools.
     `save_settings(body)` is the settings domain's save for this `ctx`."""
-    from backend.integrations.mcp.reads import ReadTools
+    from backend.integrations.mcp.reads import Preferences, ReadTools
     from backend.integrations.mcp.writes import WriteTools
     from backend.integrations.mcp.readers import ReaderHub
     from backend.integrations.mcp.tasks import TaskTools
     from backend.integrations.mcp.translations import TranslationTasks
-    from backend.integrations.mcp.preferences import Preferences
     from backend.translation.transports import DICTIONARY_PROVIDERS, ENGINES, service_availability
     from backend.translation import service as translation_service
     from backend.translation import plans as translation_plans

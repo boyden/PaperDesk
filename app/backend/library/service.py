@@ -24,12 +24,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from backend.shared.errors import InvalidInput, Unavailable
 from backend.shared.export import Export
-from backend.library import authors as paper_authors
+from backend.library import rules as library_rules
 from backend.library import folders as library_folders
-from backend.library import ids as paper_ids
 from backend.library import readpaper_sources
 from backend.library import sidebar_order
-from backend.library import terms as paper_terms
 from backend.library.records import all_rows, bulk_update, library_rows
 from backend.notes import exports as note_exports
 from backend.notes import service as notes
@@ -187,23 +185,23 @@ def citation(ctx, pid, style='plain'):
     """Citation of one paper from its saved metadata: an RIS download (Export), or a plain one-line reference."""
     p = ctx.paper(pid)
     if style == 'ris':
-        lines = ['TY  - JOUR', 'TI  - '+p['title']]+['AU  - '+a for a in paper_authors.names(p['authors'])]+['PY  - '+p['year'], 'JO  - '+p['journal'], 'DO  - '+p['doi']]+['KW  - '+k for k in paper_terms.values(p.get('keywords'))]+['AD  - '+a for a in paper_terms.values(p.get('affiliations'))]+['ER  - ']
+        lines = ['TY  - JOUR', 'TI  - '+p['title']]+['AU  - '+a for a in library_rules.author_names(p['authors'])]+['PY  - '+p['year'], 'JO  - '+p['journal'], 'DO  - '+p['doi']]+['KW  - '+k for k in library_rules.term_values(p.get('keywords'))]+['AD  - '+a for a in library_rules.term_values(p.get('affiliations'))]+['ER  - ']
         return Export('reference.ris', 'application/x-research-info-systems', ('\n'.join(lines)+'\n').encode('utf-8'))
-    return {'text': '. '.join(v for v in [', '.join(paper_authors.names(p['authors'])), '('+p['year']+')' if p['year'] else '', p['title'], p['journal'], 'https://doi.org/'+p['doi'] if p['doi'] else ''] if v)+'.', 'format': '简式引用（基于已保存元数据）'}
+    return {'text': '. '.join(v for v in [', '.join(library_rules.author_names(p['authors'])), '('+p['year']+')' if p['year'] else '', p['title'], p['journal'], 'https://doi.org/'+p['doi'] if p['doi'] else ''] if v)+'.', 'format': '简式引用（基于已保存元数据）'}
 
 
 def bibtex(p):
     clean = lambda v: re.sub(r'[{}\\]', '', str(v)).replace('\n', ' ')
-    authors = paper_authors.names(p['authors'])
+    authors = library_rules.author_names(p['authors'])
     key = re.sub(r'[^A-Za-z0-9]', '', (authors[0] if authors else '').split(' ')[0]) or 'paper'
     fields = {'title': p['title'], 'author': ' and '.join(authors), 'year': p['year'], 'journal': p['journal'], 'doi': p['doi'],
-              'keywords': ', '.join(paper_terms.values(p.get('keywords'))), 'affiliation': '; '.join(paper_terms.values(p.get('affiliations')))}
+              'keywords': ', '.join(library_rules.term_values(p.get('keywords'))), 'affiliation': '; '.join(library_rules.term_values(p.get('affiliations')))}
     return '@article{' + key + p['year'] + p['id'][:6] + ',\n' + ',\n'.join('  ' + k + ' = {' + clean(v) + '}' for k, v in fields.items() if v) + '\n}\n'
 
 
 def bibtex_export(papers, filename='references.bib', media_type='text/plain; charset=utf-8'):
     """BibTeX of the given paper rows in order; missing authors/year/DOI are counted, never invented (PD-EXP-003)."""
-    incomplete = sum(1 for p in papers if not paper_authors.names(p['authors']) or not p['year'] or not p['doi'])
+    incomplete = sum(1 for p in papers if not library_rules.author_names(p['authors']) or not p['year'] or not p['doi'])
     return Export(filename, media_type, '\n'.join(bibtex(p) for p in papers).encode('utf-8'),
                   details={'papers': len(papers), 'incomplete_entries': incomplete})
 
@@ -217,7 +215,7 @@ BACKUP_TABLES = ('folders', 'folder_order', 'paper_folders', 'sidebar_order', 'r
 def restore_reservations(c, rows):
     """Merge the backup's short-ID reservations; existing local addresses take precedence."""
     for row in rows:
-        if paper_ids.valid(row['short_id']) and re.fullmatch(r'[a-f0-9]{32}', row['paper_id'] or ''):
+        if library_rules.valid_short_id(row['short_id']) and re.fullmatch(r'[a-f0-9]{32}', row['paper_id'] or ''):
             c.execute('INSERT OR IGNORE INTO paper_short_ids(short_id,paper_id) VALUES(?,?)', (row['short_id'], row['paper_id']))
 
 

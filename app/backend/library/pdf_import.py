@@ -22,7 +22,6 @@ import pymupdf as fitz
 from backend.shared.errors import Conflict, InvalidInput, NotFound, OperationFailed, TooLarge
 from backend.analysis import service as analysis_service
 from backend.library import folders as library_folders
-from backend.library import ids as paper_ids
 from backend.library import records
 from backend.library import service as library_service
 from backend.library.records import unpack
@@ -118,7 +117,7 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
                         'fulltext': parsed['full'], 'demo': int(demo)}, 'source'))
                 c.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid, fid) for fid in folders])
                 if attach_to:
-                    paper_ids.assign(c, pid)
+                    records.assign_short_id(c, pid)
                 c.executemany('INSERT INTO page_text VALUES(?,?,?)', [(pid, n + 1, t) for n, t in enumerate(parsed['texts'])])
                 result = {'paper': _paper_result(c, pid), 'duplicate': False}
             if source is not None:

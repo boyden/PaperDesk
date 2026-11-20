@@ -3,7 +3,7 @@ import json
 import sqlite3
 
 import pytest
-from backend.library import authors as paper_authors
+from backend.library import rules as library_rules
 from backend.storage import schema_upgrades as schema_upgrades
 from backend.reading import rules as reading_rules
 from test_workflows import client
@@ -26,7 +26,7 @@ def test_old_strings_convert_once_with_a_recovery_point_and_nothing_else_changes
             'e': '["Kept", "Order"]', 'f': 'Same Name; Same Name'}
     c.executemany('INSERT INTO papers VALUES(?,?,?,?)', [(k, 'T' + k, v, '2020') for k, v in rows.items()])
     c.commit(); c.close()
-    report = schema_upgrades.authors_list(db, tmp_path, paper_authors)
+    report = schema_upgrades.authors_list(db, tmp_path, library_rules)
     c = sqlite3.connect(db)
     stored = {pid: json.loads(value) for pid, value in c.execute('SELECT id, authors FROM papers')}
     assert stored == {'a': ['Ada Lovelace', 'Alan Turing'], 'b': [], 'c': ['Smith, J., Doe, A.'], 'd': ['World Health Organization'],
@@ -34,7 +34,7 @@ def test_old_strings_convert_once_with_a_recovery_point_and_nothing_else_changes
     assert report['needs_manual_review'] == ['c'] and report['already_arrays'] == 1 and report['counts']['papers'] == 6
     assert (tmp_path / report['recovery_point']).exists()
     assert dict(c.execute('SELECT id, year FROM papers')) == {k: '2020' for k in rows}
-    assert schema_upgrades.authors_list(db, tmp_path, paper_authors) is None, 'runs once'
+    assert schema_upgrades.authors_list(db, tmp_path, library_rules) is None, 'runs once'
 
 
 def test_api_takes_and_returns_the_ordered_array_and_rejects_blank_or_text(paper):
@@ -71,9 +71,9 @@ def test_metadata_entry_keeps_every_author_and_rejects_text():
 
 
 def test_legacy_parser_only_splits_on_the_paperdesk_separator():
-    assert paper_authors.from_legacy('A; B;') == (['A', 'B'], False)
-    assert paper_authors.from_legacy('A and B') == (['A and B'], True)
-    assert paper_authors.from_legacy('   ') == ([], False)
+    assert library_rules.authors_from_legacy('A; B;') == (['A', 'B'], False)
+    assert library_rules.authors_from_legacy('A and B') == (['A and B'], True)
+    assert library_rules.authors_from_legacy('   ') == ([], False)
 
 
 @pytest.mark.parametrize('raw,sent', [

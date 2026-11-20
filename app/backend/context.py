@@ -15,11 +15,10 @@ import pymupdf as fitz
 
 from backend.shared.errors import NotFound
 from backend.integrations.extension import access as extension_access
-from backend.library import authors as paper_authors
+from backend.library import rules as library_rules
 from backend.library import folders as library_folders
 from backend.integrations.mcp import writes as mcp_writes
-from backend.library import ids as paper_ids
-from backend.library import terms as paper_terms
+from backend.library import records as library_records
 from backend.notes import rules as note_rules
 from backend.storage import schema as storage_schema
 from backend.storage import schema_upgrades as schema_upgrades
@@ -88,9 +87,9 @@ class AppContext:
             storage_schema.migrate(c)
             translation_jobs.migrate(c)
             figures.migrate(c)
-            paper_ids.migrate(c)
+            library_records.migrate_short_ids(c)
             # Keywords/affiliations (PD-LIB-017): additive nullable columns, no row rewritten.
-            paper_terms.migrate(c)
+            library_records.migrate_term_columns(c)
             library_folders.migrate(c)
             mcp_writes.migrate(c)
             extension_access.migrate(c)
@@ -98,7 +97,7 @@ class AppContext:
             c.execute('CREATE INDEX IF NOT EXISTS notes_paper ON notes(paper_id)')
         # One-time upgrades run after the schema exists, outside any open transaction.
         schema_upgrades.remove_starred(self.db, self.data)
-        schema_upgrades.authors_list(self.db, self.data, paper_authors)
+        schema_upgrades.authors_list(self.db, self.data, library_rules)
         schema_upgrades.folder_single_source(self.db, self.data)
 
     def get_settings(self):

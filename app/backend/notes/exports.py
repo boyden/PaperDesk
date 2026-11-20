@@ -10,7 +10,7 @@ from markdown_it import MarkdownIt
 from latex2mathml.converter import convert as mathml
 from backend.shared.errors import Unprocessable
 from backend.shared.export import Export
-from backend.library import authors as paper_authors
+from backend.library import rules as library_rules
 from backend.notes.rules import COLORS, organized_note
 from backend.notes.service import paper_notes
 from backend.reading.pdf import crop_png, display_matrix, extracted_rect
@@ -333,7 +333,7 @@ def notes_document(ctx, p, kind):
     """The organized reading notes of paper row p as one Markdown (kind 'md') or HTML ('html') file (PD-EXP-002)."""
     pid = p['id']
     notes = paper_notes(ctx, pid)
-    byline = paper_authors.joined(paper_authors.names(p['authors'])) + ' · ' + p['year']
+    byline = library_rules.joined_authors(library_rules.author_names(p['authors'])) + ' · ' + p['year']
     text = '# ' + p['title'] + '\n\n' + byline + '\n\n'
     html_parts = ['<h1>' + html.escape(p['title']) + '</h1><p>' + html.escape(byline) + '</p>']
     if p.get('takeaway'):

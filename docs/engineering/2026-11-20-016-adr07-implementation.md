@@ -339,7 +339,7 @@
 
   | 领域 | 公开模块 |
   |---|---|
-  | library | `service`、`records`、`folders`、`pdf_import`、`readpaper_sources`、`authors` |
+  | library | `service`、`records`、`folders`、`pdf_import`、`readpaper_sources`、`authors`（阶段 K 中 `authors` 并入新的 `rules`） |
   | reading | `service`、`rules`、`pdf` |
   | notes | `service`、`rules`、`exports` |
   | translation | `service`、`plans`、`transports` |
@@ -378,3 +378,41 @@
 - **未覆盖**：
   - `records.bulk_update` 本身不限制可写的列，由唯一调用方 `library.service.bulk` 限制。
   - 建表与改表语句（DDL）不在 D10 检查范围内。
+
+<a id="stage-k"></a>
+### 阶段 K｜文件粒度（D12，MSG-20261120-ENG-027）
+
+- **reading 的最终结构**：
+  - `routes.py`（61 行）、`service.py`（136 行，并入了 `activity.py`）、`rules.py`（136 行）、`opening_position.py`（120 行）、`pdf.py`（109 行）。
+  - `opening_position.py` 单独保留：07 页把它链接为纯规则的样板，合并会让链接失效；而且它是一个独立主题，超过 100 行。理由已写进它的文档字符串。
+- **合并**：
+  - `library/authors.py`（73 行）、`terms.py`（52 行）、`ids.py`（49 行）按依赖类型拆分重组：
+    - 作者与术语的编解码、`valid_short_id` 放入新的纯规则模块 `library/rules.py`（131 行）。
+    - 短号分配与迁移等需要数据库的函数并入 `records.py`。
+    - library 的 `PUBLIC_MODULES` 改为 `service`、`rules`、`records`、`folders`、`pdf_import`、`readpaper_sources`。
+  - `integrations/mcp/preferences.py`（51 行）并到 `reads.py` 末尾，因为它本来就依赖 `reads.py` 中的 `ReadError` 与 `revision`。
+- **保留的小文件**（理由写在各自的文档字符串中）：
+  - `analysis/worker.py`：独立进程的入口。
+  - `settings/routes.py`：settings 领域中唯一使用 web 框架的文件。
+  - `shared/export.py`（22 行）：shared 中没有 service 或 rules 可以并入，而 `errors.py` 专门放领域错误。这一条理由最弱，若架构师希望合并，可以合并。
+- **超过 400 行的文件**，都没有拆分，理由如下：
+
+  | 文件 | 行数 | 不拆的理由 |
+  |---|---|---|
+  | `mcp/readers.py` | 767 | 一个阅读器登记表加命令状态机（`ReaderHub`），拆开会切断同一个类 |
+  | `mcp/tasks.py` | 633 | 导入、导出、产物与取消共用同一套 `mcp_tasks` 生命周期函数 |
+  | `mcp/reads.py` | 626 | 读取类工具共用参数校验、游标和版本函数；preferences 也用这些函数 |
+  | `notes/service.py` | 579 | 所有笔记用例共用笔记行、60 步历史和调用方事务的约定 |
+  | `mcp/access.py` | 519 | 都围绕同一个连接对象：配对与连接状态、`build()` 组装、路由 |
+  | `mcp/translations.py` | 507 | 一种任务类型及其单元状态机 |
+  | `mcp/writes.py` | 488 | 写入工具共用操作台账和校验函数 |
+  | `translation/plans.py` | 405 | 只略超 400 行，单一主题：审核快照与设置指纹 |
+- **纯规则检查**：
+  - `reading/rules.py` 和新的 `library/rules.py` 加入纯规则模块清单。
+  - 规则由“不能 import `datetime`”改为“不能读取时钟”：禁止 `time.time`、`monotonic`、`perf_counter`、`localtime`、`datetime.now`/`utcnow`/`today`、`date.today` 等，允许 `fromisoformat` 之类的解析。仍禁止 import sqlite3、fastapi、starlette。
+  - 演示：加入 `datetime.now()` 后检查失败，改成 `fromisoformat` 后通过；演示后已恢复。
+- **验证**：
+  - 路由、错误、导出、路由匹配与 `*-d16542e` 基线逐字节一致。
+  - 锁与事务方面，唯一的变化是两个函数改名（`add_reading_seconds`、`reading_statistics`），各自仍打开一个连接。
+  - `lint-imports` 4 条全部通过，架构检查 10 项通过。
+  - 全量 QA `20261120-182134-499103-full` PASS（Python 871 项）。

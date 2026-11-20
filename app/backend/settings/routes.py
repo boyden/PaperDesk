@@ -1,6 +1,7 @@
 """Health, settings, and full-library backup/restore routes.
 
-Adapters only (ADR-07 D9): parse the request, call one settings use case (settings/service.py), wrap the response."""
+Adapters only (ADR-07 D9): parse the request, call one settings use case (settings/service.py), wrap the response.
+Small, but kept (ADR-07 D12 rule 1): the settings domain's only file that depends on the web framework."""
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask

@@ -4,6 +4,9 @@ The caller establishes position provenance before calling this module. Database
 defaults, reading status and percentage alone cannot establish that provenance.
 The returned resume target is a detached snapshot for this opening, not a live
 reference to the subsequently saved position.
+
+Kept apart from rules.py (ADR-07 D12): ADR-07 links this file as the template for pure rules with an injected clock,
+and the 30-day opening decision is one independent topic of over 100 lines.
 """
 import math
 import re

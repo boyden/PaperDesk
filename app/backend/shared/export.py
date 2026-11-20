@@ -1,5 +1,8 @@
 """The result of one generated download, shared by every domain that produces one and by the entries that deliver it
-(ADR-07 D8: domains return bytes or a path; each web route wraps it as a response, MCP stores it as an artifact)."""
+(ADR-07 D8: domains return bytes or a path; each web route wraps it as a response, MCP stores it as an artifact).
+
+Small, but kept (ADR-07 D12): the shared kernel's only other module is errors.py, which ADR-07 D8 names as the domain
+errors module; a download value there would be misplaced, and the kernel has no service or rules file to take it."""
 from dataclasses import dataclass, field
 from pathlib import Path
 

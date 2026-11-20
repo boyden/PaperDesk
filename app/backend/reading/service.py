@@ -1,5 +1,5 @@
 """Reading use cases: a paper's opening details, the one write of its reading position, the provenance reads of saved
-positions and the reading part of a backup restore.
+positions, reading time and the reading part of a backup restore.
 
 `store_position` is the only code that writes the position columns of `papers` (page, read_offset, reading_progress,
 last_read_at, read_position_known, read_position_evidence, with status). Each caller derives the values by its own
@@ -7,6 +7,7 @@ rule: the reader saves a real PDF interaction checked by rules.valid_position; R
 progress with rules.approximate_position and may record an unknown position.
 """
 import json
+import math
 import time
 
 
@@ -101,6 +102,24 @@ def impact_review(c):
             'action':'review_only_no_write' if review else 'preserve_current' if evidence['known'] else 'no_recorded_position'})
     return {'read_only':True,'applied':False,'papers':len(rows),'needs_review':sum(r['action']=='review_only_no_write' for r in rows),
             'unrecorded_positions':sum(r['action']=='no_recorded_position' for r in rows),'items':rows}
+
+
+# Reading time: seconds of active reading per paper and local day, and the 30-day statistics.
+
+def add_reading_seconds(ctx, pid, body):
+    """Add one reported interval (0–30 s) to today's reading time of the paper."""
+    ctx.paper(pid)
+    seconds = body.get('seconds', 0)
+    if type(seconds) not in (int, float) or not math.isfinite(seconds) or not 0 <= seconds <= 30:
+        raise InvalidInput('阅读时间无效')
+    with ctx.connect() as c:
+        c.execute('INSERT INTO reading_activity VALUES(?,?,?) ON CONFLICT(paper_id,day) DO UPDATE SET seconds=seconds+excluded.seconds', (pid, time.strftime('%Y-%m-%d'), seconds))
+    return {'ok': True}
+
+
+def reading_statistics(ctx):
+    with ctx.connect() as c:
+        return {'days': [dict(r) for r in c.execute('SELECT day,sum(seconds) seconds,count(DISTINCT paper_id) papers FROM reading_activity GROUP BY day ORDER BY day DESC LIMIT 30')], 'seconds': c.execute('SELECT coalesce(sum(seconds),0) FROM reading_activity').fetchone()[0]}
 
 
 # The reading part of a backup restore (settings/restore.py), inside the restore's transaction `c`.

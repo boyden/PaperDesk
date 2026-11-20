@@ -13,7 +13,7 @@ from difflib import SequenceMatcher
 import httpx
 
 from backend.shared.errors import Busy, InvalidInput, PreconditionFailed, UpstreamFailed
-from backend.library import authors as paper_authors
+from backend.library import rules as library_rules
 
 ENDPOINT = 'https://api.crossref.org/works'
 FIELDS = ('doi', 'year', 'journal')
@@ -53,7 +53,7 @@ async def discovery_run(ctx, body):
             items = r.json()['message']['items']
     except Exception:
         raise UpstreamFailed('Crossref 暂时无法访问，请稍后重试；本地文献库仍可使用')
-    return [{'title': (i.get('title') or ['Untitled'])[0], 'authors': paper_authors.from_source(a.get('name') or ' '.join([a.get('given', ''), a.get('family', '')]) for a in i.get('author', [])), 'year': str((i.get('published', {}).get('date-parts') or [['']])[0][0]), 'doi': i.get('DOI', ''), 'journal': (i.get('container-title') or [''])[0], 'url': i.get('URL', '')} for i in items]
+    return [{'title': (i.get('title') or ['Untitled'])[0], 'authors': library_rules.authors_from_source(a.get('name') or ' '.join([a.get('given', ''), a.get('family', '')]) for a in i.get('author', [])), 'year': str((i.get('published', {}).get('date-parts') or [['']])[0][0]), 'doi': i.get('DOI', ''), 'journal': (i.get('container-title') or [''])[0], 'url': i.get('URL', '')} for i in items]
 
 
 def normalized(value):

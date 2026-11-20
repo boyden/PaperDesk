@@ -81,14 +81,15 @@ def _paper_digest(c, skip):
     return digest.hexdigest()
 
 
-def authors_list(db, data, paper_authors):
+def authors_list(db, data, library_rules):
     """PD-LIB-016/DAT-009: papers.authors becomes an ordered JSON array of names, once.
 
     Old "; "-separated text (PaperDesk's own form/import separator) splits there; any other text
     stays one whole name and is listed for manual tidying. Empty text becomes []. No name is
     dropped: re-joining every converted list reproduces the trimmed original parts.
 
-    `paper_authors` is the library's author codec (`from_legacy`, `encode`, `decode`), passed in by
+    `library_rules` is the library's pure rules module (its author codec `authors_from_legacy`, `encode_authors`,
+    `decode_authors`), passed in by
     the caller so storage does not import a business domain (ADR-07 D6).
     """
     c = sqlite3.connect(db, isolation_level=None)
@@ -103,22 +104,22 @@ def authors_list(db, data, paper_authors):
         try:
             converted, review, already = 0, [], 0
             for pid, text in c.execute('SELECT id, authors FROM papers').fetchall():
-                names, flagged = paper_authors.from_legacy(text)
+                names, flagged = library_rules.authors_from_legacy(text)
                 source = '' if text is None else str(text).strip()
-                if source.startswith('[') and not flagged and paper_authors.encode(names) == source:
+                if source.startswith('[') and not flagged and library_rules.encode_authors(names) == source:
                     already += 1
                     continue
                 expected = [part.strip() for part in source.split(';') if part.strip()] if ';' in source and not source.startswith('[') else names
                 if names != expected or (source and not names):
                     raise UpgradeError('author conversion would lose a name: ' + pid)
-                c.execute('UPDATE papers SET authors=? WHERE id=?', (paper_authors.encode(names), pid))
+                c.execute('UPDATE papers SET authors=? WHERE id=?', (library_rules.encode_authors(names), pid))
                 converted += 1
                 if flagged:
                     review.append(pid)
             if _counts(c) != counts or _paper_digest(c, 'authors') != others:
                 raise UpgradeError('papers changed outside authors during the author upgrade')
             for pid, stored in c.execute('SELECT id, authors FROM papers'):
-                paper_authors.decode(stored)
+                library_rules.decode_authors(stored)
             report = {'field': 'papers.authors', 'to': 'ordered JSON array of names', 'converted': converted,
                       'already_arrays': already, 'needs_manual_review': review,
                       'recovery_point': recovery.name if recovery else None, 'counts': counts}

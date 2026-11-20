@@ -8,7 +8,7 @@ from api_contract_helpers import create_note
 from test_workflows import client
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
-from backend.library import ids as paper_ids
+from backend.library import records as library_records
 
 
 def old_database():
@@ -22,26 +22,26 @@ def test_existing_database_migration_is_stable_and_preserves_original_fields():
     with old_database() as connection:
         connection.executemany('INSERT INTO papers VALUES(?,?,?)', [('a'*32,'First',1),('b'*32,'Second',2)])
         before = list(connection.execute('SELECT id,title,updated FROM papers'))
-        paper_ids.migrate(connection)
+        library_records.migrate_short_ids(connection)
         codes = [row[0] for row in connection.execute('SELECT short_id FROM papers')]
         assert len(set(codes)) == 2 and all(re.fullmatch('[a-z]{6}', code) for code in codes)
         assert list(connection.execute('SELECT id,title,updated FROM papers')) == before
-        paper_ids.migrate(connection)
+        library_records.migrate_short_ids(connection)
         assert [row[0] for row in connection.execute('SELECT short_id FROM papers')] == codes
 
 
 def test_collisions_retry_and_deleted_addresses_are_not_reassigned():
     with old_database() as connection:
         connection.execute('INSERT INTO papers VALUES(?,?,?)', ('a'*32,'First',1))
-        with patch.object(paper_ids,'candidate',return_value='abcdef'):
-            paper_ids.migrate(connection)
+        with patch.object(library_records,'short_id_candidate',return_value='abcdef'):
+            library_records.migrate_short_ids(connection)
         connection.execute('DELETE FROM papers')
         connection.execute('INSERT INTO papers(id,title) VALUES(?,?)', ('b'*32,'Second'))
-        with patch.object(paper_ids,'candidate',side_effect=['abcdef','ghijkl']) as generate:
-            assert paper_ids.assign(connection,'b'*32) == 'ghijkl'
+        with patch.object(library_records,'short_id_candidate',side_effect=['abcdef','ghijkl']) as generate:
+            assert library_records.assign_short_id(connection,'b'*32) == 'ghijkl'
             assert generate.call_count == 2
         connection.execute('INSERT INTO papers(id,title) VALUES(?,?)', ('a'*32,'Restored first'))
-        assert paper_ids.assign(connection,'a'*32) == 'abcdef'
+        assert library_records.assign_short_id(connection,'a'*32) == 'abcdef'
         with pytest.raises(sqlite3.IntegrityError):
             connection.execute('UPDATE papers SET short_id=? WHERE id=?',('abcdef','b'*32))
 
@@ -69,7 +69,7 @@ def test_backup_restore_preserves_addresses_and_never_overwrites_a_local_collisi
     with patch.object(backend.ctx, 'db',tmp_path/'restored.sqlite3'):
         backend.ctx.initialize()
         if conflict:
-            with patch.object(paper_ids,'candidate',return_value=paper['short_id']):
+            with patch.object(library_records,'short_id_candidate',return_value=paper['short_id']):
                 local=client.post('/api/metadata',json={'title':'Already owns this short address'}).json()['paper']
         response=client.post('/api/restore',files={'file':('backup.zip',backup)})
         assert response.status_code == 200,response.text
