@@ -10,7 +10,7 @@
 |---|---|---|
 | [app.py](../../app/backend/app.py) | 只做装配：创建应用、生命周期、中间件、按领域注册路由、安装功能模块、最后挂静态站点 | `AppContext`、`api/` 路由、各安装模块 |
 | [context.py](../../app/backend/context.py) | `AppContext`：数据目录、`connect()`（启用外键）、进程内锁、设置读写、单篇与PDF路径解析；由装配层显式传给路由和模块 | SQLite、数据目录文件 |
-| [api/](../../app/backend/api/) | 四个领域 `router(ctx)`：[library.py](../../app/backend/library/routes.py)（导入、文献库、编辑、文件夹、搜索）、[reading.py](../../app/backend/reading/routes.py)（单篇、阅读位置、页面接口）、[translation.py](../../app/backend/translation/routes.py)（查词、选区/页/全文、AI 预览与执行）、[settings.py](../../app/backend/settings/routes.py)（设置、备份与恢复） | `AppContext`、领域模块 |
+| 各领域 `routes.py` | 领域 `router(ctx)`（原 `api/`，2026-11-20 并入各领域包，见 [ENG-20261120-013](../engineering/2026-11-20-013-backend-domain-regroup.md)）：[library/routes.py](../../app/backend/library/routes.py)（导入、文献库、编辑、文件夹、搜索）、[reading/routes.py](../../app/backend/reading/routes.py)（单篇、阅读位置、页面接口）、[translation/routes.py](../../app/backend/translation/routes.py)（查词、选区/页/全文、AI 预览与执行）、[settings/routes.py](../../app/backend/settings/routes.py)（设置、备份与恢复） | `AppContext`、领域模块 |
 | [paper_records.py](../../app/backend/library/records.py) | 文献行读取 `library_rows`/`unpack` 与带 `expected_fields` 的更新事务 `update_paper_transaction` | `papers`、`paper_folders`、笔记计数 |
 | [reader_features.py](../../app/backend/reader_features.py) | 笔记校验与增删改、60 步历史、标注导出辅助、译文、附件、批量整理、版本和阅读统计 | `notes`、`note_history`、`translations` 等，应用共享上下文 |
 | [translations.py](../../app/backend/translation/transports.py) | 引擎清单、请求构建、凭据注入、响应与词典结果解析 | 相对独立的协议转换逻辑 |

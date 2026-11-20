@@ -155,12 +155,17 @@ class DocumentGraph:
             path = self.root / raw.lstrip('/') if raw.startswith(('/docs/', '/README.md', '/AGENTS.md', '/app/')) else Path(raw)
         else:
             path = (self.root / source).parent / raw
+        # Editor-style code links (`file.py:120`, `file.jsx:40:3`) point at the file itself.
+        line = re.match(r'^(.*\.[A-Za-z0-9]+):\d+(?::\d+)?$', path.as_posix())
+        if line and not path.exists():
+            path = Path(line.group(1))
         path = path.resolve()
         try:
             relative = path.relative_to(self.root).as_posix()
         except ValueError:
             return None, '', 'outside'
-        if path.is_dir():
+        # A folder link opens its README when it has one; otherwise the existing folder itself is the target.
+        if path.is_dir() and (path / 'README.md').exists():
             path = path / 'README.md'
             relative = path.relative_to(self.root).as_posix()
         return relative, unquote(parsed.fragment), 'local'

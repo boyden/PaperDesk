@@ -54,6 +54,7 @@ def make_handler(graph):
                     return self.send(200, graph.document(name))
                 assets = {'/': ('index.html', 'text/html; charset=utf-8'),
                           '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
+                          '/model.js': ('model.js', 'text/javascript; charset=utf-8'),
                           '/style.css': ('style.css', 'text/css; charset=utf-8')}
                 if parsed.path in assets:
                     name, mime = assets[parsed.path]

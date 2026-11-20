@@ -131,7 +131,7 @@ S0→S1→S2 是依赖顺序；S3 和 S4 在该基线后分别成组交付，在
 <a id="backend-design-20261119"></a>
 ## 7. 后端目标设计：按领域组织的模块化单体（2026-11-19）
 
-当前 [app.py](../../app/backend/app.py) 已缩成应用装配层，[api/](../../app/backend/api/) 已拆出部分路由；但 `backend/` 根目录仍平铺大量 `paper_*`、`mcp_*`、`analysis_*`、`translation_*` 和 `readpaper_*` 模块。[reader_features.py](../../app/backend/reader_features.py) 同时处理笔记、历史、标注、译文和建表，并使用模块级依赖字典；装配层还需向多个 `install()` 传递依赖。文件数量本身不是错误，主要问题是业务边界和依赖不容易识别。
+当前 [app.py](../../app/backend/app.py) 已缩成应用装配层，`api/` 已拆出部分路由；但 `backend/` 根目录仍平铺大量 `paper_*`、`mcp_*`、`analysis_*`、`translation_*` 和 `readpaper_*` 模块。[reader_features.py](../../app/backend/reader_features.py) 同时处理笔记、历史、标注、译文和建表，并使用模块级依赖字典；装配层还需向多个 `install()` 传递依赖。文件数量本身不是错误，主要问题是业务边界和依赖不容易识别。
 
 **决定：按业务领域分包的模块化单体。** 保留一个本机 FastAPI 应用和一个主 SQLite 数据库；PDF 分析继续采用独立工作进程及缓存。领域内部只设需要的路由、用例和数据访问，不为每张表建立仓储类，不引入微服务或消息队列。网页、MCP 与浏览器扩展通过明确的领域用例复用业务规则，权限仍由各入口分别检查。所采用的架构风格（限界上下文、端口与适配器、函数式核心）、依赖规则及其自动检查见 [07 · ADR](07-backend-architecture-style.md)；本节只维护目录与文件归属。
 

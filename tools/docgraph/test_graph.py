@@ -108,6 +108,13 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(data['metrics']['links'], 2)
         self.assertEqual({link['reason'] for link in data['brokenLinks']}, {'锚点不存在', '目标不存在'})
 
+    def test_folders_without_readme_and_line_suffixed_code_links_are_not_broken(self):
+        self.write('app/backend/app.py', 'print(1)\n')
+        self.write('README.md', '[Folder](app/backend/)\n[Line](app/backend/app.py:12)\n[Line col](app/backend/app.py:12:4)\n'
+                                '[Gone](app/backend/old.py:3)\n[Gone folder](app/missing/)')
+        data = self.graph.snapshot()
+        self.assertEqual(sorted(link['target'] for link in data['brokenLinks']), ['app/backend/old.py:3', 'app/missing/'])
+
     def test_explicit_architect_maintainer_is_classified_without_inferring_from_body(self):
         self.write('docs/engineering/a.md', '# A\n- 维护人：本聊天架构师。')
         self.write('docs/engineering/b.md', '# B\n本轮咨询架构师，不代表由其维护。')

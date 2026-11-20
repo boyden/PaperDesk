@@ -3,76 +3,116 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>PaperDesk · 文档协作网络</title>
+  <meta name="color-scheme" content="light dark">
+  <title>PaperDesk · 文档后台</title>
   <link rel="stylesheet" href="/style.css">
-  <script src="/app.js" defer></script>
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <header class="header">
-    <a class="brand" href="/" aria-label="PaperDesk 文档网络首页"><span class="brand-mark">P<span>·</span></span><span>PaperDesk<small>文档协作网络</small></span></a>
-    <div class="header-caption">把文档放回它们的关系中</div>
-    <div class="header-actions"><span class="live-badge" id="live-label"><i></i>实时监测</span><button id="pause" class="quiet">暂停</button><button id="refresh" class="quiet">刷新</button><button id="export" class="primary">导出快照 <span>↗</span></button></div>
+  <header class="topbar">
+    <a class="brand" href="#/documents"><span class="brand-mark" aria-hidden="true">P</span>PaperDesk 文档后台</a>
+    <nav class="breadcrumb" aria-label="当前位置"><span>文档网络</span><span aria-hidden="true">/</span><strong id="crumb">全部文档</strong></nav>
+    <div class="topbar-actions">
+      <span id="sync" class="sync" role="status"><i aria-hidden="true"></i><span>正在读取</span></span>
+      <button id="pause" type="button" class="btn">暂停自动刷新</button>
+      <button id="refresh" type="button" class="btn">立即刷新</button>
+    </div>
   </header>
-  <section class="overview" aria-label="文档网络概况">
-    <div><span class="stat-label">当前文档</span><strong id="stat-documents">—</strong><small><span id="stat-untracked">—</span> 份未纳入 Git</small></div>
-    <div><span class="stat-label">直接跨角色引用</span><strong id="stat-cross">—</strong><small>架构 · 产品 · 开发 · 测试</small></div>
-    <button class="stat-action" data-view="isolated"><span class="stat-label">完全孤立</span><strong id="stat-isolated">—</strong><small>没有传入或传出的文档引用 <span>↗</span></small></button>
-    <button class="stat-action" data-view="new"><span class="stat-label">本次监测新增</span><strong id="stat-new">—</strong><small id="stat-created">等待首次扫描</small></button>
-  </section>
-  <main class="workspace">
-    <aside class="sidebar">
-      <div class="section-heading"><h2>文档范围</h2><button id="all-roles" class="text-button">全部</button></div>
-      <div id="role-filters" class="role-filters"></div>
-      <hr>
-      <label class="control-label" for="view">关注什么</label>
-      <select id="view"><option value="all">全部文档</option><option value="cross">直接跨角色关联</option><option value="isolated">完全孤立</option><option value="unreferenced">没有被其他文档引用</option><option value="indexOnly">仅被索引引用</option><option value="broken">含断开的本地引用</option><option value="new">本次监测新增</option></select>
-      <label class="check-label"><input id="mentions" type="checkbox"><span>也显示路径提及<small>虚线，仅统计明确的本地路径</small></span></label>
-      <hr>
-      <div class="search-box"><span>⌕</span><input id="search" type="search" placeholder="搜索名称、编号或路径" aria-label="搜索文档"></div>
-      <div class="section-heading list-heading"><h2>可见文档</h2><span id="list-count">0</span></div>
-      <div id="document-list" class="document-list" aria-label="文档列表"></div>
-      <div class="sidebar-footer"><span id="project-name">PaperDesk</span><span id="head">—</span></div>
-    </aside>
-    <section class="graph-section" aria-label="交互文档引用网络">
-      <div class="graph-top"><div><h1 id="graph-title">文档之间，如何协作</h1><p id="graph-summary">正在读取本地文档与引用…</p></div><button class="quiet" id="help">如何阅读</button></div>
-      <div class="graph-canvas-wrap" id="graph-wrap">
-        <canvas id="network" aria-label="按角色聚类的文档引用网络；可用左侧文档列表选择节点" role="img"></canvas>
-        <div class="graph-empty" id="graph-empty" hidden><strong>这个范围里没有文档</strong><p>试试其他角色、关系或搜索词。</p><button id="clear-filters" class="quiet">清除筛选</button></div>
-        <div class="graph-loading" id="graph-loading">正在扫描文档…</div>
-        <div class="graph-tools"><button id="zoom-in" aria-label="放大网络">＋</button><button id="zoom-out" aria-label="缩小网络">−</button><button id="reset" aria-label="重置视图">⌖</button></div>
-        <div class="graph-hint">拖动节点或画布 · 滚轮缩放 · 点击查看引用</div>
-        <div id="node-tooltip" class="node-tooltip" hidden></div>
-      </div>
-      <div class="graph-bottom"><div class="line-key"><span class="solid-line"></span>显式引用<span class="dashed-line"></span>路径提及<span class="outline-dot"></span>未纳入 Git</div><span id="scan-time">等待扫描</span></div>
-      <div id="error-banner" class="error-banner" hidden></div>
-    </section>
-    <aside class="inspector">
-      <div class="inspector-tabs" role="tablist" aria-label="右侧面板"><button role="tab" aria-selected="true" data-panel="detail" id="tab-detail">文档详情</button><button role="tab" aria-selected="false" data-panel="activity" id="tab-activity">增长记录 <span id="event-count">0</span></button></div>
-      <section id="detail-panel" role="tabpanel" aria-labelledby="tab-detail">
-        <div class="detail-placeholder" id="detail-placeholder"><span>◎</span><h2>选择一份文档</h2><p>查看它的角色、来源引用及跨角色关联。</p></div>
-        <div id="detail" hidden>
-          <div class="detail-role" id="detail-role"></div><h2 id="detail-title"></h2><code class="detail-path" id="detail-path"></code>
-          <div class="detail-badges" id="detail-badges"></div>
-          <div class="detail-stats"><div><strong id="detail-in">0</strong><span>被引用</span></div><div><strong id="detail-out">0</strong><span>引用其他文档</span></div><div><strong id="detail-cross">0</strong><span>关联其他角色</span></div></div>
-          <div class="detail-dates" id="detail-dates"></div>
-          <button id="read-document" class="read-document">阅读文档 <span>↗</span></button>
-          <div class="relation-section"><h3>谁引用了它 <span id="incoming-count">0</span></h3><div id="incoming-list"></div></div>
-          <div class="relation-section"><h3>它引用了谁 <span id="outgoing-count">0</span></h3><div id="outgoing-list"></div></div>
-          <div id="broken-section" class="relation-section" hidden><h3>需要检查的本地引用</h3><div id="broken-list"></div></div>
+
+  <div class="shell">
+    <nav class="sidenav" aria-label="后台导航">
+      <p class="nav-group">文档</p>
+      <a href="#/documents" data-route="documents">全部文档<span class="count" id="nav-documents">—</span></a>
+      <p class="nav-group">检查</p>
+      <a href="#/broken" data-route="broken">断开引用<span class="count" id="nav-broken">—</span></a>
+      <a href="#/documents?status=unreferenced" data-route="documents" data-status="unreferenced">未被引用<span class="count" id="nav-unreferenced">—</span></a>
+      <a href="#/documents?status=indexOnly" data-route="documents" data-status="indexOnly">仅被索引引用<span class="count" id="nav-indexOnly">—</span></a>
+      <a href="#/documents?status=untracked" data-route="documents" data-status="untracked">未纳入 Git<span class="count" id="nav-untracked">—</span></a>
+      <p class="nav-group">关系</p>
+      <a href="#/graph" data-route="graph">关系图</a>
+      <a href="#/activity" data-route="activity">最近变动<span class="count" id="nav-activity">—</span></a>
+      <p class="nav-foot" id="nav-foot">只读：不修改、不上传任何文档</p>
+    </nav>
+
+    <main class="content" id="content">
+      <div id="error-banner" class="banner error" role="alert" hidden><span id="error-text"></span><button type="button" class="btn small" id="retry">重试</button></div>
+
+      <!-- Documents list -->
+      <section id="page-documents" class="page" aria-labelledby="documents-title">
+        <header class="page-head"><h1 id="documents-title">全部文档</h1><p id="documents-desc" class="page-desc">按编号、角色、引用情况和 Git 状态查找文档。</p></header>
+        <div class="filters" role="search">
+          <label class="field grow"><span>搜索</span><input id="doc-search" type="search" placeholder="编号、标题或路径"></label>
+          <label class="field"><span>角色</span><select id="doc-role"></select></label>
+          <label class="field"><span>类型</span><select id="doc-kind"></select></label>
+          <label class="field"><span>状态</span><select id="doc-status"></select></label>
+          <label class="check"><input id="doc-mentions" type="checkbox">计入路径提及</label>
+          <button type="button" class="btn link" id="doc-reset">重置筛选</button>
+        </div>
+        <div class="table-toolbar">
+          <span id="doc-summary" class="muted">—</span>
+          <div class="toolbar-actions">
+            <div class="menu-wrap"><button type="button" class="btn small" id="columns-button" aria-haspopup="true" aria-expanded="false">显示列</button><div class="menu" id="columns-menu" hidden></div></div>
+            <button type="button" class="btn small" id="doc-export">导出 CSV</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table class="table" id="doc-table"><thead><tr id="doc-head"></tr></thead><tbody id="doc-body"></tbody></table>
+          <div class="state" id="doc-state" hidden></div></div>
+        <div class="pager" id="doc-pager"></div>
+      </section>
+
+      <!-- Broken links -->
+      <section id="page-broken" class="page" aria-labelledby="broken-title" hidden>
+        <header class="page-head"><h1 id="broken-title">断开引用</h1><p class="page-desc">文档中指向不存在的文件或锚点的本地链接。打开来源文档修正链接即可。</p></header>
+        <div class="filters" role="search">
+          <label class="field grow"><span>搜索</span><input id="broken-search" type="search" placeholder="来源或目标路径"></label>
+          <label class="field"><span>来源角色</span><select id="broken-role"></select></label>
+          <label class="field"><span>问题</span><select id="broken-reason"><option value="all">全部问题</option><option value="目标不存在">目标不存在</option><option value="锚点不存在">锚点不存在</option></select></label>
+          <button type="button" class="btn link" id="broken-reset">重置筛选</button>
+        </div>
+        <div class="table-toolbar"><span id="broken-summary" class="muted">—</span><div class="toolbar-actions"><button type="button" class="btn small" id="broken-export">导出 CSV</button></div></div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>来源文档</th><th>链接目标</th><th>问题</th><th class="actions-col"><span class="sr">操作</span></th></tr></thead><tbody id="broken-body"></tbody></table>
+          <div class="state" id="broken-state" hidden></div></div>
+        <div class="pager" id="broken-pager"></div>
+      </section>
+
+      <!-- Graph -->
+      <section id="page-graph" class="page page-graph" aria-labelledby="graph-title" hidden>
+        <header class="page-head"><h1 id="graph-title">关系图</h1><p class="page-desc" id="graph-summary">节点是文档，线从引用者指向被引用者。点击节点查看详情。</p></header>
+        <div class="filters">
+          <div class="role-chips" id="graph-roles" role="group" aria-label="显示的角色"></div>
+          <label class="check"><input id="graph-mentions" type="checkbox">显示路径提及（虚线）</label>
+        </div>
+        <div class="graph-wrap" id="graph-wrap">
+          <canvas id="network" role="img" aria-label="文档引用关系图；可在全部文档列表中逐条查看同样的关系"></canvas>
+          <div class="graph-tools"><button type="button" class="btn small" id="zoom-in" aria-label="放大">＋</button><button type="button" class="btn small" id="zoom-out" aria-label="缩小">−</button><button type="button" class="btn small" id="zoom-fit">适应窗口</button></div>
+          <div id="node-tooltip" class="tooltip" hidden></div>
+          <div class="state" id="graph-state" hidden></div>
         </div>
       </section>
-      <section id="activity-panel" role="tabpanel" aria-labelledby="tab-activity" hidden>
-        <div class="activity-heading"><h2>文档仍在生长</h2><p>页面打开后，新增、修改和移除都会自动出现。</p></div>
-        <div class="growth-summary"><div><strong id="growth-new">0</strong><span>本次新增</span></div><div><strong id="growth-today">—</strong><span>今日创建¹</span></div></div>
-        <div class="role-growth" id="role-growth"></div>
-        <h3 class="activity-label">本次监测动态</h3><div id="activity-list"></div>
-        <p class="measurement-note">¹ 创建时间来自文件系统，复制或移动可能改变它。未纳入 Git 不等于刚生成；真实新增以本次监测为准。</p>
+
+      <!-- Activity -->
+      <section id="page-activity" class="page" aria-labelledby="activity-title" hidden>
+        <header class="page-head"><h1 id="activity-title">最近变动</h1><p class="page-desc" id="activity-desc">服务启动后检测到的新增、修改和移除。服务重启后重新记录。</p></header>
+        <div class="filters"><label class="field"><span>类型</span><select id="activity-kind"><option value="all">全部类型</option><option value="added">新增</option><option value="changed">修改</option><option value="removed">移除</option></select></label></div>
+        <div class="table-toolbar"><span id="activity-summary" class="muted">—</span></div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>变动</th><th>文档</th></tr></thead><tbody id="activity-body"></tbody></table>
+          <div class="state" id="activity-state" hidden></div></div>
+        <div class="pager" id="activity-pager"></div>
       </section>
+    </main>
+
+    <aside class="drawer" id="drawer" aria-labelledby="detail-title" hidden>
+      <header class="drawer-head"><div><p class="muted" id="detail-meta"></p><h2 id="detail-title"></h2></div><button type="button" class="btn icon" id="drawer-close" aria-label="关闭详情">×</button></header>
+      <code class="path" id="detail-path"></code>
+      <div class="drawer-actions"><button type="button" class="btn primary small" id="detail-read">阅读全文</button><button type="button" class="btn small" id="detail-copy">复制路径</button></div>
+      <dl class="facts" id="detail-facts"></dl>
+      <section class="drawer-section" id="detail-broken-section" hidden><h3>断开引用 <span class="count" id="detail-broken-count"></span></h3><ul class="plain" id="detail-broken"></ul></section>
+      <section class="drawer-section"><h3>谁引用了它 <span class="count" id="detail-in-count"></span></h3><ul class="plain" id="detail-in"></ul></section>
+      <section class="drawer-section"><h3>它引用了谁 <span class="count" id="detail-out-count"></span></h3><ul class="plain" id="detail-out"></ul></section>
     </aside>
-  </main>
-  <dialog id="help-dialog"><div class="dialog-heading"><h2>如何阅读这张网络</h2><button id="close-help" aria-label="关闭说明">×</button></div><dl><dt>节点与颜色</dt><dd>每个节点是一份当前维护的 Markdown 文档。角色按目录职责与文档明确声明的维护角色归类，不能证明实际作者身份。</dd><dt>线与方向</dt><dd>实线是文档中的显式本地链接，方向从引用者指向被引用者。勾选路径提及后增加虚线；它不等于已经完成角色间通信。</dd><dt>孤立、未被引用与仅被索引引用</dt><dd>完全孤立表示在全部当前文档中没有传入、传出引用。未被引用仍可能引用其他文档；仅被索引引用也不一定无用。筛选后隐藏的连线不会把文档误判成孤立。</dd><dt>持续新增</dt><dd>每 4 秒重新扫描，本次新增从服务开始监测后计数。Git 状态、文件创建时间和本次新增分开显示。暂停只暂停当前页面刷新。</dd><dt>扫描范围</dt><dd>根目录 Markdown、docs、应用说明/QA说明和本工具说明。排除归档、论文数据、依赖、构建、许可证及其他外部资料；没有读取论文库或上传文档。</dd></dl><button id="help-done" class="primary">明白了</button></dialog>
-  <dialog id="document-dialog"><div class="dialog-heading"><div><small id="document-dialog-path"></small><h2 id="document-dialog-title">文档内容</h2></div><button id="close-document" aria-label="关闭文档">×</button></div><pre id="document-content"></pre></dialog>
-  <div class="toast" id="toast" role="status" hidden></div>
+  </div>
+
+  <dialog id="reader"><header class="drawer-head"><div><p class="muted" id="reader-path"></p><h2 id="reader-title">文档</h2></div><button type="button" class="btn icon" id="reader-close" aria-label="关闭全文">×</button></header><pre id="reader-text"></pre></dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>
