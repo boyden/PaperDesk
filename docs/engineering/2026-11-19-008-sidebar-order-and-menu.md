@@ -102,3 +102,10 @@
 - 请 PM 确认：卡片视图同样纳入；键盘仅从标题触发（表格行本身不可聚焦，未新增 Tab 停留）；行末“更多”仍打开“编辑文献信息”未改。
 - 测试：JS 单测 622/622（新增 `tests/library-paper-menu.test.mjs`）；全量 `20261119-193955-045516-full` PASS（子代理，同一基线）。真实指针/键盘、菜单位置 NOT_RUN；未独立 QA。
 - 部署：2026-11-19 前端上线 8421（未重启），`index-vUAr39aM.js` 与构建一致；数据库及 settings.json 指纹前后一致。
+
+<a id="receipt-r28"></a>
+## MSG-20261119-ENG-038 接收回执与结果：r28 列表列对齐（回复 MSG-20261119-PM-049）
+
+- 子代理实施、本人合入（`53a1d53` 的合入提交）。原因：作者/年份/来源/分区/IF 的空值“＋ 添加”按钮有 4 px 左内边距且加号图标在 12 px 框内约 2 px 内缩，可见“+”比表头与已有值右偏约 6 px；标签列另有空 `paper-tags-inline` 占 4 px flex 间距，偏约 10 px。修复：`inline-edit.css` 共用 `--inline-add-shift:-6px` 作为空值加号（各列编辑器首元素及标签列）的 margin-left，按钮内边距、热区、悬停底色与焦点轮廓不变，仍在单元格 8 px 内边距内不被裁切；`.pt-tags-cell>.paper-tags-inline:empty{display:none}`。标题、状态、重要度、日期无空值加号；阅读要点“＋”有意不动。无 JS/标记改动。
+- 测试：`tests/inline-paper-edit.test.mjs` 新增对齐断言 7/7；全量 `20261119-200910-041686-full` PASS。2 px 图标内缩按 lucide 几何推算未实测；真实像素、200%、中英 NOT_RUN。
+- 部署：2026-11-19 前端上线 8421（未重启），`index-CJ3xudfE.js` 与构建一致；数据表指纹与 settings.json 前后一致。
