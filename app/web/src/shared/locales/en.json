@@ -1879,5 +1879,7 @@
   "远程本页和全文先预览，再点 Send。": "Remote page and full-text requests show a preview first; then click Send.",
   "本机逐页翻译": "Local page-by-page translation",
   "第 ": "Page ",
-  " 页": ""
+  " 页": "",
+  "编辑标签": "Edit tags",
+  "笔记颜色：{0}": "Note colour: {0}"
 }

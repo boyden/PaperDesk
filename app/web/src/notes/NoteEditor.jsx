@@ -3,7 +3,8 @@ import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Check,Image,LoaderCircle,Move,X} from 'lucide-react';
 import {Markdown,kindNames,cropURL} from '../shared/ui';
 import {tr} from '../shared/i18n';
-import {NOTE_COLORS,canMoveNotePage,noteEditorDraft,noteEditorDirty,noteEditorValues,suggestedNoteTags,parseNoteTags,createNoteEditorSaver} from './noteEditorModel';
+import {NoteMetaRow} from './NoteMetaRow';
+import {canMoveNotePage,noteEditorDraft,noteEditorDirty,noteEditorValues,suggestedNoteTags,parseNoteTags,createNoteEditorSaver} from './noteEditorModel';
 import {NoteMarkdownTools} from './NoteMarkdownTools';
 import {formatNoteMarkdown,markdownShortcut} from './noteMarkdown';
 
@@ -13,14 +14,14 @@ export function NoteEditor({note,pages=0,paperId,title,onSave,onClose,guardRef})
   const original=useRef(JSON.parse(JSON.stringify(note||{}))),root=useRef(null),drag=useRef(null),leaveAction=useRef(null),saver=useRef(createNoteEditorSaver()),saving=useRef(false);
   const [draft,setDraft]=useState(()=>noteEditorDraft(original.current)),[preview,setPreview]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[confirm,setConfirm]=useState(false),[offset,setOffset]=useState({x:0,y:0});
   const [linkDraft,setLinkDraft]=useState(null),[linkError,setLinkError]=useState('');
-  const textarea=useRef(null),textSelection=useRef({start:0,end:0}),pendingSelection=useRef(null),formatEscape=useRef(null);
+  const textarea=useRef(null),textSelection=useRef({start:0,end:0}),pendingSelection=useRef(null),formatEscape=useRef(null),metaEscape=useRef(null);
   const callbacks=useRef({onSave,onClose});callbacks.current={onSave,onClose};
   const source=original.current,dirty=noteEditorDirty(source,draft),guard=useRef(null);
   const close=()=>guard.current(()=>callbacks.current.onClose());
   guard.current=action=>{if(saving.current)return false;if(dirty){leaveAction.current=action;setConfirm(true);return false;}callbacks.current.onClose();action();return true;};
   useLayoutEffect(()=>{if(!guardRef)return;const value=action=>guard.current(action);guardRef.current=value;return()=>{if(guardRef.current===value)guardRef.current=null;};},[guardRef]);
   useEffect(()=>{
-    const escape=event=>{if(event.key!=='Escape'||event.isComposing||event.defaultPrevented)return;if(event.target?.closest?.('select'))return;if(!root.current?.contains(event.target)&&document.querySelector('[data-note-popover-open="true"]'))return;event.preventDefault();event.stopImmediatePropagation();if(formatEscape.current?.())return;if(drag.current){setOffset(drag.current.offset);drag.current=null;}else if(confirm){setConfirm(false);leaveAction.current=null;}else close();};
+    const escape=event=>{if(event.key!=='Escape'||event.isComposing||event.defaultPrevented)return;if(event.target?.closest?.('select'))return;if(!root.current?.contains(event.target)&&document.querySelector('[data-note-popover-open="true"]'))return;event.preventDefault();event.stopImmediatePropagation();if(formatEscape.current?.()||metaEscape.current?.())return;if(drag.current){setOffset(drag.current.offset);drag.current=null;}else if(confirm){setConfirm(false);leaveAction.current=null;}else close();};
     document.addEventListener('keydown',escape,true);return()=>document.removeEventListener('keydown',escape,true);
   },[dirty,confirm]);
   useEffect(()=>{if(!dirty)return;const warn=event=>{event.preventDefault();event.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[dirty]);
@@ -63,9 +64,7 @@ export function NoteEditor({note,pages=0,paperId,title,onSave,onClose,guardRef})
     {!preview&&<NoteMarkdownTools disabled={busy} onFormat={format} onLink={startLink} onCancelLink={cancelLink} linkDraft={linkDraft} onLinkDraft={setLinkDraft} linkError={linkError} escapeRef={formatEscape}/>}
     <label className="field">{tr('个人正文')}{preview?<div className="note-preview"><Markdown text={draft.content}/></div>:<textarea ref={textarea} autoFocus className="note-editor" value={draft.content} disabled={busy} onSelect={rememberSelection} onBlur={rememberSelection} onKeyDown={event=>{const action=markdownShortcut(event);if(!action)return;event.preventDefault();event.stopPropagation();rememberSelection();if(action==='link')startLink();else format(action);}} onChange={event=>{field('content',event.target.value);setLinkDraft(null);rememberSelection();}} rows={8} placeholder={tr('写下你的观察与思考… 支持 Markdown 和 $LaTeX$ 公式')}/>}</label>
     <label className="btn small insert-local-image"><Image size={13}/>{tr('插入本地图片')}<input className="hidden" disabled={busy} type="file" accept="image/png,image/jpeg,image/webp" onChange={addImage}/></label>
-    <label className="field">{tr('独立标签')}<input value={draft.tags} disabled={busy} onChange={event=>field('tags',event.target.value)} placeholder={tr('标签用逗号分隔；删除后不会从正文自动加回')}/></label>
-    {suggestions.length>0&&<div className="tag-list" aria-label={tr('正文标签建议')}>{suggestions.map(tag=><button type="button" className="tag" key={tag} disabled={busy} onClick={()=>field('tags',[...parseNoteTags(draft.tags),tag].join(', '))}>{tr`添加建议 ${tag}`}</button>)}</div>}
-    <label className="field">{tr('笔记颜色')}<select value={draft.color} disabled={busy} onChange={event=>field('color',event.target.value)}>{NOTE_COLORS.map(color=><option key={color} value={color}>{tr({yellow:'黄色',blue:'蓝色',pink:'粉色',purple:'紫色',orange:'橙色'}[color])}</option>)}</select></label>
+    <NoteMetaRow tags={draft.tags} color={draft.color} suggestions={suggestions} disabled={busy} onTags={value=>field('tags',value)} onColor={value=>field('color',value)} escapeRef={metaEscape}/>
     {error&&<p role="alert" className="selection-translation-save-error">{error}</p>}
     {confirm&&<div role="alertdialog" aria-label={tr('未保存的笔记修改')} className="selection-draft-confirm"><p>{tr('有未保存的修改，离开前如何处理？')}</p><button type="button" className="btn small primary" disabled={busy} onClick={()=>save(true)}>{tr('保存并离开')}</button><button type="button" className="btn small" disabled={busy} onClick={()=>{const next=leaveAction.current;leaveAction.current=null;setConfirm(false);callbacks.current.onClose();next?.();}}>{tr('放弃修改')}</button><button type="button" className="btn small" disabled={busy} onClick={()=>{leaveAction.current=null;setConfirm(false);}}>{tr('继续编辑')}</button></div>}
     <footer><small>{tr(source.id?'修改会保存到原笔记，来源保持不变。':'原文位置会随笔记保存。')}</small><button type="button" className="btn primary" disabled={busy||(!!source.id&&!dirty)} onClick={()=>save(false)}>{busy?<LoaderCircle size={16} className="spin"/>:<Check size={16}/>} {tr(busy?'保存中…':'保存笔记')}</button></footer>
