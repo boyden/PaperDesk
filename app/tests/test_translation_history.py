@@ -16,7 +16,6 @@ from test_reader_details import paper, clean_added_records
 from test_pm_delivery import services
 from test_translation_task_notes import execute_selection
 from backend.translation.transports import ENGINES
-from backend import reader_features as features
 from backend.translation import history as history
 from backend.translation import jobs as jobs
 
@@ -29,9 +28,10 @@ def rows(paper):
 
 def saved(paper, mode, *, page=1, partial=False, source_pages=None, original='selected-only-marker', text='保存的译文', segments=None):
     token = uuid.uuid4().hex
-    features.save_translation(paper['id'], page, original, text, 'microsoft', token, partial,
-                              target='en', source_quote=original if mode in {'dictionary', 'translate_selection'} else '',
-                              source_page=page, mode=mode, source_pages=source_pages or [page], source_segments=segments)
+    with connect() as c:
+        history.save_translation(c, paper['id'], page, original, text, 'microsoft', token, partial,
+                                 target='en', source_quote=original if mode in {'dictionary', 'translate_selection'} else '',
+                                 source_page=page, mode=mode, source_pages=source_pages or [page], source_segments=segments)
     return next(r for r in rows(paper) if r['batch'] == token)
 
 

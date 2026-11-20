@@ -9,7 +9,7 @@ from test_workflows import client
 from test_reader_details import clean_added_records  # noqa: F401  (autouse cleanup fixture)
 from backend import app as backend
 from backend.library import folders as library_folders
-from backend import reader_features as features
+from backend.notes import rules as note_rules
 from backend.library.records import library_rows
 
 
@@ -63,12 +63,12 @@ def test_opening_one_paper_only_evaluates_its_own_notes(library):
         everything = c.execute('SELECT COUNT(*) FROM notes').fetchone()[0]
     assert everything > own
     calls = []
-    original = features.organized_note
+    original = note_rules.organized_note
 
     def counting(kind, content, quote):
         calls.append(kind)
         return original(kind, content, quote)
-    with patch.object(features, 'organized_note', counting):
+    with patch.object(note_rules, 'organized_note', counting):
         assert client.get('/api/papers/' + target['id']).status_code == 200
     assert len(calls) == own
 

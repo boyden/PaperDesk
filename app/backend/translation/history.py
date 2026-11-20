@@ -6,6 +6,7 @@ classification of an existing library must first be exercised on a copy.
 import hashlib
 import json
 import time
+import uuid
 
 from fastapi import HTTPException
 
@@ -164,3 +165,14 @@ def upgrade_copy(c):
         c.execute('RELEASE translation_history_upgrade')
         raise
     return report
+
+
+def save_translation(c, pid, page, original, translated, provider, batch, partial=False,
+                     target='', source_provider=None, model='', source_quote='', source_page=0, mode='', source_segments=None, source_pages=None, skipped_pages=None,
+                     result_id=None):
+    """One result row plus its batch provenance, inside the caller's connection or transaction c."""
+    c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)', (result_id or uuid.uuid4().hex, pid, page, original, translated, provider, batch, time.time()))
+    c.execute('''INSERT OR REPLACE INTO translation_batches(
+        batch,paper_id,partial,completed,total,provider,target,model,source_quote,source_page,mode,source_segments,source_pages,completeness_known,classification_basis,skipped_pages)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+        (batch, pid, int(partial), 0 if partial else 1, 1, source_provider or provider, target, model, source_quote, source_page, mode, json.dumps(source_segments or [], ensure_ascii=False), json.dumps(source_pages if source_pages is not None else list(dict.fromkeys(s['page'] for s in source_segments or [])) or [source_page or page]), 1, 'task_snapshot', json.dumps(skipped_pages or [])))

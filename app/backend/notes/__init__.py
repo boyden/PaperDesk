@@ -1,1 +1,2 @@
-"""Notes domain: note and bilingual exports (note, history and annotation routes still live in reader_features)."""
+"""Notes domain: pure note rules (`rules`), the note, history, order and attachment use cases (`service`),
+their web routes (`routes`) and the note, annotated-PDF and bilingual exports (`exports`)."""

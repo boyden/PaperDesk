@@ -1,4 +1,5 @@
-"""Offline note formatting, page-aware reflowing bilingual PDF export and the export result shared by web and MCP."""
+"""Offline note formatting, annotated-PDF note writing, page-aware reflowing bilingual PDF export and the
+export result shared by web and MCP. The data directory is passed in explicitly (`ctx`)."""
 import html
 import re
 from dataclasses import dataclass, field
@@ -11,9 +12,9 @@ from markdown_it import MarkdownIt
 from latex2mathml.converter import convert as mathml
 from backend.library import authors as paper_authors
 from backend.library import terms as paper_terms
+from backend.notes.rules import COLORS, organized_note
+from backend.reading.pdf_coordinates import display_matrix, extracted_rect
 from backend.translation import history as translation_history
-
-C = {}
 
 
 @dataclass
@@ -135,14 +136,10 @@ a{color:#365d9b}math{max-width:100%;overflow:auto}.image-placeholder{color:#6874
 </style></head><body>''' + body + '</body></html>'
 
 
-def bilingual_pdf(pid, batch):
-    return bilingual_export(pid, batch).response()
-
-
-def bilingual_export(pid, batch):
+def bilingual_export(ctx, pid, batch):
     """Bilingual PDF of one stored task of this paper (PD-EXP-004), or the TXT of all results without source pages."""
-    p = C['paper'](pid)
-    with C['connect']() as c:
+    p = ctx.paper(pid)
+    with ctx.connect() as c:
         rows, meta = translation_history.task(c, p['id'], batch, p['pages'])
         units = [dict(r) for r in c.execute('SELECT page,status FROM translation_job_units WHERE job_id=? AND paper_id=?', (batch,p['id']))]
     mode, source_pages = meta['mode'], meta['source_pages']
@@ -169,7 +166,7 @@ def bilingual_export(pid, batch):
     source_box = fitz.Rect(30, 66, 571, 789)
     output = fitz.open()
     toc = []
-    with C['pdf'](pid) as original:
+    with ctx.pdf(pid) as original:
         for group_index, (number, matching) in enumerate(groups):
             translated = '\n\n'.join(r['translated'] for r in matching)
             if snippets:
@@ -244,7 +241,103 @@ def bibtex_export(papers, filename='references.bib', media_type='text/plain; cha
                   details={'papers': len(papers), 'incomplete_entries': incomplete})
 
 
+EXPORT_REASONS = {
+    'unknown_page': '来源页码未知，未猜测页面',
+    'no_content': '没有可写入的区域或正文',
+    'failed': '无法生成此批注',
+    'partial_segments': '部分片段来源页无效，只写入有效页',
+    'markdown': 'Markdown 格式以源文本写入批注',
+    'formula': '公式以 TeX 源文本写入批注',
+    'image': '插图不能写入批注，只保留图片标记文字',
+}
 
-def install(app, context):
-    C.update(context)
-    app.get('/api/papers/{pid}/bilingual')(bilingual_pdf)
+
+def annotate(doc, n):
+    """Write one note into the export copy; return (status, reason codes) for PD-EXP-001.
+
+    status is 'exported', 'simplified' or 'skipped'. Unknown pages are never guessed,
+    and a note that fails part-way leaves no partial annotations behind."""
+    created = []
+    try:
+        status, reasons, body = write_annotations(doc, n, created)
+    except Exception:
+        for annot in reversed(created):
+            annot.parent.delete_annot(annot)
+        return 'skipped', ['failed']
+    if status == 'skipped':
+        return status, reasons
+    reasons += pdf_comment_simplifications(body) if body else []
+    return ('simplified' if reasons else 'exported'), reasons
+
+
+def write_annotations(doc, n, created):
+    located = lambda number: type(number) is int and 1 <= number <= len(doc)
+    color = tuple(int(COLORS.get(n['color'], '#facc15')[i:i+2], 16)/255 for i in (1, 3, 5))
+    g = n.get('geometry', {})
+    if g:
+        if not located(n['page']):
+            return 'skipped', ['unknown_page'], ''
+        page = doc[n['page']-1]
+        view_points = [fitz.Point(x*page.rect.width, y*page.rect.height) for x, y in g['points']]
+        inverse = ~display_matrix(page)
+        points = [point * inverse for point in view_points]
+        a, b = points[0], points[-1]
+        box = fitz.Rect(min(a.x,b.x), min(a.y,b.y), max(a.x,b.x)+.1, max(a.y,b.y)+.1)
+        if g['type'] == 'text':
+            anchor = view_points[0]
+            box = extracted_rect(page, fitz.Rect(anchor.x, anchor.y, min(page.rect.width, anchor.x+250), min(page.rect.height, anchor.y+80)))
+            # Counter-rotate the text appearance so notes stay horizontal to the reader.
+            annot = page.add_freetext_annot(box, n['content'], fontsize=12, fontname='china-s', text_color=color, rotate=page.rotation)
+        elif g['type'] == 'pen':
+            annot = page.add_ink_annot([[(p.x,p.y) for p in points]])
+        elif g['type'] in {'line', 'arrow'}:
+            annot = page.add_line_annot(a, b)
+            if g['type'] == 'arrow':
+                annot.set_line_ends(0, fitz.PDF_ANNOT_LE_CLOSED_ARROW)
+        else:
+            annot = page.add_circle_annot(box) if g['type'] == 'ellipse' else page.add_rect_annot(box)
+        created.append(annot)
+        if g['type'] != 'text':
+            annot.set_colors(stroke=color)
+            annot.set_border(width=2)
+        annot.set_info(content=n['content'])
+        annot.update()
+        return 'exported', [], n['content']
+    pieces = n.get('segments') or [{'page': n['page'], 'rects': n['rects']}]
+    usable = [piece for piece in pieces if located(piece['page'])]
+    reasons = ['partial_segments'] if len(usable) < len(pieces) else []
+    for piece in usable:
+        page = doc[piece['page']-1]
+        for r in piece['rects']:
+            rect = fitz.Rect(r[0]*page.rect.width, r[1]*page.rect.height, (r[0]+r[2])*page.rect.width, (r[1]+r[3])*page.rect.height)
+            rect = extracted_rect(page, rect)
+            annot = page.add_rect_annot(rect) if n['kind'] == 'screenshot' else page.add_highlight_annot(rect)
+            created.append(annot)
+            annot.set_colors(stroke=color)
+            annot.set_info(content=n['content'] or n['quote'])
+            annot.update()
+    if not any(piece['rects'] for piece in pieces) and n['content']:
+        if not located(n['page']):
+            return 'skipped', ['unknown_page'], ''
+        annot = doc[n['page']-1].add_text_annot((30, 30), n['content'])
+        created.append(annot)
+        annot.update()
+    if not created:
+        return 'skipped', ['unknown_page' if not usable else 'no_content'], ''
+    return 'exported', reasons, n['content']
+
+
+def annotation_export(doc, notes):
+    """Annotate every note and report what was simplified or not written (PD-EXP-001)."""
+    report = {'total': len(notes), 'exported': 0, 'simplified': [], 'skipped': []}
+    for n in notes:
+        status, reasons = annotate(doc, n)
+        if status == 'exported':
+            report['exported'] += 1
+            continue
+        report[status].append({
+            'id': n['id'], 'kind': n['kind'], 'page': n['page'] if type(n['page']) is int and n['page'] > 0 else 0,
+            'excerpt': ' '.join(str(n['content'] or n['quote'] or '').split())[:80],
+            'in_notes_export': organized_note(n['kind'], n['content'], n['quote']),
+            'reasons': [{'code': code, 'label': EXPORT_REASONS[code]} for code in reasons]})
+    return report

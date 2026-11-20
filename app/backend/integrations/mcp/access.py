@@ -395,7 +395,7 @@ def install(app, ctx):
                       memberships=ctx['library_folders'].memberships, unpack=ctx['unpack'],
                       figures=figures, references=references,
                       translations=translation_history.history, preferences=preferences)
-    writes = WriteTools(connect=ctx['connect'], lock=ctx['LOCK'], features=ctx['features'],
+    writes = WriteTools(app_context=ctx['app_context'], connect=ctx['connect'], lock=ctx['LOCK'],
                         update_paper=ctx['update_paper_transaction'], add_folder=ctx['add_folder_transaction'],
                         folders=ctx['library_folders'], library_rows=ctx['library_rows'],
                         memberships=ctx['library_folders'].memberships, unpack=ctx['unpack'], preferences=preferences)

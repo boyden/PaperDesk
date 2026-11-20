@@ -1,4 +1,5 @@
-"""Paper records shared by the web API and MCP: row decoding, library listing and the checked update transaction."""
+"""Paper records shared by the web API and MCP: row decoding, library listing, the checked update transaction
+and the bulk update of status, folders and added tags."""
 import json
 import math
 import re
@@ -9,6 +10,7 @@ from fastapi import HTTPException
 from backend.library import folders as library_folders
 from backend.library import authors as paper_authors
 from backend.library import terms as paper_terms
+from backend.notes import rules as note_rules
 
 
 def unpack(row):
@@ -142,3 +144,30 @@ def update_paper_transaction(c, pid, body):
     c.execute('UPDATE papers SET ' + ','.join(k + '=?' for k in values) + ' WHERE id=?', list(values.values()) + [pid])
     result = library_folders.memberships(c, [unpack(c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone())])[0]
     return result
+
+
+def bulk_update(c, ids, values):
+    """Apply one bulk edit to every listed paper inside c; any missing paper or invalid value applies nothing.
+
+    Added tags use the note tag rule (trim, drop a leading #, case-insensitive dedupe, at most 30)."""
+    papers = []
+    for pid in ids:
+        p = c.execute('SELECT id,tags FROM papers WHERE id=?', (pid,)).fetchone()
+        if p is None:
+            raise HTTPException(404, '文献不存在，批量操作未应用')
+        papers.append(dict(p))
+    if 'status' in values and values['status'] not in {'unread', 'reading', 'done'}:
+        raise HTTPException(400, '阅读状态无效')
+    folder_ids = library_folders.validate(c, values['folder_ids']) if 'folder_ids' in values else None
+    try:
+        added = note_rules.tags(values.get('add_tags', []))
+        for p in papers:
+            fields = {k:v for k,v in values.items() if k not in {'add_tags', 'folder_ids'}}
+            if 'add_tags' in values:
+                fields['tags'] = json.dumps(note_rules.tags(json.loads(p['tags']) + added), ensure_ascii=False)
+            fields['updated'] = time.time()
+            if folder_ids is not None:
+                library_folders.replace(c, p['id'], folder_ids)
+            c.execute('UPDATE papers SET ' + ','.join(k+'=?' for k in fields) + ' WHERE id=?', list(fields.values())+[p['id']])
+    except note_rules.NoteError as error:
+        raise HTTPException(error.status, error.detail) from None

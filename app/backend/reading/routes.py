@@ -1,4 +1,4 @@
-"""Reading routes: opening details and position, PDF pages/images/search/crops, notes and exports."""
+"""Reading routes: opening details and position, reading time, PDF pages/images/search/crops, notes and exports."""
 import math
 import time
 from typing import Optional
@@ -8,8 +8,9 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, Response
 
 from backend.library import folders as library_folders
-from backend import reader_features as features
 from backend.library import exports as paper_exports
+from backend.notes import service as notes
+from backend.reading import activity as reading_activity
 from backend.reading import positions as reading_positions
 from backend.reading.opening_position import opening_position
 from backend.library.records import library_rows
@@ -59,6 +60,14 @@ def router(ctx):
                 read_position_known=1,read_position_evidence=?,status=? WHERE id=?''',
                 (page,offset,progress,now,'pdf:'+body['interaction'],'reading' if p['status']=='unread' else p['status'],pid))
             return paper_opening_details(c,pid,None,now)
+
+    @api.post('/api/papers/{pid}/activity')
+    def activity(pid: str, body: dict):
+        return reading_activity.add_seconds(ctx, pid, body)
+
+    @api.get('/api/statistics')
+    def statistics():
+        return reading_activity.statistics(ctx)
 
     @api.get('/api/papers/{pid}/pdf')
     def get_pdf(pid: str):
@@ -119,15 +128,15 @@ def router(ctx):
 
     @api.post('/api/notes')
     def create_note(body: dict):
-        return features.create_note(body)
+        return notes.create_note(ctx, body)
 
     @api.patch('/api/notes/{nid}')
     def update_note(nid: str, body: dict):
-        return features.update_note(nid, body)
+        return notes.update_note(ctx, nid, body)
 
     @api.delete('/api/notes/{nid}')
     def delete_note(nid: str):
-        return features.delete_note(nid)
+        return notes.delete_note(ctx, nid)
 
     @api.get('/api/papers/{pid}/export/pdf/report')
     def export_pdf_report(pid: str):

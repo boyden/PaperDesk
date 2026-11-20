@@ -1,7 +1,7 @@
 """Explicit runtime dependencies of one PaperDesk data directory (architecture roadmap 6.2, S4).
 
 The application assembly (`backend.app`) creates one `AppContext` per data directory, initializes it and
-passes it to the API routers and the domain installs. Importing this module performs no I/O, and nothing
+passes it to the API routers and the remaining domain installs. Importing this module performs no I/O, and nothing
 here imports the assembly back. Data paths, the write lock, the request-preview snapshots, the analysis
 service and the figure catalog all live on the instance, so two contexts never share a library, settings or preview tokens.
 """
@@ -18,7 +18,8 @@ from backend.library import folders as library_folders
 from backend.integrations.mcp import writes as mcp_writes
 from backend.library import ids as paper_ids
 from backend.library import terms as paper_terms
-from backend import reader_features as features
+from backend.notes import rules as note_rules
+from backend.storage import schema as storage_schema
 from backend.storage import schema_upgrades as schema_upgrades
 from backend.translation import jobs as translation_jobs
 from backend.analysis import figures, references
@@ -48,7 +49,7 @@ class AppContext:
     def connect(self):
         c = sqlite3.connect(self.db, timeout=30)
         c.row_factory = sqlite3.Row
-        c.create_function('organized_note', 3, features.organized_note, deterministic=True)
+        c.create_function('organized_note', 3, note_rules.organized_note, deterministic=True)
         c.execute('PRAGMA foreign_keys=ON')
         return c
 
@@ -76,7 +77,7 @@ class AppContext:
               FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
             ''')
 
-            features.migrate(c)
+            storage_schema.migrate(c)
             translation_jobs.migrate(c)
             figures.migrate(c)
             paper_ids.migrate(c)

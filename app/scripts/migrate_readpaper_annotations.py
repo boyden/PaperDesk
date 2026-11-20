@@ -20,7 +20,7 @@ db = data / 'library.sqlite3'
 if not db.is_file():
     p.error('Target library does not exist')
 from backend.integrations.readpaper.annotations import convert_sources
-from backend import reader_features
+from backend.storage import schema as storage_schema
 from backend.library import folders as library_folders
 with tempfile.TemporaryDirectory() as temp:
     staged = Path(temp) / 'library.sqlite3'
@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as temp:
     with sqlite3.connect(db if a.apply else staged) as c:
         c.row_factory = sqlite3.Row
         c.execute('PRAGMA foreign_keys=ON')
-        reader_features.migrate(c)
+        storage_schema.migrate(c)
         library_folders.migrate(c)
         result = convert_sources(c, data)
     result.update(applied=a.apply, backup=str(backup) if backup else None)

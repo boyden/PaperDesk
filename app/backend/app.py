@@ -21,14 +21,13 @@ from backend.integrations.mcp import access as mcp_access
 from backend.library import metadata_repair as metadata_repair
 from backend.library import exports as paper_exports
 from backend.library import pdf_import as paper_import
-from backend import reader_features as features
-from backend.notes import exports as reading_exports
 from backend.integrations.readpaper import report as readpaper_report
 from backend.translation import jobs as translation_jobs
 from backend.analysis import references as reference_parser
 from backend.analysis import routes as analysis
 from backend.integrations.extension import routes as extension
 from backend.library import routes as library
+from backend.notes import routes as notes
 from backend.reading import routes as reading
 from backend.settings import routes as settings
 from backend.translation import routes as translation
@@ -76,19 +75,17 @@ def create_app(ctx):
     app = FastAPI(title='PaperDesk Local', docs_url=None, redoc_url=None, lifespan=lifespan)
     app.middleware('http')(local_only)
 
-    for domain in (settings, library, reading, analysis, translation, extension):
+    for domain in (settings, library, reading, analysis, translation, extension, notes):
         app.include_router(domain.router(ctx))
     # Domain modules receive only the dependencies they use.
-    features.install(app, {'connect': ctx.connect, 'LOCK': ctx.lock, 'paper': ctx.paper, 'unpack': unpack})
     readpaper_report.install(app, {'connect': ctx.connect, 'FILES': ctx.files})
     metadata_repair.install(app, {'connect': ctx.connect, 'LOCK': ctx.lock})
-    reading_exports.install(app, {'connect': ctx.connect, 'paper': ctx.paper, 'pdf': ctx.pdf})
     translation_jobs.install(app, {'connect': ctx.connect, 'LOCK': ctx.lock, 'paper': ctx.paper, 'get_settings': ctx.get_settings,
                                    'model_translation_target': model_translation_target})
     mcp_access.install(app, {'connect': ctx.connect, 'LOCK': ctx.lock, 'paper': ctx.paper, 'pdf_path': ctx.pdf_path,
                              'ANALYSIS': ctx.analysis, 'DATA': ctx.data, 'ROOT': ctx.root, 'unpack': unpack,
                              'library_rows': library_rows, 'update_paper_transaction': update_paper_transaction,
-                             'add_folder_transaction': library_folders.create, 'features': features,
+                             'add_folder_transaction': library_folders.create, 'app_context': ctx,
                              'library_folders': library_folders, 'figures': ctx.figures,
                              'references': reference_parser, 'get_settings': ctx.get_settings, 'save_settings': lambda body: settings.save_settings(ctx, body),
                              'ingest': lambda raw, name, folders, attach_to, record: paper_import.ingest(ctx, raw, name, folders, attach_to, record=record),

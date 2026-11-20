@@ -140,6 +140,30 @@ def move(c, fid, parent, before_id=None, expected=None, expected_parent=False):
     return {'changed': True, 'parent_id': parent, 'order': result}
 
 
+def update(c, fid, body):
+    """Rename/move one folder inside c (same rules as the web folder editor)."""
+    row = c.execute('SELECT * FROM folders WHERE id=?', (fid,)).fetchone()
+    if not row:
+        raise HTTPException(404, '文件夹不存在')
+    name, parent = str(body.get('name', row['name'])).strip()[:80], body.get('parent_id', row['parent_id']) or None
+    if not name:
+        raise HTTPException(400, '请输入文件夹名称')
+    cursor, visited = parent, {fid}
+    while cursor:
+        if cursor in visited:
+            raise HTTPException(400, '不能移动到自身或子文件夹中')
+        visited.add(cursor)
+        ancestor = c.execute('SELECT parent_id FROM folders WHERE id=?', (cursor,)).fetchone()
+        if not ancestor:
+            raise HTTPException(400, '父文件夹不存在')
+        cursor = ancestor['parent_id']
+    if name != row['name']:
+        check_name(c, name, parent, fid)
+        c.execute('UPDATE folders SET name=? WHERE id=?', (name, fid))
+    if parent != (row['parent_id'] or None):
+        move(c, fid, parent)  # the same placement rules as dragging; the end of the new parent
+
+
 def create(c, body):
     name = str(body.get('name', '')).strip()[:80]
     if not name:

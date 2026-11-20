@@ -13,6 +13,7 @@ from urllib.parse import unquote
 
 from fastapi import HTTPException
 
+from backend.notes import service as notes
 from backend.integrations.mcp.reads import (HISTORY_SQL, NOTE_COLORS, NOTE_SQL, ReadError, _note, _paper, folder_revision,
                                folders_revision, history_revision, note_revision, note_source_refs, page_ref, revision)
 
@@ -130,9 +131,9 @@ def _patch(value, allowed):
 
 
 class WriteTools:
-    def __init__(self, *, connect, lock, features, update_paper, add_folder, folders, library_rows, memberships, unpack, preferences=None):
-        """features: reader_features (notes/history/folder editor); update_paper/add_folder: app transactions; folders: library_folders."""
-        self.connect, self.lock, self.features = connect, lock, features
+    def __init__(self, *, app_context, connect, lock, update_paper, add_folder, folders, library_rows, memberships, unpack, preferences=None):
+        """app_context: the AppContext the notes use cases run against; update_paper/add_folder: app transactions; folders: library_folders."""
+        self.app_context, self.connect, self.lock = app_context, connect, lock
         self.update_paper_transaction, self.add_folder_transaction, self.folders = update_paper, add_folder, folders
         self.library_rows, self.memberships, self.unpack = library_rows, memberships, unpack
         self.preferences = preferences  # mcp_preferences.Preferences (settings.json; the ledger row commits right after)
@@ -303,7 +304,7 @@ class WriteTools:
             values['name'] = self._folder_name(patch['name'], 'patch.name')
         if 'parent_id' in patch:
             values['parent_id'] = self._parent(c, patch['parent_id'], 'patch.parent_id')
-        self.features.update_folder(c, fid, values)
+        self.folders.update(c, fid, values)
         row = c.execute('SELECT id,name,parent_id FROM folders WHERE id=?', (fid,)).fetchone()
         return dict(folder_id=fid, name=row['name'], parent_id=row['parent_id'] or None, revision=folder_revision(row), changed_fields=sorted(patch))
 
@@ -422,7 +423,7 @@ class WriteTools:
                 if type(page) is not int or page < 0:
                     raise _invalid('page', 'page must be 0 (unknown) or a 1-based page of this paper.')
                 body['page'] = page  # no page given: stays unknown, never the current reader page
-        created = self.features.create_note(body, c)
+        created = notes.create_note(self.app_context, body, c)
         note, data = self._note_result(c, created['id'], paper)
         return data | dict(reused=bool(created.get('reused')),
                            undo={'tool': 'paperdesk_replay_note_change', 'action': 'undo', 'paper_id': paper['id'], 'expected_history_revision': data['history_revision']})
@@ -462,14 +463,14 @@ class WriteTools:
         if 'page' in patch and (type(patch['page']) is not int or patch['page'] < 0):
             raise _invalid('patch.page', 'page must be an integer page number.')
         note = self._checked_note(c, a)
-        self.features.update_note(note['note_id'], {**patch, 'expected_fields': {field: note[field] for field in patch}}, c)
+        notes.update_note(self.app_context, note['note_id'], {**patch, 'expected_fields': {field: note[field] for field in patch}}, c)
         paper = self._paper_row(c, note['paper_id'])
         current, data = self._note_result(c, note['note_id'], paper)
         return data | dict(note=current, changed_fields=sorted(patch))
 
     def _delete_note(self, c, a, connection, request_id):
         note = self._checked_note(c, a)
-        self.features.delete_note(note['note_id'], c)
+        notes.delete_note(self.app_context, note['note_id'], c)
         history, undo, redo = self._history(c, note['paper_id'])
         return dict(note_id=note['note_id'], paper_id=note['paper_id'], deleted=True, history_revision=history, undo_available=undo, redo_available=redo,
                     undo={'tool': 'paperdesk_replay_note_change', 'action': 'undo', 'paper_id': note['paper_id'], 'expected_history_revision': history})
@@ -482,7 +483,7 @@ class WriteTools:
         if current != a.get('expected_history_revision'):
             raise ReadError('CONFLICT', 'The note history of this paper changed since you read it; another step would be undone.',
                             details={'latest_history_revision': current})
-        affected = self.features.replay_history(c, paper['id'], a['action'])
+        affected = notes.replay_history(c, paper['id'], a['action'])
         history, undo, redo = self._history(c, paper['id'])
         present = [nid for nid in affected if c.execute('SELECT 1 FROM notes WHERE id=?', (nid,)).fetchone()]
         return dict(paper_id=paper['id'], action=a['action'], affected_note_ids=affected, present_note_ids=present,

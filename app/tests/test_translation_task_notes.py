@@ -11,7 +11,7 @@ from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from test_pm_delivery import services, model_response
 from backend.translation.transports import ENGINES
-from backend import reader_features as features
+from backend.storage import schema as storage_schema
 
 
 def execute_selection(paper, services, *, selected='Selected evidence only.', finish='stop'):
@@ -144,8 +144,8 @@ def test_translation_batch_upgrade_keeps_existing_rows_without_inventing_metadat
         c.execute('CREATE TABLE translation_batches(batch TEXT PRIMARY KEY,paper_id TEXT,partial INTEGER,completed INTEGER,total INTEGER)')
         c.execute('INSERT INTO papers VALUES(?)', ('paper',))
         c.execute('INSERT INTO translation_batches VALUES(?,?,?,?,?)', ('old-batch', 'paper', 0, 1, 1))
-        features.migrate(c)
-        features.migrate(c)
+        storage_schema.migrate(c)
+        storage_schema.migrate(c)
         row = c.execute('SELECT batch,paper_id,partial,completed,total,provider,target,model,source_quote,source_page,mode FROM translation_batches').fetchone()
         assert row == ('old-batch', 'paper', 0, 1, 1, '', '', '', '', 0, '')
 

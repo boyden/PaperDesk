@@ -12,8 +12,9 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import APIRouter, HTTPException
 
-from backend import reader_features as features
 from backend.reading import selection_text as selection_text
+from backend.reading import selection_anchors
+from backend.translation import history as translation_history
 from backend.translation import jobs as translation_jobs
 from backend.reading.pdf_pages import crop_png
 from backend.translation.transports import (DICTIONARY_PROVIDERS, ENGINES, build_request, dictionary_engines,
@@ -50,7 +51,7 @@ def selection_translation_input(body, p):
     raw = body.get('selection')
     if not isinstance(raw, str):
         raise HTTPException(400, '请先选择要翻译的文字')
-    source_segments = features.segments(body.get('segments', []), p)
+    source_segments = selection_anchors.segments(body.get('segments', []), p)
     sent = selection_text.send_text(raw)
     if not sent:
         raise HTTPException(400, '请先选择要翻译的文字')
@@ -263,7 +264,7 @@ def translation_plan(ctx, body, target=None):
         pages = [{'page': page_number, 'text': selection}]
         candidates = body.get('segments', [])
         matching = [s for s in candidates if isinstance(s, dict) and s.get('page') == page_number and str(s.get('quote', '')).strip() == selection] if isinstance(candidates, list) else []
-        selected = features.segments(matching, p) if len(matching) == 1 else []
+        selected = selection_anchors.segments(matching, p) if len(matching) == 1 else []
     elif body.get('mode') == 'translate_selection':
         pass  # sent pages already cleaned by selection_translation_input
     else:
@@ -341,21 +342,21 @@ async def send_unit(client, settings, unit):
     return content, choice.get('finish_reason') == 'length'
 
 
-def save_result(item, settings, batch, unit, translated, truncated=False, result_id=None, c=None):
-    """Save one unit's result into the paper's translation history with the snapshot's task provenance."""
+def save_result(c, item, settings, batch, unit, translated, truncated=False, result_id=None):
+    """Save one unit's result into the paper's translation history with the snapshot's task provenance, inside c."""
     common = dict(mode=item.get('mode', ''), source_segments=item.get('source_segments', []), source_pages=item['pages'],
-                  skipped_pages=item.get('skipped_pages', []), result_id=result_id, c=c)
+                  skipped_pages=item.get('skipped_pages', []), result_id=result_id)
     if unit['kind'] == 'engine':
         provider = settings['translation_provider']
         automatic = ENGINES[provider].get('automatic_target') or ENGINES[provider].get('dictionary')
-        features.save_translation(item['pid'], unit['page'], unit['original'], translated, provider, batch, partial=True,
+        translation_history.save_translation(c, item['pid'], unit['page'], unit['original'], translated, provider, batch, partial=True,
                                   target='auto' if automatic else settings['translation_target'],
                                   source_quote=item.get('source_quote', ''), source_page=item.get('source_page', 0), **common)
     elif unit['kind'] == 'model_request':
-        features.save_translation(item['pid'], unit['page'], unit['original'], translated, settings['model'], batch, partial=True,
+        translation_history.save_translation(c, item['pid'], unit['page'], unit['original'], translated, settings['model'], batch, partial=True,
                                   target=settings['translation_target'], source_provider=settings['provider'], model=settings['model'], **common)
     else:
-        features.save_translation(item['pid'], unit['page'], unit['original'], translated, settings['model'], batch, partial=truncated,
+        translation_history.save_translation(c, item['pid'], unit['page'], unit['original'], translated, settings['model'], batch, partial=truncated,
                                   target=settings['translation_target'], source_provider=settings['provider'], model=settings['model'],
                                   source_quote=item.get('source_quote', ''), source_page=item.get('source_page', 0), **common)
 
@@ -392,6 +393,12 @@ def router(ctx):
     def chats(pid: str):
         with ctx.connect() as c:
             return [dict(r) for r in c.execute('SELECT * FROM chats WHERE paper_id=? ORDER BY created', (pid,))]
+
+    @api.get('/api/papers/{pid}/translations')
+    def translations(pid: str):
+        p = ctx.paper(pid)
+        with ctx.connect() as c:
+            return translation_history.history(c, p['id'], p['pages'])
 
     @api.post('/api/ai/preview')
     def ai_preview(body: dict):
@@ -436,7 +443,7 @@ def router(ctx):
                 context = '[第 %d 页截图]' % figure_page
             page_numbers = [figure_page]
         elif selection:
-            selected = features.segments(body.get('segments', []), p)
+            selected = selection_anchors.segments(body.get('segments', []), p)
             context = '\n\n'.join('[第 %d 页选区]\n%s' % (v['page'], v['quote']) for v in selected) if selected else '[选中内容]\n' + selection
             page_numbers = list(dict.fromkeys(v['page'] for v in selected)) if selected else [body.get('page', 1)]
         else:
@@ -511,7 +518,8 @@ def router(ctx):
         with ctx.connect() as c:
             record_chat(c, item['pid'], item['question'], content)
         if item.get('mode', '').startswith('translate'):
-            save_result(item, s, body['token'], unit, content, truncated)
+            with ctx.connect() as c:
+                save_result(c, item, s, body['token'], unit, content, truncated)
         return {'content': content, 'partial': truncated, 'completed': 0 if truncated else 1, 'total': 1,
                 'mode': item.get('mode'), 'batch': body['token'], 'paper_id': item['pid'], 'source_pages': item['pages']}
 
@@ -539,7 +547,8 @@ def router(ctx):
                     if truncated:
                         error = where + '模型输出达到长度限制，本段未计为完成；可缩小范围或换用输出更长的模型。'
                     else:
-                        save_result(item, s, token, unit, content)
+                        with ctx.connect() as c:
+                            save_result(c, item, s, token, unit, content)
                         results.append(result_section(item, unit, content))
                         continue
                 break
@@ -580,7 +589,8 @@ def router(ctx):
                 except (httpx.RequestError, KeyError, IndexError, ValueError, TypeError, AttributeError):
                     error = '暂时没有查到释义，请稍后重试。' if item['mode']=='dictionary' else '翻译服务暂不可用或响应不兼容，请检查接口设置。'
                     break
-                save_result(item, s, body['token'], unit, translated)
+                with ctx.connect() as c:
+                    save_result(c, item, s, body['token'], unit, translated)
                 results.append(result_section(item, unit, translated))
         if not results:
             raise HTTPException(502, error or '翻译服务未返回内容')

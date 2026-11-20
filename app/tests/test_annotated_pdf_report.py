@@ -9,7 +9,6 @@ from api_contract_helpers import create_note
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from test_unlocated_note_edit import unlocated
-from backend import reader_features as features
 from backend.notes import exports as reading_exports
 
 
@@ -78,7 +77,7 @@ def test_a_note_failing_mid_write_is_listed_and_leaves_no_partial_annotation(pap
     with pymupdf.open() as doc:
         doc.new_page()
         with patch.object(pymupdf.Annot, 'set_info', side_effect=RuntimeError('broken')):
-            report = features.annotation_export(doc, [note])
+            report = reading_exports.annotation_export(doc, [note])
         assert not list(doc[0].annots())
     assert report['exported'] == 0 and report['simplified'] == []
     assert [r['code'] for r in report['skipped'][0]['reasons']] == ['failed']

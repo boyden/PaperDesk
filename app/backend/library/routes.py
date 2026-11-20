@@ -16,7 +16,8 @@ from backend.library import ids as paper_ids
 from backend.library import pdf_import as paper_import
 from backend.notes import exports as reading_exports
 from backend.integrations.readpaper import report as readpaper_report
-from backend.library.records import library_rows, unpack, update_paper_transaction
+from backend.library import exports as paper_exports
+from backend.library.records import bulk_update, library_rows, unpack, update_paper_transaction
 
 
 def router(ctx):
@@ -99,6 +100,29 @@ def router(ctx):
         with ctx.lock, ctx.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             return library_folders.move(c, fid, body.get('parent_id'), body.get('before_id'), body['expected_order'], body.get('expected_parent', False))
+
+    @api.patch('/api/folders/{fid}')
+    def folder_update(fid: str, body: dict):
+        with ctx.lock, ctx.connect() as c:
+            library_folders.update(c, fid, body)
+        return {'ok': True}
+
+    @api.post('/api/papers/bulk-update')
+    def bulk(body: dict):
+        ids = body.get('ids', [])
+        if not isinstance(ids, list) or len(ids) > 10000 or not ids or not all(isinstance(i, str) for i in ids):
+            raise HTTPException(400, '请选择文献')
+        ids = list(dict.fromkeys(ids))
+        values = body.get('values', {})
+        if set(values) - {'status', 'folder_ids', 'add_tags'}:
+            raise HTTPException(400, '不支持此批量操作')
+        with ctx.lock, ctx.connect() as c:
+            bulk_update(c, ids, values)
+        return {'updated': len(ids)}
+
+    @api.get('/api/papers/{pid}/citation')
+    def citation(pid: str, style: str = 'plain'):
+        return paper_exports.citation(ctx.paper(pid), style)
 
     @api.delete('/api/folders/{fid}')
     def delete_folder(fid: str):

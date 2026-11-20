@@ -459,7 +459,7 @@ class TranslationTasks:
             result_id = None
             if content is not None:
                 result_id = hashlib.sha256(('%s:%d' % (operation_id, unit['seq'])).encode()).hexdigest()[:32]
-                web.save_result(plan, work['settings'], batch, unit, content, truncated, result_id=result_id, c=c)
+                web.save_result(c, plan, work['settings'], batch, unit, content, truncated, result_id=result_id)
             c.execute('UPDATE mcp_translation_units SET status=?,result_id=?,error_json=? WHERE operation_id=? AND seq=?',
                       (status, result_id, json.dumps(_error(error), ensure_ascii=False) if error else None, operation_id, unit['seq']))
             if content is not None:

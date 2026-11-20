@@ -7,7 +7,7 @@ import sqlite3
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend import reader_features
+from backend.storage import schema as storage_schema
 from backend.translation import history as translation_history
 
 
@@ -25,7 +25,7 @@ def main():
     with sqlite3.connect(source.as_uri() + '?mode=ro', uri=True) as original, sqlite3.connect(destination) as copy:
         original.backup(copy)
         copy.row_factory = sqlite3.Row
-        reader_features.migrate(copy)
+        storage_schema.migrate(copy)
         copy.commit()
         result = translation_history.upgrade_copy(copy)
         copy.commit()

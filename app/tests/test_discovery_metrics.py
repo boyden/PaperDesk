@@ -12,7 +12,7 @@ from api_contract_helpers import create_note, update_note
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
-from backend import reader_features as features
+from backend.notes import rules as note_rules
 from backend.integrations.readpaper.importer import stable
 from test_readpaper_report import add_source
 
@@ -110,7 +110,7 @@ def test_uncertain_source_fails_optional_overview_without_writing(paper,raw):
         before=[tuple(r) for r in c.execute('SELECT * FROM readpaper_sources')]
     def readonly():
         c=sqlite3.connect(backend.ctx.db.as_uri()+'?mode=ro',uri=True);c.row_factory=sqlite3.Row
-        c.create_function('organized_note',3,features.organized_note,deterministic=True)
+        c.create_function('organized_note',3,note_rules.organized_note,deterministic=True)
         return c
     with patch.object(backend.ctx, 'connect',side_effect=readonly),patch.object(httpx,'AsyncClient') as transport:
         response=client.get('/api/value-metrics')

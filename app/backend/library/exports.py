@@ -7,10 +7,12 @@ import base64
 import html
 
 from fastapi import HTTPException
+from fastapi.responses import Response
 
 from backend.library import authors as paper_authors
-from backend import reader_features as features
+from backend.library import terms as paper_terms
 from backend.notes import exports as reading_exports
+from backend.notes.rules import organized_note
 from backend.library.records import unpack
 from backend.reading.pdf_pages import crop_png
 
@@ -33,7 +35,7 @@ def annotation_report(ctx, pid):
     ctx.paper(pid)
     notes = paper_notes(ctx, pid)
     with ctx.pdf(pid) as doc:
-        return features.annotation_export(doc, notes)
+        return reading_exports.annotation_export(doc, notes)
 
 
 def paper_export(ctx, pid, kind):
@@ -47,7 +49,7 @@ def paper_export(ctx, pid, kind):
     notes = paper_notes(ctx, pid)
     if kind == 'pdf':
         with ctx.pdf(pid) as doc:
-            report = features.annotation_export(doc, notes)
+            report = reading_exports.annotation_export(doc, notes)
             summary = 'exported=%d; simplified=%d; skipped=%d' % (report['exported'], len(report['simplified']), len(report['skipped']))
             return reading_exports.Export('annotated.pdf', 'application/pdf', doc.tobytes(), headers={'X-PaperDesk-Annotation-Report': summary},
                                           details={'notes': report['total'], 'exported': report['exported'], 'simplified': report['simplified'],
@@ -60,7 +62,7 @@ def paper_export(ctx, pid, kind):
         html_parts.append('<section><h2>阅读要点</h2><p>' + html.escape(p['takeaway']).replace('\n', '<br>') + '</p></section>')
     included = 0
     for n in sorted(notes, key=lambda n: (n['page'], n['sort_order'], n['created'])):
-        if not features.organized_note(n['kind'], n['content'], n['quote']):
+        if not organized_note(n['kind'], n['content'], n['quote']):
             continue
         included += 1
         heading = {'summary': '总结', 'excerpt': '摘录', 'vocabulary': '单词与短语', 'highlight': '高亮', 'screenshot': '截图'}[n['kind']] + (' · 第 ' + str(n['page']) + ' 页' if n['page'] else ' · 未关联页码')
@@ -98,6 +100,14 @@ def paper_export(ctx, pid, kind):
     return reading_exports.Export('notes.md', 'text/markdown', text.encode('utf-8'), details=details)
 
 
+def citation(p, style='plain'):
+    """Citation of one paper from its saved metadata: an RIS download, or a plain one-line reference."""
+    if style == 'ris':
+        lines = ['TY  - JOUR', 'TI  - '+p['title']]+['AU  - '+a for a in paper_authors.names(p['authors'])]+['PY  - '+p['year'], 'JO  - '+p['journal'], 'DO  - '+p['doi']]+['KW  - '+k for k in paper_terms.values(p.get('keywords'))]+['AD  - '+a for a in paper_terms.values(p.get('affiliations'))]+['ER  - ']
+        return Response('\n'.join(lines)+'\n', media_type='application/x-research-info-systems', headers={'Content-Disposition':'attachment; filename="reference.ris"'})
+    return {'text': '. '.join(v for v in [', '.join(paper_authors.names(p['authors'])), '('+p['year']+')' if p['year'] else '', p['title'], p['journal'], 'https://doi.org/'+p['doi'] if p['doi'] else ''] if v)+'.', 'format': '简式引用（基于已保存元数据）'}
+
+
 # MCP export kinds (PD-MCP-007) mapped onto the same functions the web export menu uses.
 MCP_PAPER_KINDS = {'original_pdf': 'original', 'annotated_pdf': 'pdf', 'notes_markdown': 'md', 'notes_html': 'html'}
 
@@ -110,7 +120,7 @@ def mcp_export(ctx, kind, paper_ids, batch=None, figure_id=None):
     if kind in MCP_PAPER_KINDS:
         return paper_export(ctx, paper_ids[0], MCP_PAPER_KINDS[kind])
     if kind == 'bilingual_pdf':
-        return reading_exports.bilingual_export(paper_ids[0], batch)
+        return reading_exports.bilingual_export(ctx, paper_ids[0], batch)
     if kind == 'table_csv':
         return ctx.figures.table_csv_export(paper_ids[0], figure_id)
     raise HTTPException(400, 'Unsupported export kind')
