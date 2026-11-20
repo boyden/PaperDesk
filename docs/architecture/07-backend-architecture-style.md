@@ -2,7 +2,7 @@
 
 - **编号**：ADR-07（本目录按页编号，不另建 ADR 编号体系）
 - **日期**：2026-11-20，America/New_York
-- **状态**：已接受。用户在架构师聊天中比较各成熟架构做法后，要求将本推荐写成 ADR。开发已按 r2 完成阶段 A–F（[ENG-016](../engineering/2026-11-20-016-adr07-implementation.md)）；2026-11-20 架构师复核后补充 D8–D12，并以 r3 交给开发，尚未实施。本页不是完成声明。
+- **状态**：已接受。用户在架构师聊天中比较各成熟架构做法后，要求将本推荐写成 ADR。**已实施**：开发按 HOF-20261120-005 r2（阶段 A–F）和 r3（阶段 G–L，落地补充决定 D8–D12）完成（[ENG-016](../engineering/2026-11-20-016-adr07-implementation.md)），架构师 2026-11-20 按 18 条完成判据核对后关闭交接。下文 D6、D8–D11 中的检查都已在全量 QA 中执行。独立 QA 未做；以后的后端改动继续受本页约束。
 - **维护角色**：本聊天的架构师。实施由开发工程师按交接执行，独立 QA 另行验证。
 - **格式**：沿用 Michael Nygard 的 ADR 结构（背景、决定、后果）。
 
@@ -85,46 +85,20 @@ app.py（装配） → 驱动方适配器 → 领域公开函数 → 领域核�
 ```
 
 1. 领域不得 import `backend.integrations`、`backend.app`。
-2. 领域之间只能 import 对方的公开函数模块，不能 import 对方的内部查询或路由。
+2. 领域之间只能 import 对方的公开模块（D11），不能 import 对方的内部查询或路由。
 3. `shared/`、`storage/` 不得依赖任何业务领域。
-4. 依赖由 `app.py` 通过 `AppContext` 显式传入；不新增模块级依赖字典或可变全局状态。现有的 `install(app, {...})` 和 `C` 按迁移计划退出（与 [04 · ARCH-004](04-review-and-roadmap.md#2-当前架构问题) 一致）。
+4. 依赖由 `app.py` 通过 `AppContext` 显式传入；不得有模块级依赖字典、可变全局状态或 `install()` 注册方式。`context.py` 是组装层，可以同时 import 领域和适配器，因此不在 import 契约中。
 
-规则 1–3 由 **import-linter** 自动检查，在 QA 中运行，违反即失败。这对应 Shopify 用 Packwerk 检查模块边界的做法。契约草案如下，ENG 引入时按实际模块名调整：
+规则 1–3 由 **import-linter** 自动检查，这对应 Shopify 用 Packwerk 检查模块边界的做法。现行配置以 [app/.importlinter](../../app/.importlinter) 为准，由 `run_qa.py full` 的 `imports` 步骤执行，违反即 QA 失败，共 4 条契约：
 
-```ini
-[importlinter]
-root_package = backend
+| 契约 | 内容 |
+|---|---|
+| `domains-not-depend-on-adapters` | 业务领域和 `storage` 不 import `backend.integrations`、`backend.app` |
+| `infrastructure-not-depend-on-domains` | `storage`、`shared` 不 import 任何业务领域或 `integrations` |
+| `routes-only-imported-by-app` | 任何 `routes` 模块只允许 `backend.app` import |
+| `adapters-independent` | `mcp`、`extension`、`readpaper` 三个适配器互相独立 |
 
-[importlinter:contract:domains-not-depend-on-adapters]
-name = 领域不依赖入口适配器和装配层
-type = forbidden
-source_modules =
-    backend.library
-    backend.reading
-    backend.notes
-    backend.translation
-    backend.analysis
-    backend.settings
-forbidden_modules =
-    backend.integrations
-    backend.app
-
-[importlinter:contract:infrastructure-not-depend-on-domains]
-name = storage 与 shared 不依赖业务领域
-type = forbidden
-source_modules =
-    backend.storage
-forbidden_modules =
-    backend.library
-    backend.reading
-    backend.notes
-    backend.translation
-    backend.analysis
-    backend.settings
-    backend.integrations
-```
-
-“路由和入口适配器不写业务 SQL”“纯规则模块不 import `sqlite3`/`fastapi`”无法靠 import-linter 检查，另用一个源码检查测试把关，同样在全量 QA 中执行。
+import 检查覆盖不到的规则（路由和适配器不写业务 SQL、D8–D11、纯规则模块不 import `sqlite3`/`fastapi` 且不读取时钟）由源码检查测试 [test_architecture_sql.py](../../app/tests/test_architecture_sql.py) 把关，同样在全量 QA 中执行。
 
 ### D7｜明确不采用
 
@@ -141,19 +115,20 @@ forbidden_modules =
 
 ### D8｜领域只抛领域错误
 
-- 新建 `backend/shared/errors.py`，定义领域错误基类及少量子类：未找到、输入无效、冲突、前置条件不满足。每个错误带稳定的 `code` 和面向用户的 `message`。
+- 领域错误定义在 [shared/errors.py](../../app/backend/shared/errors.py)：基类 `DomainError`，每个子类有固定的 `code`，并且只对应一个 HTTP 状态。现有 11 个子类：`InvalidInput`（400）、`PreconditionFailed`（403）、`NotFound`（404）、`Conflict`（409）、`TooLarge`（413）、`Unprocessable`（422）、`Busy`（429）、`OperationFailed`（500）、`UpstreamFailed`（502）、`Unavailable`（503）、`UpstreamTimeout`（504）。新增子类须对应现有代码确实需要的状态，并同批更新 HTTP 和 MCP 的映射。
 - 业务领域（`library`、`reading`、`notes`、`translation`、`analysis`、`settings`、`storage`）除 `routes.py` 外，不得 import `fastapi`、`starlette`，不得抛 `HTTPException`，不得返回 `Response` 对象或带 `.response()` 方法的对象。文件下载由领域返回路径或字节，由路由包装成响应。
 - 错误转换只在入口适配器各写一次：
   - HTTP：`app.py` 注册一个异常处理器，把领域错误类型映射为状态码。
   - MCP：按领域错误的 `code` 映射为 MCP 错误码，不再经过 HTTP 状态码。
 - 现有错误文案和 HTTP 状态码保持不变，只改变产生的位置。
-- **检查**：源码检查测试断言领域模块（`routes.py` 除外）不 import `fastapi`/`starlette`。
+- 跨领域共享的数据类型放在 `shared/`，目前只有 [shared/export.py](../../app/backend/shared/export.py)（导出结果，由路由包装成下载响应）。`shared/` 只放跨领域使用的纯类型与错误，不放业务逻辑。
+- **检查**：源码检查测试断言领域模块（`routes.py` 除外）及 `context.py` 不 import `fastapi`/`starlette`，`integrations/` 中没有 `except HTTPException`。
 
 ### D9｜路由只做转接
 
 - `routes.py` 的每个端点只做三件事：解析和校验请求格式，调用**一个**本领域公开函数，把结果或文件包装成响应。
 - 路由不得 import `pymupdf`、`httpx`、`sqlite3`、`zipfile`、`tempfile` 等资源库，也不得含业务计算（例如图片清晰度上限、搜索片段截取、时区换算、备份打包）。
-- **检查**：源码检查测试为 `routes.py` 设 import 白名单：`fastapi`、`starlette`、`typing`、`pydantic`、`urllib.parse`，以及本领域的公开模块（见 D11）。
+- **检查**：源码检查测试为 `routes.py` 设 import 白名单（`ROUTES_ALLOWED_IMPORTS`）：`fastapi`、`starlette.background`（备份完成后清理临时目录）、`typing`、`urllib.parse`（生成 RFC 5987 下载文件名）、`backend.shared.errors`，以及本领域的模块。白名单每加一项都须在测试注释中写明理由。
 
 ### D10｜表与列的写入所有权；跨领域只读
 
@@ -161,7 +136,7 @@ forbidden_modules =
 
 | 所有者 | 表（及列） |
 |---|---|
-| `library` | `papers`（下列阅读位置列除外）、`folders`、`folder_order`、`paper_folders`、`paper_short_ids`、`sidebar_order`、`page_text`、`readpaper_sources`、`readpaper_migrations` |
+| `library` | `papers`（下列阅读位置列除外）、`folders`、`folder_order`、`paper_folders`、`paper_short_ids`、`paper_sources`、`sidebar_order`、`page_text`、`readpaper_sources`、`readpaper_migrations` |
 | `reading` | `papers` 的阅读位置列 `page`、`read_offset`、`reading_progress`、`last_read_at`、`read_position_known`、`read_position_evidence`；`reading_activity` |
 | `notes` | `notes`、`note_history`、`note_creation_receipts`、`attachments`、`translation_task_notes`、`translation_task_note_members` |
 | `translation` | `translations`、`translation_batches`、`translation_jobs`、`translation_job_units`、`translation_history_upgrades`、`chats` |
@@ -171,14 +146,28 @@ forbidden_modules =
 
 - **写**（INSERT、UPDATE、DELETE）只能由所有者领域执行。唯一列出的例外：`papers.status` 归 `library`（用户手动修改阅读状态），但阅读位置首次保存时把 `unread` 自动改为 `reading` 属于阅读位置写入的一部分，由 `reading` 的位置写入函数完成。`storage` 的一次性升级可以写任何表（[05](05-protocol-and-git.md) 第 1 节）。`settings` 的备份恢复必须调用各所有者的批量写入函数。
 - **读**：允许跨领域只读 SQL（join、计数、存在性检查）。但不得在读取方重新实现所有者的业务判断；需要判断时调用所有者函数。
-- 本表随 schema 变化由架构师维护；新增表时同批写明所有者。
-- **检查**：源码检查测试按本表核对每条写入语句所在的领域，`papers` 阅读位置列的 UPDATE 只允许出现在 `reading`。
+- 备份恢复的写入方式：各所有者提供 `BACKUP_TABLES` 和 `merge_backup_rows`，`settings/restore.py` 通过 `OWNERS` 映射把每张表交给它的所有者写入，自身不含写入 SQL。
+- 本表随 schema 变化由架构师维护；新增表时同批写明所有者，并同步源码检查测试中的 `TABLE_OWNERS`。两者不一致时以本表为准，修正测试。
+- **检查**：源码检查测试按 `TABLE_OWNERS` 核对每条写入语句所在的领域；运行时才确定表名的写入只能写本模块 `BACKUP_TABLES` 中的表；`reading` 之外的 `UPDATE papers` 不得修改阅读位置列；恢复覆盖的每张表有且只有一个所有者。建表和改表语句（DDL）不在检查范围内（另见 ARCH-007）。
 
 ### D11｜每个领域的公开模块
 
 - 跨领域只能 import 对方的**公开模块**：`service.py`（用例与查询）和 `rules.py`（纯规则）。确有必要的其他公开模块（例如 `reading` 的 PDF 适配模块被 `library`、`translation`、`analysis` 使用）由该领域在 `__init__.py` 的文档字符串中列出并写明理由。
 - 入口适配器（`integrations/*`）同样只能 import 领域的公开模块。`app.py`、`context.py` 是装配层，不受此限。
-- **检查**：源码检查测试维护每个领域的公开模块清单，跨领域 import 非公开模块即失败。
+- 每个领域在 `__init__.py` 中用常量 `PUBLIC_MODULES` 声明公开模块，文档字符串写明额外公开模块的理由。现行清单：
+
+  | 领域 | `PUBLIC_MODULES` | 额外公开模块的理由 |
+  |---|---|---|
+  | `library` | `service`、`rules`、`records`、`folders`、`pdf_import`、`readpaper_sources` | `records`、`folders`：在调用方事务内批量读写，供导入、恢复和适配器使用，体量大未并入 `service`；`pdf_import`：PDF 文件导入适配；`readpaper_sources`：ReadPaper 适配器访问来源表的唯一入口 |
+  | `reading` | `service`、`rules`、`pdf` | `pdf`：PyMuPDF 适配，供笔记导出、分析和翻译预览使用 |
+  | `notes` | `service`、`rules`、`exports` | `exports`：笔记与带标注 PDF 导出，由 `library` 的导出分派调用 |
+  | `translation` | `service`、`plans`、`transports` | `plans`：审核快照与设置指纹，供 MCP 翻译复用；`transports`：提供方清单与协议，供设置页和 MCP 使用 |
+  | `analysis` | `service` | — |
+  | `settings` | `service` | — |
+  | `storage` | 无 | 只供装配层使用 |
+
+  `library` 的额外公开模块最多。以后如果 `records`、`folders` 的调用方减少，应优先收进 `service`，而不是继续增加公开模块。
+- **检查**：源码检查测试读取各领域的 `PUBLIC_MODULES`，跨领域或适配器 import 非公开模块即失败。
 
 ### D12｜文件粒度
 
@@ -198,6 +187,13 @@ forbidden_modules =
 3. 有明确的独立运行方式，例如分析工作进程的入口 `analysis/worker.py`。
 
 “这是另一个函数”或“名字听起来是另一件事”不是拆分理由。少于约 50 行的文件默认并入同依赖类型的文件，保留时须在文件文档字符串中写明理由。本条由代码审查把关，不做自动检查。
+
+2026-11-20 落地后的现状与架构师认定：
+
+- `reading/` 为 5 个文件：`routes.py`、`service.py`、`rules.py`、`opening_position.py`、`pdf.py`。`opening_position.py` 作为 D4 的样板单独保留。
+- `library/` 中原 `authors.py`、`terms.py`、`ids.py` 按依赖类型重组：纯编解码进 `library/rules.py`，需要数据库的短号分配并入 `records.py`。`mcp/preferences.py` 并入 `mcp/reads.py`；`settings/admin.py` 并入 `settings/service.py`。
+- 认可保留的小文件：`analysis/worker.py`（独立进程入口）、`shared/export.py`（`shared` 中唯一的数据类型模块，与 `errors.py` 职责不同，不合并）。
+- 认可不拆的超长文件：`mcp/readers.py`、`mcp/tasks.py`、`mcp/reads.py`、`notes/service.py`、`mcp/access.py`、`mcp/translations.py`、`mcp/writes.py`、`translation/plans.py`。理由见 [ENG-016 阶段 K](../engineering/2026-11-20-016-adr07-implementation.md#stage-k)：每个都围绕同一个类、同一套生命周期或同一组共用函数。
 
 ## 3. 新功能检查清单
 
@@ -228,7 +224,7 @@ forbidden_modules =
 
 **迁移**
 
-全部迁移已作为一份完整交接给开发：[HOF-20261120-005 / r2](../engineering/2026-11-20-015-notes-domain-handoff.md#hof-20261120-005-r2)（未发送、待接收）。目标状态、阶段和 10 条完成判据以交接正文为准，本页只列阶段：
+**迁移已全部完成，交接 HOF-20261120-005 已于 2026-11-20 关闭**（[关闭记录](../engineering/2026-11-20-015-notes-domain-handoff.md#hof-20261120-005-closure)）。以下阶段表保留作为实施历史。第一轮作为一份完整交接 [HOF-20261120-005 / r2](../engineering/2026-11-20-015-notes-domain-handoff.md#hof-20261120-005-r2) 交给开发，目标状态、阶段和 10 条完成判据以交接正文为准：
 
 | 阶段 | 内容 |
 |---|---|

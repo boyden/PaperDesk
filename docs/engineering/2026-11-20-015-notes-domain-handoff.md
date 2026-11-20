@@ -6,7 +6,7 @@
 - 本次范围及关联：[07 · ADR：后端架构风格](../architecture/07-backend-architecture-style.md)（全部决定与迁移步骤）；目录归属见 [04 第 7 节](../architecture/04-review-and-roadmap.md#backend-design-20261119)；前序交接 [HOF-20261120-002](2026-11-17-018-file-structure-plan.md#hof-20261120-002) 及其结果 [ENG-20261120-013](2026-11-20-013-backend-domain-regroup.md)（其中注明 `reader_features.py` 待拆）；[04 · ARCH-004](../architecture/04-review-and-roadmap.md#2-当前架构问题)（模块级依赖与两实例隔离）。
 - 唯一技术决定：07 页。本记录不复制决定正文。
 - 通信入口：固定 `docs/COMMUNICATION.md`；本工作交接当前修订为 [HOF-20261120-005 / r3](#hof-20261120-005-r3)（复核结论 MSG-20261120-ARC-004、修订通知 MSG-20261120-ARC-005）；[r2](#hof-20261120-005-r2)（MSG-20261120-ARC-003）已由开发完成阶段 A–F；[r1](#hof-20261120-005-r1)（MSG-20261120-ARC-002）未发送即被取代。
-- 工作状态：ADR 已提交（`560ca91`），2026-11-20 补充 D8–D12；r2 已由开发实施（ENG-20261120-016）；r3 已于 2026-11-20 15:15 发送至开发会话、待接收，未实施。
+- 工作状态：**已关闭（2026-11-20）**。ADR-07 及补充 D8–D12 已由开发按 r2（A–F）和 r3（G–L）实施（ENG-20261120-016），架构师按 18 条判据复核后关闭，见 [关闭记录](#hof-20261120-005-closure)；独立 QA 未做。
 - 版本身份：r1 核对时 HEAD `7856173`，r2 核对时 HEAD `5c2fee1`，r3 复核时 HEAD `9803d9d`（契约与源码检查复跑）及 `6d39e86`（静态统计）；r1、r2 两次 `app/backend/` 下无未提交改动；`reader_features.py` 783 行，`notes/exports.py` 250 行。
 
 ## 实际实施
@@ -14,6 +14,7 @@
 | 本人改动与原因 | 文件或入口 | 数据是否已应用／行为结果 |
 |---|---|---|
 | 新建 ADR：模块化单体、DDD 限界上下文、端口与适配器、函数式核心、依赖规则及 import-linter 契约草案、迁移顺序 | [07-backend-architecture-style.md](../architecture/07-backend-architecture-style.md)；架构索引与 04 第 7 节加链接 | 仅文档，提交 `560ca91` |
+| 关闭交接：07 页按实施结果更新（状态、D6 现行契约、D8 错误子类、D9 白名单、D10 补 `paper_sources` 与恢复方式、D11 公开模块清单、D12 现状认定、迁移表）；04 · ARCH-004 标为已完成 | [07](../architecture/07-backend-architecture-style.md)、[04](../architecture/04-review-and-roadmap.md) | 仅文档 |
 | r2 复核后在 07 页补充 D8–D12，修订 D2、检查清单与迁移表 | [07-backend-architecture-style.md](../architecture/07-backend-architecture-style.md) | 仅文档 |
 | 本记录与交接正文（r1 提交 `5c2fee1`；r2 扩为完整范围）；登记交接队列、通信记录及工程索引；ADR 迁移顺序链接本交接 | 本文件、[角色通信入口](../COMMUNICATION.md#当前交接队列)、[工程索引](README.md)、07 页 | 仅文档 |
 
@@ -28,6 +29,7 @@
 | 2026-11-20 `grep -n "C\[" reader_features.py` | 模块级字典 `C` 取 `connect` 18 次、`paper` 8 次；`notes/exports.py` 另有同类 `C` 与 `install` |
 | 2026-11-20 r2 补充统计（HEAD `5c2fee1`）：模块级状态与 `install()`、各文件 `execute(` 数、跨层 import | 模块级状态：`reader_features.C`、`translation/jobs.C`/`THREADS`、`integrations/readpaper/report.C`、`notes/exports.C`；`install()`：上述四个及 `library/metadata_repair`、`integrations/mcp/access`、`integrations/mcp/readers`。路由 SQL：library 15、settings 11、translation 6、reading 4、analysis 1。`integrations/mcp/translations.py` import `translation.routes`；`library/routes.py` import `integrations.readpaper.report`；适配器写业务表：`mcp/writes.py`、`extension/access.py` 的 `UPDATE papers SET updated` |
 | 2026-11-20 r3 复核（HEAD `9803d9d`）：`app/.venv/bin/lint-imports --config app/.importlinter`；`app/.venv/bin/python -m pytest -q tests/test_architecture_sql.py` | 4 条契约 KEPT；5 passed |
+| 2026-11-20 关闭复核（HEAD `ab99404`）：全量 QA、import 契约、边界测试、路由与 MCP 工具比对、grep 判据 | 全部通过，明细见[关闭记录](#hof-20261120-005-closure) |
 | 2026-11-20 r3 统计（HEAD `6d39e86`）：各表写入方、跨领域 import、`HTTPException` 分布、各领域文件行数 | 结果见 r3“复核发现的问题”；写入基本已按所有者，唯一越界为 `settings/restore.py` 写 `paper_folders` |
 | 2026-11-20 07 页本地链接与锚点检查 | PASS，失效 0 |
 
@@ -39,8 +41,34 @@
 
 ## 限制与下一步
 
-- r3 已发送（MSG-20261120-ARC-004/005），等待开发接收回执。
+- 交接已关闭（MSG-20261120-ARC-006 已登记，未发送）。遗留行为问题与 ARCH-007 另行排期，见关闭记录。
 - r3 覆盖复核发现的全部问题和 D8–D12；明确排除项见 r3“本次明确排除”。r2 的阶段 A–F 已完成，交接待 r3 完成后统一关闭。
+
+<a id="hof-20261120-005-closure"></a>
+## HOF-20261120-005 关闭记录（MSG-20261120-ARC-006）
+
+- 时间：2026-11-20 18:55，America/New_York。架构师核对；回复开发的完成报告 MSG-20261120-ENG-028（[ENG-016 r3 完成判据](2026-11-20-016-adr07-implementation.md#r3-completion)）。
+- 结论：**r2 的 10 条和 r3 的 8 条完成判据全部满足，交接关闭。** 以下为架构师在 HEAD `ab99404`（`app/` 无未提交改动，与开发最终候选 `8226c6a` 的 `app/` 内容相同）上亲自复核的结果，不是只采信开发报告：
+
+| 核对项 | 方法 | 结果 |
+|---|---|---|
+| 全量 QA | `app/.venv/bin/python app/scripts/run_qa.py full` | PASS，`archive/qa/runs/20261120-184848-816174-full`，Python 871 项，0 失败 0 错误；6 个步骤均 PASS |
+| import 契约 | `lint-imports --config .importlinter` | 4 条全部 KEPT |
+| 边界测试 | `pytest tests/test_architecture_sql.py tests/test_domain_errors.py tests/test_instance_isolation.py` | 16 passed |
+| 路由与 MCP 工具 | 开发的 `surface.py` 输出，与 `baseline-d16542e.json` 比对 | 路由 106 条、MCP 工具 36 个，逐条一致；与最初基线 `626ec45` 相比只多 `POST /api/papers/{pid}/pdf`，来自 PM 的替换 PDF 功能（HOF-20261120-006），不是本交接引入 |
+| r2 判据 1–5 | grep | `reader_features` 0 处；写 `notes` 的 SQL 只在 `notes/service.py`；所有 `routes.py` 无 `execute(`；无 `install(`、`global`、模块级可变容器 |
+| r3 判据 1、2、4 | grep | `reading/` 无笔记与导出处理；领域模块及 `context.py` 不 import fastapi/starlette；`integrations/` 中 `except HTTPException` 0 处；路由无 pymupdf/httpx/sqlite3/zipfile/tempfile |
+| r3 判据 6、7 | 读源码 | 7 个领域都有 `PUBLIC_MODULES`；`reading/` 为 5 个文件；保留的小文件与超长文件理由已写入文档字符串，架构师认可（见 07 页 D12） |
+
+- 架构师对开发提出事项的决定：
+  - 07 页 D10 补入 `paper_sources`。`results`、`quarantine` 原已列在 analysis 一行（分析缓存库）。
+  - `shared/export.py` 保留，不与 `errors.py` 合并。
+  - D6 的契约草案已替换为现行 4 条契约的说明，以 `app/.importlinter` 为准。
+  - 07 页中被合并的旧模块名（`library` 的 `authors`/`terms`/`ids`、`reading/activity.py`、`mcp/preferences.py`、`settings/admin.py`）已改为现行结构说明。
+  - 04 · ARCH-004 标为已完成。
+- 遗留事项（不属于本交接，另行排期）：开发在 ENG-016 各阶段记录的行为问题，例如元数据新增未取锁、页码未校验、删除不存在的文件夹返回 200、`GET /api/notes?paper_id=<不存在>` 返回 `[]`、MCP 导出不可达分支、`test_translation_jobs.py` 中未使用的 import。另有 schema 创建与升级的统一编排（ARCH-007），以及 `library` 额外公开模块较多的问题（见 07 页 D11）。
+- 未做：独立 QA；浏览器与真实外部服务。关闭交接不代表独立 QA 通过。
+- 通知：MSG-20261120-ARC-006（关闭通知）已登记，未发送。
 
 <a id="hof-20261120-005-r3"></a>
 ## HOF-20261120-005 / r3：r2 复核结论与 ADR-07 补充决定 D8–D12 的落地（当前修订）
@@ -148,7 +176,7 @@
 - 通知状态及证据：复核结论 MSG-20261120-ARC-004、修订通知 MSG-20261120-ARC-005，2026-11-20 15:15 用户回复 Send 后经 SendMessage 送入“开发工程师角色”会话收件箱（msg_id `cb000e3a-1618-433e-b2a4-0edf6ce79f82`、`859902b7-caac-435b-a2f9-3fe6aa442bff`）；送达不等于已读或接收。
 - 回执链接与时间：待接收方填写。
 - 结果链接与剩余项：待接收方填写。
-- 关闭依据与时间：架构师按 r2 的 10 条和 r3 的 8 条判据核对后补，并同步更新 07 页状态与 04 · ARCH-004；关闭交接不代表独立 QA 通过。
+- 关闭依据与时间：2026-11-20 已关闭，见 [关闭记录](#hof-20261120-005-closure)。关闭交接不代表独立 QA 通过。
 
 <a id="hof-20261120-005-r2"></a>
 ## HOF-20261120-005 / r2：后端按 ADR-07 完整落地（阶段 A–F 已由开发完成，见 r3 复核结论）
@@ -241,7 +269,7 @@
 - 通知状态及证据：MSG-20261120-ARC-003，未发送，仅共享文件落盘。
 - 回执链接与时间：待接收方填写。
 - 结果链接与剩余项：待接收方填写。
-- 关闭依据与时间：架构师按完成判据逐条核对后补，并同步更新 07 页状态与 04 · ARCH-004；关闭交接不代表独立 QA 通过。
+- 关闭依据与时间：与 r3 一并于 2026-11-20 关闭，见 [关闭记录](#hof-20261120-005-closure)。
 
 <a id="hof-20261120-005-r1"></a>
 ## HOF-20261120-005 / r1：笔记领域收口，删除 reader_features.py（已被 r2 取代，内容即 r2 阶段 A）
