@@ -57,7 +57,7 @@ export function AppShell() {
   const sortByColumn = key => { if (key === sort) setSortDir(d => d === 'asc' ? 'desc' : 'asc'); else setSort(key); };
   const [reader, setReader] = useState(null);
   const [edit, setEdit] = useState(null);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState(null);
   const [folderModal, setFolderModal] = useState(false);
   const [folderName, setFolderName] = useState('');
   const [folderParent, setFolderParent] = useState('');
@@ -76,7 +76,8 @@ export function AppShell() {
   const importing=useRef(false),importCancel=useRef(false),libRef=useRef(lib);libRef.current=lib;
   const importedIds=importReport?importedPaperIds(importReport):[];
   const input = useRef();
-  const notify = useCallback(message => setToast(apiErrorMessage(message)), []);
+  // An optional action ({label,run}) adds one follow-up button, e.g. view a saved note or retry a list read.
+  const notify = useCallback((message,action=null) => setToast({message:apiErrorMessage(message),action:action?.label&&typeof action.run==='function'?action:null}), []);
   const reload = useCallback(async () => { const data = await api('/library'); setLib(data); setLoaded(true); return data; }, []);
   useEffect(()=>{
     if(!libraryDrawer||!mobileNav||route.kind!=='library')return;
@@ -108,7 +109,7 @@ export function AppShell() {
   const selectionScope=JSON.stringify([route.kind,view,status,tagFilter,query,sort,sortDir]),previousSelectionScope=useRef(selectionScope);
   useEffect(()=>{if(previousSelectionScope.current===selectionScope)return;previousSelectionScope.current=selectionScope;if(selected.length){setSelected([]);notify(route.kind==='library'?tr('列表范围或排序已变化，已清除选择'):tr('已退出文献库，已清除选择'));}},[selectionScope,selected.length,notify,route.kind]);
   useEffect(() => { try { localStorage.setItem('paperdesk.library.pageSize', String(pageSize)); } catch {} }, [pageSize]);
-  useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(''), 4500); return () => clearTimeout(id); }, [toast]);
+  useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), toast.action?8000:4500); return () => clearTimeout(id); }, [toast]);
   useEffect(() => { let active = true; const timer = setTimeout(() => { if (query.trim()) api('/search?q=' + encodeURIComponent(query)).then(r => active && setFullMatches(r)).catch(() => {}); else setFullMatches([]); }, 250); return () => { active = false; clearTimeout(timer); }; }, [query]);
   async function update(p, values) { const result = await api('/papers/' + p.id, json(values, 'PATCH')); await reload();if(!paperMatchesLibrary(result,{view,status,tag:tagFilter,query,fullMatches,importedIds})){setSelected(ids=>ids.filter(id=>id!==result.id));if(route.kind==='library')notify(tr('已保存，已移出当前结果'));}setReader(current=>current?.id===result.id?{...current,...result}:current);return result; }
   async function importFiles(files, forcedAttach = attach, intoFolder = null) {
@@ -228,6 +229,6 @@ export function AppShell() {
     {folderModal && <Modal title={tr("新建文件夹")} onClose={() => setFolderModal(false)}><form onSubmit={async e => { e.preventDefault(); try { await api('/folders', json({ name: folderName, parent_id: folderParent })); await reload(); setFolderModal(false); setFolderName(''); } catch (e) { notify(e.message); } }}><label className="field">{tr("文件夹名称")}<input autoFocus value={folderName} onChange={e => setFolderName(e.target.value)} required placeholder={tr("例如：空间蛋白组学")} /></label><label className="field">{tr("放入文件夹")}<select value={folderParent} onChange={e => setFolderParent(e.target.value)}><option value="">{tr("顶层文件夹")}</option>{lib.folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label><footer><button className="btn primary" type="submit">{tr("创建文件夹")}</button></footer></form></Modal>}
     {importProgress && <div className="busy-pill" role="status"><LoaderCircle size={17} className="spin" /><span className="busy-progress"><span>{tr`正在导入 ${importProgress.index + 1} / ${importProgress.total} · ${importProgress.name}`}</span><small>{importProgress.cancelling ? tr('当前文件处理完后停止，已完成的文献保留') : tr`新增 ${importProgress.counts.added} · 已在库中 ${importProgress.counts.duplicate} · 失败 ${importProgress.counts.failed}`}</small></span><button type="button" className="btn small" disabled={importProgress.cancelling} onClick={() => { importCancel.current = true; setImportProgress(p => p && {...p, cancelling: true}); }}>{tr('取消剩余文件')}</button></div>}
     {importReport && reportOpen && !importProgress && route.kind === 'library' && <ImportReport report={importReport} inRecent={view === 'recent'} onView={() => { setReportOpen(false); navigate('imported'); }} onRetry={retryImport} onClose={() => setReportOpen(false)} />}
-    {busy && <div className="busy-pill"><LoaderCircle size={17} className="spin" />{busy}</div>}{toast && <div className="toast" role="status"><CheckCircle2 size={17} />{toast}<button onClick={() => setToast('')} aria-label={tr("关闭通知")}><X size={15} /></button></div>}
+    {busy && <div className="busy-pill"><LoaderCircle size={17} className="spin" />{busy}</div>}{toast && <div className="toast" role="status"><CheckCircle2 size={17} />{toast.message}{toast.action&&<button type="button" className="toast-action" onClick={()=>{const {run}=toast.action;setToast(null);run();}}>{toast.action.label}</button>}<button onClick={() => setToast(null)} aria-label={tr("关闭通知")}><X size={15} /></button></div>}
   </div>;
 }

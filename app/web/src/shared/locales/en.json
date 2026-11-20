@@ -574,6 +574,7 @@
   "已改为仅显示工具栏": "Selection toolbar enabled",
   "原文和译文已加入笔记": "Original text and translation added to notes",
   "笔记已保存，列表暂未刷新；重新打开笔记即可查看。": "Note saved. Reopen the notes panel if the list has not refreshed.",
+  "笔记已保存，列表暂未刷新，可重试读取。": "Note saved, but the list could not refresh. Retry to read it again.",
   "已撤销": "Undone",
   "已重做": "Redone",
   "图形已保存，可撤销": "Drawing saved; undo is available",
