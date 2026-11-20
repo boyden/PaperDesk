@@ -4,7 +4,7 @@ import {saveInlineFields} from '../library/inlinePaperEdit.js';
 import {InlineField} from '../library/InlineEdit.jsx';
 import {noteEditSubmission} from '../notes/noteEditSubmission';
 import {tr,useLanguage} from '../shared/i18n';
-import {readerPanelLayout,readerPanelResizeBounds,readReaderLayout,actionableResume} from './readerPanelLayout';
+import {readerPanelLayout,readerPanelResizeBounds,readReaderLayout,readReaderWidths,saveReaderLayout,saveReaderWidth,READER_WIDTHS_KEY,actionableResume} from './readerPanelLayout';
 import {ReaderPanelResizer} from './ReaderPanelResizer';
 import {ReaderExportMenu} from './ReaderExportMenu';
 import {McpCommandNotice,nextFrames,useMcpReaderLink} from './McpReaderControl';
@@ -54,7 +54,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate }) {
   const panelLayout=readerPanelLayout({width:readerWidth,leftOpen:navigationOpen,rightOpen:side,leftWidth:panelPreview?.left??layoutPreference.leftWidth,rightWidth:panelPreview?.right??layoutPreference.rightWidth,lastOpened:layoutPreference.lastOpened,resizeLayout});
   function keepDrawerLayout(){setResizeLayout(panelLayout.left==='drawer'||panelLayout.right==='drawer'?{left:panelLayout.left,right:panelLayout.right}:null);}
   useEffect(()=>{const reset=()=>{setPanelPreview(null);setResizeLayout(null);};window.addEventListener('resize',reset);return()=>window.removeEventListener('resize',reset);},[]);
-  function commitPanelWidth(name,width){keepDrawerLayout();setLayoutPreference(value=>({...value,[name+'Width']:name==='right'&&width===null?360:width}));setPanelPreview(null);}
+  function commitPanelWidth(name,width){keepDrawerLayout();setLayoutPreference(value=>({...value,[name+'Width']:name==='right'&&width===null?360:width}));saveReaderWidth(localStorage,name,width);setPanelPreview(null);}
   const panelHandle=name=>{const bounds=readerPanelResizeBounds({...panelLayout,width:readerWidth,side:name,layout:panelLayout[name]});return <ReaderPanelResizer side={name} layout={panelLayout[name]} width={panelLayout[name+'Width']} min={bounds.min} max={bounds.max} onResizeStart={()=>setResizeLayout({left:panelLayout.left,right:panelLayout.right})} onPreview={width=>setPanelPreview({[name]:width})} onCommit={width=>commitPanelWidth(name,width)} onCancel={()=>{setPanelPreview(null);keepDrawerLayout();}}/>;};
   const navVisible=['docked','drawer'].includes(panelLayout.left),sideVisible=['docked','drawer'].includes(panelLayout.right),drawerOpen=panelLayout.left==='drawer'||panelLayout.right==='drawer';
   const resume=actionableResume(opening,initial.pages);
@@ -97,7 +97,9 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate }) {
   useEffect(()=>{if(sideVisible)setVisitedTabs(v=>v.has(tab)?v:new Set([...v,tab]));},[tab,sideVisible]);
   useLayoutEffect(()=>{const target=panelLayout.right==='drawer'?'.reader-side [role=tab][aria-selected=true]':panelLayout.left==='drawer'?'.reader-navigation [role=tab][aria-selected=true]':null;if(!target)return;const frame=requestAnimationFrame(()=>readerRef.current?.querySelector(target)?.focus({preventScroll:true}));return()=>cancelAnimationFrame(frame);},[panelLayout.left,panelLayout.right]);
   useLayoutEffect(()=>{const body=bodyRef.current,controls=body.querySelector('.reading-controls'),canvas=body.querySelector('.reader-canvas');const measure=()=>{setReaderWidth(body.getBoundingClientRect().width);if(controls)canvas.style.setProperty('--reader-controls-height',controls.getBoundingClientRect().height+'px');};measure();const observer=new ResizeObserver(measure);observer.observe(body);if(controls)observer.observe(controls);return()=>observer.disconnect();},[]);
-  useEffect(()=>{try{localStorage.setItem('paperdesk.reader.layout.'+initial.id,JSON.stringify(layoutPreference));}catch{}},[layoutPreference]);
+  useEffect(()=>saveReaderLayout(localStorage,initial.id,layoutPreference),[layoutPreference]);
+  // Another tab finished a resize: adopt its widths so the latest completed change wins everywhere (PD-RDR-003 r3).
+  useEffect(()=>{const sync=event=>{if(event.key===READER_WIDTHS_KEY)setLayoutPreference(value=>({...value,...readReaderWidths(localStorage)}));};window.addEventListener('storage',sync);return()=>window.removeEventListener('storage',sync);},[]);
   useLayoutEffect(()=>{if(sideVisible&&sideScroll.current)sideScroll.current.scrollTop=tabScrollPositions.current[tab]||0;},[tab,sideVisible]);
   const guardSelection=action=>selectionGuard.current?selectionGuard.current(action):action();
   const guardEditors=action=>{const next=()=>paperInfoGuard.current?paperInfoGuard.current.requestLeave(action):action();return noteGuard.current?noteGuard.current(next):next();};
@@ -186,6 +188,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate }) {
         if(patch.right_tab&&patch.right_tab!==tab)tabScrollPositions.current[tab]=sideScroll.current?.scrollTop||0;
         setLayoutPreference(v=>({...v,...('left_open' in patch?{leftOpen:patch.left_open,...(patch.left_open?{lastOpened:'left'}:{})}:{}),...('right_open' in patch?{rightOpen:patch.right_open,...(patch.right_open?{lastOpened:'right'}:{})}:{}),
           ...('left_width' in patch?{leftWidth:patch.left_width}:{}),...('right_width' in patch?{rightWidth:patch.right_width}:{}),...(patch.right_tab?{rightTab:patch.right_tab}:{})}));
+        for(const side of ['left','right'])if(side+'_width' in patch)saveReaderWidth(localStorage,side,patch[side+'_width']);
         await nextFrames();notify(tr('AI连接已调整阅读器布局'));return;
       }
       const target=command.target;

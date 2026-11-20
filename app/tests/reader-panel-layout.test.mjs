@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readerPanelLayout,readerPanelResizeBounds,readerPanelDefaultWidth,readReaderLayout,actionableResume} from '../web/src/reader/readerPanelLayout.js';
+import {readerPanelLayout,readerPanelResizeBounds,readerPanelDefaultWidth,readReaderLayout,readReaderWidths,saveReaderWidth,saveReaderLayout,actionableResume} from '../web/src/reader/readerPanelLayout.js';
 
 test('first opening shows both panels and preserves saved preferences',()=>{
   assert.equal(readReaderLayout({getItem:()=>null},'a').leftOpen,true);
@@ -10,8 +10,21 @@ test('first opening shows both panels and preserves saved preferences',()=>{
   assert.equal(readReaderLayout({getItem:()=>JSON.stringify({leftOpen:false})},'a').leftOpen,false);
   assert.equal(readReaderLayout({getItem:()=>JSON.stringify({})},'a').leftOpen,true);
   assert.equal(readReaderLayout({getItem:()=>null},'a').leftWidth,null);
-  let key;const saved=readReaderLayout({getItem:k=>{key=k;return JSON.stringify({leftOpen:true,rightOpen:true,leftWidth:1,rightWidth:900,leftTab:'bad',rightTab:'ai'});}},'paper-a');
-  assert.equal(key,'paperdesk.reader.layout.paper-a');assert.equal(saved.leftWidth,180);assert.equal(saved.rightWidth,480);assert.equal(saved.leftTab,'outline');assert.equal(saved.rightTab,'ai');
+  const store={'paperdesk.reader.layout.paper-a':JSON.stringify({leftOpen:true,rightOpen:true,leftWidth:300,rightWidth:300,leftTab:'bad',rightTab:'ai'}),'paperdesk.reader.widths':JSON.stringify({leftWidth:1,rightWidth:900})};
+  const saved=readReaderLayout({getItem:k=>store[k]??null},'paper-a');
+  // Widths come only from the browser-wide preference, clamped; old per-paper widths are ignored (PD-RDR-003 r3).
+  assert.equal(saved.leftWidth,180);assert.equal(saved.rightWidth,480);assert.equal(saved.leftTab,'outline');assert.equal(saved.rightTab,'ai');
+});
+test('panel widths are one browser-wide preference per side, shared by every PDF (PD-RDR-003 r3)',()=>{
+  const data={},storage={getItem:k=>data[k]??null,setItem:(k,v)=>{data[k]=v;}};
+  assert.deepEqual(readReaderWidths(storage),{leftWidth:null,rightWidth:360});
+  saveReaderWidth(storage,'left',250);
+  assert.equal(readReaderLayout(storage,'paper-a').leftWidth,250);assert.equal(readReaderLayout(storage,'paper-b').leftWidth,250);
+  saveReaderWidth(storage,'right',420);saveReaderWidth(storage,'left',null);
+  assert.deepEqual(readReaderWidths(storage),{leftWidth:null,rightWidth:420});
+  saveReaderLayout(storage,'paper-a',{...readReaderLayout(storage,'paper-a'),rightOpen:false,leftWidth:999,rightWidth:999});
+  assert.equal(JSON.parse(data['paperdesk.reader.layout.paper-a']).leftWidth,undefined);
+  assert.equal(readReaderLayout(storage,'paper-a').rightOpen,false);assert.equal(readReaderLayout(storage,'paper-b').rightWidth,420);
 });
 test('malformed or unavailable preference storage keeps safe focused defaults',()=>{
   assert.equal(readReaderLayout({getItem:()=>'{bad'},'a').rightOpen,true);

@@ -47,12 +47,35 @@ export function readerPanelResizeBounds({width,side,layout,left,right,leftWidth,
   }
   return {min:Math.min(range.min,maximum),max:maximum};
 }
-export function readReaderLayout(storage,paperId){
-  const fallback={leftOpen:true,rightOpen:true,leftTab:'outline',rightTab:'notes',lastOpened:'right',leftWidth:null,rightWidth:READER_SIDE_DEFAULT,pinnedFigureId:null};
+// Open/closed state, tabs and pin are per paper; the two panel widths are one browser-wide preference per side
+// (PD-RDR-003 r3): every PDF opens with the widths last set by a completed drag or keyboard resize, and resetting one
+// side leaves the other. `null` means the default width. Old per-paper widths are ignored.
+export const READER_WIDTHS_KEY='paperdesk.reader.widths';
+export function readReaderWidths(storage){
   try{
-    const value=JSON.parse(storage.getItem('paperdesk.reader.layout.'+paperId)||'null');if(!value||typeof value!=='object')return fallback;
-    return {...fallback,leftOpen:typeof value.leftOpen==='boolean'?value.leftOpen:fallback.leftOpen,rightOpen:typeof value.rightOpen==='boolean'?value.rightOpen:fallback.rightOpen,leftTab:['outline','pages','search'].includes(value.leftTab)?value.leftTab:'outline',rightTab:['notes','figures','references','ai','translation','info'].includes(value.rightTab)?value.rightTab:'notes',lastOpened:value.lastOpened==='left'?'left':'right',leftWidth:Number.isFinite(value.leftWidth)?panelWidth('left',value.leftWidth):null,rightWidth:panelWidth('right',value.rightWidth),pinnedFigureId:typeof value.pinnedFigureId==='string'&&value.pinnedFigureId.trim()?value.pinnedFigureId:null};
-  }catch{return fallback;}
+    const value=JSON.parse(storage.getItem(READER_WIDTHS_KEY)||'null')||{};
+    return {leftWidth:Number.isFinite(value.leftWidth)?panelWidth('left',value.leftWidth):null,rightWidth:panelWidth('right',value.rightWidth)};
+  }catch{return {leftWidth:null,rightWidth:READER_SIDE_DEFAULT};}
+}
+/** Records one side's finished resize; the other side keeps what any tab last stored. */
+export function saveReaderWidth(storage,side,width){
+  try{
+    const value=JSON.parse(storage.getItem(READER_WIDTHS_KEY)||'null')||{};
+    value[side+'Width']=Number.isFinite(width)?width:null;
+    storage.setItem(READER_WIDTHS_KEY,JSON.stringify({leftWidth:value.leftWidth??null,rightWidth:value.rightWidth??null}));
+  }catch{}
+}
+export function readReaderLayout(storage,paperId){
+  const fallback={leftOpen:true,rightOpen:true,leftTab:'outline',rightTab:'notes',lastOpened:'right',pinnedFigureId:null};
+  const widths=readReaderWidths(storage);
+  try{
+    const value=JSON.parse(storage.getItem('paperdesk.reader.layout.'+paperId)||'null');if(!value||typeof value!=='object')return {...fallback,...widths};
+    return {...fallback,...widths,leftOpen:typeof value.leftOpen==='boolean'?value.leftOpen:fallback.leftOpen,rightOpen:typeof value.rightOpen==='boolean'?value.rightOpen:fallback.rightOpen,leftTab:['outline','pages','search'].includes(value.leftTab)?value.leftTab:'outline',rightTab:['notes','figures','references','ai','translation','info'].includes(value.rightTab)?value.rightTab:'notes',lastOpened:value.lastOpened==='left'?'left':'right',pinnedFigureId:typeof value.pinnedFigureId==='string'&&value.pinnedFigureId.trim()?value.pinnedFigureId:null};
+  }catch{return {...fallback,...widths};}
+}
+/** Per-paper part only; widths live in READER_WIDTHS_KEY. */
+export function saveReaderLayout(storage,paperId,{leftWidth,rightWidth,...value}){
+  try{storage.setItem('paperdesk.reader.layout.'+paperId,JSON.stringify(value));}catch{}
 }
 export function actionableResume(opening,pages){
   const resume=opening?.resume;
