@@ -2,18 +2,19 @@
 
 - 日期与时区：2026-11-20，America/New_York。
 - 维护人／角色：本聊天架构师。本记录只含架构决定、源码静态核对和交接，不实施业务代码；源码统计是架构师自查，不是独立 QA。
-- 任务来源与目标：用户询问后端代码架构理念，要求采用有名称、成熟的做法并“写 ADR”，随后要求“写交接给开发，先做笔记领域收口”，又要求“给一个完整的，而不是说一直下一步”。
+- 任务来源与目标：用户询问后端代码架构理念，要求采用有名称、成熟的做法并“写 ADR”，随后要求“写交接给开发，先做笔记领域收口”，又要求“给一个完整的，而不是说一直下一步”；r2 交付后，用户要求复核 `reading/` 并补 ADR、写修订交接。
 - 本次范围及关联：[07 · ADR：后端架构风格](../architecture/07-backend-architecture-style.md)（全部决定与迁移步骤）；目录归属见 [04 第 7 节](../architecture/04-review-and-roadmap.md#backend-design-20261119)；前序交接 [HOF-20261120-002](2026-11-17-018-file-structure-plan.md#hof-20261120-002) 及其结果 [ENG-20261120-013](2026-11-20-013-backend-domain-regroup.md)（其中注明 `reader_features.py` 待拆）；[04 · ARCH-004](../architecture/04-review-and-roadmap.md#2-当前架构问题)（模块级依赖与两实例隔离）。
 - 唯一技术决定：07 页。本记录不复制决定正文。
-- 通信入口：固定 `docs/COMMUNICATION.md`；本工作交接当前修订为 [HOF-20261120-005 / r2](#hof-20261120-005-r2)，通知编号 MSG-20261120-ARC-003；[r1](#hof-20261120-005-r1)（MSG-20261120-ARC-002）未发送即被取代。
-- 工作状态：ADR 已提交（`560ca91`）；交接已落盘、**未发送**、待接收，未实施。
-- 版本身份：r1 核对时 HEAD `7856173`，r2 核对时 HEAD `5c2fee1`；两次 `app/backend/` 下无未提交改动；`reader_features.py` 783 行，`notes/exports.py` 250 行。
+- 通信入口：固定 `docs/COMMUNICATION.md`；本工作交接当前修订为 [HOF-20261120-005 / r3](#hof-20261120-005-r3)（复核结论 MSG-20261120-ARC-004、修订通知 MSG-20261120-ARC-005）；[r2](#hof-20261120-005-r2)（MSG-20261120-ARC-003）已由开发完成阶段 A–F；[r1](#hof-20261120-005-r1)（MSG-20261120-ARC-002）未发送即被取代。
+- 工作状态：ADR 已提交（`560ca91`），2026-11-20 补充 D8–D12；r2 已由开发实施（ENG-20261120-016）；r3 已落盘、**未发送**、待接收，未实施。
+- 版本身份：r1 核对时 HEAD `7856173`，r2 核对时 HEAD `5c2fee1`，r3 复核时 HEAD `9803d9d`（契约与源码检查复跑）及 `6d39e86`（静态统计）；r1、r2 两次 `app/backend/` 下无未提交改动；`reader_features.py` 783 行，`notes/exports.py` 250 行。
 
 ## 实际实施
 
 | 本人改动与原因 | 文件或入口 | 数据是否已应用／行为结果 |
 |---|---|---|
 | 新建 ADR：模块化单体、DDD 限界上下文、端口与适配器、函数式核心、依赖规则及 import-linter 契约草案、迁移顺序 | [07-backend-architecture-style.md](../architecture/07-backend-architecture-style.md)；架构索引与 04 第 7 节加链接 | 仅文档，提交 `560ca91` |
+| r2 复核后在 07 页补充 D8–D12，修订 D2、检查清单与迁移表 | [07-backend-architecture-style.md](../architecture/07-backend-architecture-style.md) | 仅文档 |
 | 本记录与交接正文（r1 提交 `5c2fee1`；r2 扩为完整范围）；登记交接队列、通信记录及工程索引；ADR 迁移顺序链接本交接 | 本文件、[角色通信入口](../COMMUNICATION.md#当前交接队列)、[工程索引](README.md)、07 页 | 仅文档 |
 
 未修改 `app/` 下任何源码、依赖、构建或配置。
@@ -26,6 +27,8 @@
 | 2026-11-20 统计 `features.*` 调用方 | `app.py`（install）、`context.py`（migrate、organized_note）、`reading/routes.py`（create/update/delete_note）、`integrations/mcp/writes.py`（create/update/delete_note、replay_history、update_folder）、`library/exports.py`（annotation_export、organized_note）、`translation/routes.py`（save_translation、segments），以及 8 个测试文件和 2 个脚本（`app/scripts/migrate_readpaper_annotations.py`、`upgrade_translation_history.py`） |
 | 2026-11-20 `grep -n "C\[" reader_features.py` | 模块级字典 `C` 取 `connect` 18 次、`paper` 8 次；`notes/exports.py` 另有同类 `C` 与 `install` |
 | 2026-11-20 r2 补充统计（HEAD `5c2fee1`）：模块级状态与 `install()`、各文件 `execute(` 数、跨层 import | 模块级状态：`reader_features.C`、`translation/jobs.C`/`THREADS`、`integrations/readpaper/report.C`、`notes/exports.C`；`install()`：上述四个及 `library/metadata_repair`、`integrations/mcp/access`、`integrations/mcp/readers`。路由 SQL：library 15、settings 11、translation 6、reading 4、analysis 1。`integrations/mcp/translations.py` import `translation.routes`；`library/routes.py` import `integrations.readpaper.report`；适配器写业务表：`mcp/writes.py`、`extension/access.py` 的 `UPDATE papers SET updated` |
+| 2026-11-20 r3 复核（HEAD `9803d9d`）：`app/.venv/bin/lint-imports --config app/.importlinter`；`app/.venv/bin/python -m pytest -q tests/test_architecture_sql.py` | 4 条契约 KEPT；5 passed |
+| 2026-11-20 r3 统计（HEAD `6d39e86`）：各表写入方、跨领域 import、`HTTPException` 分布、各领域文件行数 | 结果见 r3“复核发现的问题”；写入基本已按所有者，唯一越界为 `settings/restore.py` 写 `paper_folders` |
 | 2026-11-20 07 页本地链接与锚点检查 | PASS，失效 0 |
 
 上述均为源码静态核对，未运行测试、构建或服务。
@@ -37,10 +40,118 @@
 ## 限制与下一步
 
 - 交接未发送。发送需用户明确同意；开发可从角色通信入口队列自行接收。
-- r2 已覆盖 ADR 全部迁移步骤；明确排除项见 r2“本次明确排除”。
+- r3 覆盖复核发现的全部问题和 D8–D12；明确排除项见 r3“本次明确排除”。r2 的阶段 A–F 已完成，交接待 r3 完成后统一关闭。
+
+<a id="hof-20261120-005-r3"></a>
+## HOF-20261120-005 / r3：r2 复核结论与 ADR-07 补充决定 D8–D12 的落地（当前修订）
+
+- 发出时间及时区：2026-11-20 14:55，America/New_York。
+- 发出角色／工作记录：架构师 / ENG-20261120-015（本文件）。
+- 接收角色／目标聊天：开发工程师（实施 r2 的 Claude 开发聊天，记录 [ENG-20261120-016](2026-11-20-016-adr07-implementation.md)）。
+- 交接类型：验收反馈 + 其他明确动作（按补充决定重构，不改行为）。
+- 关联：[07 · ADR](../architecture/07-backend-architecture-style.md) D8–D12 及补充后的 D2；r2 结果 [ENG-016 完成判据](2026-11-20-016-adr07-implementation.md#completion)（MSG-20261120-ENG-014）。无 PD 变更。
+- 本次授权：用户在架构师聊天中看到 `reading/` 目录后要求复核，并决定“补 ADR 并写交接”“一起写”（含文件粒度）。不含外发、正式数据修改或 schema 变更授权；部署按开发既有本机维护授权执行。
+- 当前修订／变更摘要：r3 在 r2 已交付的基础上**追加** G–L 六个阶段，r2 的阶段 A–F 和 10 条判据继续有效、不需重做。新增内容来自架构师复核：其中两项是 r2 交接本身没写成可检查判据（领域错误、路由只做转接），其余来自 ADR 补充决定。
+
+### r2 复核结论
+
+- **r2 的 10 条完成判据：认可开发自核结果，交接暂不关闭。** 架构师在 HEAD `9803d9d` 上亲自复跑：`lint-imports --config .importlinter` 4 条契约 KEPT；`pytest tests/test_architecture_sql.py` 5 passed。未复跑全量 QA，采信开发报告 `20261120-144415-466099-full`。
+- **复核发现的问题**（逐项对应下方阶段）：
+
+| # | 问题 | 依据（HEAD `6d39e86`） | 阶段 |
+|---|---|---|---|
+| 1 | 笔记的增删改查和导出接口放在阅读路由里；“列出笔记”由 `library/exports.paper_notes` 直接查 `notes` 表。笔记仍分散在 reading、library、notes 三个领域 | [reading/routes.py:91-114](../../app/backend/reading/routes.py:91)；`library/exports.py` 的 `NOTES_SQL` | G |
+| 2 | 领域代码抛 `HTTPException`：约 20 个领域模块及 `context.py`；MCP 和扩展适配器共有 11 处 `except HTTPException`，把 HTTP 状态码翻译成自己的错误码，入口依赖了 HTTP 语义 | 例：[mcp/writes.py:189](../../app/backend/integrations/mcp/writes.py:189) | H |
+| 3 | 路由里有资源访问和业务计算：`library/routes.py` import `httpx`、`pymupdf`、`zoneinfo`；`settings/routes.py` import `sqlite3`、`zipfile`、`tempfile`；`reading/routes.py` 在路由内提取页面文字、计算清晰度、截取搜索片段 | 各 `routes.py` 的 import 区 | I |
+| 4 | 写入所有权未定义；`settings/restore.py` 直接写 `paper_folders` | D10 表 | J |
+| 5 | “公开函数”未定义，跨领域 import 了约 25 个内部模块，例如 `library.records` 被 6 处 import、`library.folders` 被 5 处 import | D11 | J |
+| 6 | 文件过碎：`reading/` 有 10 个文件，5 个不到 30 行 | D12 | K |
+
+- ENG-016 中“留给架构师决定”的问题（translation 读 `page_text`、notes 视图联表 `papers`）：按 D10 属于跨领域只读，**允许**，不需改。
+- ENG-016 记录的“发现但未修”行为问题（元数据新增未取锁等）仍另行排期，不并入 r3。
+
+### 请接收方做什么
+
+**阶段 G｜笔记归 notes**
+- `reading/routes.py` 中 `/api/notes` 的 GET、POST、PATCH、DELETE 移到 `notes/routes.py`。
+- `library/exports.py` 的 `paper_notes`、`NOTES_SQL`、`annotation_report` 等笔记相关读取和导出移入 `notes`。
+- 导出端点 `GET /api/papers/{pid}/export/{kind}` 路径只能有一个处理函数：放在 `library/routes.py`，按 `kind` 分派——`pdf`（带标注 PDF）、`md`、`html` 调用 `notes` 的导出函数；`bib`、`original` 由 `library` 自己处理。`/export/pdf/report` 移到 `notes/routes.py`。MCP 的导出映射同步调用新的位置。
+
+**阶段 H｜领域错误（D8）**
+- 新建 `backend/shared/errors.py`：领域错误基类及“未找到、输入无效、冲突、前置条件不满足”子类，每个带稳定 `code` 和 `message`。
+- 所有业务领域模块（`routes.py` 除外）及 `context.py` 的 `HTTPException` 改为领域错误；去掉领域对象上的 `.response()`，由路由包装 `Response`/`FileResponse`。
+- `app.py` 注册一个异常处理器，把领域错误映射为**与现状相同**的 HTTP 状态码和 `detail` 文案。
+- MCP 与扩展适配器改为按领域错误的 `code` 映射自己的错误码，删除全部 `except HTTPException`（共 11 处）；适配器为自身 HTTP 端点抛出的 `HTTPException` 不受影响。
+
+**阶段 I｜路由只做转接（D9）**
+- `library/routes.py`：外部请求（httpx）、PDF 处理（pymupdf）、时区与时间计算、随机令牌生成移入 `library` 的用例或适配模块。
+- `settings/routes.py`：备份打包、临时文件、数据库操作移入 `settings` 的用例。
+- `reading/routes.py`：页面文字与坐标提取、渲染清晰度上限、全文搜索片段移入 `reading` 的 PDF 适配模块。
+- `analysis/routes.py`、`translation/routes.py`：去掉对其他领域内部模块和 `time` 的直接使用，改为调用本领域公开函数。
+- 每个端点只解析请求、调用一个本领域公开函数、包装响应。
+
+**阶段 J｜写入所有权与公开模块（D10、D11）**
+- `settings/restore.py` 对 `paper_folders` 等 `library` 表的写入，改为调用 `library` 提供的批量写入函数；按 D10 表逐条核对其余写入语句。
+- 每个领域确定公开模块：`service.py`、`rules.py`，以及在 `__init__.py` 文档字符串中列出并写明理由的少数其他模块（例如 `reading` 的 PDF 适配模块）。
+- 所有跨领域 import 和适配器 import 改为只引用公开模块。当前被跨领域引用的内部模块包括：`library` 的 `records`、`folders`、`page_text`、`pdf_import`、`readpaper_sources`、`ids`、`authors`、`terms`、`exports`；`reading` 的 `pdf_coordinates`、`pdf_pages`、`positions`、`selection_anchors`、`selection_text`、`service`（已公开）；`translation` 的 `history`、`plans`、`runs`、`transports`；`analysis.references`；`notes.exports`；`settings.admin`。需要外部调用的函数移入或经由公开模块对外提供。
+
+**阶段 K｜文件粒度（D12）**
+- `reading/` 按下表合并（文件名可调整，需在工程记录说明）：
+
+| 合并后 | 来自 |
+|---|---|
+| `routes.py` | 原 `routes.py`，去掉笔记和导出接口，PDF 处理移出 |
+| `service.py` | 原 `service.py` + `activity.py`，以及 `positions.py` 中读数据库的部分（如 `paper_sources`） |
+| `rules.py` | `positions.py` 的纯判断部分 + `selection_text.py` + `selection_anchors.py` |
+| `opening_position.py` | 保持不变（D12 允许：独立主题，超过 100 行，ADR 样板）；也可并入 `rules.py` |
+| `pdf.py` | `pdf_pages.py` + `pdf_coordinates.py` + 从路由移出的页面文字、搜索、渲染逻辑 |
+
+- 注意：`positions.py` 用 `datetime.fromisoformat` 解析字符串，不取当前时间。源码检查目前把 `datetime` 整个列为不纯，合并进 `rules.py` 时请把检查改为禁止取时钟（`time.time`、`datetime.now` 等），而不是禁止解析。
+- 其他领域和适配器按 D12 核对：
+  - 少于约 50 行的文件（`library/page_text.py`、`settings/admin.py`、`integrations/mcp/preferences.py` 等）默认并入同依赖类型文件；保留时在文档字符串写明理由。`analysis/worker.py` 是独立进程入口，保留。
+  - 超过约 400 行的文件（`mcp/readers.py` 766、`mcp/tasks.py` 635、`mcp/reads.py` 555、`notes/service.py` 521、`mcp/access.py` 506、`mcp/translations.py` 506）逐个判断是否有可以独立理解的子主题；拆或不拆都在工程记录写一句理由，不要求必拆。
+
+**阶段 L｜检查与文档**
+- 在源码检查测试中加入：
+  - D8：领域模块（`routes.py` 除外）不 import `fastapi`/`starlette`；`integrations/` 中没有 `except HTTPException`。
+  - D9：`routes.py` 的 import 白名单。
+  - D10：按所有权表核对写入语句；`papers` 阅读位置列的 UPDATE 只在 `reading`。
+  - D11：跨领域只 import 公开模块（`app.py`、`context.py` 除外）。
+  - 纯规则模块清单加入 `reading/rules.py`。
+- 更新 [02 · 模块职责](../architecture/02-module-boundaries.md) 的后端表格。
+
+### 必须保持不变（所有阶段）
+
+与 r2 相同：全部 HTTP 方法、路径、状态码、`detail` 文案、请求与响应字段；MCP 工具名、参数、错误码与语义；扩展接口；schema、笔记 ID、60 步历史、导出内容；事务与锁的位置。本次是重构，不改行为。
+
+### 输入、依据与候选
+
+- 需求依据：无 PD 变更。
+- 源码身份：HEAD `6d39e86`（r2 最终候选 `9803d9d` 之后只有前端阅读器宽度和 COMMUNICATION 恢复两个提交）。开始时重新记录路由清单与 MCP 工具清单基线。
+- 已完成与证据：见上方“r2 复核结论”；问题统计为架构师源码静态核对。
+- 未完成与限制：被跨领域引用的内部模块清单按 `from backend.<领域>.<模块>` 形式统计，动态 import 不在其中。
+- 本次明确排除：schema 创建与升级统一编排（ARCH-007）；ENG-016 记录的行为问题；前端；性能。
+
+### 期望回执与结果
+
+- 请回复：接受 / 退回并列缺项 / 受阻并列所需输入。可以继续在 ENG-016 中追加阶段记录。
+- 交付方式：同 r2，按 G→L 顺序分阶段提交，每阶段全量 QA 通过后可部署；阶段 L 的检查可以提前加入。
+- 完成判据（r2 的 10 条继续有效，另加以下 8 条，全部满足才算本交接完成）：
+  1. `reading/` 中没有 `/api/notes` 和导出处理逻辑；`library` 中没有读取 `notes` 表来列出笔记的代码（列表计数类只读 join 除外，见 D10）。
+  2. 领域模块（`routes.py` 除外）及 `context.py` 不 import `fastapi`/`starlette`；`integrations/` 中 `except HTTPException` 为 0。
+  3. 对代表性的未找到、输入无效、冲突错误，各有测试经 HTTP 和 MCP 两条路径断言状态码、`detail` 文案、MCP 错误码与改动前一致。
+  4. 所有 `routes.py` 满足 import 白名单；不含 `pymupdf`、`httpx`、`sqlite3`、`zipfile`、`tempfile`。
+  5. 写入所有权检查通过；`settings/restore.py` 不直接写其他领域的表。
+  6. 公开模块检查通过；每个领域 `__init__.py` 列出额外公开模块及理由。
+  7. `reading/` 按建议结构合并（或在工程记录说明差异）；其他领域少于约 50 行的文件已合并或写明理由；超过约 400 行的文件各有一句处理理由。
+  8. 最终候选的路由清单和 MCP 工具清单与新基线逐条一致；两实例隔离测试和 `run_qa.py full` PASS；02 页已更新。
+- 通知状态及证据：复核结论 MSG-20261120-ARC-004、修订通知 MSG-20261120-ARC-005，均未发送，仅共享文件落盘。
+- 回执链接与时间：待接收方填写。
+- 结果链接与剩余项：待接收方填写。
+- 关闭依据与时间：架构师按 r2 的 10 条和 r3 的 8 条判据核对后补，并同步更新 07 页状态与 04 · ARCH-004；关闭交接不代表独立 QA 通过。
 
 <a id="hof-20261120-005-r2"></a>
-## HOF-20261120-005 / r2：后端按 ADR-07 完整落地（当前修订）
+## HOF-20261120-005 / r2：后端按 ADR-07 完整落地（阶段 A–F 已由开发完成，见 r3 复核结论）
 
 - 发出时间及时区：2026-11-20 13:55，America/New_York。
 - 发出角色／工作记录：架构师 / ENG-20261120-015（本文件）。
