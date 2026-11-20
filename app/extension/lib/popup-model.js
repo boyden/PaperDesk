@@ -1,5 +1,5 @@
 // What the popup shows, decided without touching the DOM (PD-EXT-002). popup.js only draws these results.
-import {canCancel, canRetry, canStart, FINAL, hostOf} from './tasks.js';
+import {canCancel, canReimport, canRetry, canStart, FINAL, hostOf, IN_LIBRARY} from './tasks.js';
 import {isOwnUrl, isRestrictedUrl, isWebUrl, ownOrigins, sitePattern} from './detect.js';
 
 export const HOME_TASKS = 3;
@@ -31,6 +31,15 @@ export function checkOutcome(result) {
 
 /** Readable name for a row: the paper's title, the page's declared title, the file name, or just "PDF". */
 export const displayName = task => task.paper?.title || task.title || (task.filename && task.filename !== 'document.pdf' ? task.filename : 'PDF');
+
+/** Finished tasks whose paper PaperDesk should confirm again when the popup shows them (PD-EXT-002 r14). */
+export const toConfirm = tasks => tasks.filter(task => IN_LIBRARY.has(task.status)).map(task => task.id);
+
+/** Reported in the library earlier, but PaperDesk could not confirm it now (offline, no answer): never "deleted". */
+export const unconfirmed = task => IN_LIBRARY.has(task.status) && task.presence === 'unknown';
+
+/** A check result row says "已在文献库" only for a paper PaperDesk has not failed to confirm. */
+export const inLibrary = task => IN_LIBRARY.has(task.status) && !unconfirmed(task);
 
 /** A finished import with a real paper_id offers the folder button, on the home page as in the full list. */
 export const canAddFolders = task => ['imported', 'existing'].includes(task.status) && Boolean(task.paper?.id);
@@ -86,6 +95,8 @@ export const currentPattern = tab => sitePattern(tab?.url || '');
 export function taskActions(task) {
   const actions = [];
   if (canStart(task)) actions.push('start');
+  if (canReimport(task)) actions.push('reimport');
+  if (unconfirmed(task)) actions.push('verify');
   if (task.status === 'failed' && task.reason === 'no_permission') actions.push('allow');
   if (canRetry(task)) actions.push('retry');
   if (canCancel(task)) actions.push('cancel');

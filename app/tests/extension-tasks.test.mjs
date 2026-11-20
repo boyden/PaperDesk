@@ -37,11 +37,38 @@ test('the state machine allows only the documented moves', () => {
   assert.equal(done.status, 'existing');
   assert.deepEqual(done.paper, {id: 'p', short_id: 'abcdef', title: 'T'});
   assert.equal(done.reconcile, false);
-  for (const to of T.STATUSES) assert.equal(T.canMove('imported', to), false);
+  for (const to of T.STATUSES) assert.equal(T.canMove('imported', to), to === 'deleted');
+  for (const to of T.STATUSES) assert.equal(T.canMove('deleted', to), false);
   const failed = T.move(fetching, 'failed', {reason: 'not_pdf'});
   assert.equal(failed.seen, false);
   assert.equal(T.move(failed, 'queued').reason, '');
   assert.throws(() => T.settle(importing, {status: 'unknown'}));
+});
+
+test('a deleted paper is confirmed only by PaperDesk and is imported again under a new request id (r14)', () => {
+  const paper = {id: 'p1', short_id: 'abcdef', title: 'T'};
+  const done = T.settle(T.move(T.move(T.createTask(candidate(), {id: 'old-req', now: 1}), 'fetching'), 'importing'), {status: 'imported', paper});
+  // Offline or any answer other than `deleted` never makes it deleted.
+  const offline = T.confirm(done, null);
+  assert.equal(offline.status, 'imported');
+  assert.equal(offline.presence, 'unknown');
+  assert.equal(T.confirm(done, {status: 'unknown'}).status, 'imported');
+  assert.equal(T.confirm(offline, {status: 'imported', paper: {...paper, title: 'New'}}).presence, '');
+  const deleted = T.confirm(done, {status: 'deleted', paper: {id: 'p1'}});
+  assert.equal(deleted.status, 'deleted');
+  // A page check leaves the deleted task listed (explicit import); auto-import replaces it with a new request.
+  assert.equal(add([deleted], candidate(), {autoImport: false}).added, null);
+  assert.equal(add([done], candidate(), {replaceDeleted: true}).added, null, 'a paper still in the library is never re-added');
+  const auto = add([deleted], candidate(), {replaceDeleted: true});
+  assert.equal(auto.tasks.length, 1);
+  assert.notEqual(auto.added.id, 'old-req');
+  assert.equal(auto.added.status, 'queued');
+  const manual = T.reimport([deleted], 'old-req', {newId: 'new-req', now: 5});
+  assert.deepEqual(manual.tasks.map(task => [task.id, task.status, task.url, task.paper]), [['new-req', 'queued', deleted.url, null]]);
+  assert.equal(T.reimport([done], 'old-req', {newId: 'x'}).added, null, 'only a confirmed deletion can be imported again');
+  // An unknown receipt answered `deleted` settles as deleted instead of being resent.
+  const queued = T.move(T.createTask(candidate(), {id: 'r', now: 1}), 'queued', {reconcile: true});
+  assert.equal(T.settle(queued, {status: 'deleted', paper: {id: 'p1'}}).status, 'deleted');
 });
 
 test('restart recovery refetches and reconciles anything that may have been uploaded', () => {

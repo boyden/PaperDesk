@@ -1,11 +1,12 @@
 // Visible status and reason text for one task (PD-EXT-002: each state and actionable reason is shown).
 import {t} from './i18n.js';
-import {hostOf} from './tasks.js';
+import {hostOf, IN_LIBRARY} from './tasks.js';
 
 export const STATUS_LABEL = {
   discovered: '待导入', queued: '等待中', fetching: '导入中', importing: '导入中',
-  imported: '成功', existing: '已在文献库', failed: '失败', cancelled: '已取消',
+  imported: '成功', existing: '已在文献库', failed: '失败', cancelled: '已取消', deleted: '已从文献库删除',
 };
+const UNCONFIRMED = '无法确认';
 
 export const SOURCE_LABEL = {response: '已打开的PDF', download: '下载', page: '论文页链接'};
 
@@ -29,12 +30,16 @@ export const REASONS = {
   internal: '扩展内部错误：{0}',
 };
 
+const unconfirmed = task => IN_LIBRARY.has(task.status) && task.presence === 'unknown';
+
 export function statusText(task) {
-  return t(STATUS_LABEL[task.status] || task.status);
+  return t(unconfirmed(task) ? UNCONFIRMED : STATUS_LABEL[task.status] || task.status);
 }
 
 /** Reason shown under a task; PaperDesk's own rejection message is shown as PaperDesk wrote it. */
 export function reasonText(task) {
+  if (task.status === 'deleted') return t('论文已从文献库删除，可重新导入；旧笔记和文件夹不会恢复。');
+  if (unconfirmed(task)) return t('暂时无法确认论文是否仍在文献库，可重试。');
   if (!task.reason || task.reason === 'cancelled') return '';
   if (task.reason === 'rejected') return task.detail || '';
   const template = REASONS[task.reason];

@@ -108,13 +108,25 @@ async function addCandidates(candidates, {activeTab = false, autoImport} = {}) {
     candidates = candidates.filter(candidate => !siteTurnedOff(candidate.url, off));
   }
   if (!candidates.length) return [];
+  // A URL imported before is not proof the paper is still there: ask PaperDesk first (PD-EXT-001 r14).
+  await load();
+  const urls = new Set(candidates.map(candidate => candidate.url));
+  const done = state.tasks.filter(task => urls.has(task.url) && T.IN_LIBRARY.has(task.status)).map(task => task.id);
+  if (done.length) await confirmPresence(done);
   const added = await mutate(current => {
     if (!current.connection?.secret) return [];
     const result = [];
     for (const candidate of candidates) {
-      const {tasks, added} = T.addCandidate(current.tasks, candidate, {id: crypto.randomUUID(), autoImport: autoImport ?? (activeTab || current.connection.autoImport)});
+      const auto = autoImport ?? (activeTab || current.connection.autoImport);
+      // Opened or downloaded again after a confirmed deletion: follows the auto-import switch with a new request.
+      // A page check only lists it; the deleted row then offers an explicit import.
+      const {tasks, added} = T.addCandidate(current.tasks, candidate, {id: crypto.randomUUID(), autoImport: auto, replaceDeleted: !activeTab && auto});
       current.tasks = tasks;
-      if (!added) continue;
+      if (!added) {
+        const listed = activeTab && current.tasks.find(task => task.url === candidate.url && T.canReimport(task));
+        if (listed) current.tasks = T.replace(current.tasks, {...listed, activeTab: true});
+        continue;
+      }
       const task = activeTab ? {...added, activeTab: true} : added;
       current.tasks = T.replace(current.tasks, task);
       result.push(task);
@@ -146,6 +158,30 @@ async function readPage(tabId) {
 
 // Paper pages are never scanned on load: automatic import is limited to PDFs the user actually opens or downloads.
 // A PDF address declared by a page is only read on the user's "check this page" and listed for an explicit import.
+
+/**
+ * Asks PaperDesk whether the papers behind these imported/existing tasks are still in the library. Only PaperDesk's
+ * `deleted` answer marks a task deleted; offline or any other answer leaves it as "cannot confirm" (presence unknown).
+ */
+async function confirmPresence(ids) {
+  await load();
+  if (!state.connection?.secret || ['revoked', 'unpaired'].includes(state.connection.status)) return;
+  const todo = state.tasks.filter(task => ids.includes(task.id) && T.IN_LIBRARY.has(task.status));
+  if (!todo.length) return;
+  const api = client();
+  const answers = await Promise.all(todo.map(task => api.lookup(task.id, task.paper?.id).catch(error => {
+    if (!(error instanceof PaperDeskError)) throw error;
+    return {error};
+  })));
+  await mutate(current => {
+    todo.forEach((task, index) => {
+      const now = current.tasks.find(item => item.id === task.id);
+      if (now) current.tasks = T.replace(current.tasks, T.confirm(now, answers[index].error ? null : answers[index]));
+    });
+  });
+  const lost = answers.find(answer => ['revoked', 'unpaired'].includes(answer.error?.kind));
+  if (lost) await connectionLost(lost.error);
+}
 
 // Processing ----------------------------------------------------------------------------------------------------
 
@@ -201,8 +237,10 @@ async function runTask(task) {
   const api = client();
   try {
     if (task.reconcile) {
+      // Unknown receipt: ask about this same request before sending again. `deleted` means it landed and the user
+      // has deleted that paper since; it is never resent under this request_id.
       const found = await api.lookup(task.id);
-      if (found.status === 'imported' || found.status === 'existing') {
+      if (['imported', 'existing', 'deleted'].includes(found.status)) {
         await mutate(current => { current.tasks = T.replace(current.tasks, T.settle(findTask(task.id), found)); });
         return true;
       }
@@ -295,7 +333,8 @@ async function checkTab(tabId, url) {
     ? [{url: normalizeUrl(page.url), source: 'response', filename: displayFilename(urlFilename(page.url))}]
     : candidatesFromPage(page, own());
   // Checking only lists: the tab's own PDF and the links a paper page declares all wait for the user's "导入".
-  // A candidate already in the task list is not added again; the popup finds it by URL and shows its state.
+  // A candidate already in the task list is not added again; the popup finds it by URL and shows its state, which
+  // addCandidates has just confirmed with PaperDesk (a deleted paper offers "重新导入" instead of "已在文献库").
   const added = await addCandidates(candidates, {activeTab: true, autoImport: false});
   return {found: candidates.length, added: added.length, urls: candidates.map(candidate => candidate.url), reason: candidates.length ? '' : 'none'};
 }
@@ -353,6 +392,18 @@ const handlers = {
     pump();
     return {ok: true};
   },
+  // The popup asks on opening (and its "重试") whether the shown finished papers are still in the library.
+  async verify({ids}) {
+    await load();
+    await confirmPresence(Array.isArray(ids) ? ids : state.tasks.map(task => task.id));
+    return {ok: true};
+  },
+  // Import again after a confirmed deletion: a new task with a new request_id replaces the deleted one.
+  async reimport({id}) {
+    await mutate(current => { current.tasks = T.reimport(current.tasks, id, {newId: crypto.randomUUID()}).tasks; });
+    pump();
+    return {ok: true};
+  },
   async retry({id}) {
     await mutate(current => {
       const task = current.tasks.find(item => item.id === id);
@@ -399,7 +450,7 @@ const handlers = {
     const task = id ? findTask(id) : null;
     const server = state.connection?.server;
     if (!server) return {ok: false};
-    await chrome.tabs.create({url: task?.paper?.short_id ? `${server}/papers/${task.paper.short_id}` : server + '/'});
+    await chrome.tabs.create({url: task && T.IN_LIBRARY.has(task.status) && task.paper?.short_id ?`${server}/papers/${task.paper.short_id}` : server + '/'});
     return {ok: true};
   },
 };

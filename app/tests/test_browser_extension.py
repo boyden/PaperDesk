@@ -325,15 +325,60 @@ def test_repairing_same_extension_retires_its_old_secret_but_other_extensions_st
     assert server.post('/api/extension/v1/connection', json={}, headers=ext(other, OTHER_EXT)).status_code == 200
 
 
-def test_deleted_paper_is_not_replayed_and_can_be_imported_again(server):
+def lookup(client, secret, request_id='req-00000001', **extra):
+    return client.post('/api/extension/v1/imports/lookup', json={'request_id': request_id, **extra}, headers=ext(secret)).json()
+
+
+def test_deleted_paper_reports_deleted_and_a_new_request_imports_it_again(server):
     secret = pair(server)['secret']
     raw = pdf('Deleted later')
     first = submit(server, secret, raw).json()
-    assert server.delete('/api/papers/' + first['paper']['id']).status_code == 200
-    lookup = server.post('/api/extension/v1/imports/lookup', json={'request_id': 'req-00000001'}, headers=ext(secret)).json()
-    assert lookup['status'] == 'unknown'
-    again = submit(server, secret, raw).json()
-    assert again['status'] == 'imported' and again['paper']['id'] != first['paper']['id']
+    old = first['paper']['id']
+    folder = server.post('/api/folders', json={'name': 'Kept folder'}).json()
+    assert add_folders(server, secret, [folder['id']]).status_code == 200
+    assert server.delete('/api/papers/' + old).status_code == 200
+    # The old request is confirmed deleted, never replayed as the old paper and never silently imported again.
+    assert lookup(server, secret) == {'request_id': 'req-00000001', 'status': 'deleted', 'paper': {'id': old}, 'replayed': True}
+    replay = submit(server, secret, raw).json()
+    assert replay['status'] == 'deleted' and replay['replayed'] and count(server) == 0
+    assert membership(server, secret).status_code == 404
+    assert add_folders(server, secret, [folder['id']]).status_code == 404
+    # Importing again is a new request: one new paper, no folder and no restored notes.
+    again = submit(server, secret, raw, 'req-again-0002').json()
+    assert again['status'] == 'imported' and again['paper']['id'] != old and count(server) == 1
+    assert folder_ids(server, again['paper']['id']) == [] and count(server, 'notes') == 0
+    # Byte de-duplication still holds: the same PDF from another URL reuses the re-imported paper.
+    other = submit(server, secret, raw, 'req-other-0003', 'mirror.pdf').json()
+    assert other['status'] == 'existing' and other['paper']['id'] == again['paper']['id'] and count(server) == 1
+    assert lookup(server, secret)['status'] == 'deleted'
+
+
+def test_lookup_confirms_deletion_by_paper_id_only_when_the_paper_is_gone(server):
+    secret = pair(server)['secret']
+    present = submit(server, secret, pdf('Still here')).json()['paper']['id']
+    # A ledger row lost with the old cascading ledger: only the paper id the extension kept can confirm a deletion.
+    assert lookup(server, secret, 'req-lost-row-1', paper_id='gone-paper-id') == {
+        'request_id': 'req-lost-row-1', 'status': 'deleted', 'paper': {'id': 'gone-paper-id'}, 'replayed': True}
+    assert lookup(server, secret, 'req-lost-row-1', paper_id=present)['status'] == 'unknown'
+    assert lookup(server, secret, 'req-lost-row-1')['status'] == 'unknown'
+
+
+def test_old_cascading_ledger_is_rebuilt_once_keeping_outcomes(tmp_path):
+    ctx = AppContext(APP, tmp_path / 'data')
+    ctx.initialize()
+    with ctx.connect() as c:
+        c.execute('DROP TABLE extension_imports')
+        c.execute('''CREATE TABLE extension_imports(connection_id TEXT NOT NULL, request_id TEXT NOT NULL,
+            paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+            status TEXT NOT NULL CHECK(status IN ('imported','existing')), created REAL NOT NULL,
+            PRIMARY KEY(connection_id, request_id))''')
+        c.execute("INSERT INTO papers(id,title) VALUES('p-old','Old')")
+        c.execute("INSERT INTO extension_imports VALUES('c1','req-kept-0001','p-old','imported',1)")
+    ctx.initialize()
+    with ctx.connect() as c:
+        assert 'REFERENCES' not in c.execute("SELECT sql FROM sqlite_master WHERE name='extension_imports'").fetchone()[0]
+        c.execute("DELETE FROM papers WHERE id='p-old'")
+        assert c.execute('SELECT request_id FROM extension_imports').fetchall()[0][0] == 'req-kept-0001'
 
 
 def test_corrupt_connection_file_is_kept_and_reported(server):

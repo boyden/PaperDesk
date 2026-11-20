@@ -9,21 +9,29 @@
 //
 // Every task keeps one request_id for life. A task whose upload may have reached PaperDesk carries
 // `reconcile: true`, and the next attempt first asks PaperDesk for that request_id before sending again.
+//
+// deleted     PaperDesk confirmed that the paper this request reported was deleted from the library (final)
+// A past success never proves the paper is still in the library: imported/existing tasks are asked again, and
+// `presence: 'unknown'` marks one PaperDesk could not confirm (offline, no answer); only PaperDesk's `deleted` answer
+// makes it `deleted`. Importing again replaces it with a new task, i.e. a new request_id (HOF-20261119-001 r14).
 
-export const STATUSES = ['discovered', 'queued', 'fetching', 'importing', 'imported', 'existing', 'failed', 'cancelled'];
+export const STATUSES = ['discovered', 'queued', 'fetching', 'importing', 'imported', 'existing', 'failed', 'cancelled', 'deleted'];
 export const ACTIVE = new Set(['queued', 'fetching', 'importing']);
-export const FINAL = new Set(['imported', 'existing', 'failed', 'cancelled']);
+export const FINAL = new Set(['imported', 'existing', 'failed', 'cancelled', 'deleted']);
+/** Tasks whose paper PaperDesk once reported in the library; whether it still is must be asked again. */
+export const IN_LIBRARY = new Set(['imported', 'existing']);
 export const MAX_TASKS = 100;
 
 const MOVES = {
   discovered: ['queued', 'failed', 'cancelled'],
-  queued: ['queued', 'fetching', 'imported', 'existing', 'failed', 'cancelled'],
+  queued: ['queued', 'fetching', 'imported', 'existing', 'deleted', 'failed', 'cancelled'],
   fetching: ['queued', 'importing', 'failed', 'cancelled'],
-  importing: ['queued', 'imported', 'existing', 'failed'],
+  importing: ['queued', 'imported', 'existing', 'deleted', 'failed'],
   failed: ['queued'],
   cancelled: ['queued'],
-  imported: [],
-  existing: [],
+  imported: ['deleted'],
+  existing: ['deleted'],
+  deleted: [],
 };
 
 export function canMove(from, to) {
@@ -33,6 +41,7 @@ export function canMove(from, to) {
 export const canCancel = task => ['discovered', 'queued', 'fetching'].includes(task.status);
 export const canRetry = task => ['failed', 'cancelled'].includes(task.status) && task.retryable !== false;
 export const canStart = task => task.status === 'discovered';
+export const canReimport = task => task.status === 'deleted';
 
 /** Returns a new task in state `to`; throws on a move the state machine does not allow. */
 export function move(task, to, fields = {}, now = Date.now()) {
@@ -61,10 +70,14 @@ export function hostOf(url) {
 
 /**
  * Adds a candidate unless the same URL is already listed (any state: each URL is tried once; the user retries).
+ * A listed task whose paper PaperDesk confirmed deleted is replaced by a new task (new request_id) only with
+ * `replaceDeleted`, i.e. auto-import of a PDF opened or downloaded again; a page check leaves it for an explicit import.
  * Keeps at most MAX_TASKS, dropping the oldest final tasks first; never drops unfinished work.
  */
-export function addCandidate(tasks, candidate, options) {
-  if (!candidate?.url || tasks.some(task => task.url === candidate.url)) return {tasks, added: null};
+export function addCandidate(tasks, candidate, options = {}) {
+  const listed = candidate?.url ? tasks.find(task => task.url === candidate.url) : null;
+  if (!candidate?.url || (listed && !(canReimport(listed) && options.replaceDeleted))) return {tasks, added: null};
+  if (listed) tasks = tasks.filter(task => task !== listed);
   const added = createTask(candidate, options);
   let next = [added, ...tasks];
   while (next.length > MAX_TASKS) {
@@ -73,6 +86,30 @@ export function addCandidate(tasks, candidate, options) {
     next = next.filter((_, i) => i !== index);
   }
   return {tasks: next, added};
+}
+
+/**
+ * The user's import after PaperDesk confirmed the paper deleted: a new task (new request_id) takes the deleted one's
+ * place, queued at once. The old request is never resent; byte de-duplication still applies on PaperDesk.
+ */
+export function reimport(tasks, id, {newId, now = Date.now()} = {}) {
+  const old = tasks.find(task => task.id === id);
+  if (!old || !canReimport(old) || !newId) return {tasks, added: null};
+  const added = {...createTask(old, {id: newId, now, autoImport: true}), ...(old.activeTab ? {activeTab: true} : {})};
+  return {tasks: tasks.map(task => task === old ? added : task), added};
+}
+
+/**
+ * Applies PaperDesk's current answer to an imported/existing task: still there (confirmed, fresh title), deleted
+ * (moves to `deleted`), or anything else and no answer (`presence: 'unknown'`; never taken as deleted).
+ */
+export function confirm(task, found, now = Date.now()) {
+  if (!IN_LIBRARY.has(task.status)) return task;
+  if (found?.status === 'deleted') return move(task, 'deleted', {presence: '', retryable: false}, now);
+  if (IN_LIBRARY.has(found?.status) && found.paper?.id === task.paper?.id) {
+    return {...task, presence: '', paper: {id: found.paper.id, short_id: found.paper.short_id, title: found.paper.title}};
+  }
+  return {...task, presence: 'unknown'};
 }
 
 export function replace(tasks, task) {
@@ -94,8 +131,9 @@ export function nextRunnable(tasks, now = Date.now()) {
     .sort((a, b) => a.created - b.created)[0] || null;
 }
 
-/** Applies PaperDesk's answer ({status, paper}) to an importing/queued task. */
+/** Applies PaperDesk's answer ({status, paper}) to an importing/queued task; `deleted` when that paper is gone since. */
 export function settle(task, result, now = Date.now()) {
+  if (result.status === 'deleted') return move(task, 'deleted', {paper: null, reconcile: false, retryable: false}, now);
   if (result.status !== 'imported' && result.status !== 'existing') throw new Error('unexpected result ' + result.status);
   const paper = result.paper ? {id: result.paper.id, short_id: result.paper.short_id, title: result.paper.title} : null;
   return move(task, result.status, {paper, reconcile: false, retryable: false}, now);

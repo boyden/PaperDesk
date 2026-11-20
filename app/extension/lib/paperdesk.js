@@ -55,7 +55,8 @@ export function createClient({server, secret = '', fetchImpl = globalThis.fetch,
   return {
     pair: (code, name) => call('pair', {json: {code, name}}),
     connection: () => call('connection', {json: {}}),
-    lookup: requestId => call('imports/lookup', {json: {request_id: requestId}}),
+    // paperId: the paper this request reported earlier, so PaperDesk can confirm its deletion (never its presence).
+    lookup: (requestId, paperId) => call('imports/lookup', {json: {request_id: requestId, ...(paperId ? {paper_id: paperId} : {})}}),
     submit(requestId, bytes, filename) {
       const form = new FormData();
       form.append('request_id', requestId);

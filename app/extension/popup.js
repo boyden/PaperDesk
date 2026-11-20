@@ -117,6 +117,14 @@ async function go(next, from = screen, mode = 'connect') {
   pickers.clear();
   if (next === 'tasks') loadKnown();
   await refresh();
+  if (next === 'tasks') confirmShown(M.allTasks(view.tasks));
+}
+
+/** Asks PaperDesk whether the shown finished papers are still in the library; the worker stores the answer. */
+async function confirmShown(tasks) {
+  const ids = M.toConfirm(tasks);
+  if (!ids.length || !view.connection?.paired) return;
+  await send({type: 'verify', ids}).catch(() => null);
 }
 
 // Permission requests must start inside the click handler (user gesture), so no awaits come before them.
@@ -257,6 +265,10 @@ function actionButtons(task, {compact = false} = {}) {
   const target = M.permissionTarget(task);
   const buttons = {
     start: () => el('button', {class: 'primary', disabled: busy, onclick: () => act({type: 'start', id: task.id})}, t('导入')),
+    // Confirmed deleted: a new import with a new request; the old notes and folders are not restored.
+    reimport: () => el('button', {class: 'primary', disabled: busy, onclick: () => act({type: 'reimport', id: task.id})}, t('重新导入')),
+    // Could not confirm the paper is still there: ask PaperDesk again; never treated as deleted.
+    verify: () => el('button', {disabled: busy, onclick: () => act({type: 'verify', ids: [task.id]})}, t('重试')),
     allow: () => el('button', {class: 'primary', title: target.pattern, onclick: () => {
       chrome.permissions.request({origins: [target.pattern]}).then(async granted => {
         if (granted) { await rememberUserSite(task.url); await send({type: 'retry', id: task.id}); }
@@ -297,7 +309,7 @@ function taskRow(task) {
   const actions = actionButtons(task);
   return el('li', {class: 'task ' + task.status, 'data-status': task.status},
     el('div', {class: 'task-head'}, nameNode(task), M.canAddFolders(task) && folderButton(task),
-      el('span', {class: 'badge ' + task.status, title: task.status === 'importing' ? t('已提交，无法撤回') : null}, statusText(task))),
+      el('span', {class: 'badge ' + task.status + (M.unconfirmed(task) ? ' unconfirmed' : ''), title: task.status === 'importing' ? t('已提交，无法撤回') : null}, statusText(task))),
     el('div', {class: 'fine ellipsis', title: task.url}, [task.host, t(SOURCE_LABEL[task.source] || '')].filter(Boolean).join(' · ')),
     ['fetching', 'importing'].includes(task.status) && el('progress', {'aria-label': statusText(task)}),
     reason && el('p', {class: 'reason'}, reason),
@@ -307,12 +319,11 @@ function taskRow(task) {
 
 /** One check result: the name and its Import button, or where that PDF already is. */
 function resultRow(task) {
-  const inLibrary = ['imported', 'existing'].includes(task.status);
-  const reason = task.status === 'failed' && taskReason(task);
+  const reason = (task.status === 'failed' || M.unconfirmed(task)) && taskReason(task);
   return el('li', {class: 'task result ' + task.status, 'data-status': task.status},
     el('div', {class: 'task-head'}, nameNode(task),
       el('div', {class: 'row'},
-        task.status !== 'discovered' && el('span', {class: 'badge ' + task.status}, inLibrary ? t('已在文献库') : statusText(task)),
+        task.status !== 'discovered' && el('span', {class: 'badge ' + task.status + (M.unconfirmed(task) ? ' unconfirmed' : '')}, M.inLibrary(task) ? t('已在文献库') : statusText(task)),
         actionButtons(task, {compact: true}))),
     reason && el('p', {class: 'reason'}, reason));
 }
@@ -602,4 +613,6 @@ window.addEventListener('focus', () => refresh());
   [tab] = await chrome.tabs.query({active: true, currentWindow: true}).catch(() => []);
   await refresh();
   await send({type: 'markSeen'});
+  // Opening the popup re-checks the recent papers: an old success is not proof the paper is still in the library.
+  await confirmShown(M.recentTasks(view.tasks));
 })();

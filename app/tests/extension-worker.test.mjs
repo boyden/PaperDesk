@@ -43,8 +43,15 @@ function fakeChrome(storage) {
 }
 
 const paperdesk = {
-  offline: false, dropNextResponse: false, revoked: false, papers: new Map(), ledger: new Map(), submits: [], fetched: [],
+  offline: false, dropNextResponse: false, revoked: false, papers: new Map(), ledger: new Map(), deleted: new Set(), submits: [], fetched: [],
   reply(status, body) { return new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}}); },
+  // Like PaperDesk: the ledger outlives a deleted paper and then answers `deleted` for that request.
+  deletePaper(id) {
+    this.deleted.add(id);
+    for (const [digest, paper] of this.papers) if (paper.id === id) this.papers.delete(digest);
+  },
+  outcome(found) { return found && this.deleted.has(found.paper?.id) ? {request_id: found.request_id, status: 'deleted', paper: {id: found.paper.id}} : found; },
+  serial: 0,
   async handle(path, options) {
     if (this.offline) throw new TypeError('Failed to fetch');
     if (path === 'pair') {
@@ -55,7 +62,8 @@ const paperdesk = {
     if (this.revoked) return this.reply(403, {detail: '此扩展连接已在PaperDesk设置中撤销，请重新配对'});
     if (path === 'connection') return this.reply(200, {connection_id: 'c1', name: 'x'});
     if (path === 'imports/lookup') {
-      const found = this.ledger.get(JSON.parse(options.body).request_id);
+      const body = JSON.parse(options.body);
+      const found = this.outcome(this.ledger.get(body.request_id)) || (this.deleted.has(body.paper_id) ? {request_id: body.request_id, status: 'deleted', paper: {id: body.paper_id}} : null);
       return this.reply(200, found ? {...found, replayed: true} : {status: 'unknown'});
     }
     if (path === 'imports') {
@@ -65,12 +73,12 @@ const paperdesk = {
       if (!this.ledger.has(id)) {
         const digest = createHash('sha256').update(raw).digest('hex');
         const existing = this.papers.get(digest);
-        const paper = existing || {id: 'p' + (this.papers.size + 1), short_id: 'abcde' + 'fghijk'[this.papers.size], title: 'T'};
+        const paper = existing || {id: 'n' + (++this.serial), short_id: 'short' + this.serial, title: 'T'};
         this.papers.set(digest, paper);
         this.ledger.set(id, {request_id: id, status: existing ? 'existing' : 'imported', paper});
       }
       if (this.dropNextResponse) { this.dropNextResponse = false; throw new TypeError('connection reset'); }
-      return this.reply(200, {...this.ledger.get(id), replayed: false});
+      return this.reply(200, {...this.outcome(this.ledger.get(id)), replayed: false});
     }
     return this.reply(404, {});
   },
@@ -271,6 +279,65 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     storage.siteOff = [];
     pdfLoaded('https://arxiv.org/pdf/1.pdf');
     await until(() => task('https://arxiv.org/pdf/1.pdf')?.status === 'imported', 'site back on');
+  });
+
+  await t.test('a paper deleted in PaperDesk can be imported again under a new request id; offline is not deleted (r14)', async () => {
+    const A = 'https://allowed.example/a.pdf', COPY = 'https://allowed.example/mirror/a-copy.pdf', B = 'https://allowed.example/b.pdf';
+    const old = task(A), oldPaper = old.paper.id;
+    // Offline: the popup's check cannot confirm, so the task only says so; it is never shown as deleted.
+    paperdesk.offline = true;
+    await send({type: 'verify', ids: [old.id]});
+    assert.equal(task(A).status, 'imported');
+    assert.equal(task(A).presence, 'unknown');
+    paperdesk.offline = false;
+    await send({type: 'verify', ids: [old.id]});
+    assert.equal(task(A).presence, '');
+
+    paperdesk.deletePaper(oldPaper);
+    const fetchedBefore = paperdesk.fetched.length, submitsBefore = paperdesk.submits.length;
+    // "Check this page" on the opened PDF: confirms the deletion and lists it, but fetches and imports nothing.
+    chrome.scripting.pages[12] = {url: A, contentType: 'application/pdf', citation: [], alternates: []};
+    assert.equal((await send({type: 'checkTab', tabId: 12, url: A})).found, 1);
+    assert.equal(task(A).status, 'deleted');
+    assert.equal(task(A).id, old.id);
+    assert.equal(paperdesk.fetched.length, fetchedBefore);
+    assert.equal(paperdesk.submits.length, submitsBefore);
+    // Explicit import again: a new request id, one new paper, the old request is never resent.
+    await send({type: 'reimport', id: old.id});
+    await until(() => task(A)?.status === 'imported', 're-import');
+    const again = task(A);
+    assert.notEqual(again.id, old.id);
+    assert.notEqual(again.paper.id, oldPaper);
+    assert.equal(paperdesk.submits.filter(id => id === old.id).length, 1);
+    assert.equal(storage.tasks.filter(t => t.url === A).length, 1);
+
+    // The copy at another URL pointed at the deleted paper too; downloading it again (auto-import on) uses a new
+    // request and byte de-duplication finds the re-imported paper instead of making a second one.
+    const oldCopy = task(COPY).id, papers = paperdesk.papers.size;
+    chrome.downloads.onCreated.fire({id: 13, url: COPY, mime: 'application/pdf', filename: '/Downloads/a-copy.pdf'});
+    await until(() => task(COPY)?.status === 'existing' && task(COPY).id !== oldCopy, 'auto re-import of the copy');
+    assert.equal(task(COPY).paper.id, again.paper.id);
+    assert.equal(paperdesk.papers.size, papers);
+
+    // Auto-import off: a PDF opened again after deletion waits for the user's import.
+    await send({type: 'setAutoImport', value: false});
+    paperdesk.deletePaper(task(B).paper.id);
+    const fetchedB = paperdesk.fetched.filter(url => url === B).length;
+    pdfLoaded(B);
+    await until(() => task(B)?.status === 'deleted', 'deleted without auto-import');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(paperdesk.fetched.filter(url => url === B).length, fetchedB);
+    await send({type: 'setAutoImport', value: true});
+
+    // An unknown receipt whose paper was deleted meanwhile is reconciled as deleted, not resent.
+    const id = 'lost-then-deleted-1';
+    paperdesk.ledger.set(id, {request_id: id, status: 'imported', paper: {id: 'gone-1', short_id: 'gone01', title: 'Gone'}});
+    paperdesk.deletePaper('gone-1');
+    storage.tasks = [{id, url: 'https://allowed.example/gone.pdf', source: 'response', filename: 'gone.pdf', host: 'allowed.example', status: 'queued', reason: 'no_receipt',
+      retryable: true, reconcile: true, attempts: 1, created: 0, updated: 0, seen: true, paper: null, notBefore: 0}, ...storage.tasks];
+    await startWorker();
+    await until(() => task('https://allowed.example/gone.pdf')?.status === 'deleted', 'reconciled as deleted');
+    assert.equal(paperdesk.submits.includes(id), false);
   });
 
   await t.test('messages from other senders are ignored', () => {

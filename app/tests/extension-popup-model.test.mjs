@@ -28,6 +28,8 @@ test('row actions: retry on failed, cancel on queued/fetching, import on candida
   assert.deepEqual(taskActions(task('a', 'failed', {reason: 'network'})), ['retry']);
   assert.deepEqual(taskActions(task('a', 'failed', {reason: 'generated', retryable: false})), []);
   assert.deepEqual(taskActions(task('a', 'imported')), []);
+  assert.deepEqual(taskActions(task('a', 'deleted')), ['reimport']);
+  assert.deepEqual(taskActions(task('a', 'existing', {presence: 'unknown'})), ['verify']);
   assert.equal(opensPaper(task('a', 'imported', {paper: {short_id: 'abc'}})), true);
   assert.equal(opensPaper(task('a', 'existing', {paper: {short_id: 'abc'}})), true);
   assert.equal(opensPaper(task('a', 'failed', {paper: {short_id: 'abc'}})), false);

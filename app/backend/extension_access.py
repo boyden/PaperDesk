@@ -11,6 +11,10 @@ Import: the extension uploads PDF bytes it fetched with the browser's own access
 same `paper_import.ingest` as the web import (validation, 80 MB / 1500 pages, SHA-256 de-duplication, no
 folder). Each upload carries a client `request_id`; its outcome is recorded in `extension_imports` in the same
 transaction, so a retry after a lost response returns the recorded result instead of importing again.
+
+The ledger outlives the paper (no cascade): once the user deletes that paper, the same request_id answers `deleted`,
+never the old paper as a success and never a silent second import. Importing it again is a new request with a new
+request_id, which goes through byte de-duplication like any other upload (HOF-20261119-001 r14).
 """
 import hashlib
 import json
@@ -48,12 +52,26 @@ BAD_CODE = '配对码无效或已过期，请在PaperDesk设置中重新生成'
 NOT_PDF = '文件不是PDF（可能是登录页或错误页面）'
 
 
-def migrate(c):
-    c.execute('''CREATE TABLE IF NOT EXISTS extension_imports(
-        connection_id TEXT NOT NULL, request_id TEXT NOT NULL,
-        paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+LEDGER_SCHEMA = '''CREATE TABLE {name}(
+        connection_id TEXT NOT NULL, request_id TEXT NOT NULL, paper_id TEXT NOT NULL,
         status TEXT NOT NULL CHECK(status IN ('imported','existing')), created REAL NOT NULL,
-        PRIMARY KEY(connection_id, request_id))''')
+        PRIMARY KEY(connection_id, request_id))'''
+
+
+def migrate(c):
+    row = c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='extension_imports'").fetchone()
+    if row is None:
+        c.execute(LEDGER_SCHEMA.format(name='extension_imports'))
+    elif 'REFERENCES' in row[0]:
+        # One-time upgrade: the old ledger cascaded with the paper, so a deleted paper's request_id looked unsent.
+        # Rebuilt in one transaction without the cascade, keeping every recorded outcome.
+        if not c.in_transaction:
+            c.execute('BEGIN')
+        c.execute('DROP TABLE IF EXISTS extension_imports_next')
+        c.execute(LEDGER_SCHEMA.format(name='extension_imports_next'))
+        c.execute('INSERT INTO extension_imports_next SELECT connection_id, request_id, paper_id, status, created FROM extension_imports')
+        c.execute('DROP TABLE extension_imports')
+        c.execute('ALTER TABLE extension_imports_next RENAME TO extension_imports')
 
 
 def is_extension_request(request):
@@ -237,19 +255,33 @@ class ExtensionAccess:
 
     @staticmethod
     def _outcome(c, connection_id, request_id):
-        row = c.execute('''SELECT e.status, p.id, p.short_id, p.title, p.pages FROM extension_imports e JOIN papers p ON p.id=e.paper_id
-                           WHERE e.connection_id=? AND e.request_id=?''', (connection_id, request_id)).fetchone()
+        """Recorded result of one request: imported/existing with its paper, `deleted` once that paper is gone, or None."""
+        row = c.execute('''SELECT e.status, e.paper_id, p.id, p.short_id, p.title, p.pages FROM extension_imports e
+                           LEFT JOIN papers p ON p.id=e.paper_id WHERE e.connection_id=? AND e.request_id=?''',
+                        (connection_id, request_id)).fetchone()
         if row is None:
             return None
+        if row['id'] is None:
+            return {'request_id': request_id, 'status': 'deleted', 'paper': {'id': row['paper_id']}}
         return {'request_id': request_id, 'status': row['status'],
                 'paper': {'id': row['id'], 'short_id': row['short_id'], 'title': row['title'], 'pages': row['pages']}}
 
     def lookup(self, request, body):
-        self._strict(body, ['request_id'], ['request_id'])
+        """Current state of one request: imported/existing, deleted, or unknown (never received, or record expired).
+
+        `paper_id`, the paper this request reported earlier, lets a request whose ledger row was lost with the old
+        cascading ledger still be confirmed as deleted. It never confirms a paper as present by itself.
+        """
+        self._strict(body, ['request_id', 'paper_id'], ['request_id'])
         c = self.authenticate(request)
         request_id = self._request_id(body['request_id'])
+        paper_id = body.get('paper_id')
+        if paper_id is not None and (not isinstance(paper_id, str) or not 0 < len(paper_id) <= 128):
+            raise HTTPException(400, '扩展参数不正确')
         with self.ctx.connect() as db:
             found = self._outcome(db, c['id'], request_id)
+            if not found and paper_id and not db.execute('SELECT 1 FROM papers WHERE id=?', (paper_id,)).fetchone():
+                found = {'request_id': request_id, 'status': 'deleted', 'paper': {'id': paper_id}}
         return dict(found, replayed=True) if found else {'request_id': request_id, 'status': 'unknown'}
 
     def _note(self, connection_id, status='', error=''):
@@ -271,7 +303,9 @@ class ExtensionAccess:
         with self.ctx.connect() as db:
             found = self._outcome(db, c['id'], request_id)
         if found:
-            return dict(found, replayed=True)  # The earlier attempt was committed; its response was lost.
+            # The earlier attempt was committed and its response was lost. If that paper has been deleted since, the
+            # answer is `deleted`: never the old paper as a success and never a re-import under the same request_id.
+            return dict(found, replayed=True)
         raw = upload.file.read(paper_import.MAX_BYTES + 1)
         name = Path(upload.filename or '').name[:200] or 'document.pdf'
         try:
@@ -301,7 +335,7 @@ class ExtensionAccess:
 
     def _own_paper(self, db, connection_id, request_id):
         found = self._outcome(db, connection_id, request_id)
-        if not found:
+        if not found or found['status'] == 'deleted':
             raise HTTPException(404, '找不到这次导入的文献，可能已在PaperDesk中删除')
         return found
 
