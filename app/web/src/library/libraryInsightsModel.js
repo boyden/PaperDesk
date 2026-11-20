@@ -1,0 +1,63 @@
+// Personal library insights (PD-LIB-017). Pure functions over the /library payload: no I/O, no writes.
+// The paper IDs a group is counted from are the exact IDs its click shows.
+import {paperMatchesLibrary} from './libraryEmptyState.js';
+import {folderPath} from './folderDragModel.js';
+
+export const INSIGHT_DIMENSIONS=['year','authors','keywords','affiliations','journal','tags','folders','status'];
+// One paper can sit in several groups of these, so group totals may exceed the papers in scope.
+export const MULTI_VALUED=new Set(['authors','keywords','affiliations','tags','folders']);
+export const TOP_LIMIT=10;
+export const MISSING='\u0000missing';
+const STATUSES=['unread','reading','done'];
+const YEAR=/^\d{4}$/;
+const text=value=>String(value??'').trim();
+const list=value=>Array.isArray(value)?value:[];
+
+// Scope uses the library's own predicate: folder = direct membership, tag, reading status.
+export function insightScope(papers,{folder='',tag='',status='all'}={}){
+  return papers.filter(paper=>paperMatchesLibrary(paper,{view:folder?'folder:'+folder:'library',status,tag}));
+}
+
+// The group keys of one paper; each key once per paper. [] means the value is missing (未填写).
+// Names, keywords and sources are grouped by their exact trimmed text; nothing is merged or inferred.
+export function paperKeys(paper,dimension,folderIds=new Set()){
+  let keys;
+  if(dimension==='year'){const year=text(paper.year);keys=YEAR.test(year)?[year]:[];}
+  else if(dimension==='journal')keys=[text(paper.journal)];
+  else if(dimension==='status')keys=[STATUSES.includes(paper.status)?paper.status:'unread'];
+  else if(dimension==='folders')keys=list(paper.folder_ids).filter(id=>folderIds.has(id));
+  else keys=list(paper[dimension]).map(text);
+  return [...new Set(keys.filter(Boolean))];
+}
+
+export function insightGroups(papers,dimension,folders=[]){
+  const folderIds=new Set(folders.map(folder=>folder.id)),byKey=new Map(),missing=[];
+  for(const paper of papers){
+    const keys=paperKeys(paper,dimension,folderIds);
+    if(!keys.length)missing.push(paper.id);
+    for(const key of keys){if(!byKey.has(key))byKey.set(key,[]);byKey.get(key).push(paper.id);}
+  }
+  const groups=[...byKey].map(([key,ids])=>({key,label:dimension==='folders'?folderPath(folders,key):key,ids}));
+  // Year is a time distribution (chronological); every other dimension ranks by paper count.
+  groups.sort(dimension==='year'?(a,b)=>a.key.localeCompare(b.key):(a,b)=>b.ids.length-a.ids.length||a.label.localeCompare(b.label));
+  const assigned=groups.reduce((sum,group)=>sum+group.ids.length,0);
+  return {dimension,total:papers.length,groups,missing,assigned,
+    max:Math.max(0,missing.length,...groups.map(group=>group.ids.length)),
+    exceeds:assigned+missing.length>papers.length};
+}
+
+// Long lists show the top ten until expanded; a search shows every match. The year distribution is never cut.
+export function visibleGroups(result,{search='',expanded=false}={}){
+  const query=search.trim().toLocaleLowerCase();
+  const matched=query?result.groups.filter(group=>group.label.toLocaleLowerCase().includes(query)):result.groups;
+  const limited=!query&&!expanded&&result.dimension!=='year'&&matched.length>TOP_LIMIT;
+  return {items:limited?matched.slice(0,TOP_LIMIT):matched,hidden:limited?matched.length-TOP_LIMIT:0,matched:matched.length};
+}
+
+// Papers of one selected group (or MISSING), in library order. null when the group no longer exists.
+export function groupPapers(papers,result,key){
+  const ids=key===MISSING?result.missing:result.groups.find(group=>group.key===key)?.ids;
+  if(!ids||!ids.length)return null;
+  const wanted=new Set(ids);
+  return papers.filter(paper=>wanted.has(paper.id));
+}

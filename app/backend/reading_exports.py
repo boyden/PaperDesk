@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, Response
 from markdown_it import MarkdownIt
 from latex2mathml.converter import convert as mathml
 from backend import paper_authors
+from backend import paper_terms
 from backend import translation_history
 
 C = {}
@@ -231,7 +232,8 @@ def bibtex(p):
     clean = lambda v: re.sub(r'[{}\\]', '', str(v)).replace('\n', ' ')
     authors = paper_authors.names(p['authors'])
     key = re.sub(r'[^A-Za-z0-9]', '', (authors[0] if authors else '').split(' ')[0]) or 'paper'
-    fields = {'title': p['title'], 'author': ' and '.join(authors), 'year': p['year'], 'journal': p['journal'], 'doi': p['doi']}
+    fields = {'title': p['title'], 'author': ' and '.join(authors), 'year': p['year'], 'journal': p['journal'], 'doi': p['doi'],
+              'keywords': ', '.join(paper_terms.values(p.get('keywords'))), 'affiliation': '; '.join(paper_terms.values(p.get('affiliations')))}
     return '@article{' + key + p['year'] + p['id'][:6] + ',\n' + ',\n'.join('  ' + k + ' = {' + clean(v) + '}' for k, v in fields.items() if v) + '\n}\n'
 
 

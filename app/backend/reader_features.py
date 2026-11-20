@@ -14,6 +14,7 @@ from fastapi.responses import Response
 from backend.pdf_coordinates import display_matrix, extracted_rect
 from backend import translation_history
 from backend import paper_authors
+from backend import paper_terms
 from backend import library_folders
 from backend import selection_text
 from backend import reading_exports
@@ -811,6 +812,6 @@ def install(app, context):
     def citation(pid: str, style: str = 'plain'):
         p = C['paper'](pid)
         if style == 'ris':
-            lines = ['TY  - JOUR', 'TI  - '+p['title']]+['AU  - '+a for a in paper_authors.names(p['authors'])]+['PY  - '+p['year'], 'JO  - '+p['journal'], 'DO  - '+p['doi'], 'ER  - ']
+            lines = ['TY  - JOUR', 'TI  - '+p['title']]+['AU  - '+a for a in paper_authors.names(p['authors'])]+['PY  - '+p['year'], 'JO  - '+p['journal'], 'DO  - '+p['doi']]+['KW  - '+k for k in paper_terms.values(p.get('keywords'))]+['AD  - '+a for a in paper_terms.values(p.get('affiliations'))]+['ER  - ']
             return Response('\n'.join(lines)+'\n', media_type='application/x-research-info-systems', headers={'Content-Disposition':'attachment; filename="reference.ris"'})
         return {'text': '. '.join(v for v in [', '.join(paper_authors.names(p['authors'])), '('+p['year']+')' if p['year'] else '', p['title'], p['journal'], 'https://doi.org/'+p['doi'] if p['doi'] else ''] if v)+'.', 'format': '简式引用（基于已保存元数据）'}

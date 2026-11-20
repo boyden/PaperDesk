@@ -19,6 +19,7 @@ from backend import figure_catalog
 from backend import library_folders
 from backend import mcp_writes
 from backend import paper_ids
+from backend import paper_terms
 from backend import reader_features as features
 from backend import reference_catalog
 from backend import schema_upgrades
@@ -77,6 +78,8 @@ class AppContext:
             translation_jobs.migrate(c)
             figure_catalog.migrate(c)
             paper_ids.migrate(c)
+            # Keywords/affiliations (PD-LIB-017): additive nullable columns, no row rewritten.
+            paper_terms.migrate(c)
             library_folders.migrate(c)
             mcp_writes.migrate(c)
             extension_access.migrate(c)

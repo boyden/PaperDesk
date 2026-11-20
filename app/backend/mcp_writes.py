@@ -21,7 +21,7 @@ WRITE_TOOLS = ('update_paper', 'create_folder', 'update_folder', 'set_paper_fold
 OPERATION_TOOLS = ('get_operation',)
 RETENTION_SECONDS = 30 * 86400
 PAPER_PATCH = ('title', 'authors', 'year', 'journal', 'doi', 'abstract', 'tags', 'status', 'remarks', 'takeaway',
-               'importance', 'impact_factor', 'quartile', 'metric_year')
+               'importance', 'impact_factor', 'quartile', 'metric_year', 'keywords', 'affiliations')
 NOTE_PATCH = ('content', 'tags', 'color', 'page')
 CREATE_KINDS = ('summary', 'excerpt', 'vocabulary', 'highlight')
 SOURCE_REFS_MAXIMUM, QUOTE_MAXIMUM, BATCH_MAXIMUM = 50, 40000, 100
@@ -248,7 +248,7 @@ class WriteTools:
         if not isinstance(expected, dict) or set(expected) != set(patch):
             raise _invalid('expected_fields', 'expected_fields must contain exactly the patched fields, with the values you read.')
         for field, value in patch.items():
-            if field in ('tags', 'authors'):
+            if field in ('tags', 'authors', 'keywords', 'affiliations'):
                 _strings(value, 'patch.' + field)
             elif field == 'importance':
                 if type(value) is not int or not 0 <= value <= 5:

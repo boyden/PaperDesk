@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 from backend import library_folders
 from backend import paper_authors
+from backend import paper_terms
 
 
 def unpack(row):
@@ -17,6 +18,9 @@ def unpack(row):
             d[k] = json.loads(d[k])
     if 'authors' in d and 'title' in d:
         d['authors'] = paper_authors.decode(d['authors'])
+        for field in paper_terms.FIELDS:
+            if field in d:
+                d[field] = paper_terms.decode(d[field])
     d.pop('fulltext', None)
     return d
 
@@ -46,7 +50,7 @@ def update_paper_transaction(c, pid, body):
         raise HTTPException(400,'资料更新不能写阅读位置，请通过真实 PDF 阅读交互保存')
     if 'folder_id' in body:
         raise HTTPException(400, '文件夹归属请使用 folder_ids 数组')
-    allowed = {'title', 'authors', 'year', 'journal', 'doi', 'abstract', 'tags', 'status', 'remarks', 'takeaway', 'importance', 'impact_factor', 'quartile', 'metric_year'}
+    allowed = {'title', 'authors', 'year', 'journal', 'doi', 'abstract', 'tags', 'status', 'remarks', 'takeaway', 'importance', 'impact_factor', 'quartile', 'metric_year', *paper_terms.FIELDS}
     if 'expected_fields' in body:
         expected = body['expected_fields']
         submitted = set(body) & (allowed | {'folder_ids'})
@@ -58,6 +62,10 @@ def update_paper_transaction(c, pid, body):
                 if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                     raise HTTPException(400, '预期作者必须是姓名字符串数组')
                 return [v.strip() for v in value]
+            if field in paper_terms.FIELDS:
+                if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                    raise HTTPException(400, '预期关键词或单位必须是字符串数组')
+                return list(dict.fromkeys(v.strip() for v in value if v.strip()))
             if field in {'tags', 'folder_ids'}:
                 if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                     raise HTTPException(400, '预期标签或文件夹必须是字符串数组')
@@ -103,6 +111,12 @@ def update_paper_transaction(c, pid, body):
             values['authors'] = paper_authors.encode(paper_authors.clean(values['authors']))
         except paper_authors.AuthorError as error:
             raise HTTPException(400, str(error))
+    for field in paper_terms.FIELDS:
+        if field in values:
+            try:
+                values[field] = paper_terms.encode(paper_terms.clean(values[field]))
+            except paper_terms.TermError as error:
+                raise HTTPException(400, str(error))
     if 'status' in values and values['status'] not in {'unread', 'reading', 'done'}:
         raise HTTPException(400, '阅读状态无效')
     if 'tags' in values:
