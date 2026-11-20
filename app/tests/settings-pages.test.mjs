@@ -12,7 +12,7 @@ import {settingsEditSubmission} from '../web/src/shared/settingsEditModel.js';
 const at=(search,pathname='/')=>({pathname,search});
 
 test('seven categories in the specified order; every sub-page has a stable address and General stays /?view=settings', () => {
-  assert.deepEqual(SETTINGS_CATEGORIES.map(c=>c.label),['通用','翻译','词典','AI 模型','AI 连接（MCP）','浏览器扩展','数据与备份']);
+  assert.deepEqual(SETTINGS_CATEGORIES.map(c=>c.label),['通用','翻译','词典','AI 模型','AI 连接','浏览器扩展','数据管理']);
   assert.equal(settingsPath('general'),'/?view=settings');
   const paths=SETTINGS_CATEGORIES.map(c=>settingsPath(c.id));
   assert.equal(new Set(paths).size,7);
@@ -93,13 +93,13 @@ test('the panel shows the category list with the current page marked, plus the n
   globalThis.window={location:at('?view=settings&section=data'),addEventListener(){},removeEventListener(){}};
   const html=renderToStaticMarkup(React.createElement(SettingsPanel,{notify(){},reload(){}}));
   assert.equal((html.match(/<a href="\/\?view=settings[^"]*"/g)||[]).length,7);
-  assert.match(html,/<a href="\/\?view=settings&amp;section=data" aria-current="page">数据与备份<\/a>/);
+  assert.match(html,/<a href="\/\?view=settings&amp;section=data" aria-current="page">数据管理<\/a>/);
   assert.equal((html.match(/aria-current="page"/g)||[]).length,1);
   assert.equal((html.match(/<select/g)||[]).length,1,'only the collapsed-nav select; the data page has none');
 });
 
 test('each category name matches its page heading, in Chinese and English (r3: Translation and Dictionary are two pages)', () => {
-  assert.deepEqual(SETTINGS_CATEGORIES.map(c=>categoryTitle(c.id,'en')),['General','Translation','Dictionary','AI model','AI connections (MCP)','Browser extension','Data & backup']);
+  assert.deepEqual(SETTINGS_CATEGORIES.map(c=>categoryTitle(c.id,'en')),['General','Translation','Dictionary','AI model','AI connections','Browser extension','Data management']);
   const en=JSON.parse(readFileSync(new URL('../web/src/shared/locales/en.json',import.meta.url),'utf8'));
   // Pages titled through tr() must translate to the same English name as the navigation.
   for(const c of SETTINGS_CATEGORIES)if(en[c.label]!==undefined&&!['translation','dictionary'].includes(c.id))assert.equal(en[c.label],c.en,c.id);

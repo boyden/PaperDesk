@@ -66,8 +66,8 @@ export default function McpSettings(){
   const ready=state?.enabled&&state?.available&&state?.node_available;
   const patchConnection=connection=>setState(value=>({...value,connections:value.connections.map(item=>item.id===connection.id?connection:item)}));
   const date=value=>typeof value==='number'&&value>0?new Date(value*1000).toLocaleString():tr('尚无工具调用');
-  return <section className="settings-card mcp-settings" aria-label={tr('AI 连接（MCP）')}>
-    <div className="section-heading"><Plug size={20}/><div><h3>{tr('AI 连接（MCP）')}</h3><p>{tr('让信任的本机AI客户端读取资料、控制已打开的阅读器，或在你允许时整理资料。')}</p></div></div>
+  return <section className="settings-card mcp-settings" aria-label={tr('AI 连接')}>
+    <div className="section-heading"><Plug size={20}/><div><h3>{tr('AI 连接')}</h3><p>{tr('让信任的本机AI客户端读取资料、控制已打开的阅读器，或在你允许时整理资料。')}</p></div></div>
     {loading&&<p role="status"><LoaderCircle className="spin" size={14}/>{tr('正在读取MCP设置…')}</p>}
     {error&&<p role="alert" className="mcp-error">{error}</p>}{message&&<p role="status">{message}</p>}
     {state&&<>

@@ -1,4 +1,4 @@
-// 数据与备份 page (PD-GEN-009): data directory, full backup, merge restore and the ReadPaper migration
+// 数据管理 page (PD-GEN-009): data directory, full backup, merge restore and the ReadPaper migration
 // report (its detail opens here, not in a separate page). Controls are the former right-column card.
 import React,{useState,useEffect,useRef} from 'react';
 import {Download,LoaderCircle,Database,FileUp} from 'lucide-react';
@@ -9,7 +9,7 @@ import {ReadPaperMigrationReport} from './ReadPaperMigrationReport';
 export function DataSettings({notify,reload,onRegisterLeaveGuard}){
   const [dataDir,setDataDir]=useState(''),[restoring,setRestoring]=useState(false),file=useRef();
   useEffect(()=>{api('/settings').then(value=>setDataDir(value.data_dir)).catch(e=>notify(e.message));},[]);
-  return <section className="settings-card"><div className="section-heading"><Database size={20}/><div><h3>{tr("数据与备份")}</h3><p>{tr("开放格式，随时带走。")}</p></div></div>
+  return <section className="settings-card"><div className="section-heading"><Database size={20}/><div><h3>{tr("数据管理")}</h3><p>{tr("开放格式，随时带走。")}</p></div></div>
     <label className="field">{tr("数据目录")}<code className="data-path">{dataDir}</code></label>
     <a href="/api/backup" className="btn full-width"><Download size={16}/>{tr(" 导出完整备份")}</a>
     <button className="btn full-width" disabled={restoring} onClick={()=>file.current.click()}>{restoring?<LoaderCircle className="spin" size={16}/>:<FileUp size={16}/>}{tr(" 从备份合并恢复")}</button>

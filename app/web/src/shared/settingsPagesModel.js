@@ -6,9 +6,9 @@ export const SETTINGS_CATEGORIES=[
   {id:'translation',label:'翻译',en:'Translation'},
   {id:'dictionary',label:'词典',en:'Dictionary'},
   {id:'model',label:'AI 模型',en:'AI model'},
-  {id:'mcp',label:'AI 连接（MCP）',en:'AI connections (MCP)'},
+  {id:'mcp',label:'AI 连接',en:'AI connections'},
   {id:'extension',label:'浏览器扩展',en:'Browser extension'},
-  {id:'data',label:'数据与备份',en:'Data & backup'},
+  {id:'data',label:'数据管理',en:'Data management'},
 ];
 /** The one name a category has: in the navigation, the narrow-screen select and as its page heading. */
 export function categoryTitle(id,language){
