@@ -1,15 +1,15 @@
-"""Reading routes: opening details and position, reading time, PDF pages/images/search/crops."""
-import math
+"""Reading routes: opening details and position, reading time, PDF pages/images/search/crops.
+
+Adapters only (ADR-07 D9): parse the request, call one reading function (PDF work in reading/pdf_pages.py), wrap
+the response."""
 from typing import Optional
 
-import pymupdf as fitz
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, Response
 
 from backend.reading import activity as reading_activity
+from backend.reading import pdf_pages
 from backend.reading import service as reading
-from backend.reading.pdf_coordinates import normalized_rect
-from backend.reading.pdf_pages import check_page, crop_png
 
 
 def router(ctx):
@@ -35,55 +35,26 @@ def router(ctx):
 
     @api.get('/api/papers/{pid}/pdf')
     def get_pdf(pid: str):
-        p = ctx.paper(pid)
-        if not p['filename']:
-            raise HTTPException(404, '没有 PDF')
-        return FileResponse(ctx.files / p['filename'], media_type='application/pdf')
+        return FileResponse(pdf_pages.pdf_file(ctx, pid), media_type='application/pdf')
 
     @api.get('/api/papers/{pid}/pages')
     def page_layout(pid: str):
-        with ctx.pdf(pid) as doc:
-            return {'pages': [{'page': i + 1, 'width': p.rect.width, 'height': p.rect.height} for i, p in enumerate(doc)], 'toc': doc.get_toc()}
+        return pdf_pages.layout(ctx, pid)
 
     @api.get('/api/papers/{pid}/page/{number}')
     def page_info(pid: str, number: int):
-        with ctx.pdf(pid) as doc:
-            p = check_page(doc, number)
-            words = []
-            for word in p.get_text('words', sort=True):
-                x, y, width, height = normalized_rect(p, word[:4])
-                if width > 0 and height > 0:
-                    words.append({'text': word[4], 'x': x, 'y': y, 'w': width, 'h': height, 'block': word[5], 'line': word[6]})
-            return {'width': p.rect.width, 'height': p.rect.height, 'rotation': p.rotation, 'words': words, 'text': p.get_text(sort=True), 'toc': doc.get_toc()}
+        return pdf_pages.page_words(ctx, pid, number)
 
     @api.get('/api/papers/{pid}/page/{number}/image')
     def page_image(pid: str, number: int, scale: float = 1.6):
-        with ctx.pdf(pid) as doc:
-            p = check_page(doc, number)
-            if not math.isfinite(scale):
-                raise HTTPException(400, '页面清晰度参数无效')
-            # Support HiDPI and actual page zoom without unbounded bitmap allocations.
-            safe_scale = min(8, max(.2, scale), 6000 / max(p.rect.width, p.rect.height), math.sqrt(24000000 / (p.rect.width * p.rect.height)))
-            pix = p.get_pixmap(matrix=fitz.Matrix(safe_scale, safe_scale), alpha=False)
-            return Response(pix.tobytes('png'), media_type='image/png', headers={'Cache-Control': 'private, max-age=3600'})
+        return Response(pdf_pages.page_png(ctx, pid, number, scale), media_type='image/png', headers={'Cache-Control': 'private, max-age=3600'})
 
     @api.get('/api/papers/{pid}/search')
     def search_paper(pid: str, q: str = ''):
-        ctx.paper(pid)
-        if not q.strip():
-            return []
-        with ctx.pdf(pid) as doc:
-            result = []
-            for i, p in enumerate(doc):
-                matches = p.search_for(q[:200])
-                if matches:
-                    text = p.get_text(sort=True)
-                    pos = text.lower().find(q.lower())
-                    result.append({'page': i + 1, 'snippet': text[max(0, pos - 90):max(0, pos) + 230], 'rects': [normalized_rect(p, r) for r in matches[:60]]})
-            return result[:100]
+        return pdf_pages.search(ctx, pid, q)
 
     @api.get('/api/papers/{pid}/crop')
     def crop(pid: str, page: int, x: float, y: float, w: float, h: float, scale: float = 1.6):
-        return Response(crop_png(ctx.pdf, pid, page, x, y, w, h, scale), media_type='image/png')
+        return Response(pdf_pages.crop_png(ctx.pdf, pid, page, x, y, w, h, scale), media_type='image/png')
 
     return api

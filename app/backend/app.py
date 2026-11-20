@@ -25,6 +25,7 @@ from backend.library import routes as library
 from backend.notes import routes as notes
 from backend.reading import routes as reading
 from backend.settings import routes as settings
+from backend.settings import service as settings_service
 from backend.translation import routes as translation
 from backend.context import AppContext
 from backend.shared.errors import DomainError
@@ -78,7 +79,7 @@ def create_app(ctx):
     app.add_exception_handler(DomainError, domain_error)
 
     # Saving settings is shared by the settings page and the MCP preferences tool.
-    ctx.mcp_access = mcp_access.build(ctx, save_settings=lambda body: settings.save_settings(ctx, body))
+    ctx.mcp_access = mcp_access.build(ctx, save_settings=lambda body: settings_service.save_settings(ctx, body))
     for domain in (settings, library, reading, analysis, translation, extension, notes, readpaper_report):
         app.include_router(domain.router(ctx))
     app.include_router(mcp_access.router(ctx.mcp_access))

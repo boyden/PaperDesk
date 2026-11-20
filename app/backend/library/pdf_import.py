@@ -4,6 +4,7 @@
 progress (MCP tasks) passes `record(c, result)`, which runs in that same transaction before it commits. `source`
 (('local', '') for a web upload, ('web', url) for the browser extension) is recorded on the returned paper, new or
 duplicate, in that transaction too; callers without a known origin (MCP, ReadPaper, demo) pass none.
+`demo` builds the demonstration PDF (PyMuPDF) once and imports it like any other.
 """
 import hashlib
 import re
@@ -124,3 +125,57 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
             raise
         finally:
             c.close()
+
+
+def demo(ctx):
+    """Import the demonstration guide once: {'paper', 'duplicate'}; an existing demo paper is returned as the duplicate."""
+    existing = records.demo_paper(ctx)
+    if existing:
+        return {'paper': unpack(existing), 'duplicate': True}
+    doc = fitz.open()
+    sections = [
+        ('A calmer way to read research', 'PAPERDESK  /  INTERACTIVE READING GUIDE', [
+            ('Your research, in one place', 'This is a demonstration document created for PaperDesk, not a published research paper. Import your own PDFs to build a private, durable research library.'),
+            ('01  Read with context', 'Select a sentence to highlight it, add an anchored note, or translate it with your chosen model. Notes remember their original page. Click a note to return to its evidence.'),
+            ('02  Keep figures close', 'Open the Figures tab to inspect embedded images. For vector figures and tables, use the crop tool to pin any region beside the text. Figure 1 on page 2 illustrates this workflow.'),
+            ('03  Make knowledge portable', 'Your documents live on this computer. Export notes as Markdown, citations as BibTeX, or a PDF with annotations. A complete backup contains the library and original PDFs.'),
+        ]),
+        ('From a paper to an idea', 'READING WORKFLOW', [
+            ('A deliberate reading loop', 'Start with a question. Read the abstract and methods, inspect figures, and record the evidence supporting each conclusion. Distinguish observations from interpretations.'),
+            ('Figure 1. A simple reading workflow', 'Import a paper, read with context, capture an observation, and connect it to the next question. The diagram below is an illustrative image, not experimental data.'),
+            ('Try this now', 'Select this sentence and save an excerpt. Then open the Notes tab to find your note. You can also drag a rectangle with the crop tool to pin Figure 1.'),
+        ]),
+        ('An assistant you can choose', 'LOCAL FIRST / OPEN FORMATS', [
+            ('Bring your own model', 'PaperDesk can connect to a local Ollama server or a compatible Chat Completions endpoint. A running model is required for translation and AI answers. No simulated answer is substituted when the model is unavailable.'),
+            ('Review before sending', 'For a remote endpoint, review the full request before clicking Send. The preview shows exactly which paper text will leave your computer. Local reading, annotations, search and exports require no remote model.'),
+            ('References', '[1] PaperDesk. Local reading guide. Demonstration material, 2026.\n\n[2] PaperDesk. Portable notes and backups. Demonstration material, 2026.'),
+        ]),
+    ]
+    for i, (title, eyebrow, paras) in enumerate(sections):
+        page = doc.new_page(width=595, height=842)
+        page.draw_rect(fitz.Rect(0, 0, 595, 8), color=(.14, .35, .30), fill=(.14, .35, .30))
+        page.insert_text((55, 63), eyebrow, fontsize=9, color=(.27, .45, .40))
+        page.insert_textbox(fitz.Rect(55, 95, 540, 175), title, fontsize=27, fontname='hebo', color=(.12, .20, .18))
+        y = 195
+        for heading, paragraph in paras:
+            page.insert_text((55, y), heading, fontsize=13, fontname='hebo', color=(.16, .27, .23))
+            page.insert_textbox(fitz.Rect(55, y + 16, 535, y + 115), paragraph, fontsize=11, lineheight=1.55, color=(.27, .31, .29))
+            y += 130
+        if i == 1:
+            diagram = fitz.open()
+            d = diagram.new_page(width=480, height=90)
+            for j, label in enumerate(['IMPORT', 'READ', 'CAPTURE', 'CONNECT']):
+                x = 5 + j * 120
+                d.draw_rect(fitz.Rect(x, 15, x + 105, 75), fill=(.88, .94, .91), color=(.65, .80, .74))
+                d.insert_text((x + 13, 50), label, fontsize=11, color=(.13, .32, .26))
+            image = d.get_pixmap(matrix=fitz.Matrix(2, 2)).tobytes('png')
+            page.insert_image(fitz.Rect(55, 620, 535, 710), stream=image)
+            diagram.close()
+        page.insert_text((55, 800), 'PaperDesk demonstration  |  No scientific claims or real research data', fontsize=8, color=(.5, .55, .52))
+        page.insert_text((525, 800), str(i + 1), fontsize=9)
+    doc.set_metadata({'title': 'A calmer way to read research', 'author': 'PaperDesk · Demo'})
+    raw = doc.tobytes()
+    doc.close()
+    result = ingest(ctx, raw, 'PaperDesk-reading-guide.pdf', [], None, True)
+    records.update_paper(ctx, result['paper']['id'], {'tags': ['使用指南', '示例文献'], 'year': '2026', 'journal': 'PaperDesk Guide'})
+    return result

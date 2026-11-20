@@ -43,8 +43,9 @@ def paper_export(ctx, pid, kind):
     return note_exports.notes_document(ctx, p, kind)
 
 
-def citation(p, style='plain'):
+def citation(ctx, pid, style='plain'):
     """Citation of one paper from its saved metadata: an RIS download (Export), or a plain one-line reference."""
+    p = ctx.paper(pid)
     if style == 'ris':
         lines = ['TY  - JOUR', 'TI  - '+p['title']]+['AU  - '+a for a in paper_authors.names(p['authors'])]+['PY  - '+p['year'], 'JO  - '+p['journal'], 'DO  - '+p['doi']]+['KW  - '+k for k in paper_terms.values(p.get('keywords'))]+['AD  - '+a for a in paper_terms.values(p.get('affiliations'))]+['ER  - ']
         return note_exports.Export('reference.ris', 'application/x-research-info-systems', ('\n'.join(lines)+'\n').encode('utf-8'))

@@ -302,4 +302,32 @@
     - 近 3 小时没有其他新增论文；恢复只合并、不覆盖。
   - 未处理：遗留的测试论文等用户决定是否删除，没有擅自修改正式库。
   - 防止再发生：新增 `tests/conftest.py`，未设置 `PAPERDESK_DATA` 时自动改用临时目录，指向 `app/data` 时直接拒绝运行；已验证两种情况。
+- **清理（2026-11-20，用户确认“Yes, delete it”后）**：通过 `DELETE /api/papers/812f3eecf02842eb9b42c8dd1a294715` 删除遗留的测试论文，返回 200。正式库恢复为 1188 篇；翻译任务 0 个，测试任务随论文一并删除；笔记仍为 4029 条。
 - **发现但未修**：`test_translation_jobs.py` 中有一行未使用的 `HTTPException` import。
+
+<a id="stage-i"></a>
+### 阶段 I｜路由只做转接（D9，MSG-20261120-ENG-020）
+
+- **移出的逻辑**（端点函数名都没变）：
+  - library：新建 `library/service.py`，包括文献列表、价值指标（时区与时间计算）、文件夹新建与修改、批量更新。发现论文的预览与运行（httpx、随机令牌）移到 `metadata_repair.py`。示例 PDF 的生成（pymupdf）移到 `pdf_import.demo`。引用格式改为 `citation(ctx, pid, style)`。
+  - settings：新建 `settings/service.py`，包括读取与保存设置、健康检查、备份打包（tempfile、sqlite3、zipfile）和恢复。路由只保留 413 大小检查；`app.py` 中 MCP 改为调用 `settings_service.save_settings`。
+  - reading：PDF 路径、页面版式、文字与坐标、页面 PNG 清晰度上限、篇内搜索移到 `reading/pdf_pages.py`。检查顺序不变：先查页码范围，再查 NaN 缩放；先返回论文 404，再拒绝空查询。合并成 `pdf.py` 留到阶段 K。
+  - analysis：新建 `analysis/service.py`，包括参考文献匹配、优先分析和图表列表；路由只组装 202 响应。
+  - translation：路由不再使用 `time`，改用 `plans.pending` 和 `runs.translations`。网页端的批准检查仍留在路由中（D3）。
+  - extension：改从本适配器的 `access.py` 取会话时长，不再 import `settings.admin`。
+- **D9 检查**：`test_architecture_sql.py` 新增路由 import 白名单 `ROUTES_ALLOWED_IMPORTS`，只允许以下几项，每项都在测试注释中写明理由：
+  - fastapi；
+  - `starlette.background`：备份完成后清理临时目录；
+  - `typing`；
+  - `urllib.parse`：生成符合 RFC 5987 的下载文件名；
+  - `backend.shared.errors`；
+  - 本领域的模块。
+
+  测试同时断言至少有 7 个路由文件，用改动前的 `library/routes.py` 验证过会报错。pydantic 没有任何地方使用，所以没有放进白名单。
+- **锁与事务**：路由中原有 15 处 `ctx.lock`、`ctx.connect`、`ctx.pdf`、`sqlite3.connect`，改动后为 0；每一处都一对一移到新函数，作用范围不变。前后清单在 `archive/eng/ENG-20261120-016/stage-I-locks-{before,after}.txt`。
+- **验证**：
+  - 路由与 MCP 工具、94 例错误响应、导出字节、路由匹配都与基线逐字节一致。
+  - 另外对迁移的端点发出约 45 个请求，在 HEAD 与改动后各跑一次，比对状态码、响应头、`detail` 与字节哈希，结果一致（自动生成的 id 和时间戳除外）。
+  - `lint-imports` 4 条全部通过，架构检查 7 项通过。
+  - 全量 QA `20261120-172254-945560-full` PASS（Python 844 项）。
+- **未做（属阶段 J）**：MCP `access.py` 中仍有一份重复的参考文献匹配逻辑。

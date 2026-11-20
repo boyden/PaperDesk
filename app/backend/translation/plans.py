@@ -128,6 +128,14 @@ def remember(ctx, item):
     return token
 
 
+def pending(ctx, token, engine):
+    """The web's reviewed snapshot for `token` if it is for `engine` ('ai' or 'translation') and not expired, else None."""
+    item = ctx.previews.get(token)
+    if not item or item.get('engine') != engine or item['expires'] < time.time():
+        return None
+    return item
+
+
 def require_current_settings(ctx, item, token=None):
     if item.get('settings_fingerprint') and item['settings_fingerprint'] != settings_fingerprint(ctx.get_settings()):
         if token:

@@ -95,6 +95,13 @@ def chats(ctx, pid):
         return [dict(r) for r in c.execute('SELECT * FROM chats WHERE paper_id=? ORDER BY created', (pid,))]
 
 
+def translations(ctx, pid):
+    """The paper's translation history, oldest task first (history.history)."""
+    p = ctx.paper(pid)
+    with ctx.connect() as c:
+        return translation_history.history(c, p['id'], p['pages'])
+
+
 def record_chat(c, pid, question, content):
     now = time.time()
     c.executemany('INSERT INTO chats VALUES(?,?,?,?,?)', [(uuid.uuid4().hex, pid, 'user', question, now), (uuid.uuid4().hex, pid, 'assistant', content, now + .001)])

@@ -1,7 +1,8 @@
-"""Title-only Crossref lookup. Local preview -> explicit Send -> local review.
+"""Crossref, the library's one external service: literature discovery and title-only metadata repair.
 
-Pending batches (preview -> run -> review -> apply) belong to the data directory (`ctx.repair_batches`); the web
-endpoints are in library/routes.py."""
+Both are local preview -> explicit Send -> result. Discovery previews live in the data directory's request previews
+(`ctx.previews`, engine 'discovery'); pending repair batches (preview -> run -> review -> apply) in
+`ctx.repair_batches`. The web endpoints are in library/routes.py."""
 import asyncio
 import re
 import secrets
@@ -11,10 +12,48 @@ from difflib import SequenceMatcher
 
 import httpx
 
-from backend.shared.errors import Busy, InvalidInput, PreconditionFailed
+from backend.shared.errors import Busy, InvalidInput, PreconditionFailed, UpstreamFailed
+from backend.library import authors as paper_authors
 
 ENDPOINT = 'https://api.crossref.org/works'
 FIELDS = ('doi', 'year', 'journal')
+
+
+def discovery_preview(ctx, body):
+    """Remember the reviewed search words for one explicit Send; returns the token and the exact endpoint."""
+    q = body.get('query')
+    if not isinstance(q, str) or not q.strip() or len(q) > 500:
+        raise InvalidInput('请输入 1–500 个字符的搜索词')
+    q = q.strip()
+    for key in list(ctx.previews):
+        if ctx.previews[key]['expires'] < time.time():
+            ctx.previews.pop(key, None)
+    if len(ctx.previews) >= 100:
+        raise Busy('待确认请求过多，请关闭旧预览后重试')
+    token = secrets.token_urlsafe(28)
+    ctx.previews[token] = {'engine': 'discovery', 'query': q, 'expires': time.time()+900}
+    return {'token': token, 'query': q, 'endpoint': ENDPOINT}
+
+
+async def discovery_run(ctx, body):
+    """Send the previewed search words (only them) to Crossref after the explicit approval; up to 12 works."""
+    item = ctx.previews.get(body.get('token', ''))
+    if not item or item.get('engine') != 'discovery' or item['expires'] < time.time():
+        raise InvalidInput('搜索预览已过期，请重新准备')
+    if body.get('approval') not in {'Send', 'I approve submission'}:
+        raise PreconditionFailed('请核对完整搜索词后点击 Send')
+    ctx.previews.pop(body['token'], None)
+    q = item['query']
+    if not q.strip():
+        return []
+    try:
+        async with httpx.AsyncClient(timeout=25, trust_env=False, follow_redirects=False) as client:
+            r = await client.get(ENDPOINT, params={'query.bibliographic': q, 'rows': 12}, headers={'User-Agent': 'PaperDeskLocal/0.1 (local literature search)'})
+            r.raise_for_status()
+            items = r.json()['message']['items']
+    except Exception:
+        raise UpstreamFailed('Crossref 暂时无法访问，请稍后重试；本地文献库仍可使用')
+    return [{'title': (i.get('title') or ['Untitled'])[0], 'authors': paper_authors.from_source(a.get('name') or ' '.join([a.get('given', ''), a.get('family', '')]) for a in i.get('author', [])), 'year': str((i.get('published', {}).get('date-parts') or [['']])[0][0]), 'doi': i.get('DOI', ''), 'journal': (i.get('container-title') or [''])[0], 'url': i.get('URL', '')} for i in items]
 
 
 def normalized(value):

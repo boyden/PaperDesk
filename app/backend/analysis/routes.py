@@ -1,13 +1,13 @@
 """Analysis routes: figures/tables with manual corrections, parsed references and explicit prioritization.
 
 `router(ctx)` serves one data directory: its analysis service (`ctx.analysis`), its figure catalog
-(`ctx.figures`) and its library.
+(`ctx.figures`) and its library. Adapters only (ADR-07 D9): parse the request, call one analysis function
+(analysis/service.py or the figure catalog), wrap the response.
 """
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from backend.analysis import references as reference_parser
-from backend.library import records as library_records
+from backend.analysis import service as analysis
 
 
 def pending_response(state):
@@ -31,34 +31,21 @@ def router(ctx):
 
     @api.get('/api/papers/{pid}/references')
     def references(pid: str):
-        # 06 D4: parsing runs in the analysis process; matching uses the library as it is now.
-        p = ctx.paper(pid)
-        state = ctx.analysis.request('references', p['sha256'], ctx.pdf_path(p))
-        if state['status'] != 'complete':
-            return pending_response(state)
-        with ctx.connect() as c:
-            library = library_records.reference_targets(c)
-        return {'status': 'complete', **reference_parser.with_local_matches(state['result'], library, pid)}
+        result = analysis.references(ctx, pid)
+        return result if result['status'] == 'complete' else pending_response(result)
 
     @api.post('/api/papers/{pid}/analysis/prioritize')
     def prioritize_analysis(pid: str, body: dict):
-        # An explicit click moves the analysis ahead of others and retries a failed one.
         kind = body.get('kind')
         if kind not in ('figures', 'references'):
             raise HTTPException(400, '请指定 figures 或 references')
-        p = ctx.paper(pid)
-        state = ctx.analysis.request(kind, p['sha256'], ctx.pdf_path(p), 'explicit')
-        if state['status'] == 'complete':
-            return {'status': 'complete'}
-        return pending_response(state)
+        result = analysis.prioritize(ctx, pid, kind)
+        return result if result['status'] == 'complete' else pending_response(result)
 
     @api.get('/api/papers/{pid}/figures')
     def figures(pid: str):
-        # 06 D4: complete list, or 202 while the analysis process works on it.
-        state = catalog.automatic_state(pid)
-        if state['status'] != 'complete':
-            return pending_response(state)
-        return {'status': 'complete', 'items': catalog.overlay(pid, state['result'])}
+        result = analysis.figures(ctx, pid)
+        return result if result['status'] == 'complete' else pending_response(result)
 
     @api.post('/api/papers/{pid}/figures')
     def save_figure(pid: str, body: dict):

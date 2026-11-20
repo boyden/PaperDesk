@@ -34,7 +34,7 @@ from backend.library import folders as library_folders
 from backend.library import pdf_import as paper_import
 from backend.library import records as library_records
 from backend.library import sources as paper_sources
-from backend.settings.admin import BrowserAdmin
+from backend.settings.admin import SESSION_SECONDS, BrowserAdmin
 from backend.shared.errors import Conflict, DomainError, InvalidInput, TooLarge
 
 STATE_FILE = 'extension-connections.json'

@@ -7,6 +7,9 @@
 - The pure-rule modules import no database, web framework or clock, and no backend module that is not itself pure.
 - Business domains (except their routes.py) and context.py import no web framework; they raise domain errors
   (backend.shared.errors, D8), and no entry adapter catches HTTPException.
+- Every routes.py imports only the web framework, the few stdlib modules request/response shaping needs and its own
+  domain (D9 whitelist), so resource libraries (PDF, HTTP client, database, archives, clock, randomness) and other
+  domains' modules stay out of routes.
 
 This is a heuristic over source text: SQL is found in every string literal (multi-line strings, module constants and
 f-string parts included) by the table name after FROM/JOIN/INTO/UPDATE/TABLE. Import direction is checked by
@@ -116,3 +119,27 @@ def test_domains_raise_domain_errors_not_http():
     assert offenders == []
     catching = [p.relative_to(BACKEND).as_posix() for p in sorted(INTEGRATIONS.rglob('*.py')) if 'except HTTPException' in p.read_text()]
     assert catching == []
+
+
+# D9: what a routes.py may import besides its own package. Each entry is the module or a prefix of it.
+ROUTES_ALLOWED_IMPORTS = (
+    'fastapi',                # routing, request parameters, UploadFile, responses
+    'starlette.background',   # BackgroundTask: remove the backup's temporary directory after the response is sent
+    'typing',                 # Optional query parameters
+    'urllib.parse',           # quote: the RFC 5987 Content-Disposition filename of an attachment download
+    'backend.shared.errors',  # domain errors, should a route raise one for a request check
+)
+
+
+def test_routes_import_only_the_web_framework_and_their_own_domain():
+    """ADR-07 D9: a route parses the request, calls one function of its own domain and wraps the response."""
+    routes = sorted(BACKEND.rglob('routes.py'))
+    offenders = {}
+    for path in routes:
+        own = 'backend.' + '.'.join(path.relative_to(BACKEND).parts[:-1])
+        for name in imported_modules(path):
+            if not any(name == m or name.startswith(m + '.') for m in ROUTES_ALLOWED_IMPORTS + (own,)):
+                offenders.setdefault(path.relative_to(BACKEND).as_posix(), []).append(name)
+    assert offenders == {}
+    # The check sees every routes.py, each importing the framework, so a broken walk cannot pass silently.
+    assert len(routes) >= 7 and all('fastapi' in imported_modules(p) for p in routes)

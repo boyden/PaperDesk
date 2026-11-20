@@ -7,8 +7,7 @@ sends Origin. No route sends CORS headers, so ordinary web pages can neither rea
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse
 
-from backend.integrations.extension.access import ExtensionAccess
-from backend.settings.admin import SESSION_SECONDS
+from backend.integrations.extension.access import SESSION_SECONDS, ExtensionAccess
 
 
 def router(ctx):

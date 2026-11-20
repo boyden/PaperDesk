@@ -2,11 +2,8 @@
 
 Glue only: previews are planned in translation/plans.py and runs are sent and recorded in translation/runs.py; this
 module keeps the web entry's own checks (preview token, settings fingerprint, explicit action or Send approval)."""
-import time
-
 from fastapi import APIRouter, HTTPException
 
-from backend.translation import history as translation_history
 from backend.translation import jobs as translation_jobs
 from backend.translation import plans, runs
 
@@ -20,9 +17,7 @@ def router(ctx):
 
     @api.get('/api/papers/{pid}/translations')
     def translations(pid: str):
-        p = ctx.paper(pid)
-        with ctx.connect() as c:
-            return translation_history.history(c, p['id'], p['pages'])
+        return runs.translations(ctx, pid)
 
     @api.post('/api/ai/preview')
     def ai_preview(body: dict):
@@ -30,8 +25,8 @@ def router(ctx):
 
     @api.post('/api/ai/run')
     async def ai_run(body: dict):
-        item = ctx.previews.get(body.get('token', ''))
-        if not item or item.get('engine') != 'ai' or item['expires'] < time.time():
+        item = plans.pending(ctx, body.get('token', ''), 'ai')
+        if item is None:
             raise HTTPException(400, '请求预览已过期，请重新生成')
         plans.require_current_settings(ctx, item, body.get('token'))
         selected_action = plans.validate_task_execution(item, body)
@@ -49,8 +44,8 @@ def router(ctx):
 
     @api.post('/api/translation/run')
     async def translation_run(body: dict):
-        item = ctx.previews.get(body.get('token', ''))
-        if not item or item.get('engine') != 'translation' or item['expires'] < time.time():
+        item = plans.pending(ctx, body.get('token', ''), 'translation')
+        if item is None:
             raise HTTPException(400, '翻译请求预览已过期，请重新生成')
         plans.require_current_settings(ctx, item, body.get('token'))
         selected_action = plans.validate_task_execution(item, body)
