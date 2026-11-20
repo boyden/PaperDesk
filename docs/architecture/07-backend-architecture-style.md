@@ -124,7 +124,7 @@ forbidden_modules =
     backend.integrations
 ```
 
-“入口不直接写 SQL”无法靠 import 检查，由代码审查把关。
+“路由和入口适配器不写业务 SQL”“纯规则模块不 import `sqlite3`/`fastapi`”无法靠 import-linter 检查，另用一个源码检查测试把关，同样在全量 QA 中执行。
 
 ### D7｜明确不采用
 
@@ -159,14 +159,20 @@ forbidden_modules =
 - 新增开发依赖 import-linter（当前 `requirements.txt` 中没有）。
 - 小功能也要先确定归属领域，比直接写在路由里多一步。
 
-**迁移顺序（建议，未排期）**
+**迁移**
 
-1. **笔记领域收口（样板）**：把 `reader_features.py` 中的笔记、历史、标注规则移入 `notes/`，依赖改为 `AppContext` 显式传入并去掉 `C`；`reading`、`translation`、`library` 及 MCP 改为调用 `notes` 的公开函数。完成判据：`reader_features.py` 删除，所有笔记写入只经 `notes` 公开函数，现有笔记回归通过。已交给开发：[HOF-20261120-005 / r1](../engineering/2026-11-20-015-notes-domain-handoff.md#hof-20261120-005-r1)（未发送、待接收）。
-2. **引入 import-linter**，先启用 D6 的两条契约；同批修正 `library/routes.py` 对 `integrations.readpaper` 的依赖。
-3. **路由去 SQL**：按 `library` → `settings` → `translation` → `reading` 的顺序，把路由内 SQL 移入领域函数；`papers` 的阅读位置写入统一到 `reading` 领域，ReadPaper 导入改为调用它。
-4. 逐个领域核对 `integrations/mcp` 的读取查询是否与网页读取规则重复，重复的改为调用领域函数。
+全部迁移已作为一份完整交接给开发：[HOF-20261120-005 / r2](../engineering/2026-11-20-015-notes-domain-handoff.md#hof-20261120-005-r2)（未发送、待接收）。目标状态、阶段和 10 条完成判据以交接正文为准，本页只列阶段：
 
-每一步遵循 [05 · 单一当前协议](05-protocol-and-git.md)：同批更新所有调用并删除旧路径，不保留转发层；不改 HTTP 路径、状态码、数据契约或 schema。每一步另立交接（HOF）；登记不代表已通知或已接收。
+| 阶段 | 内容 |
+|---|---|
+| A | 笔记领域收口：笔记规则全部归 `notes/`，删除 `reader_features.py` |
+| B | 翻译领域核心移出 `translation/routes.py`，MCP 不再 import 网页路由 |
+| C | 路由去 SQL；阅读位置写入归 `reading`，新建论文共用 `library` 校验 |
+| D | 入口适配器只经领域函数访问业务表；`library` 不再依赖 `integrations` |
+| E | 删除全部模块级可变依赖与 `install()`，两实例隔离（关闭 ARCH-004） |
+| F | import-linter 契约与源码检查测试进入全量 QA |
+
+每个阶段遵循 [05 · 单一当前协议](05-protocol-and-git.md)：同批更新所有调用并删除旧路径，不保留转发层；不改 HTTP 路径、状态码、数据契约或 schema。交接登记不代表已通知或已接收。
 
 ## 5. 关系与维护
 
