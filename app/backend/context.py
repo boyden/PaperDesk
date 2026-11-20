@@ -15,6 +15,7 @@ import pymupdf as fitz
 from fastapi import HTTPException
 
 from backend.integrations.extension import access as extension_access
+from backend.library import authors as paper_authors
 from backend.library import folders as library_folders
 from backend.integrations.mcp import writes as mcp_writes
 from backend.library import ids as paper_ids
@@ -97,7 +98,7 @@ class AppContext:
             c.execute('CREATE INDEX IF NOT EXISTS notes_paper ON notes(paper_id)')
         # One-time upgrades run after the schema exists, outside any open transaction.
         schema_upgrades.remove_starred(self.db, self.data)
-        schema_upgrades.authors_list(self.db, self.data)
+        schema_upgrades.authors_list(self.db, self.data, paper_authors)
         schema_upgrades.folder_single_source(self.db, self.data)
 
     def get_settings(self):

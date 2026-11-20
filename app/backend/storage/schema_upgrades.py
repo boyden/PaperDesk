@@ -10,8 +10,6 @@ import json
 import sqlite3
 import time
 
-from backend.library import authors as paper_authors
-
 KEPT_TABLES = ('papers', 'notes', 'folders', 'paper_folders')
 
 
@@ -83,12 +81,15 @@ def _paper_digest(c, skip):
     return digest.hexdigest()
 
 
-def authors_list(db, data):
+def authors_list(db, data, paper_authors):
     """PD-LIB-016/DAT-009: papers.authors becomes an ordered JSON array of names, once.
 
     Old "; "-separated text (PaperDesk's own form/import separator) splits there; any other text
     stays one whole name and is listed for manual tidying. Empty text becomes []. No name is
     dropped: re-joining every converted list reproduces the trimmed original parts.
+
+    `paper_authors` is the library's author codec (`from_legacy`, `encode`, `decode`), passed in by
+    the caller so storage does not import a business domain (ADR-07 D6).
     """
     c = sqlite3.connect(db, isolation_level=None)
     try:

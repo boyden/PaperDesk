@@ -4,10 +4,11 @@
   and written through the owning domain's public functions.
 - No `routes.py` runs SQL.
 - No business domain or storage module imports `backend.integrations`.
+- The pure-rule modules import no database, web framework or clock, and no backend module that is not itself pure.
 
 This is a heuristic over source text: SQL is found in every string literal (multi-line strings, module constants and
-f-string parts included) by the table name after FROM/JOIN/INTO/UPDATE/TABLE. Import direction is checked again by
-import-linter (stage F); this test covers what import-linter cannot.
+f-string parts included) by the table name after FROM/JOIN/INTO/UPDATE/TABLE. Import direction is checked by
+import-linter (app/.importlinter, run by `scripts/run_qa.py full`); this test covers what import-linter cannot.
 """
 import ast
 import re
@@ -25,6 +26,9 @@ ALLOWED_ADAPTER_TABLES = {
     # The archived ReadPaper sources and their conversion ledger belong to the library (library.readpaper_sources).
     'readpaper': set(),
 }
+# Modules designed as pure rules (their docstrings say so): values in, decisions out.
+PURE_RULE_MODULES = ('notes/rules.py', 'reading/opening_position.py')
+IMPURE_IMPORTS = {'sqlite3', 'fastapi', 'starlette', 'time', 'datetime'}
 TABLE = re.compile(r'\b(?:FROM|JOIN|INTO|UPDATE|TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+([A-Za-z_][A-Za-z0-9_]*)')
 
 
@@ -69,3 +73,34 @@ def test_domains_do_not_import_adapters():
     offenders = [p.relative_to(BACKEND).as_posix() for domain in DOMAINS for p in sorted((BACKEND / domain).rglob('*.py'))
                  if 'backend.integrations' in p.read_text()]
     assert offenders == []
+
+
+def imported_modules(path):
+    """Absolute names of every module the file imports (relative imports resolved against its package)."""
+    package = ('backend.' + '.'.join(path.relative_to(BACKEND).parts[:-1])).rstrip('.')
+    names = []
+    for node in ast.walk(ast.parse(path.read_text(), str(path))):
+        if isinstance(node, ast.Import):
+            names += [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ''
+            if node.level:
+                parent = package.split('.')[:len(package.split('.')) - node.level + 1]
+                base = '.'.join(parent + ([base] if base else []))
+            names += [base] + [base + '.' + alias.name for alias in node.names]
+    return names
+
+
+def test_pure_rule_modules_import_no_io():
+    pure = {'backend.' + m[:-3].replace('/', '.') for m in PURE_RULE_MODULES}
+    offenders = {}
+    for module in PURE_RULE_MODULES:
+        for name in imported_modules(BACKEND / module):
+            impure = name.split('.')[0] in IMPURE_IMPORTS
+            # A backend import must be a pure module (or its package, or a name inside it), so the rule cannot be
+            # bypassed through another backend module.
+            foreign = name.startswith('backend.') and not any(
+                name == p or p.startswith(name + '.') or name.startswith(p + '.') for p in pure)
+            if impure or foreign:
+                offenders.setdefault(module, []).append(name)
+    assert offenders == {}

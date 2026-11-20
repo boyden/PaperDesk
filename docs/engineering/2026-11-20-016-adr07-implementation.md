@@ -163,3 +163,51 @@
 - **发现但未修**：
   - 元数据修复批次在 `run` 中途遇到循环外的异常时，会一直停在 running，直到过期。
   - 关闭时不暂停也不等待翻译线程，中断的任务要到下次启动时由 `migrate` 恢复（与原来相同）。
+
+<a id="stage-f"></a>
+### 阶段 F｜自动检查（MSG-20261120-ENG-014）
+
+- **依赖**：
+  - `app/requirements.txt` 加入 `import-linter==2.5.2`。
+  - 锁文件 `requirements-lock.txt` 新增 `import-linter==2.5.2`、`grimp==3.13`；锁文件只做精确版本固定，不含哈希。
+  - 按锁文件安装进 `app/.venv`，`pip check` 无问题。
+- **配置** [app/.importlinter](../../app/.importlinter)（根包 `backend`）：4 条契约，都不使用 `ignore_imports`。
+  1. `domains-not-depend-on-adapters`：library、reading、notes、translation、analysis、settings、storage 不得 import `backend.integrations` 或 `backend.app`（直接和间接都算）。
+  2. `infrastructure-not-depend-on-domains`：storage 不得 import 任何业务领域或 integrations。
+  3. `routes-only-imported-by-app`：`backend.**.routes` 只允许 `backend.app` import（protected 契约，覆盖现有 7 个路由模块和以后新增的）。
+  4. `adapters-independent`：mcp、extension、readpaper 三者互相独立。
+- **与 07 页 D6 草案的差异**（请架构师复核后更新 07 页）：契约 1 加入了 storage；契约 3、4 是新增的。`backend.context` 负责组装依赖，同时 import 领域和适配器，因此不在任何契约中；没有领域 import 它。
+- **为通过契约而改的代码**：
+  - 新增 `app/backend/__init__.py`：import-linter 要求 `backend` 是普通包，不能是命名空间包；import 路径不变。
+  - `storage/schema_upgrades.py` 原来 import `library.authors`，违反契约 2。现改为由 `context.py` 把作者转换函数作为参数传入 `authors_list`，转换逻辑不变；对应改了 `tests/test_paper_authors.py` 的两处调用。
+- **QA**：`run_qa.py full` 新增第 6 步 `imports`（`lint-imports --config .importlinter --no-cache`），失败即 QA 失败；`.importlinter` 一并复制并计入源码指纹。
+- **源码检查**：`tests/test_architecture_sql.py` 新增 `test_pure_rule_modules_import_no_io`，要求 `notes/rules.py` 和 `reading/opening_position.py` 不 import sqlite3、fastapi、starlette、time、datetime，并且它们 import 的后端模块也必须是纯规则模块。阶段 D 的三项检查保留：路由无 SQL、适配器只访问自有表、领域不引用 integrations。
+- **违规演示**：每条契约和每项源码检查都用一行临时改动验证过，均如预期报错，之后已恢复，工作区差异与演示前逐字节一致。例如：
+  - 在 `library/ids.py` 中 import mcp，契约 1 报错；
+  - 在 `storage/schema.py` 中 import `library.ids`，契约 2 报错；
+  - 在 `library/records.py` 中 import `reading.routes`，契约 3 报错；
+  - 在 `mcp/reads.py` 中 import `readpaper.report`，契约 4 报错；
+  - 往 `notes/routes.py` 加入 `execute`、往适配器加入 `FROM papers`、往 `notes/rules.py` 加入 `import sqlite3`，对应的测试都失败。
+  - 完整日志在 `archive/eng/ENG-20261120-016/`（草稿区副本）。
+- **验证**：`lint-imports` 显示 4 条全部 KEPT；全量 QA `20261120-144415-466099-full` PASS，6 个步骤都通过（Python 825 项）；路由与 MCP 工具与基线逐字节一致。
+
+<a id="completion"></a>
+## 完成判据核对（最终候选）
+
+| # | 判据 | 结果与证据 |
+|---|---|---|
+| 1 | `reader_features.py` 不存在，全仓无引用 | 满足；`grep -rn reader_features app/` 0 处 |
+| 2 | 写 `notes` 的 SQL 只在 `backend/notes/` | 满足；含 `INSERT OR IGNORE`，全部 8 处都在 `notes/service.py` |
+| 3 | 所有 `routes.py` 无 `execute(`；除 `app.py` 外无模块 import `*.routes` | 满足；7 个文件均为 0；契约 3 KEPT |
+| 4 | `integrations/` 只访问自有表；`library` 不 import `integrations` | 满足；`test_architecture_sql`；契约 1 KEPT |
+| 5 | 无模块级可变依赖、线程注册表或 `install()`；`app.py` 无 `install(` | 满足；`grep install(` 0 处，没有 `global` |
+| 6 | 两实例隔离：笔记、文献、设置、本机翻译任务、MCP 台账 | 满足；`tests/test_instance_isolation.py`，并覆盖关闭一个实例后另一个仍可用 |
+| 7 | import-linter 已加入依赖与锁文件，4 条契约和源码检查都在 `run_qa.py full` 中执行并通过 | 满足；QA 第 6 步 `imports` PASS |
+| 8 | 路由清单与 MCP 工具清单与基线逐条一致 | 满足；每个阶段都比对过，最终输出与 `baseline-626ec45.json` 逐字节一致（路由 105 条，MCP 工具 36 个） |
+| 9 | 最终候选全量 QA PASS | 满足；`archive/qa/runs/20261120-144415-466099-full/RESULT.md` |
+| 10 | 02 页后端表格按最终结构更新 | 满足；[02 · 模块职责](../architecture/02-module-boundaries.md) 第 1 节已按领域包重写，删除了 `install()` 的旧描述 |
+
+- **请架构师逐条核对后关闭交接**，并按交接要求同步 07 页（契约实际配置与 D6 草案的差异，见阶段 F）和 04 · ARCH-004。以上均为开发自测，不代表独立 QA。
+- **各阶段“发现但未修”的行为问题需另行排期**，没有混入本批：元数据新增未取锁、页码未校验、附件和阅读时长写入未取锁、批量标签与单篇标签规则不一致等。
+- **交接未要求、留给架构师决定**：领域之间仍有直接读对方表的情况，例如 translation 读 `page_text`、notes 视图联表 `papers`。
+- 数据：没有操作正式库，没有改 schema。每个阶段提交后都用 `run.py` 重启 8421 部署；回退方法是按阶段 `git revert`，数据无需恢复。

@@ -1,0 +1,52 @@
+# Backend dependency rules of ADR-07 D6 (docs/architecture/07-backend-architecture-style.md).
+# Run from app/: .venv/bin/lint-imports --config .importlinter   (scripts/run_qa.py full runs it; a broken contract fails QA)
+# Rules imports cannot express (no SQL in routes, adapters touch only their own tables, pure-rule modules free of
+# sqlite3/fastapi) are checked by tests/test_architecture_sql.py.
+
+[importlinter]
+root_package = backend
+
+[importlinter:contract:domains-not-depend-on-adapters]
+name = Business domains do not import entry adapters or the app assembly
+type = forbidden
+source_modules =
+    backend.library
+    backend.reading
+    backend.notes
+    backend.translation
+    backend.analysis
+    backend.settings
+    backend.storage
+forbidden_modules =
+    backend.integrations
+    backend.app
+
+[importlinter:contract:infrastructure-not-depend-on-domains]
+name = Storage does not import business domains or entry adapters
+type = forbidden
+source_modules =
+    backend.storage
+forbidden_modules =
+    backend.library
+    backend.reading
+    backend.notes
+    backend.translation
+    backend.analysis
+    backend.settings
+    backend.integrations
+
+[importlinter:contract:routes-only-imported-by-app]
+name = Only backend.app imports routes modules
+type = protected
+protected_modules =
+    backend.**.routes
+allowed_importers =
+    backend.app
+
+[importlinter:contract:adapters-independent]
+name = Entry adapters mcp, extension and readpaper are independent
+type = independence
+modules =
+    backend.integrations.mcp
+    backend.integrations.extension
+    backend.integrations.readpaper

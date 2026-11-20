@@ -32,7 +32,7 @@ SUITES = {
     'full': (['test_*.py'], ['*.test.mjs']),
 }
 COPY_DIRS = ('backend', 'web', 'tests', 'scripts', 'licenses', 'mcp', 'extension')
-COPY_FILES = ('package.json', 'package-lock.json', 'vite.config.js', 'requirements.txt')
+COPY_FILES = ('package.json', 'package-lock.json', 'vite.config.js', 'requirements.txt', '.importlinter')
 
 
 def source_hashes(root):
@@ -97,7 +97,8 @@ def main():
         parser.error('--timeout must be positive')
     python = ROOT / '.venv/bin/python'
     node = shutil.which('node')
-    if not python.exists() or not node or not (ROOT / 'node_modules/vite/bin/vite.js').exists():
+    if not python.exists() or not node or not (ROOT / 'node_modules/vite/bin/vite.js').exists() \
+            or (args.suite == 'full' and not (ROOT / '.venv/bin/lint-imports').exists()):
         parser.error('Need project .venv, Node and installed npm dependencies; see ../docs/TEST_PLAN.md')
     stamp = datetime.now(ZoneInfo('America/New_York')).strftime('%Y%m%d-%H%M%S-%f')
     report = report_directory(ROOT, stamp, args.suite)
@@ -145,6 +146,8 @@ def main():
                 if not mcp_tests:
                     raise RuntimeError('Missing MCP protocol tests')
                 commands.append(('mcp', [node, '--test', *mcp_tests]))
+                # Backend dependency rules (ADR-07 D6); a broken contract fails QA.
+                commands.append(('imports', [ROOT / '.venv/bin/lint-imports', '--config', '.importlinter', '--no-cache']))
             for name, command in commands:
                 # API tests need the freshly built index. A build failure is a blocker.
                 if name == 'python' and any(s['status'] != 'PASS' for s in summary['steps'] if s['name'] in ('assets', 'build')):
@@ -157,7 +160,7 @@ def main():
     except Exception as error:
         summary['error'] = str(error)
     summary['source_unchanged_during_run'] = before == source_hashes(ROOT)
-    passed = (len(summary['steps']) == (5 if args.suite == 'full' else 4) and all(s['status'] == 'PASS' for s in summary['steps'])
+    passed = (len(summary['steps']) == (6 if args.suite == 'full' else 4) and all(s['status'] == 'PASS' for s in summary['steps'])
               and not summary.get('error'))
     summary['automatic_status'] = 'PASS' if passed else 'FAIL'
     if not summary.get('snapshot_consistent') or not summary['source_unchanged_during_run']:
