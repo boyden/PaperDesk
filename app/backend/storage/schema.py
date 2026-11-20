@@ -1,5 +1,6 @@
 """Startup schema of the shared reader tables: additive columns of papers and notes, and the note history,
-note creation receipts, translation history, translation task notes, attachments and reading activity tables.
+note creation receipts, translation history, translation task notes, attachments, reading activity and paper source
+tables (paper_sources is recorded by library.sources).
 
 Runs inside `AppContext.initialize()`'s schema transaction. Columns and tables are only added; the one
 rename-and-copy below gives the translation task note tables their result_id key once and keeps every row.
@@ -38,6 +39,9 @@ def migrate(c):
         content BLOB, created REAL, FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS reading_activity(paper_id TEXT, day TEXT, seconds REAL DEFAULT 0,
         PRIMARY KEY(paper_id,day), FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS paper_sources(paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK(kind IN ('web','local')), url TEXT NOT NULL DEFAULT '', created REAL NOT NULL,
+        PRIMARY KEY(paper_id,kind,url));
     ''')
     existing = {r[1] for r in c.execute('PRAGMA table_info(translation_batches)')}
     for field, sql in {'provider': "TEXT DEFAULT ''", 'target': "TEXT DEFAULT ''", 'model': "TEXT DEFAULT ''",

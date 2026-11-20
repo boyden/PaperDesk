@@ -57,9 +57,12 @@ export function createClient({server, secret = '', fetchImpl = globalThis.fetch,
     connection: () => call('connection', {json: {}}),
     // paperId: the paper this request reported earlier, so PaperDesk can confirm its deletion (never its presence).
     lookup: (requestId, paperId) => call('imports/lookup', {json: {request_id: requestId, ...(paperId ? {paper_id: paperId} : {})}}),
-    submit(requestId, bytes, filename) {
+    // sourceUrl: the PDF's own web address, recorded by PaperDesk as this paper's source (PD-RDR-002). Optional:
+    // anything but an http(s) URL of at most 2048 characters is left out, and the import goes ahead without it.
+    submit(requestId, bytes, filename, sourceUrl = '') {
       const form = new FormData();
       form.append('request_id', requestId);
+      if (typeof sourceUrl === 'string' && /^https?:\/\//i.test(sourceUrl) && sourceUrl.length <= 2048) form.append('source_url', sourceUrl);
       form.append('file', new Blob([bytes], {type: 'application/pdf'}), filename);
       return call('imports', {form});
     },

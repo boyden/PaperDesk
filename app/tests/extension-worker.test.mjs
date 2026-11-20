@@ -43,7 +43,7 @@ function fakeChrome(storage) {
 }
 
 const paperdesk = {
-  offline: false, dropNextResponse: false, revoked: false, papers: new Map(), ledger: new Map(), deleted: new Set(), submits: [], fetched: [],
+  offline: false, dropNextResponse: false, revoked: false, papers: new Map(), ledger: new Map(), deleted: new Set(), submits: [], sources: [], fetched: [],
   reply(status, body) { return new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}}); },
   // Like PaperDesk: the ledger outlives a deleted paper and then answers `deleted` for that request.
   deletePaper(id) {
@@ -70,6 +70,7 @@ const paperdesk = {
       const id = options.body.get('request_id');
       const raw = new Uint8Array(await options.body.get('file').arrayBuffer());
       this.submits.push(id);
+      this.sources.push(options.body.get('source_url'));
       if (!this.ledger.has(id)) {
         const digest = createHash('sha256').update(raw).digest('hex');
         const existing = this.papers.get(digest);
@@ -137,6 +138,8 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     assert.equal(task('https://allowed.example/mirror/a-copy.pdf').paper.id, task('https://allowed.example/a.pdf').paper.id);
     assert.equal(paperdesk.papers.size, 1);
     assert.equal(storage.tasks.filter(t => t.url === 'https://allowed.example/a.pdf').length, 1);
+    // Each upload names the PDF's own address as its source, so the existing paper gains the mirror URL too.
+    assert.deepEqual(paperdesk.sources, ['https://allowed.example/a.pdf', 'https://allowed.example/mirror/a-copy.pdf']);
     assert.equal(chrome.action.badge, '');
   });
 

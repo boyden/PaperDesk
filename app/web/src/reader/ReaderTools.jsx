@@ -1,7 +1,7 @@
 import {AuthorFormField} from '../library/AuthorList.jsx';
 import {TermListFields} from '../shared/TermListFields';
 import {apiErrorMessage} from '../shared/apiErrorMessage';
-import {presentReaderDetails,readerFolderNames} from './readerDetailsModel.js';
+import {doiHref,presentReaderDetails,readerFolderNames,readerSources} from './readerDetailsModel.js';
 import './reader-info.css';
 import {paperEditSnapshot,paperEditForm,paperEditPatch,planPaperEdit,resolvePaperEdit,paperEditSubmission,PAPER_EDIT_LABELS} from '../shared/paperEditModel';
 import {PaperConflictChoices} from '../shared/PaperConflictChoices';
@@ -12,6 +12,13 @@ import {tr} from '../shared/i18n';
 import React,{useEffect,useRef,useState} from 'react';
 import {Pencil,Copy} from 'lucide-react';
 import {api,json,statusNames} from '../shared/ui';
+// PD-RDR-002: the publication venue is "发表载体"; "来源" is where the PDF came from. Reading status stays in the library.
+const SUMMARY_LABELS={...PAPER_EDIT_LABELS,journal:'发表载体',sources:'来源'};
+const external={target:'_blank',rel:'noopener noreferrer'};
+export function DoiValue({value}){const href=doiHref(value);return href?<a className="reader-info-link" href={href} {...external}>{value}</a>:value;}
+export function SourceList({items}){
+  return <ul className="reader-info-sources">{items.map(item=><li key={item.kind+(item.url||'')}>{item.kind==='web'?<a className="reader-info-link" href={item.url} {...external}>{item.url}</a>:tr(item.kind==='local'?'本地上传':'未知')}</li>)}</ul>;
+}
 export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard}){
   const [viewPaper,setViewPaper]=useState(p),[form,setForm]=useState(()=>paperEditForm(p)),[editing,setEditing]=useState(false),[error,setError]=useState(''),[leaving,setLeaving]=useState(false),[conflictState,setConflictState]=useState(null),[choices,setChoices]=useState({});
   const [loadedFolders,setLoadedFolders]=useState([]),[citation,setCitation]=useState(''),[busy,setBusy]=useState(false);
@@ -57,11 +64,11 @@ export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard
   const field=(key,label,props={})=><label className="field">{label}<input value={form[key]??''} onChange={e=>updateForm({...form,[key]:e.target.value})} {...props}/></label>;
   const availableFolders=folders?.length?folders:loadedFolders;
   const folderNames=readerFolderNames(viewPaper.folder_ids,availableFolders,tr('文件夹信息暂不可用'));
-  const readable={title:viewPaper.title,authors:(viewPaper.authors||[]).join('; '),year:viewPaper.year,journal:viewPaper.journal,doi:viewPaper.doi,keywords:(viewPaper.keywords||[]).join('; '),affiliations:(viewPaper.affiliations||[]).join('\n'),takeaway:viewPaper.takeaway,remarks:viewPaper.remarks,tags:(viewPaper.tags||[]).join('、'),folder_ids:folderNames,status:statusNames[viewPaper.status],importance:viewPaper.importance?'★'.repeat(viewPaper.importance):'',impact_factor:viewPaper.impact_factor,quartile:viewPaper.quartile,metric_year:viewPaper.metric_year};
+  const readable={title:viewPaper.title,authors:(viewPaper.authors||[]).join('; '),year:viewPaper.year,journal:viewPaper.journal,doi:viewPaper.doi,sources:readerSources(viewPaper.sources),keywords:(viewPaper.keywords||[]).join('; '),affiliations:(viewPaper.affiliations||[]).join('\n'),takeaway:viewPaper.takeaway,remarks:viewPaper.remarks,tags:(viewPaper.tags||[]).join('、'),folder_ids:folderNames,importance:viewPaper.importance?'★'.repeat(viewPaper.importance):'',impact_factor:viewPaper.impact_factor,quartile:viewPaper.quartile,metric_year:viewPaper.metric_year};
   return <div className="reader-info" onKeyDown={e=>{if(editing&&e.key==='Escape'&&!e.isComposing){e.preventDefault();e.stopPropagation();requestLeave(()=>setEditing(false));}}}>
-    {!editing?<div className="reader-info-summary"><button type="button" className="icon-btn reader-info-edit" aria-label={tr('编辑资料')} title={tr('编辑资料')} onClick={beginEdit}><Pencil size={16}/></button><dl className="reader-paper-details">{presentReaderDetails(readable).map(([key,value])=><div key={key}><dt>{tr(PAPER_EDIT_LABELS[key]||key)}</dt><dd>{value}</dd></div>)}</dl></div>:<>
+    {!editing?<div className="reader-info-summary"><button type="button" className="icon-btn reader-info-edit" aria-label={tr('编辑资料')} title={tr('编辑资料')} onClick={beginEdit}><Pencil size={16}/></button><dl className="reader-paper-details">{presentReaderDetails(readable).map(([key,value])=><div key={key}><dt>{tr(SUMMARY_LABELS[key]||key)}</dt><dd>{key==='doi'?<DoiValue value={value}/>:key==='sources'?<SourceList items={value}/>:value}</dd></div>)}</dl></div>:<>
       <form ref={formElement} onSubmit={e=>{e.preventDefault();save();}}><fieldset disabled={busy||!!conflictState} style={{border:0,padding:0,margin:0}}>
-        {field('title',tr('标题'),{required:true})}<AuthorFormField value={form.authors} onChange={authors=>updateForm({...formRef.current,authors})}/><div className="form-row">{field('year',tr('年份'))}{field('journal',tr('来源'))}</div>{field('doi','DOI')}<TermListFields value={form} onChange={values=>updateForm({...formRef.current,...values})}/><TakeawayField value={form.takeaway||''} onChange={takeaway=>updateForm({...form,takeaway})}/>{field('tags',tr('标签（逗号分隔）'))}
+        {field('title',tr('标题'),{required:true})}<AuthorFormField value={form.authors} onChange={authors=>updateForm({...formRef.current,authors})}/><div className="form-row">{field('year',tr('年份'))}{field('journal',tr('发表载体'))}</div>{field('doi','DOI')}<TermListFields value={form} onChange={values=>updateForm({...formRef.current,...values})}/><TakeawayField value={form.takeaway||''} onChange={takeaway=>updateForm({...form,takeaway})}/>{field('tags',tr('标签（逗号分隔）'))}
         <label className="field">{tr('备注')}<textarea value={form.remarks||''} onChange={e=>updateForm({...form,remarks:e.target.value})} rows={3}/></label><div className="form-row"><label className="field">{tr('阅读状态')}<select value={form.status} onChange={e=>updateForm({...form,status:e.target.value})}>{Object.entries(statusNames).map(([key,v])=><option key={key} value={key}>{v}</option>)}</select></label><label className="field">{tr('重要度')}<select value={form.importance||0} onChange={e=>updateForm({...form,importance:Number(e.target.value)})}>{[0,1,2,3,4,5].map(n=><option key={n} value={n}>{n?'★'.repeat(n):tr('未评级')}</option>)}</select></label></div>
         <FolderMemberships folders={availableFolders} value={form} onChange={folder_ids=>updateForm({...form,folder_ids})}/><details><summary>{tr('期刊指标（手工记录）')}</summary>{field('impact_factor',tr('影响因子'))}{field('quartile',tr('分区'))}{field('metric_year',tr('指标年份'))}<p className="fineprint">{tr('按你核实的资料填写，不自动更新。')}</p></details>
       </fieldset>{error&&<p role="alert">{error}</p>}

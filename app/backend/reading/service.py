@@ -10,6 +10,7 @@ import time
 from fastapi import HTTPException
 
 from backend.library import folders as library_folders
+from backend.library import sources as paper_sources
 from backend.library.records import library_rows
 from backend.reading import positions as reading_positions
 from backend.reading.opening_position import opening_position
@@ -29,6 +30,7 @@ def paper_opening_details(c,identifier,explicit_page,now):
     result['opening_position']=opening_position(result,server_now=now,position_known=bool(provenance_known),explicit_page=explicit_page)
     result['opening_position']['evidence']=assessment['evidence']
     result['opening_position']['warnings'].extend(assessment['warnings'])
+    result['sources']=paper_sources.for_paper(c,result['id'])
     return result
 
 

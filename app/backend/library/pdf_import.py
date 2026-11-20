@@ -1,7 +1,9 @@
 """PDF import shared by the web upload and MCP import_pdf: one deduplication, attach and folder rule (PD-LIB, PD-MCP-004).
 
 `ingest` reads the PDF outside the write lock, then stores it in one transaction. A caller that keeps its own
-progress (MCP tasks) passes `record(c, result)`, which runs in that same transaction before it commits.
+progress (MCP tasks) passes `record(c, result)`, which runs in that same transaction before it commits. `source`
+(('local', '') for a web upload, ('web', url) for the browser extension) is recorded on the returned paper, new or
+duplicate, in that transaction too; callers without a known origin (MCP, ReadPaper, demo) pass none.
 """
 import hashlib
 import re
@@ -15,6 +17,7 @@ from fastapi import HTTPException
 from backend.library import folders as library_folders
 from backend.library import ids as paper_ids
 from backend.library import records
+from backend.library import sources as paper_sources
 from backend.library.records import unpack
 
 MAX_BYTES = 80 * 1024 * 1024
@@ -51,7 +54,7 @@ def _paper_result(c, pid):
     return library_folders.memberships(c, [unpack(c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone())])[0]
 
 
-def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None):
+def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, source=None):
     """Import one PDF. Returns {'paper', 'duplicate'}; same bytes return the existing record (never a second copy).
 
     attach_to binds the PDF to an existing record without one. When the same bytes already belong to another
@@ -107,6 +110,8 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None):
                     paper_ids.assign(c, pid)
                 c.executemany('INSERT INTO page_text VALUES(?,?,?)', [(pid, n + 1, t) for n, t in enumerate(parsed['texts'])])
                 result = {'paper': _paper_result(c, pid), 'duplicate': False}
+            if source is not None:
+                paper_sources.add(c, result['paper']['id'], *source)
             if record is not None:
                 record(c, result)
             c.commit()

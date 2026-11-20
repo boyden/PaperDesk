@@ -10,7 +10,9 @@ calls without touching imported papers.
 Import: the extension uploads PDF bytes it fetched with the browser's own access. The upload goes through the
 same `paper_import.ingest` as the web import (validation, 80 MB / 1500 pages, SHA-256 de-duplication, no
 folder). Each upload carries a client `request_id`; its outcome is recorded in `extension_imports` in the same
-transaction, so a retry after a lost response returns the recorded result instead of importing again.
+transaction, so a retry after a lost response returns the recorded result instead of importing again. The optional
+`source_url` (the PDF's own address) is recorded as the paper's web source through library.sources in that same
+transaction; a missing, non-http(s) or over-long value records nothing and never fails the import.
 
 The ledger outlives the paper (no cascade): once the user deletes that paper, the same request_id answers `deleted`,
 never the old paper as a success and never a silent second import. Importing it again is a new request with a new
@@ -31,6 +33,7 @@ from fastapi import HTTPException
 from backend.library import folders as library_folders
 from backend.library import pdf_import as paper_import
 from backend.library import records as library_records
+from backend.library import sources as paper_sources
 from backend.settings.admin import BrowserAdmin
 
 STATE_FILE = 'extension-connections.json'
@@ -298,7 +301,7 @@ class ExtensionAccess:
                 c['last_error'] = error[:200]
             self._save(state)
 
-    def submit(self, request, request_id, upload):
+    def submit(self, request, request_id, upload, source_url=''):
         c = self.authenticate(request)
         request_id = self._request_id(request_id)
         with self.ctx.connect() as db:
@@ -325,7 +328,8 @@ class ExtensionAccess:
                     raise HTTPException(409, '此 request_id 已用于另一份 PDF')
                 outcome.update(stored)
 
-            paper_import.ingest(self.ctx, raw, name, record=record)
+            url = paper_sources.web_url(source_url)
+            paper_import.ingest(self.ctx, raw, name, record=record, source=('web', url) if url else None)
         except HTTPException as error:
             self._note(c['id'], error=str(error.detail))
             raise

@@ -7,3 +7,6 @@
 .reader-info .reader-info-edit{position:absolute;top:-4px;right:0;width:28px;height:28px;display:grid;place-items:center;color:#64748b}
 .reader-info .reader-info-edit:focus-visible{outline:2px solid #2563eb;outline-offset:2px;border-radius:4px}
 @media(max-width:360px){.reader-paper-details>div{grid-template-columns:58px minmax(0,1fr);column-gap:8px}}
+.reader-info-link{color:#1d4ed8;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.reader-info-link:focus-visible{outline:2px solid #2563eb;outline-offset:2px;border-radius:2px}
+.reader-info-sources{margin:0;padding:0;list-style:none;display:grid;gap:2px}

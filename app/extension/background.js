@@ -279,7 +279,7 @@ async function runTask(task) {
   const sending = await setTask(task.id, 'importing', {reconcile: true, filename});
   if (!sending) return true;
   try {
-    const result = await api.submit(task.id, fetched.bytes, filename);
+    const result = await api.submit(task.id, fetched.bytes, filename, task.url);
     await mutate(current => { current.tasks = T.replace(current.tasks, T.settle(findTask(task.id), result)); });
     return true;
   } catch (error) {

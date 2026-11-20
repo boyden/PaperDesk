@@ -1888,5 +1888,8 @@
   "第 ": "Page ",
   " 页": "",
   "编辑标签": "Edit tags",
-  "笔记颜色：{0}": "Note colour: {0}"
+  "笔记颜色：{0}": "Note colour: {0}",
+  "发表载体": "Venue",
+  "本地上传": "Local upload",
+  "未知": "Unknown"
 }

@@ -22,8 +22,8 @@ from backend.library.records import bulk_update, library_rows, unpack
 def router(ctx):
     api = APIRouter()
 
-    def ingest(raw, name, folder='', attach_to=None, demo=False):
-        return paper_import.ingest(ctx, raw, name, [folder] if folder else [], attach_to, demo)
+    def ingest(raw, name, folder='', attach_to=None, demo=False, source=None):
+        return paper_import.ingest(ctx, raw, name, [folder] if folder else [], attach_to, demo, source=source)
 
     @api.get('/api/library')
     def library():
@@ -55,7 +55,8 @@ def router(ctx):
     @api.post('/api/import')
     async def import_pdf(file: UploadFile = File(...), folder: str = '', attach_to: str = ''):
         raw = await file.read(80 * 1024 * 1024 + 1)
-        return ingest(raw, file.filename or 'document.pdf', folder, attach_to or None)
+        # The web file picker and drag-and-drop: a successful import is a local upload (PD-LIB-001 来源记录).
+        return ingest(raw, file.filename or 'document.pdf', folder, attach_to or None, source=('local', ''))
 
     @api.patch('/api/papers/{pid}')
     def update_paper(pid: str, body: dict):

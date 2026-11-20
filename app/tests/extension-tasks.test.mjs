@@ -154,6 +154,11 @@ test('PaperDesk client: loopback addresses only, bearer only to PaperDesk, error
   assert.equal(options.credentials, 'omit');
   assert.equal(options.headers.Authorization, 'Bearer ' + 'S'.repeat(43));
   assert.equal(options.body.get('request_id'), 'req-12345678');
+  assert.equal(options.body.has('source_url'), false); // optional: older PaperDesk and unknown origins need none
+  for (const [source, sent] of [['https://a.example/x.pdf', 'https://a.example/x.pdf'], ['blob:https://a.example/1', null], ['https://a.example/' + 'x'.repeat(2031), null]]) {
+    await ok.submit('req-12345678', new Uint8Array([37, 80, 68, 70, 45]), 'a.pdf', source);
+    assert.equal(calls.at(-1)[1].body.get('source_url'), sent);
+  }
   const kind = async (status, detail) => (await createClient({server: 'http://127.0.0.1:1', fetchImpl: reply(status, {detail})}).connection().catch(error => error)).kind;
   assert.equal(await kind(401, 'x'), 'unpaired');
   assert.equal(await kind(403, '此扩展连接已在PaperDesk设置中撤销，请重新配对'), 'revoked');
