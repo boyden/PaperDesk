@@ -36,11 +36,11 @@ button.year-col:hover,button.year-col:focus-visible{background:#f1f5f9}
 button.year-col:hover .year-col-bar{filter:brightness(.88)}
 .year-col.dim .year-col-bar{opacity:var(--ins-dim)}
 .year-col.selected .year-col-bar{background:var(--brand-active,#1e40af)}
-.year-col.missing{margin-left:10px;max-width:40px}
+.year-col.missing{margin-right:10px;flex:0 0 40px}
 .year-col.missing .year-col-bar{background:repeating-linear-gradient(135deg,#94a3b8 0 4px,#cbd5e1 4px 8px)}
 .year-chart-axis{display:flex;gap:2px;font-size:9px;color:#94a3b8;font-variant-numeric:tabular-nums}
 .year-chart-axis span{flex:1 1 0;min-width:3px;white-space:nowrap;overflow:visible;text-align:left}
-.year-chart-axis span.missing{margin-left:10px;max-width:40px;font-style:italic}
+.year-chart-axis span.missing{margin-right:10px;flex:0 0 40px;min-width:40px;font-style:italic;white-space:normal;line-height:1.2}
 .insight-tip{position:absolute;top:0;transform:translate(-50%,-4px);background:#1e293b;color:#fff;border-radius:6px;padding:5px 8px;font-size:11px;white-space:nowrap;pointer-events:none;z-index:2;display:flex;gap:6px;box-shadow:0 4px 12px rgba(15,23,42,.18)}
 .insight-tip strong{font-weight:650}
 

@@ -14,11 +14,13 @@ const papersText=count=>tr`${count} 篇论文`;
 // Publication years as columns on a continuous axis; years without papers stay as gaps. Missing years sit apart.
 export function YearChart({series,missing,selected,onPick}){
   const [hover,setHover]=useState(null);
-  const columns=[...series,...(missing?[{key:MISSING,label:tr('未填写'),count:missing,missing:true}]:[])];
+  // Missing years sit apart at the start of the axis, before the earliest year.
+  const columns=[...(missing?[{key:MISSING,label:tr('未填写'),count:missing,missing:true}]:[]),...series];
   if(!columns.length)return <p className="fineprint">{tr('范围内没有论文。')}</p>;
   const max=Math.max(1,...series.map(c=>c.count)),total=columns.reduce((n,c)=>n+c.count,0);
   const peak=series.reduce((best,c)=>c.count>(best?.count||0)?c:best,null);
   const step=Math.max(1,Math.ceil(series.length/10));
+  const offset=missing?1:0;
   const tip=hover!=null&&columns[hover];
   return <div className="year-chart" onMouseLeave={()=>setHover(null)}>
     <div className="year-chart-plot">
@@ -34,7 +36,7 @@ export function YearChart({series,missing,selected,onPick}){
         <strong>{tip.label}</strong>{papersText(tip.count)} · {share(tip.count,total)}%</div>}
     </div>
     <div className="year-chart-axis" aria-hidden="true">{columns.map((c,i)=><span key={c.key} className={c.missing?'missing':''}>
-      {c.missing||i%step===0||i===series.length-1?c.label:''}</span>)}</div>
+      {c.missing||(i-offset)%step===0||i===columns.length-1&&(i-offset)%step>=Math.ceil(step/2)?c.label:''}</span>)}</div>
   </div>;
 }
 
