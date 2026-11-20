@@ -1,6 +1,6 @@
 """Startup schema of the shared reader tables: additive columns of papers and notes, and the note history,
 note creation receipts, translation history, translation task notes, attachments, reading activity and paper source
-tables (paper_sources is recorded by library.sources).
+tables (paper_sources is recorded by library.service).
 
 Runs inside `AppContext.initialize()`'s schema transaction. Columns and tables are only added; the one
 rename-and-copy below gives the translation task note tables their result_id key once and keeps every row.

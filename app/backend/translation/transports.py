@@ -6,8 +6,12 @@ from urllib.parse import urlparse
 
 
 from backend.shared.errors import DomainError, InvalidInput
-from backend.translation import history as translation_history
 
+
+# Display names of every translation and model service, shown in settings and the translation history.
+LABELS = {'microsoft': '微软翻译', 'youdao_dict': '有道词典', 'youdao': '有道翻译',
+          'ollama': '本机 Ollama', 'compatible': '兼容模型 API', 'deepseek': 'DeepSeek', 'openai': 'OpenAI API',
+          'tencent': '腾讯翻译', 'baidu': '百度翻译', 'deepl': 'DeepL'}
 
 ENGINES = {
     'microsoft': {'name': '微软翻译 · 默认', 'url': 'https://edge.microsoft.com/translate/translatetext'},
@@ -201,5 +205,5 @@ def service_availability(settings, provider, dictionary=False):
 
 
 def dictionary_engines(settings):
-    return {provider: {'name': translation_history.LABELS[provider],
+    return {provider: {'name': LABELS[provider],
                        **service_availability(settings, provider, dictionary=True)} for provider in DICTIONARY_PROVIDERS}

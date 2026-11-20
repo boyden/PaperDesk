@@ -2,7 +2,7 @@
 
 Builds the assistant, model and engine/dictionary preview snapshots (text cleaning, chunking, limits, the chosen
 service and target), the settings fingerprint a run compares again, and the in-memory single-use preview store on
-ctx. Sending a snapshot and recording its results lives in translation/runs.py."""
+ctx. Sending a snapshot and recording its results lives in translation/service.py."""
 import base64
 import hashlib
 import json
@@ -13,10 +13,9 @@ from urllib.parse import urlparse
 
 
 from backend.shared.errors import InvalidInput, PreconditionFailed
-from backend.reading import selection_text as selection_text
-from backend.reading import selection_anchors
+from backend.reading import rules as reading_rules
 from backend.translation import jobs as translation_jobs
-from backend.reading.pdf_pages import crop_png
+from backend.reading.pdf import crop_png
 from backend.translation.transports import (DICTIONARY_PROVIDERS, ENGINES, MODEL_SERVICES, build_request, dictionary_engines,
                                   model_translation_target)
 
@@ -51,8 +50,8 @@ def selection_translation_input(body, p):
     raw = body.get('selection')
     if not isinstance(raw, str):
         raise InvalidInput('请先选择要翻译的文字')
-    source_segments = selection_anchors.segments(body.get('segments', []), p)
-    sent = selection_text.send_text(raw)
+    source_segments = reading_rules.segments(body.get('segments', []), p)
+    sent = reading_rules.send_text(raw)
     if not sent:
         raise InvalidInput('请先选择要翻译的文字')
     if len(sent) > 20000:
@@ -60,7 +59,7 @@ def selection_translation_input(body, p):
     number = body.get('page', 1)
     if type(number) is not int or not 1 <= number <= p['pages']:
         raise InvalidInput('选区来源页码无效')
-    sent_pages = [{'page': v['page'], 'text': cleaned} for v in source_segments if (cleaned := selection_text.send_text(v['quote']))]
+    sent_pages = [{'page': v['page'], 'text': cleaned} for v in source_segments if (cleaned := reading_rules.send_text(v['quote']))]
     return sent, number, raw.strip(), source_segments, sent_pages or [{'page': number, 'text': sent}]
 
 
@@ -270,7 +269,7 @@ def translation_plan(ctx, body, target=None):
         pages = [{'page': page_number, 'text': selection}]
         candidates = body.get('segments', [])
         matching = [s for s in candidates if isinstance(s, dict) and s.get('page') == page_number and str(s.get('quote', '')).strip() == selection] if isinstance(candidates, list) else []
-        selected = selection_anchors.segments(matching, p) if len(matching) == 1 else []
+        selected = reading_rules.segments(matching, p) if len(matching) == 1 else []
     elif body.get('mode') == 'translate_selection':
         pass  # sent pages already cleaned by selection_translation_input
     else:
@@ -360,7 +359,7 @@ def assistant_preview(ctx, body):
             context = '[第 %d 页截图]' % figure_page
         page_numbers = [figure_page]
     elif selection:
-        selected = selection_anchors.segments(body.get('segments', []), p)
+        selected = reading_rules.segments(body.get('segments', []), p)
         context = '\n\n'.join('[第 %d 页选区]\n%s' % (v['page'], v['quote']) for v in selected) if selected else '[选中内容]\n' + selection
         page_numbers = list(dict.fromkeys(v['page'] for v in selected)) if selected else [body.get('page', 1)]
     else:

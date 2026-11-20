@@ -4,7 +4,6 @@ Adapters only (ADR-07 D9): parse the request, call one library function, wrap th
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 
-from backend.library import exports as paper_exports
 from backend.library import folders as library_folders
 from backend.library import metadata_repair
 from backend.library import pdf_import as paper_import
@@ -14,7 +13,7 @@ from backend.library import sidebar_order
 
 
 def download(export):
-    """A notes.exports.Export as the download response: the file itself, or its bytes as an attachment."""
+    """A shared.export.Export as the download response: the file itself, or its bytes as an attachment."""
     if export.path is not None:
         return FileResponse(export.path, media_type=export.media_type, filename=export.filename)
     return Response(export.content, media_type=export.media_type,
@@ -84,13 +83,13 @@ def router(ctx):
 
     @api.get('/api/papers/{pid}/citation')
     def citation(pid: str, style: str = 'plain'):
-        result = paper_exports.citation(ctx, pid, style)
+        result = library_service.citation(ctx, pid, style)
         return download(result) if style == 'ris' else result
 
     @api.get('/api/papers/{pid}/export/{kind}')
     def export_paper(pid: str, kind: str):
         # One dispatch for every kind: original/bib by the library, pdf/md/html by the notes exports.
-        return download(paper_exports.paper_export(ctx, pid, kind))
+        return download(library_service.paper_export(ctx, pid, kind))
 
     @api.delete('/api/folders/{fid}')
     def delete_folder(fid: str):
@@ -103,7 +102,7 @@ def router(ctx):
 
     @api.get('/api/export/bibtex')
     def export_bibtex(ids: str = ''):
-        return download(paper_exports.library_bibtex(ctx, ids))
+        return download(library_service.library_bibtex(ctx, ids))
 
     @api.get('/api/discover')
     async def discover(q: str):

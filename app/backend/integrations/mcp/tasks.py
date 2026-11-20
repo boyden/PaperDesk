@@ -171,7 +171,7 @@ def read_allowed(path, roots):
 
 class TaskTools:
     def __init__(self, *, connect, lock, ingest, export, papers, folders_exist, connection, exports_dir):
-        """ingest: paper_import.ingest for this library; export(kind, paper_ids, batch, figure_id) -> reading_exports.Export;
+        """ingest: paper_import.ingest for this library; export(kind, paper_ids, batch, figure_id) -> shared.export.Export;
         papers(c, ids) -> rows or NOT_FOUND; connection(id) -> current public connection or None when revoked/disabled."""
         self.connect, self.lock, self.ingest, self.export_function = connect, lock, ingest, export
         self.papers, self.folders_exist, self.connection, self.exports = papers, folders_exist, connection, Path(exports_dir)

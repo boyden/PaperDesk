@@ -21,7 +21,8 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.reading.positions import paper_sources, position_evidence, valid_position
+from backend.reading.rules import position_evidence, valid_position
+from backend.reading.service import source_records
 
 POSITION_FIELDS = ('page', 'read_offset', 'reading_progress', 'last_read_at',
                    'read_position_known', 'read_position_evidence')
@@ -111,7 +112,7 @@ def evaluate(c, plan, target):
         return {**item, 'status': 'skipped', 'reason': 'before_mismatch', 'fields': drift}
     required = plan.get('require_assessment')
     if required:
-        records, error = paper_sources(c, paper['id'])
+        records, error = source_records(c, paper['id'])
         assessment = position_evidence(paper, records, error)['evidence']
         item['assessment'] = assessment
         if assessment != required:

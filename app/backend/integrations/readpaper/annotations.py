@@ -14,7 +14,7 @@ from backend.library import readpaper_sources
 from backend.library import records as library_records
 from backend.library.readpaper_sources import stable
 from backend.notes import service as notes
-from backend.reading import positions as reading_positions
+from backend.reading import rules as reading_rules
 from backend.reading import service as reading
 
 REASONS = {'PDF missing': '缺少对应 PDF', 'No source rectangles': '原导出没有选区坐标',
@@ -135,20 +135,20 @@ def convert_sources(c, data_dir):
                             report['summaries'] += 1
             # Preserve local reading activity; import source timestamps independently
             # of generic metadata updated times. Percentage is an approximate anchor.
-            recent,ambiguous = reading_positions.latest_source(records)
-            progress,evidence = reading_positions.source_progress(recent)
+            recent,ambiguous = reading_rules.latest_source(records)
+            progress,evidence = reading_rules.source_progress(recent)
             if ambiguous:
                 progress,evidence = None,'source_progress_conflict'
             local_position = p.get('read_position_known') == 1 or p['last_read_at'] or p['page'] != 1 or p['read_offset']
             reading_report={'progress_present':'progress' in recent,'source_progress':recent.get('progress'),
                 'source_status':recent.get('readingStatus'),'source_last_read':recent.get('lastReadTime'),
-                'source_time_known':bool(reading_positions.source_time(recent)),'position_evidence':evidence,
+                'source_time_known':bool(reading_rules.source_time(recent)),'position_evidence':evidence,
                 'local_position_preserved':bool(local_position)}
             if not local_position:
                 status = p['status'] if p['status'] != 'unread' else {'UNREAD':'unread','READING':'reading','READ':'done'}.get(recent.get('readingStatus'),'unread')
-                pn,offset = reading_positions.approximate_position(progress,p['pages'],pdf) if progress is not None and p['pages']>0 else (1,0)
+                pn,offset = reading_rules.approximate_position(progress,p['pages'],pdf) if progress is not None and p['pages']>0 else (1,0)
                 known=int(progress is not None and p['pages']>0)
-                last=reading_positions.source_time(recent)
+                last=reading_rules.source_time(recent)
                 if progress is not None or last or status != p['status']:
                     reading.store_position(c,pid,status,pn,offset,progress if progress is not None else 0,last,known,evidence)
                     reading_report.update(page=pn,read_offset=offset,position_known=bool(known))

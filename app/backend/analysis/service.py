@@ -1,6 +1,6 @@
 """Analysis use cases behind the web routes: a paper's references matched against the library, explicit
-prioritization, the figure list with this data directory's corrections, and the retirement of a paper's stored
-figure regions when its PDF is replaced.
+prioritization, the figure list with this data directory's corrections, the retirement of a paper's stored figure
+regions when its PDF is replaced, and the analysis part of a backup restore.
 
 Each returns the analysis state while it is queued, running or failed (`status` is not 'complete'); the route
 answers that as pending (architecture 06 D4)."""
@@ -14,9 +14,14 @@ def references(ctx, pid):
     state = ctx.analysis.request('references', p['sha256'], ctx.pdf_path(p))
     if state['status'] != 'complete':
         return state
+    return {'status': 'complete', **matched_references(ctx, state['result'], pid)}
+
+
+def matched_references(ctx, parsed, pid):
+    """Parsed references of paper `pid` matched against the library as it is now (the web route and MCP)."""
     with ctx.connect() as c:
         library = library_records.reference_targets(c)
-    return {'status': 'complete', **reference_parser.with_local_matches(state['result'], library, pid)}
+    return reference_parser.with_local_matches(parsed, library, pid)
 
 
 def prioritize(ctx, pid, kind):
@@ -43,3 +48,17 @@ def retire_figure_regions(c, pid):
     rows = [dict(r) for r in c.execute('SELECT * FROM figure_regions WHERE paper_id=? ORDER BY page,id', (pid,))]
     c.execute('DELETE FROM figure_regions WHERE paper_id=?', (pid,))
     return rows
+
+
+# The analysis part of a backup restore (settings/restore.py), inside the restore's transaction `c`. The analysis
+# cache is not part of a backup; only the manual figure corrections are.
+
+BACKUP_TABLES = ('figure_regions',)
+
+
+def merge_backup_rows(c, table, cols, rows):
+    """Insert the backup rows (dicts) of one analysis table, columns `cols`, in order; a row already present is kept."""
+    if table not in BACKUP_TABLES:
+        raise RuntimeError('not an analysis backup table: ' + table)
+    for d in rows:
+        c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols])

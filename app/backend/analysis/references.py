@@ -6,7 +6,7 @@ import unicodedata
 from urllib.parse import quote, unquote, urlparse
 
 import pymupdf as fitz
-from backend.reading.pdf_coordinates import normalized_rect
+from backend.reading.pdf import normalized_rect
 
 HEADING = re.compile(r'^(?:\d+[.\s]+)?(?:references|bibliography|参考文献)\s*$', re.I)
 STOP = re.compile(r'^(?:[A-Z][.\s]+)?(?:appendix|appendices|acknowledg(?:e)?ments|author contributions|competing interests|additional information|supplementary information|data availability|code availability|publisher[’\']s note|open access|参考文献附录)\b', re.I)

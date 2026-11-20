@@ -1,11 +1,12 @@
 """HTTP endpoints of AI reading, model/engine translation and dictionary lookup: reviewed preview, then Send.
 
-Glue only: previews are planned in translation/plans.py and runs are sent and recorded in translation/runs.py; this
+Glue only: previews are planned in translation/plans.py and runs are sent and recorded in translation/service.py; this
 module keeps the web entry's own checks (preview token, settings fingerprint, explicit action or Send approval)."""
 from fastapi import APIRouter, HTTPException
 
 from backend.translation import jobs as translation_jobs
-from backend.translation import plans, runs
+from backend.translation import plans
+from backend.translation import service as translation
 
 
 def router(ctx):
@@ -13,11 +14,11 @@ def router(ctx):
 
     @api.get('/api/papers/{pid}/chats')
     def chats(pid: str):
-        return runs.chats(ctx, pid)
+        return translation.chats(ctx, pid)
 
     @api.get('/api/papers/{pid}/translations')
     def translations(pid: str):
-        return runs.translations(ctx, pid)
+        return translation.translations(ctx, pid)
 
     @api.post('/api/ai/preview')
     def ai_preview(body: dict):
@@ -34,8 +35,8 @@ def router(ctx):
             raise HTTPException(403, '请查看完整内容后点击 Send，才能发送到远程服务')
         ctx.previews.pop(body['token'], None)
         if 'requests' in item:
-            return await runs.run_model_requests(ctx, item, body['token'])
-        return await runs.run_model_single(ctx, item, body['token'])
+            return await translation.run_model_requests(ctx, item, body['token'])
+        return await translation.run_model_single(ctx, item, body['token'])
 
     @api.post('/api/translation/preview')
     def translation_preview(body: dict):
@@ -52,7 +53,7 @@ def router(ctx):
         if item['remote'] and not selected_action and body.get('approval') not in {'Send', 'I approve submission'}:
             raise HTTPException(403, '请核对待翻译的完整文本后点击 Send')
         ctx.previews.pop(body['token'], None)
-        return await runs.run_engine_requests(ctx, item, body['token'])
+        return await translation.run_engine_requests(ctx, item, body['token'])
 
     # Page-by-page local Ollama jobs (translation/jobs.py).
     @api.post('/api/papers/{pid}/translation-jobs/preview')

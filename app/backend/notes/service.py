@@ -16,9 +16,9 @@ from backend.shared.errors import Conflict, InvalidInput, NotFound
 from backend.library.records import unpack
 from backend.notes import rules
 from backend.notes.rules import COLORS, KINDS, note_content, tags
-from backend.reading import selection_text as selection_text
-from backend.reading.selection_anchors import rects, segments
-from backend.translation import history as translation_history
+from backend.reading import rules as reading_rules
+from backend.reading.rules import rects, segments
+from backend.translation import service as translation_service
 
 
 def completed_translation_chain(c, p, values, tokens):
@@ -64,7 +64,7 @@ def completed_translation_chain(c, p, values, tokens):
     # including a multi-page selection whose history is labelled page=0.
     # Translation stores the text actually sent; compare against that same
     # normalized snapshot while keeping the original quote and coordinates.
-    comparable = selection_text.send_text if first['mode'] == 'translate_selection' else lambda text: text
+    comparable = reading_rules.send_text if first['mode'] == 'translate_selection' else lambda text: text
     def whole_selection(row):
         return row['original'] == comparable(first['source_quote']) and (
             (len(expected) == 1 and row['page'] == first['source_page']) or (bool(first['model']) and row['page'] == 0))
@@ -100,7 +100,7 @@ def history_note_source(c, p, body):
     token, rid = body.get('task_token'), body.get('history_result_id')
     if not isinstance(token, str) or not token or not isinstance(rid, str) or not rid:
         raise InvalidInput('历史结果编号无效')
-    rows, meta = translation_history.task(c, p['id'], token, p['pages'])
+    rows, meta = translation_service.task(c, p['id'], token, p['pages'])
     row = next((r for r in rows if r['id'] == rid), None)
     if not row:
         raise InvalidInput('结果不属于这批翻译任务')
@@ -112,9 +112,9 @@ def history_note_source(c, p, body):
     page = row['page'] if row['page'] in meta['source_pages'] else 0
     parts = []
     source_quote = meta.get('source_quote')
-    sent_whole = source_quote is not None and meta['mode'] == 'translate_selection' and row['original'] == selection_text.send_text(source_quote)
+    sent_whole = source_quote is not None and meta['mode'] == 'translate_selection' and row['original'] == reading_rules.send_text(source_quote)
     # The sent text is the cleaned snapshot; the note keeps the original selection and coordinates (PD-STC-003).
-    own_segment = [s for s in meta['source_segments'] if s['page'] == row['page'] and selection_text.send_text(s['quote']) == row['original']] if meta['mode'] == 'translate_selection' else []
+    own_segment = [s for s in meta['source_segments'] if s['page'] == row['page'] and reading_rules.send_text(s['quote']) == row['original']] if meta['mode'] == 'translate_selection' else []
     if meta['mode'] in {'dictionary', 'translate_selection'} and (row['original'] == source_quote or sent_whole):
         parts = meta['source_segments']
         page = parts[0]['page'] if parts else meta.get('source_page', page)
@@ -563,3 +563,17 @@ def mark_old_file_anchors(c, pid, sha):
         if changed:
             c.execute('UPDATE note_history SET before_json=?,after_json=? WHERE seq=?', (json.dumps(sides[0]), json.dumps(sides[1]), h['seq']))
     return ids
+
+
+# The notes part of a backup restore (settings/restore.py), inside the restore's transaction `c`.
+
+# Notes tables whose backup rows are merged after the papers; existing rows win.
+BACKUP_TABLES = ('notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'attachments')
+
+
+def merge_backup_rows(c, table, cols, rows):
+    """Insert the backup rows (dicts) of one notes table, columns `cols`, in order; a row already present is kept."""
+    if table not in BACKUP_TABLES:
+        raise RuntimeError('not a notes backup table: ' + table)
+    for d in rows:
+        c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols])

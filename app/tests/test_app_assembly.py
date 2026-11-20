@@ -31,7 +31,7 @@ def test_imports_write_nothing_and_only_app_startup_initializes_the_data_directo
     data = tmp_path / 'created-only-at-startup'
     default_existed = (APP / 'data').exists()
     code = ('import os, sys\n'
-            'import backend.context, backend.library.records, backend.reading.pdf_pages\n'
+            'import backend.context, backend.library.records, backend.reading.pdf\n'
             'import backend.library.routes, backend.reading.routes, backend.translation.routes, backend.settings.routes, backend.integrations.extension.routes, backend.analysis.routes\n'
             'print("backend.app" in sys.modules)\n'
             'import backend.app\n'

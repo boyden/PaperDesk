@@ -19,7 +19,7 @@ from urllib.parse import quote, unquote
 from fastapi import APIRouter, HTTPException, Request
 
 from backend.integrations.mcp.reads import ReadError, page_ref, revision
-from backend.library import page_text as library_pages
+from backend.library import service as library_service
 from backend.library import records as library_records
 from backend.shared.errors import Unavailable
 
@@ -571,7 +571,7 @@ class ReaderHub:
         if not selection:
             return None
         with self.connect() as c:
-            texts = {row['page']: row['text'] or '' for row in library_pages.selected(c, paper_id, [s['page'] for s in selection['segments']])}
+            texts = {row['page']: row['text'] or '' for row in library_service.selected_page_texts(c, paper_id, [s['page'] for s in selection['segments']])}
         segments, refs = [], []
         for segment in selection['segments']:
             text = texts.get(segment['page'])

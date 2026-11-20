@@ -6,7 +6,7 @@ import pymupdf as fitz
 import pytest
 from api_contract_helpers import create_note, figure_items
 from test_workflows import client
-from backend.reading.pdf_coordinates import display_matrix
+from backend.reading.pdf import display_matrix
 
 
 def rotate_normalized(rect, rotation):

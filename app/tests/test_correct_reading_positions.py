@@ -11,14 +11,15 @@ import pytest
 
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
-from backend.reading import positions as reading_positions
+from backend.reading import rules as reading_rules
+from backend.reading import service as reading_service
 from backend.reading.opening_position import opening_position
 
 SCRIPT = APP / 'scripts/correct_reading_positions.py'
 FORMAL_PLAN = APP / 'scripts/reading_position_plans/hof-20261118-005.json'
 POSITION = ('page', 'read_offset', 'reading_progress', 'last_read_at', 'read_position_known', 'read_position_evidence')
 AFTER = {'page': 1, 'read_offset': 0.0, 'reading_progress': 0.0, 'read_position_known': 0,
-         'read_position_evidence': reading_positions.CORRECTED_EVIDENCE}
+         'read_position_evidence': reading_rules.CORRECTED_EVIDENCE}
 
 
 def derived(pages, last, **changes):
@@ -134,9 +135,9 @@ def test_apply_backs_up_changes_only_position_fields_and_is_idempotent(library):
     # and the read-only impact review no longer lists it as needing review.
     with sqlite3.connect(database) as c:
         c.row_factory = sqlite3.Row
-        records, error = reading_positions.paper_sources(c, 'aaaa')
-        assessment = reading_positions.position_evidence(fixed, records, error)
-        review = {i['paper_id']: i['action'] for i in reading_positions.impact_review(c)['items']}
+        records, error = reading_service.source_records(c, 'aaaa')
+        assessment = reading_rules.position_evidence(fixed, records, error)
+        review = {i['paper_id']: i['action'] for i in reading_service.impact_review(c)['items']}
     assert assessment == {'known': False, 'evidence': 'legacy_derived_corrected', 'warnings': []}
     opened = opening_position(fixed, server_now=time.time(), position_known=assessment['known'])
     assert (opened['initial_page'], opened['initial_offset'], opened['resume'], opened['reason']) == (1, 0, None, 'unknown_position')

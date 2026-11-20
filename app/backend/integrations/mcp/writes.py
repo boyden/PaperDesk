@@ -11,11 +11,11 @@ import time
 import uuid
 from urllib.parse import unquote
 
-from backend.library import page_text as library_pages
+from backend.library import service as library_service
 from backend.library import records as library_records
 from backend.notes import service as notes
 from backend.shared.errors import Conflict, DomainError
-from backend.translation import history as translation_history
+from backend.translation import service as translation_service
 from backend.integrations.mcp.reads import (NOTE_COLORS, ReadError, domain_error, _note, _paper, folder_revision,
                                folders_revision, history_revision, note_revision, note_source_refs, page_ref, revision)
 
@@ -356,7 +356,7 @@ class WriteTools:
                 owner, page = unquote(parts[1]), int(parts[2])
                 if owner != paper['id']:
                     raise _invalid(field, 'This source ref belongs to another paper.')
-                stored = library_pages.page(c, owner, page)
+                stored = library_service.page_text(c, owner, page)
                 if stored is None:
                     raise ReadError('NOT_FOUND', 'The source page text no longer exists.', details={'field': field, 'object': 'page_text'})
                 text, rects = stored['text'] or '', []
@@ -403,7 +403,7 @@ class WriteTools:
             if 'source_refs' in a or 'page' in a:
                 raise _invalid('translation_result_id', 'translation_result_id cannot be combined with source_refs or page.')
             result_id = _identifier(a['translation_result_id'], 'translation_result_id')
-            stored = translation_history.result_owner(c, result_id)
+            stored = translation_service.result_owner(c, result_id)
             if stored is None or stored['paper_id'] != paper['id']:
                 raise ReadError('NOT_FOUND', 'Translation result not found in this paper.', details={'object': 'translation'})
             body.update(task_token=stored['batch'], history_result_id=result_id)

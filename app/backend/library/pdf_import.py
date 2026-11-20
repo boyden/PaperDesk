@@ -23,9 +23,8 @@ from backend.shared.errors import Conflict, InvalidInput, NotFound, OperationFai
 from backend.analysis import service as analysis_service
 from backend.library import folders as library_folders
 from backend.library import ids as paper_ids
-from backend.library import page_text
 from backend.library import records
-from backend.library import sources as paper_sources
+from backend.library import service as library_service
 from backend.library.records import unpack
 from backend.notes import service as notes_service
 from backend.reading import service as reading_service
@@ -123,7 +122,7 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
                 c.executemany('INSERT INTO page_text VALUES(?,?,?)', [(pid, n + 1, t) for n, t in enumerate(parsed['texts'])])
                 result = {'paper': _paper_result(c, pid), 'duplicate': False}
             if source is not None:
-                paper_sources.add(c, result['paper']['id'], *source)
+                library_service.add_source(c, result['paper']['id'], *source)
             if record is not None:
                 record(c, result)
             c.commit()
@@ -231,7 +230,7 @@ def replace_pdf(ctx, pid, raw, name):
             _write_synced(backup / 'anchors.json', json.dumps(snapshot, ensure_ascii=False, indent=1).encode('utf-8'))
             _sync_directory(backup)
             c.execute('UPDATE papers SET sha256=?,pages=?,fulltext=?,updated=? WHERE id=?', (digest, parsed['pages'], parsed['full'], now, pid))
-            page_text.replace(c, pid, parsed['texts'])
+            library_service.replace_page_texts(c, pid, parsed['texts'])
             marked = notes_service.mark_old_file_anchors(c, pid, old_sha)
             # A fresh open: page 1, no trusted position; the old position stays in the backup only.
             reading_service.store_position(c, pid, current['status'], 1, 0, 0, current.get('last_read_at') or 0, 0, 'pdf_replaced')

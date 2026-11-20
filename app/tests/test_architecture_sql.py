@@ -10,6 +10,11 @@
 - Every routes.py imports only the web framework, the few stdlib modules request/response shaping needs and its own
   domain (D9 whitelist), so resource libraries (PDF, HTTP client, database, archives, clock, randomness) and other
   domains' modules stay out of routes.
+- Every SQL write (INSERT, UPDATE, DELETE, REPLACE) is in a file of the table's owner (D10 ownership table below);
+  the reading-position columns of `papers` are updated only by reading. A write whose table is built at run time
+  writes only the tables of its module's BACKUP_TABLES, all owned by that domain.
+- Other domains and the entry adapters import only a domain's public modules (D11), as listed in PUBLIC_MODULES of
+  the domain's `__init__.py` with the reason for each; app.py and context.py are the assembly and exempt.
 
 This is a heuristic over source text: SQL is found in every string literal (multi-line strings, module constants and
 f-string parts included) by the table name after FROM/JOIN/INTO/UPDATE/TABLE. Import direction is checked by
@@ -143,3 +148,155 @@ def test_routes_import_only_the_web_framework_and_their_own_domain():
     assert offenders == {}
     # The check sees every routes.py, each importing the framework, so a broken walk cannot pass silently.
     assert len(routes) >= 7 and all('fastapi' in imported_modules(p) for p in routes)
+
+
+# D10: the owner of every table. Business domains from architecture 07 D10, plus paper_sources (library.service
+# records where a paper's PDF came from) and the analysis cache tables results/quarantine (analysis-cache.sqlite3).
+# storage's one-time upgrades may write any table (architecture 05 section 1); adapter ledgers are ALLOWED_ADAPTER_TABLES.
+TABLE_OWNERS = {
+    'library': {'papers', 'folders', 'folder_order', 'paper_folders', 'paper_short_ids', 'sidebar_order', 'page_text',
+                'readpaper_sources', 'readpaper_migrations', 'paper_sources'},
+    'reading': {'reading_activity'},
+    'notes': {'notes', 'note_history', 'note_creation_receipts', 'attachments', 'translation_task_notes', 'translation_task_note_members'},
+    'translation': {'translations', 'translation_batches', 'translation_jobs', 'translation_job_units', 'translation_history_upgrades', 'chats'},
+    'analysis': {'figure_regions', 'results', 'quarantine'},
+    'storage': {'schema_upgrades'},
+    **ALLOWED_ADAPTER_TABLES,
+}
+# The reading-position columns of papers: written only by reading (reading.service.store_position), together with
+# the status change of a first saved position (D10's one listed exception).
+READING_POSITION_COLUMNS = {'page', 'read_offset', 'reading_progress', 'last_read_at', 'read_position_known', 'read_position_evidence'}
+# A write statement in a string literal. Upper case only, so prose in docstrings is not SQL; `DO UPDATE` is the upsert
+# clause of an INSERT. The table is missing when the literal ends after the keyword (a table chosen at run time).
+WRITE = re.compile(r'(?<!DO )\b(?P<verb>INSERT(?:\s+OR\s+[A-Z]+)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+[A-Z]+)?|DELETE\s+FROM)'
+                   r'(?:\s+(?P<table>[A-Za-z_][A-Za-z0-9_]*)|\s*$)(?P<rest>.*)', re.S)
+
+
+# papers UPDATEs whose SET columns are built at run time, and the name of the field list each takes its columns from;
+# the list must name no reading-position column. records.py: update_paper_transaction sets only the body fields in
+# `allowed` (it rejects the position columns outright); bulk_update sets status and tags, the only values its one
+# caller library.service.bulk lets through. metadata_repair.py: the Crossref fields in FIELDS.
+RUNTIME_PAPER_UPDATES = {'library/records.py': 'allowed', 'library/metadata_repair.py': 'FIELDS'}
+
+
+def assigned_strings(path, name):
+    """Every string in the values assigned to `name` anywhere in the file (empty when name is None or never assigned)."""
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text(), str(path))):
+        if name and isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == name for target in node.targets):
+            found |= {n.value for n in ast.walk(node.value) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    return found
+
+
+def file_owner(path):
+    """The domain or adapter a backend file belongs to, or None for the assembly (app.py, context.py)."""
+    parts = path.relative_to(BACKEND).parts
+    if parts[0] == 'integrations':
+        return parts[1] if len(parts) > 2 else None
+    return parts[0] if len(parts) > 1 else None
+
+
+def module_constant(path, name):
+    """A module-level literal constant of the file, or None unless it is assigned exactly once, to a literal."""
+    values = [node.value for node in ast.walk(ast.parse(path.read_text(), str(path)))
+              if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign))
+              and any(isinstance(target, ast.Name) and target.id == name for target in getattr(node, 'targets', [getattr(node, 'target', None)]))]
+    try:
+        return ast.literal_eval(values[0]) if len(values) == 1 else None
+    except ValueError:
+        return None
+
+
+def sql_writes(path):
+    """(verb, table or None, the literal's text after the table) of every write statement in the file's string literals."""
+    return [(m['verb'], m['table'], m['rest']) for text in strings(path) for m in WRITE.finditer(text)]
+
+
+def write_ownership_violations():
+    owners = {table: owner for owner, tables in TABLE_OWNERS.items() for table in tables}
+    offenders, seen = [], 0
+    for path in sorted(BACKEND.rglob('*.py')):
+        owner, rel = file_owner(path), path.relative_to(BACKEND).as_posix()
+        for verb, table, rest in sql_writes(path):
+            seen += 1
+            if owner == 'storage':
+                continue  # one-time upgrades and the startup schema copy may write any table (D10)
+            if table is None:
+                runtime = module_constant(path, 'BACKUP_TABLES')
+                if not runtime or any(owners.get(t) != owner for t in runtime):
+                    offenders.append(f'{rel}: {verb} into a run-time table outside BACKUP_TABLES of {owner}: {runtime!r}')
+                continue
+            if table == 'papers' and verb.startswith('UPDATE'):
+                assignments = rest.split(' WHERE ')[0]
+                columns = set(re.findall(r'([A-Za-z_]+)\s*=', assignments))
+                dynamic = not columns
+                if owner == 'reading':
+                    if dynamic or not columns <= READING_POSITION_COLUMNS | {'status'}:
+                        offenders.append(f'{rel}: reading updates papers columns it does not own: {sorted(columns)}')
+                    continue
+                if columns & READING_POSITION_COLUMNS:
+                    offenders.append(f'{rel}: {owner} updates reading-position columns {sorted(columns & READING_POSITION_COLUMNS)}')
+                if dynamic:
+                    fields = assigned_strings(path, RUNTIME_PAPER_UPDATES.get(rel))
+                    if not fields or fields & READING_POSITION_COLUMNS:
+                        offenders.append(f'{rel}: run-time papers UPDATE whose column list is not a reviewed field list: {sorted(fields)}')
+            if owners.get(table) != owner:
+                offenders.append(f'{rel}: {verb} {table} (owner {owners.get(table)}, writer {owner})')
+    return offenders, seen
+
+
+def test_writes_only_by_the_table_owner():
+    """ADR-07 D10: each table (and the reading-position columns of papers) is written only by its owner."""
+    offenders, seen = write_ownership_violations()
+    assert offenders == []
+    # The check sees the writes it should, so a broken pattern cannot pass silently.
+    assert seen > 100
+    writers = {file_owner(p) for p in BACKEND.rglob('*.py') for _ in sql_writes(p)}
+    assert {'library', 'reading', 'notes', 'translation', 'analysis', 'storage', 'mcp', 'extension'} <= writers
+
+
+def test_restore_merges_every_table_through_its_owner():
+    """settings/restore.py hands each backup table to its owner's merge (D10); none is left unowned or doubly owned."""
+    from backend.settings import restore
+    owned = [t for owner in (restore.library_service, restore.notes_service, restore.translation_service,
+                             restore.reading_service, restore.analysis_service) for t in owner.BACKUP_TABLES]
+    assert sorted(owned) == sorted(restore.TABLES) and len(set(owned)) == len(owned)
+    assert not sql_writes(BACKEND / 'settings' / 'restore.py')
+
+
+def public_modules():
+    """PUBLIC_MODULES of every domain's __init__.py (D11), the single list the check and the docstrings share."""
+    result = {}
+    for domain in DOMAINS:
+        listed = module_constant(BACKEND / domain / '__init__.py', 'PUBLIC_MODULES')
+        assert listed is not None, domain + '/__init__.py lists no PUBLIC_MODULES'
+        missing = [m for m in listed if not (BACKEND / domain / (m + '.py')).exists()]
+        assert missing == [], (domain, missing)
+        result[domain] = set(listed)
+    return result
+
+
+def private_imports():
+    public = public_modules()
+    offenders, seen = [], 0
+    for path in sorted(BACKEND.rglob('*.py')):
+        owner = file_owner(path)
+        if owner is None:
+            continue  # app.py and context.py assemble the application (D11)
+        own = owner if owner in DOMAINS else 'integrations'
+        for name in imported_modules(path):
+            parts = name.split('.')
+            if len(parts) < 3 or parts[0] != 'backend' or parts[1] not in DOMAINS or parts[1] == own:
+                continue
+            seen += 1
+            if parts[2] not in public[parts[1]]:
+                offenders.append(f'{path.relative_to(BACKEND).as_posix()} imports {name}')
+    return sorted(set(offenders)), seen
+
+
+def test_other_domains_import_only_public_modules():
+    """ADR-07 D11: other domains and the entry adapters import only the modules a domain lists as public."""
+    offenders, seen = private_imports()
+    assert offenders == []
+    # The check sees the cross-domain imports it should, so a broken walk cannot pass silently.
+    assert seen > 50

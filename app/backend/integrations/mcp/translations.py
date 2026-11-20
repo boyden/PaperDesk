@@ -3,7 +3,7 @@
 prepare_translation builds the web's own reviewed snapshot (translation.plans.translation_plan: the same text
 cleaning, chunking, limits and service choice) and returns the actual service and the complete text that would be
 sent. It calls no provider. execute_translation runs that snapshot as a background task with one unit per provider
-request, sent through the web's own unit sender and saved through the web's own history path (translation.runs), so
+request, sent through the web's own unit sender and saved through the web's own history path (translation.service), so
 the results show up in the paper's translation history like any web translation. The user asked the AI to translate and allowed this
 connection to start translation tasks in settings, so local and remote services run directly: no PaperDesk preview,
 Send click or open reader page. retry_translation re-runs an ended task with the same snapshot.
@@ -27,7 +27,8 @@ from urllib.parse import urlparse
 import httpx
 
 from backend.library import records as library_records
-from backend.translation import plans, runs
+from backend.translation import plans
+from backend.translation import service as translation_service
 from backend.integrations.mcp.reads import ReadError
 from backend.shared.errors import DomainError
 from backend.integrations.mcp.tasks import ACTIVE, RETENTION_SECONDS, _invalid, translation_allowed
@@ -201,7 +202,7 @@ class TranslationTasks:
             raise ReadError('SERVICE_UNAVAILABLE', 'The chosen service cannot be used: ' + state['disabled_reason'] + ' Nothing was prepared; PaperDesk does not switch to another service.',
                             details={'service': body['translation_provider']})
         item, response = self.plan(body, target)
-        units = runs.plan_units(item)
+        units = translation_service.plan_units(item)
         token, now = secrets.token_urlsafe(32), time.time()
         with self.mutex:
             for key in [key for key, value in self.snapshots.items() if value['item']['expires'] < now]:
@@ -408,8 +409,8 @@ class TranslationTasks:
         self.tasks.pool.submit(self.tasks._guarded, self._run, operation, connection_id, work)
 
     async def _send(self, settings, unit):
-        async with runs.provider_client(unit['kind'], self.transport) as client:
-            return await runs.send_unit(client, settings, unit)
+        async with translation_service.provider_client(unit['kind'], self.transport) as client:
+            return await translation_service.send_unit(client, settings, unit)
 
     def _run(self, operation_id, connection_id, work):
         if not self.tasks._begin(operation_id):
@@ -444,10 +445,10 @@ class TranslationTasks:
                     # Same rule as the web: a truncated piece of a page/full translation is not saved as done.
                     self._unit(operation_id, work, unit, 'failed', error=ReadError('TRUNCATED', 'The model output hit its length limit; this piece was not saved. Retry, or the user can choose a model with longer output.', retryable=True))
                     return self._end(operation_id, work, sent)
-                content = translated + runs.TRUNCATED_NOTE if truncated else translated
+                content = translated + translation_service.TRUNCATED_NOTE if truncated else translated
                 self._unit(operation_id, work, unit, 'failed' if truncated else 'succeeded', content=content, truncated=truncated,
                            error=ReadError('TRUNCATED', 'The model output hit its length limit; the incomplete result is kept marked partial.', retryable=True) if truncated else None)
-                sent.append(runs.result_section(work['plan'], unit, content))
+                sent.append(translation_service.result_section(work['plan'], unit, content))
                 if truncated:
                     return self._end(operation_id, work, sent)
         except Exception:
@@ -460,12 +461,12 @@ class TranslationTasks:
             result_id = None
             if content is not None:
                 result_id = hashlib.sha256(('%s:%d' % (operation_id, unit['seq'])).encode()).hexdigest()[:32]
-                runs.save_result(c, plan, work['settings'], batch, unit, content, truncated, result_id=result_id)
+                translation_service.save_result(c, plan, work['settings'], batch, unit, content, truncated, result_id=result_id)
             c.execute('UPDATE mcp_translation_units SET status=?,result_id=?,error_json=? WHERE operation_id=? AND seq=?',
                       (status, result_id, json.dumps(_error(error), ensure_ascii=False) if error else None, operation_id, unit['seq']))
             if content is not None:
                 states = [row[0] for row in c.execute('SELECT status FROM mcp_translation_units WHERE operation_id=?', (operation_id,))]
-                runs.record_coverage(c, plan['pid'], batch, sum(state in DONE for state in states), len(states))
+                translation_service.record_coverage(c, plan['pid'], batch, sum(state in DONE for state in states), len(states))
             self._sync(c, operation_id)
         self._write(change)
 
@@ -493,7 +494,7 @@ class TranslationTasks:
                 # Same chat record as a web run: what this run translated, and why the rest did not finish.
                 unfinished = sum(item['status'] in ('failed', 'unknown', 'not_started') and 'result_id' not in item for item in items)
                 reason = '' if error is None else REASONS.get((error.details or {}).get('cause') or error.code, '未完成。')
-                runs.record_chat(c, plan['pid'], runs.chat_question(plan, work['settings']), runs.run_summary(sent, len(sent) + unfinished, reason))
+                translation_service.record_chat(c, plan['pid'], translation_service.chat_question(plan, work['settings']), translation_service.run_summary(sent, len(sent) + unfinished, reason))
             self._sync(c, operation_id, status=status, **({'error': error} if error else {}))
         self._write(change)
 

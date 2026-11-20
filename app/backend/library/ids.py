@@ -47,10 +47,3 @@ def migrate(connection):
     for row in connection.execute('''SELECT p.id,p.short_id FROM papers p LEFT JOIN paper_short_ids s ON s.paper_id=p.id
                                      WHERE s.short_id IS NULL OR p.short_id IS NOT s.short_id''').fetchall():
         assign(connection, row[0], row[1])
-
-
-def restore_reservations(connection, rows):
-    for row in rows:
-        if valid(row['short_id']) and re.fullmatch(r'[a-f0-9]{32}', row['paper_id'] or ''):
-            # Existing local addresses take precedence during a merge.
-            connection.execute('INSERT OR IGNORE INTO paper_short_ids(short_id,paper_id) VALUES(?,?)', (row['short_id'], row['paper_id']))

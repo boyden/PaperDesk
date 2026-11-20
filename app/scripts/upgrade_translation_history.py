@@ -8,7 +8,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.storage import schema as storage_schema
-from backend.translation import history as translation_history
+from backend.translation import service as translation_service
 
 
 def main():
@@ -27,7 +27,7 @@ def main():
         copy.row_factory = sqlite3.Row
         storage_schema.migrate(copy)
         copy.commit()
-        result = translation_history.upgrade_copy(copy)
+        result = translation_service.upgrade_copy(copy)
         copy.commit()
         result['database_check'] = copy.execute('PRAGMA integrity_check').fetchone()[0]
         if result['database_check'] != 'ok':

@@ -5,7 +5,7 @@ import sqlite3
 import pytest
 from backend.library import authors as paper_authors
 from backend.storage import schema_upgrades as schema_upgrades
-from backend.reading import selection_text as selection_text
+from backend.reading import rules as reading_rules
 from test_workflows import client
 from test_reader_details import paper, clean_added_records  # noqa: F401  (fixtures)
 
@@ -82,8 +82,8 @@ def test_legacy_parser_only_splits_on_the_paperdesk_separator():
     ('keep  two\tspaces', 'keep  two\tspaces'), ('literal \\n stays', 'literal \\n stays'), ('co-\nworker', 'co- worker'),
 ])
 def test_selection_send_text_rule(raw, sent):
-    assert selection_text.send_text(raw) == sent
-    assert selection_text.send_text(sent) == sent, 'idempotent'
+    assert reading_rules.send_text(raw) == sent
+    assert reading_rules.send_text(sent) == sent, 'idempotent'
 
 
 def test_whitespace_only_selection_is_rejected_before_any_provider(paper):

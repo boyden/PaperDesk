@@ -1,1 +1,15 @@
-"""Library domain: papers, authors, folders, terms, PDF import, metadata repair and library exports."""
+"""Library domain: papers, authors, folders, terms, PDF import, metadata repair and library exports.
+
+Public modules (ADR-07 D11), the only ones other domains and the entry adapters import (PUBLIC_MODULES below,
+checked by tests/test_architecture_sql.py):
+- service: library use cases and queries: the library view, page texts, paper sources, exports, restore merges.
+- records: paper rows read and written inside the caller's transaction, including the one new-paper write; the batch
+  API importers, the backup restore and the MCP/extension entries call. Kept apart from service.py by size (D12).
+- folders: the folder tree and paper memberships inside the caller's transaction; same reason as records.
+- pdf_import: the PDF file adapter (PyMuPDF): import, add-PDF and replace with their validation; the MCP and
+  extension imports use the same entry as the web upload.
+- readpaper_sources: the archived ReadPaper source records and their conversion ledger with its identity rule
+  (`stable`); the ReadPaper import adapter's only access to these library tables.
+- authors: the pure author-list codec (PD-LIB-016); note exports print a paper's byline with it.
+"""
+PUBLIC_MODULES = ('service', 'records', 'folders', 'pdf_import', 'readpaper_sources', 'authors')

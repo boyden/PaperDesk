@@ -369,14 +369,14 @@ def build(ctx, save_settings):
     from backend.integrations.mcp.translations import TranslationTasks
     from backend.integrations.mcp.preferences import Preferences
     from backend.translation.transports import DICTIONARY_PROVIDERS, ENGINES, service_availability
-    from backend.translation import history as translation_history
+    from backend.translation import service as translation_service
     from backend.translation import plans as translation_plans
-    from backend.library import exports as paper_exports
+    from backend.library import service as library_service
     from backend.notes import exports as note_exports
     from backend.library import folders as library_folders
     from backend.library import pdf_import as paper_import
     from backend.library import records as library_records
-    from backend.analysis import references as reference_parser
+    from backend.analysis import service as analysis_service
     from backend.integrations.mcp.reads import ReadError
 
     # Figures/references come from the background analysis (architecture 06 D4). An AI asking counts as an
@@ -395,17 +395,14 @@ def build(ctx, save_settings):
         return ctx.figures.overlay(pid, analysis('figures', pid), include_hidden)
 
     def references(pid):
-        parsed = analysis('references', pid)
-        with ctx.connect() as c:
-            library = library_records.reference_targets(c)
-        return reference_parser.with_local_matches(parsed, library, pid)
+        return analysis_service.matched_references(ctx, analysis('references', pid), pid)
 
     preferences = Preferences(settings=ctx.get_settings, save=save_settings, engines=ENGINES,
                               availability=service_availability, dictionary_providers=DICTIONARY_PROVIDERS)
     reads = ReadTools(connect=ctx.connect, library_rows=library_records.library_rows,
                       memberships=library_folders.memberships, unpack=library_records.unpack,
                       figures=figures, references=references,
-                      translations=translation_history.history, preferences=preferences)
+                      translations=translation_service.history, preferences=preferences)
     writes = WriteTools(app_context=ctx, connect=ctx.connect, lock=ctx.lock,
                         update_paper=library_records.update_paper_transaction, add_folder=library_folders.create,
                         folders=library_folders, library_rows=library_records.library_rows,
@@ -441,9 +438,9 @@ def build(ctx, save_settings):
 
     def export(kind, paper_ids, batch, figure_id):
         if kind == 'bibtex':
-            return paper_exports.papers_bibtex(ctx, paper_ids)
+            return library_service.papers_bibtex(ctx, paper_ids)
         if kind in paper_kinds:
-            return paper_exports.paper_export(ctx, paper_ids[0], paper_kinds[kind])
+            return library_service.paper_export(ctx, paper_ids[0], paper_kinds[kind])
         if kind == 'bilingual_pdf':
             return note_exports.bilingual_export(ctx, paper_ids[0], batch)
         if kind == 'table_csv':

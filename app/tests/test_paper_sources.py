@@ -14,7 +14,7 @@ from backend.shared.errors import DomainError
 from backend.context import AppContext
 from backend.integrations.extension import routes as extension
 from backend.library import routes as library
-from backend.library import sources as paper_sources
+from backend.library import service as library_service
 from backend.reading import routes as reading
 from backend.settings import routes as settings
 from test_browser_extension import APP, EXT, ext, pair, pdf
@@ -88,13 +88,13 @@ def test_extension_without_a_usable_url_records_nothing_and_still_imports(server
 
 
 def test_url_rule_and_add_are_strict():
-    assert paper_sources.web_url(' https://example.org/a.pdf ') == 'https://example.org/a.pdf'
-    assert paper_sources.web_url('https://example.org/' + 'a' * 2028) and not paper_sources.web_url('https://example.org/' + 'a' * 2029)
-    assert paper_sources.web_url(None) == '' and paper_sources.web_url('HTTPS://EXAMPLE.ORG/x') == 'HTTPS://EXAMPLE.ORG/x'
+    assert library_service.web_url(' https://example.org/a.pdf ') == 'https://example.org/a.pdf'
+    assert library_service.web_url('https://example.org/' + 'a' * 2028) and not library_service.web_url('https://example.org/' + 'a' * 2029)
+    assert library_service.web_url(None) == '' and library_service.web_url('HTTPS://EXAMPLE.ORG/x') == 'HTTPS://EXAMPLE.ORG/x'
     with pytest.raises(ValueError):
-        paper_sources.add(None, 'p', 'web', 'javascript:x')
+        library_service.add_source(None, 'p', 'web', 'javascript:x')
     with pytest.raises(ValueError):
-        paper_sources.add(None, 'p', 'upload', '')
+        library_service.add_source(None, 'p', 'upload', '')
 
 
 def test_backup_restore_carries_sources_and_delete_cascades(server, tmp_path):

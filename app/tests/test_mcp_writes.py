@@ -221,9 +221,9 @@ def test_failed_business_write_rolls_back_without_ledger_entry(mcp):
 
 def test_object_reads_figures_references_attachments_translations_and_translation_resource(mcp):
     from backend import app as backend
-    from backend.translation import history as translation_history
+    from backend.translation import service as translation_service
     with backend.ctx.connect() as c:
-        translation_history.save_translation(c, mcp.pid, 1, 'Original sentence.', 'Translated sentence.', 'microsoft', 'batch-synthetic-1', target='zh-Hans',
+        translation_service.save_translation(c, mcp.pid, 1, 'Original sentence.', 'Translated sentence.', 'microsoft', 'batch-synthetic-1', target='zh-Hans',
                                              source_quote='Original sentence.', source_page=1, mode='translate_selection', source_segments=[{'page': 1, 'quote': 'Original sentence.', 'rects': []}])
     listed = ok(mcp.call('list_translations', {'paper_id': mcp.pid}))
     assert listed['total'] == 1 and listed['items'][0]['mode'] == 'translate_selection' and 'translated' not in listed['items'][0]

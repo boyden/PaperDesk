@@ -14,7 +14,7 @@ from backend.notes import service as notes
 
 
 def download(export):
-    """A notes.exports.Export as the download response: the file itself, or its bytes as an attachment."""
+    """A shared.export.Export as the download response: the file itself, or its bytes as an attachment."""
     if export.path is not None:
         return FileResponse(export.path, media_type=export.media_type, filename=export.filename)
     return Response(export.content, media_type=export.media_type,

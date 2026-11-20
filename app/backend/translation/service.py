@@ -1,0 +1,396 @@
+"""Translation use cases and records (ADR-07 D11 public module): the translation history and its conservative task
+provenance, and the run of one reviewed snapshot (send its provider requests exactly as reviewed and record the
+results), plus the translation part of a backup restore.
+
+Task provenance is shared by history, saves and offline export. The upgrade entry point is deliberately explicit:
+startup only adds columns; classification of an existing library must first be exercised on a copy.
+
+The web Send/run endpoints and the MCP translation tasks share the run units, provider calls and history writes;
+each caller keeps its own approval checks and transaction boundaries (every write opens ctx.connect() as before).
+Previews are planned in translation/plans.py; local Ollama jobs run in translation/jobs.py.
+"""
+import hashlib
+import html
+import json
+import time
+import uuid
+
+import httpx
+
+from backend.shared.errors import InvalidInput, NotFound, UpstreamFailed, UpstreamTimeout
+from backend.translation.transports import ENGINES, LABELS, parse_response, with_credentials
+
+MODES = {'dictionary', 'translate_selection', 'translate_page', 'translate_full', 'unknown'}
+
+
+def load(value, default):
+    try:
+        result = json.loads(value) if isinstance(value, str) else value
+        return result if isinstance(result, type(default)) else default
+    except (ValueError, TypeError):
+        return default
+
+
+def page_numbers(values, maximum):
+    return list(dict.fromkeys(p for p in values if type(p) is int and 1 <= p <= maximum))
+
+
+def task(c, pid, batch, maximum):
+    metadata = c.execute('SELECT * FROM translation_batches WHERE batch=?', (batch,)).fetchone()
+    rows = [dict(r) for r in c.execute('SELECT * FROM translations WHERE batch=? ORDER BY created,id', (batch,))]
+    if (metadata and metadata['paper_id'] != pid) or any(r['paper_id'] != pid for r in rows):
+        raise InvalidInput('翻译批次不属于这篇论文，不能回退到其他批次')
+    if not rows:
+        raise NotFound('这批任务没有已保存的结果')
+    meta = dict(metadata) if metadata else {}
+    mode = meta.get('mode') if meta.get('mode') in MODES else 'unknown'
+    source = load(meta.get('source_pages'), [])
+    pieces = load(meta.get('source_segments'), [])
+    pieces = [s for s in pieces if isinstance(s, dict) and type(s.get('page')) is int and 1 <= s['page'] <= maximum]
+    reliable = page_numbers(source, maximum)
+    if not reliable:
+        reliable = page_numbers([s['page'] for s in pieces] + [r['page'] for r in rows], maximum)
+    # A malformed recorded scope is not safe to classify as a whole-page task.
+    if mode in {'translate_page', 'translate_full'} and (not source or reliable != source):
+        mode = 'unknown'
+    known = bool(meta.get('completeness_known'))
+    skipped = page_numbers(load(meta.get('skipped_pages'), []), maximum)
+    reliable_rows = {r['page'] for r in rows if r['page'] in reliable}
+    aggregate_complete = known and not meta.get('partial') and any(r['page'] == 0 for r in rows)
+    missing = [] if aggregate_complete else [n for n in reliable if n not in skipped and n not in reliable_rows]
+    return rows, {**meta, 'mode': mode, 'source_pages': reliable, 'source_segments': pieces,
+                  'skipped_pages': skipped, 'missing_pages': missing,
+                  'partial': bool(meta.get('partial', False)), 'completeness_known': known,
+                  'completed': meta.get('completed') if known else None,
+                  'total': meta.get('total') if known else None,
+                  'classification_basis': meta.get('classification_basis') or 'unconfirmed',
+                  'source_provider': meta.get('provider') or rows[0]['provider'] or '',
+                  'provider_label': LABELS.get(meta.get('provider') or rows[0]['provider'], '服务名称未确认'),
+                  'target': meta.get('target', ''), 'model': meta.get('model', '')}
+
+
+def history(c, pid, maximum):
+    results = []
+    batches = [r[0] for r in c.execute('SELECT DISTINCT batch FROM translations WHERE paper_id=? ORDER BY created', (pid,))]
+    for batch in batches:
+        rows, meta = task(c, pid, batch, maximum)
+        for row in rows:
+            binding = c.execute('SELECT note_id FROM translation_task_notes WHERE task_token=? AND result_id=? AND paper_id=?', (batch, row['id'], pid)).fetchone()
+            if not binding:
+                binding = c.execute("SELECT note_id FROM translation_task_note_members WHERE task_token=? AND result_id='' AND paper_id=?", (batch, pid)).fetchone()
+            exists = bool(binding and c.execute('SELECT 1 FROM notes WHERE id=?', (binding['note_id'],)).fetchone())
+            results.append({**row, **{key: meta[key] for key in ('mode', 'source_pages', 'source_segments', 'skipped_pages', 'missing_pages', 'source_provider', 'provider_label', 'model', 'target', 'partial', 'completed', 'total', 'completeness_known', 'classification_basis')},
+                            'page': row['page'] if type(row['page']) is int and 1 <= row['page'] <= maximum else None,
+                            'raw_page': row['page'], 'note_id': binding['note_id'] if exists else None,
+                            'note_deleted': bool(binding and not exists)})
+    return results
+
+
+def result_owner(c, rid):
+    """batch and paper_id of one stored translation result, or None."""
+    return c.execute('SELECT batch,paper_id FROM translations WHERE id=?', (rid,)).fetchone()
+
+
+def preservation(c):
+    rows = c.execute('SELECT id,paper_id,page,original,translated,provider,batch,created FROM translations ORDER BY id').fetchall()
+    digest = hashlib.sha256()
+    for row in rows:
+        # JSON framing preserves NULL, exact Unicode, ownership and identifiers.
+        digest.update(json.dumps(list(row), ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
+        digest.update(b'\n')
+    return {'count': len(rows), 'sha256': digest.hexdigest(),
+            'original_bytes': sum(len((r['original'] or '').encode('utf-8')) for r in rows),
+            'translated_bytes': sum(len((r['translated'] or '').encode('utf-8')) for r in rows)}
+
+
+def upgrade_copy(c):
+    """One transaction; callers must supply an isolated copied connection.
+
+    No provider/length/page-count heuristics. Existing explicit modes with
+    trustworthy snapshots can survive. Everything else is unknown.
+    """
+    before = preservation(c)
+    report = {'before': before, 'batches': [], 'already_upgraded': False}
+    c.execute('SAVEPOINT translation_history_upgrade')
+    try:
+        c.execute('CREATE TABLE IF NOT EXISTS translation_history_upgrades(version TEXT PRIMARY KEY, report TEXT NOT NULL, created REAL)')
+        prior = c.execute("SELECT report FROM translation_history_upgrades WHERE version='pm012-r2'").fetchone()
+        if prior:
+            c.execute('RELEASE translation_history_upgrade')
+            return {**json.loads(prior[0]), 'already_upgraded': True}
+        for batch, in c.execute('SELECT DISTINCT batch FROM translations ORDER BY batch').fetchall():
+            rows = [dict(r) for r in c.execute('SELECT * FROM translations WHERE batch=?', (batch,))]
+            ownership = {r['paper_id'] for r in rows}
+            meta_row = c.execute('SELECT * FROM translation_batches WHERE batch=?', (batch,)).fetchone()
+            meta = dict(meta_row) if meta_row else {}
+            pid = rows[0]['paper_id']
+            maximum = c.execute('SELECT pages FROM papers WHERE id=?', (pid,)).fetchone()[0]
+            source = load(meta.get('source_pages'), [])
+            parts = load(meta.get('source_segments'), [])
+            mode = meta.get('mode')
+            basis = 'unconfirmed'
+            reason = '没有原始任务范围证据'
+            job = c.execute('SELECT * FROM translation_jobs WHERE id=?', (batch,)).fetchone()
+            job = dict(job) if job else {}
+            explicit_job = job.get('scope') in {'page', 'full'} and job.get('paper_id') == pid
+            if explicit_job and mode not in MODES:
+                requested = load(job.get('source_pages'), [])
+                source = [v.get('page') if isinstance(v, dict) else v for v in requested]
+                mode = 'translate_page' if job['scope'] == 'page' else 'translate_full'
+            if len(ownership) != 1 or (meta and meta.get('paper_id') != pid):
+                mode, reason = 'unknown', '批次归属冲突'
+            elif mode in {'dictionary', 'translate_selection'} and meta.get('source_quote') and (
+                    page_numbers([meta.get('source_page')], maximum)) and all(
+                        isinstance(s, dict) and page_numbers([s.get('page')], maximum) and isinstance(s.get('quote'), str) for s in parts):
+                mode, basis, reason = mode, 'upgraded_verified', '原始选区快照'
+                source = page_numbers([s.get('page') for s in parts if isinstance(s, dict)] or [meta.get('source_page')], maximum)
+            elif mode in {'translate_page', 'translate_full'} and source and page_numbers(source, maximum) == source and (mode != 'translate_page' or len(source) == 1):
+                basis, reason = 'upgraded_verified', '原始任务范围快照'
+            else:
+                mode = 'unknown'
+                source = page_numbers([r['page'] for r in rows], maximum)
+            if mode != 'unknown' and any(type(r['page']) is not int or (r['page'] != 0 and r['page'] not in source) for r in rows):
+                mode, basis, reason = 'unknown', 'unconfirmed', '结果页码与任务快照冲突'
+            if mode in {'dictionary', 'translate_selection'} and parts and '\n\n'.join(s['quote'] for s in parts) != meta.get('source_quote'):
+                mode, basis, reason = 'unknown', 'unconfirmed', '选区片段与原始任务快照冲突'
+            if explicit_job and mode != 'unknown' and mode != ('translate_page' if job['scope'] == 'page' else 'translate_full'):
+                mode, basis, reason = 'unknown', 'unconfirmed', '后台任务范围与批次快照冲突'
+            # Never promote the old schema's default 1/1 into evidence.
+            known = int(bool(meta.get('completeness_known')))
+            if not meta_row:
+                c.execute('INSERT INTO translation_batches(batch,paper_id) VALUES(?,?)', (batch, pid))
+            if explicit_job and mode in {'translate_page', 'translate_full'}:
+                c.execute('UPDATE translation_batches SET provider=?,model=?,target=? WHERE batch=?',
+                          ('ollama', job.get('model', ''), job.get('target', ''), batch))
+            c.execute('UPDATE translation_batches SET mode=?,source_pages=?,classification_basis=?,completeness_known=? WHERE batch=?',
+                      (mode, json.dumps(source), basis, known, batch))
+            report['batches'].append({'batch': batch, 'paper_ids': sorted(ownership), 'mode': mode,
+                                      'reason': reason, 'raw_pages': [r['page'] for r in rows], 'source_pages': source,
+                                      'row_ids': [r['id'] for r in rows]})
+        report['after'] = preservation(c)
+        if before != report['after']:
+            raise RuntimeError('翻译记录保全检查失败，升级已回滚')
+        c.execute('INSERT INTO translation_history_upgrades VALUES(?,?,?)', ('pm012-r2', json.dumps(report, ensure_ascii=False), time.time()))
+        c.execute('RELEASE translation_history_upgrade')
+    except Exception:
+        c.execute('ROLLBACK TO translation_history_upgrade')
+        c.execute('RELEASE translation_history_upgrade')
+        raise
+    return report
+
+
+def save_translation(c, pid, page, original, translated, provider, batch, partial=False,
+                     target='', source_provider=None, model='', source_quote='', source_page=0, mode='', source_segments=None, source_pages=None, skipped_pages=None,
+                     result_id=None):
+    """One result row plus its batch provenance, inside the caller's connection or transaction c."""
+    c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)', (result_id or uuid.uuid4().hex, pid, page, original, translated, provider, batch, time.time()))
+    c.execute('''INSERT OR REPLACE INTO translation_batches(
+        batch,paper_id,partial,completed,total,provider,target,model,source_quote,source_page,mode,source_segments,source_pages,completeness_known,classification_basis,skipped_pages)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+        (batch, pid, int(partial), 0 if partial else 1, 1, source_provider or provider, target, model, source_quote, source_page, mode, json.dumps(source_segments or [], ensure_ascii=False), json.dumps(source_pages if source_pages is not None else list(dict.fromkeys(s['page'] for s in source_segments or [])) or [source_page or page]), 1, 'task_snapshot', json.dumps(skipped_pages or [])))
+
+
+ENGINE_TIMEOUT, MODEL_TIMEOUT = 90, 180
+TRUNCATED_NOTE = '\n\n> 模型输出达到长度限制，以上内容可能不完整。请缩小范围后继续。'
+
+
+def plan_units(item):
+    """The provider requests of one reviewed snapshot, in order; each is one unit of a run (web Send or MCP task)."""
+    if item['engine'] == 'translation':
+        return [{'kind': 'engine', 'page': c['page'], 'original': c['original'], 'request': c['request']} for c in item['chunks']]
+    if 'requests' in item:
+        return [{'kind': 'model_request', 'page': r['page'], 'original': r['original'], 'request': r['json']} for r in item['requests']]
+    return [{'kind': 'model_single', 'page': item['pages'][0] if len(item['pages']) == 1 else 0, 'original': item.get('context', ''), 'request': item['payload']}]
+
+
+def provider_client(kind, transport=None):
+    """HTTP client of one run; never takes proxy settings from the environment."""
+    return httpx.AsyncClient(timeout=ENGINE_TIMEOUT if kind == 'engine' else MODEL_TIMEOUT, trust_env=False, **({'transport': transport} if transport else {}))
+
+
+async def send_unit(client, settings, unit):
+    """Send one unit exactly as reviewed and return (text, truncated). Credentials are added only here."""
+    if unit['kind'] == 'engine':
+        provider = settings['translation_provider']
+        request = with_credentials(provider, unit['request'], settings['translation_key'])
+        method = request.pop('method')
+        response = await client.request(method, settings['translation_url'], **request)
+        response.raise_for_status()
+        return html.unescape(parse_response(provider, response.json())), False
+    headers = {'Authorization': 'Bearer ' + settings['api_key']} if settings['api_key'] else {}
+    response = await client.post(settings['base_url'].rstrip('/') + '/chat/completions', headers=headers, json=unit['request'])
+    response.raise_for_status()
+    choice = response.json()['choices'][0]
+    content = choice['message']['content']
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError('empty model response')
+    return content, choice.get('finish_reason') == 'length'
+
+
+def save_result(c, item, settings, batch, unit, translated, truncated=False, result_id=None):
+    """Save one unit's result into the paper's translation history with the snapshot's task provenance, inside c."""
+    common = dict(mode=item.get('mode', ''), source_segments=item.get('source_segments', []), source_pages=item['pages'],
+                  skipped_pages=item.get('skipped_pages', []), result_id=result_id)
+    if unit['kind'] == 'engine':
+        provider = settings['translation_provider']
+        automatic = ENGINES[provider].get('automatic_target') or ENGINES[provider].get('dictionary')
+        save_translation(c, item['pid'], unit['page'], unit['original'], translated, provider, batch, partial=True,
+                                  target='auto' if automatic else settings['translation_target'],
+                                  source_quote=item.get('source_quote', ''), source_page=item.get('source_page', 0), **common)
+    elif unit['kind'] == 'model_request':
+        save_translation(c, item['pid'], unit['page'], unit['original'], translated, settings['model'], batch, partial=True,
+                                  target=settings['translation_target'], source_provider=settings['provider'], model=settings['model'], **common)
+    else:
+        save_translation(c, item['pid'], unit['page'], unit['original'], translated, settings['model'], batch, partial=truncated,
+                                  target=settings['translation_target'], source_provider=settings['provider'], model=settings['model'],
+                                  source_quote=item.get('source_quote', ''), source_page=item.get('source_page', 0), **common)
+
+
+def result_section(item, unit, translated):
+    return '### 第 %d 页\n\n**原文**\n\n%s\n\n**%s**\n\n%s' % (unit['page'], unit['original'], '释义' if item.get('mode') == 'dictionary' else '译文', translated)
+
+
+def run_summary(sections, total, error):
+    content = '\n\n---\n\n'.join(sections)
+    if error:
+        content += '\n\n> 已完成 %d / %d 段。%s 未完成部分没有被标记为成功。' % (len(sections), total, error)
+    return content
+
+
+def chat_question(item, settings):
+    return item['question'] if item['engine'] == 'ai' else '使用 ' + ENGINES[settings['translation_provider']]['name'] + ' 查询所选内容'
+
+
+def record_coverage(c, pid, batch, completed, total):
+    c.execute('UPDATE translation_batches SET partial=?,completed=?,total=? WHERE batch=? AND paper_id=?',
+              (int(completed < total), completed, total, batch, pid))
+
+
+def chats(ctx, pid):
+    """The paper's AI reading conversation, oldest first."""
+    with ctx.connect() as c:
+        return [dict(r) for r in c.execute('SELECT * FROM chats WHERE paper_id=? ORDER BY created', (pid,))]
+
+
+def translations(ctx, pid):
+    """The paper's translation history, oldest task first (`history`)."""
+    p = ctx.paper(pid)
+    with ctx.connect() as c:
+        return history(c, p['id'], p['pages'])
+
+
+def record_chat(c, pid, question, content):
+    now = time.time()
+    c.executemany('INSERT INTO chats VALUES(?,?,?,?,?)', [(uuid.uuid4().hex, pid, 'user', question, now), (uuid.uuid4().hex, pid, 'assistant', content, now + .001)])
+
+
+async def run_model_single(ctx, item, token):
+    """Send one reviewed model request (assistant answer or selection translation) and record it."""
+    s = item['settings']
+    unit = plan_units(item)[0]
+    try:
+        async with provider_client(unit['kind']) as client:
+            content, truncated = await send_unit(client, s, unit)
+            if truncated:
+                content += TRUNCATED_NOTE
+    except httpx.ConnectError:
+        raise UpstreamFailed('无法连接模型。请先启动 Ollama 并下载所选模型，或在设置中填写可用的兼容服务。')
+    except httpx.TimeoutException:
+        raise UpstreamTimeout('模型响应超时；可缩小上下文或更换模型')
+    except httpx.HTTPStatusError as e:
+        raise UpstreamFailed('模型服务返回 HTTP ' + str(e.response.status_code) + '，请检查模型名称、密钥或服务额度')
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise UpstreamFailed('模型返回格式不兼容 OpenAI Chat Completions')
+    with ctx.connect() as c:
+        record_chat(c, item['pid'], item['question'], content)
+    if item.get('mode', '').startswith('translate'):
+        with ctx.connect() as c:
+            save_result(c, item, s, token, unit, content, truncated)
+    return {'content': content, 'partial': truncated, 'completed': 0 if truncated else 1, 'total': 1,
+            'mode': item.get('mode'), 'batch': token, 'paper_id': item['pid'], 'source_pages': item['pages']}
+
+
+async def run_model_requests(ctx, item, token):
+    """Send exactly the reviewed requests in order; keep completed pieces when a later one fails (PD-AI-004/006)."""
+    s = item['settings']
+    units = plan_units(item)
+    total, results, error, status = len(units), [], '', 502
+    async with provider_client('model_request') as client:
+        for index, unit in enumerate(units):
+            where = '第 %d 页（请求 %d / %d）' % (unit['page'], index + 1, total)
+            try:
+                content, truncated = await send_unit(client, s, unit)
+            except httpx.TimeoutException:
+                status, error = 504, where + '模型响应超时；可缩小范围或更换模型。'
+            except httpx.ConnectError:
+                error = where + '无法连接模型。请先启动 Ollama 并下载所选模型，或在设置中填写可用的兼容服务。'
+            except httpx.HTTPStatusError as e:
+                error = where + '模型服务返回 HTTP ' + str(e.response.status_code) + '，请检查模型名称、密钥或服务额度。'
+            except httpx.RequestError:
+                error = where + '模型请求中断，请稍后重试。'
+            except (ValueError, KeyError, IndexError, TypeError):
+                error = where + '模型返回为空或格式不兼容 OpenAI Chat Completions。'
+            else:
+                if truncated:
+                    error = where + '模型输出达到长度限制，本段未计为完成；可缩小范围或换用输出更长的模型。'
+                else:
+                    with ctx.connect() as c:
+                        save_result(c, item, s, token, unit, content)
+                    results.append(result_section(item, unit, content))
+                    continue
+            break
+    if not results:
+        raise (UpstreamTimeout if status == 504 else UpstreamFailed)(error)
+    content = run_summary(results, total, error)
+    with ctx.connect() as c:
+        record_coverage(c, item['pid'], token, len(results), total)
+        record_chat(c, item['pid'], item['question'], content)
+    return {'content': content, 'partial': bool(error), 'completed': len(results), 'total': total,
+            'mode': item['mode'], 'batch': token, 'paper_id': item['pid'], 'source_pages': item['pages']}
+
+
+async def run_engine_requests(ctx, item, token):
+    """Send every reviewed engine/dictionary chunk in order; keep completed chunks when a later one fails."""
+    s = item['settings']
+    units = plan_units(item)
+    results, error = [], ''
+    async with provider_client('engine') as client:
+        for unit in units:
+            try:
+                translated, _ = await send_unit(client, s, unit)
+            except httpx.HTTPStatusError as e:
+                error = '词典暂时无法连接，请稍后重试。' if item['mode']=='dictionary' else '翻译 API 返回 HTTP %d，请检查接口地址、密钥、额度和目标语言。' % e.response.status_code
+                break
+            except (httpx.RequestError, KeyError, IndexError, ValueError, TypeError, AttributeError):
+                error = '暂时没有查到释义，请稍后重试。' if item['mode']=='dictionary' else '翻译服务暂不可用或响应不兼容，请检查接口设置。'
+                break
+            with ctx.connect() as c:
+                save_result(c, item, s, token, unit, translated)
+            results.append(result_section(item, unit, translated))
+    if not results:
+        raise UpstreamFailed(error or '翻译服务未返回内容')
+    content = run_summary(results, len(units), error)
+    with ctx.connect() as c:
+        record_coverage(c, item['pid'], token, len(results), len(units))
+        record_chat(c, item['pid'], chat_question(item, s), content)
+    return {'content': content, 'partial': bool(error), 'completed': len(results), 'total': len(units),
+            'mode': item['mode'], 'batch': token, 'paper_id': item['pid'], 'source_pages': item['pages']}
+
+
+# The translation part of a backup restore (settings/restore.py), inside the restore's transaction `c`.
+
+# Translation tables whose backup rows are merged after the papers; existing rows win.
+BACKUP_TABLES = ('chats', 'translations', 'translation_batches', 'translation_jobs', 'translation_job_units')
+
+
+def merge_backup_rows(c, table, cols, rows):
+    """Insert the backup rows (dicts) of one translation table, columns `cols`, in order; a row already present is kept.
+    A job or unit that was running in the backup arrives paused (pending), as after a restart (jobs.migrate)."""
+    if table not in BACKUP_TABLES:
+        raise RuntimeError('not a translation backup table: ' + table)
+    for d in rows:
+        if table == 'translation_jobs' and d.get('status') in {'running', 'pausing'}:
+            d['status'] = 'paused'
+        if table == 'translation_job_units' and d.get('status') == 'running':
+            d['status'] = 'pending'
+        c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols])

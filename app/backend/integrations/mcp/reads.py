@@ -7,7 +7,7 @@ import re
 from urllib.parse import quote, unquote
 
 from backend.library import folders as library_folders
-from backend.library import page_text as library_pages
+from backend.library import service as library_service
 from backend.notes import service as notes_service
 
 READ_TOOLS = ('get_status', 'list_papers', 'get_paper', 'list_folders', 'list_notes', 'get_note', 'read_pages', 'search_text',
@@ -269,7 +269,7 @@ class ReadTools:
                         paper = next((row for row in papers if args['paper_id'] in (row['id'], row.get('short_id'))), None)
                         if paper is None:
                             raise ReadError('NOT_FOUND', 'Paper not found.', details={'object': 'paper'})
-                        texts = {row['page']: row['text'] or '' for row in library_pages.pages(c, paper['id'])}
+                        texts = {row['page']: row['text'] or '' for row in library_service.page_texts(c, paper['id'])}
                         data = self._page_text(name, args, connection, runtime_info, paper, texts)
                         return {'ok': True, 'status': 'succeeded', 'data': data, 'error': None}
                     if name == 'get_paper':

@@ -1,38 +1,20 @@
 """Note exports: the reading-notes Markdown/HTML document, the annotated PDF and its report, the page-aware
-reflowing bilingual PDF, offline note formatting and the export result shared by web and MCP. The data directory
-is passed in explicitly (`ctx`); the library's per-paper export dispatch calls the note kinds here."""
+reflowing bilingual PDF and offline note formatting, each returned as a shared.export.Export. The data directory is
+passed in explicitly (`ctx`); the library's per-paper export dispatch calls the note kinds here."""
 import base64
 import html
 import re
-from dataclasses import dataclass, field
-from pathlib import Path
 
 import pymupdf as fitz
 from markdown_it import MarkdownIt
 from latex2mathml.converter import convert as mathml
 from backend.shared.errors import Unprocessable
+from backend.shared.export import Export
 from backend.library import authors as paper_authors
-from backend.library import terms as paper_terms
 from backend.notes.rules import COLORS, organized_note
 from backend.notes.service import paper_notes
-from backend.reading.pdf_coordinates import display_matrix, extracted_rect
-from backend.reading.pdf_pages import crop_png
-from backend.translation import history as translation_history
-
-
-@dataclass
-class Export:
-    """One generated download: an existing file (`path`) or bytes (`content`). The web routes answer it as a download
-    response (`download` in each routes.py); MCP stores the same bytes as an artifact."""
-    filename: str
-    media_type: str
-    content: bytes = None
-    path: Path = None  # an existing file served unchanged (original PDF)
-    details: dict = field(default_factory=dict)  # actual scope and completeness of this export
-    headers: dict = field(default_factory=dict)
-
-    def data(self):
-        return self.path.read_bytes() if self.path is not None else self.content
+from backend.reading.pdf import crop_png, display_matrix, extracted_rect
+from backend.translation import service as translation_service
 
 
 def markdown_html(value, for_pdf=False):
@@ -138,7 +120,7 @@ def bilingual_export(ctx, pid, batch):
     """Bilingual PDF of one stored task of this paper (PD-EXP-004), or the TXT of all results without source pages."""
     p = ctx.paper(pid)
     with ctx.connect() as c:
-        rows, meta = translation_history.task(c, p['id'], batch, p['pages'])
+        rows, meta = translation_service.task(c, p['id'], batch, p['pages'])
         units = [dict(r) for r in c.execute('SELECT page,status FROM translation_job_units WHERE job_id=? AND paper_id=?', (batch,p['id']))]
     mode, source_pages = meta['mode'], meta['source_pages']
     status = '部分结果' if meta['partial'] else '完整性未确认' if not meta['completeness_known'] else '任务已完成'
@@ -221,22 +203,6 @@ def bilingual_export(ctx, pid, batch):
         raw = output.tobytes(garbage=4, deflate=True)
     output.close()
     return Export(stem + '.pdf', 'application/pdf', raw, details=details)
-
-
-def bibtex(p):
-    clean = lambda v: re.sub(r'[{}\\]', '', str(v)).replace('\n', ' ')
-    authors = paper_authors.names(p['authors'])
-    key = re.sub(r'[^A-Za-z0-9]', '', (authors[0] if authors else '').split(' ')[0]) or 'paper'
-    fields = {'title': p['title'], 'author': ' and '.join(authors), 'year': p['year'], 'journal': p['journal'], 'doi': p['doi'],
-              'keywords': ', '.join(paper_terms.values(p.get('keywords'))), 'affiliation': '; '.join(paper_terms.values(p.get('affiliations')))}
-    return '@article{' + key + p['year'] + p['id'][:6] + ',\n' + ',\n'.join('  ' + k + ' = {' + clean(v) + '}' for k, v in fields.items() if v) + '\n}\n'
-
-
-def bibtex_export(papers, filename='references.bib', media_type='text/plain; charset=utf-8'):
-    """BibTeX of the given paper rows in order; missing authors/year/DOI are counted, never invented (PD-EXP-003)."""
-    incomplete = sum(1 for p in papers if not paper_authors.names(p['authors']) or not p['year'] or not p['doi'])
-    return Export(filename, media_type, '\n'.join(bibtex(p) for p in papers).encode('utf-8'),
-                  details={'papers': len(papers), 'incomplete_entries': incomplete})
 
 
 EXPORT_REASONS = {

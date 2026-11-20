@@ -7,7 +7,7 @@ import pytest
 from api_contract_helpers import create_note, update_note
 from test_workflows import client, connect
 from test_reader_details import paper, clean_added_records
-from backend.translation import history as translation_history
+from backend.translation import service as translation_service
 
 
 def unlocated(paper, original):
@@ -87,7 +87,7 @@ def test_existing_page_echo_is_edit_not_move_and_real_move_rules_remain(paper,an
 def test_known_dictionary_without_reliable_page_can_save_marked_summary(paper,raw_page,known):
     batch=uuid.uuid4().hex
     with connect() as c:
-        translation_history.save_translation(c,paper['id'],raw_page,'intensity','强度','microsoft',batch,target='zh',
+        translation_service.save_translation(c,paper['id'],raw_page,'intensity','强度','microsoft',batch,target='zh',
             source_quote='intensity',source_page=0,mode='dictionary',source_pages=[])
     with connect() as c:
         c.execute('UPDATE translation_batches SET completeness_known=? WHERE batch=?',(int(known),batch))
@@ -117,7 +117,7 @@ def test_known_dictionary_without_reliable_page_can_save_marked_summary(paper,ra
 def test_dictionary_with_reliable_task_source_still_requires_vocabulary(paper,result_page):
     batch=uuid.uuid4().hex
     with connect() as c:
-        translation_history.save_translation(c,paper['id'],result_page,'intensity','强度','microsoft',batch,target='zh',
+        translation_service.save_translation(c,paper['id'],result_page,'intensity','强度','microsoft',batch,target='zh',
             source_quote='intensity',source_page=2,mode='dictionary',source_pages=[2])
     with connect() as c:
         rid=c.execute('SELECT id FROM translations WHERE batch=?',(batch,)).fetchone()[0]

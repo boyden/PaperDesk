@@ -16,8 +16,8 @@ import uuid
 import pymupdf as fitz
 
 from backend.shared.errors import Conflict, InvalidInput, NotFound
-from backend.notes.exports import Export
-from backend.reading.pdf_coordinates import extracted_bounds, extracted_rect, normalized_rect
+from backend.shared.export import Export
+from backend.reading.pdf import extracted_bounds, extracted_rect, normalized_rect
 
 # Bump when automatic results change for the same PDF; old cache entries then stop matching.
 ALGORITHM = 'figures-1'

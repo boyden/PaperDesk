@@ -12,11 +12,11 @@ from pathlib import Path
 
 import pymupdf as fitz
 from backend.library import folders as library_folders
-from backend.library import page_text as library_pages
+from backend.library import service as library_service
 from backend.library import records as library_records
 from backend.library import readpaper_sources
 from backend.library.readpaper_sources import stable
-from backend.reading import positions as reading_positions
+from backend.reading import rules as reading_rules
 
 
 def stamp(value):
@@ -112,14 +112,14 @@ def merge_export(c, archive, data_dir, progress=lambda value: None):
                         journal = doc.get('venue') or ''
                         if not journal and isinstance(doc.get('displayVenues'), list):
                             journal = '; '.join(v.get('name','') if isinstance(v,dict) else str(v) for v in doc['displayVenues'])
-                        recent,ambiguous=reading_positions.latest_source(records)
-                        _,position_evidence=reading_positions.source_progress(recent)
+                        recent,ambiguous=reading_rules.latest_source(records)
+                        _,position_evidence=reading_rules.source_progress(recent)
                         library_records.insert_paper(c, library_records.new_paper_row(dict(id=pid,title=title,authors=authors,year=year.group(0) if year else '',journal=journal,
                             doi=str(doc.get('userEditedDoi') or doc.get('metaDoi') or ''),abstract=paper.get('abstract') or '',filename=filename,sha256=digest,pages=pages,
                             tags=own_tags,remarks=doc.get('remark') or '',importance=max(0,min(5,int(doc.get('importanceScore') or 0))),created=stamp(doc.get('createdAt')),
                             updated=stamp(doc.get('updatedAt')),fulltext='\n'.join(texts),read_position_known=0,
                             read_position_evidence='source_progress_conflict' if ambiguous else position_evidence), 'source'))
-                        library_pages.insert(c, pid, texts)
+                        library_service.insert_page_texts(c, pid, texts)
                         report['added'] += 1
                     # ReadPaper uses folderId=0 for its unfiled root.
                     memberships = list(dict.fromkeys(folder_ids[str(r['folderId'])] for item in records for r in item.get('folderRelations') or [] if str(r['folderId']) != '0'))

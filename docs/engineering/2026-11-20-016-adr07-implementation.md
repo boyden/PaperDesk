@@ -331,3 +331,50 @@
   - `lint-imports` 4 条全部通过，架构检查 7 项通过。
   - 全量 QA `20261120-172254-945560-full` PASS（Python 844 项）。
 - **未做（属阶段 J）**：MCP `access.py` 中仍有一份重复的参考文献匹配逻辑。
+
+<a id="stage-j"></a>
+### 阶段 J｜写入所有权与公开模块（D10、D11，MSG-20261120-ENG-026）
+
+- **公开模块**：每个领域的 `__init__.py` 新增 `PUBLIC_MODULES` 常量，供检查读取，并在文档字符串中写明每个额外公开模块的理由。
+
+  | 领域 | 公开模块 |
+  |---|---|
+  | library | `service`、`records`、`folders`、`pdf_import`、`readpaper_sources`、`authors` |
+  | reading | `service`、`rules`、`pdf` |
+  | notes | `service`、`rules`、`exports` |
+  | translation | `service`、`plans`、`transports` |
+  | analysis | `service` |
+  | settings | `service` |
+  | storage | 无，只供装配层使用 |
+
+  - library 额外公开的模块：
+    - `records`、`folders`：在调用方事务内读写的批量接口，供导入、恢复和适配器使用；因体量大，没有并入 `service`（D12）。
+    - `pdf_import`：PDF 文件适配。
+    - `readpaper_sources`：ReadPaper 适配器访问相关表的唯一入口。
+    - `authors`：纯作者编解码，笔记导出用它打印作者行。
+- **迁移与合并**：
+  - reading：新建 `rules.py`，由 `selection_text`、`selection_anchors` 与 `positions` 中的纯判断部分合并而成；新建 `pdf.py`，由 `pdf_pages`、`pdf_coordinates` 合并；`positions` 中读数据库的部分并入 `service`。这已完成阶段 K 中 reading 合并的大部分。
+  - library：`page_text`、`sources`、`exports` 并入 `service`，函数相应改名；`bibtex` 从 `notes/exports` 移到 library。
+  - `Export` 数据类移到 `shared/export.py`。
+  - translation：`history` 与 `runs` 合并为 `service`；`LABELS` 移到 `transports`，消除两者之间的循环 import。
+  - settings：`admin` 并入 `service`。
+  - analysis：新建 `service.matched_references`，web 与 MCP 共用，删掉 MCP 中重复的参考文献匹配。
+  - 脚本和 9 个测试文件随之更新。
+- **恢复写入**：`settings/restore.py` 不再含任何写入 SQL。
+  - library、notes、translation、reading、analysis 各自提供 `BACKUP_TABLES` 和 `merge_backup_rows`，restore 通过 `OWNERS` 映射把每张表交给它的所有者写入。
+  - 运行中的任务改为暂停、运行中的单元改回待处理，这条规则移到 `translation.service`。
+  - 仍在同一个 `with ctx.lock, ctx.connect()` 中执行，语句、顺序、行过滤都与原来一致。
+- **所有权表**（检查所用，与 D10 相同，另加 3 张）：
+  - 需架构师补进 D10 的 3 张表：`paper_sources`（library）、分析缓存的 `results` 和 `quarantine`（analysis）。
+  - 共审计 152 条写入语句，越权写入只有恢复中的那两处，已改；替换 PDF 功能新加的写入原本就在各自所有者中。
+- **新增检查**（`test_architecture_sql.py` 共 10 项）：
+  - D10：每条写入归属其所有者；运行时才确定表名的写入，只能写本模块 `BACKUP_TABLES` 中的表；reading 之外的 `UPDATE papers` 不得修改阅读位置列；restore 覆盖的每张表都有且只有一个所有者。
+  - D11：跨领域和适配器的 import 只能引用 `PUBLIC_MODULES` 中的模块，共检查 99 处。
+  - 用 5 个故意违规逐一验证，检查均报错，验证后已恢复；在 HEAD 代码上运行时，恰好报出 restore 中的两处写入。
+- **验证**：
+  - 从 HEAD `d16542e` 重新生成基线 `*-d16542e.json`（因为 `paper_sources` 改变了论文详情的输出）。路由、错误、导出、路由匹配与它们逐字节一致，错误输出也与 `errors-aa6a7d4` 一致。
+  - 锁与事务清单在 `stage-J-locks-{before,after}.txt`：唯一变化是 web 与 MCP 两处参考文献匹配的 `connect` 合并为共用函数中的一处，每个请求仍在同一位置打开一个连接。
+  - `lint-imports` 4 条全部通过；全量 QA `20261120-181424-794039-full` PASS（Python 871 项）。
+- **未覆盖**：
+  - `records.bulk_update` 本身不限制可写的列，由唯一调用方 `library.service.bulk` 限制。
+  - 建表与改表语句（DDL）不在 D10 检查范围内。

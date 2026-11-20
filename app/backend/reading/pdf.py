@@ -1,13 +1,41 @@
-"""The reader's PDF access: page lookup and region rendering (shared by reading, export and AI-preview requests),
-and the reader's page layout, page words and text, page images with their clarity cap, and in-paper search.
+"""The reading domain's PDF adapter (PyMuPDF): page lookup and region rendering (shared by reading, note exports,
+analysis and AI-preview requests), the reader's page layout, page words and text, page images with their clarity cap
+and in-paper search, and the conversion of extracted PDF geometry to the displayed, rotated page coordinate space.
 
-Positions go out normalized to the displayed (rotated) page (pdf_coordinates.normalized_rect)."""
+Positions go out normalized to the displayed (rotated) page (`normalized_rect`)."""
 import math
 
 import pymupdf as fitz
 
 from backend.shared.errors import InvalidInput, NotFound
-from backend.reading.pdf_coordinates import normalized_rect
+
+
+def display_matrix(page):
+    # PyMuPDF 1.26's rotation_matrix translations ignore /UserUnit. Extracted
+    # geometry and page.rect already include it, so use the actual displayed size.
+    width, height = page.rect.width, page.rect.height
+    return {0: fitz.Matrix(1, 0, 0, 1, 0, 0),
+            90: fitz.Matrix(0, 1, -1, 0, width, 0),
+            180: fitz.Matrix(-1, 0, 0, -1, width, height),
+            270: fitz.Matrix(0, -1, 1, 0, 0, height)}[page.rotation % 360]
+
+
+def displayed_rect(page, rect):
+    return fitz.Rect(rect) * display_matrix(page)
+
+
+def extracted_rect(page, rect):
+    return fitz.Rect(rect) * ~display_matrix(page)
+
+
+def extracted_bounds(page):
+    return extracted_rect(page, page.rect)
+
+
+def normalized_rect(page, rect):
+    r = displayed_rect(page, rect) & page.rect
+    return [r.x0/page.rect.width, r.y0/page.rect.height,
+            r.width/page.rect.width, r.height/page.rect.height]
 
 
 def check_page(doc, number):

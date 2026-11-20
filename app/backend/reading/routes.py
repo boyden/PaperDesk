@@ -1,6 +1,6 @@
 """Reading routes: opening details and position, reading time, PDF pages/images/search/crops.
 
-Adapters only (ADR-07 D9): parse the request, call one reading function (PDF work in reading/pdf_pages.py), wrap
+Adapters only (ADR-07 D9): parse the request, call one reading function (PDF work in reading/pdf.py), wrap
 the response."""
 from typing import Optional
 
@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, Response
 
 from backend.reading import activity as reading_activity
-from backend.reading import pdf_pages
+from backend.reading import pdf as reading_pdf
 from backend.reading import service as reading
 
 
@@ -37,26 +37,26 @@ def router(ctx):
 
     @api.get('/api/papers/{pid}/pdf')
     def get_pdf(pid: str):
-        return FileResponse(pdf_pages.pdf_file(ctx, pid), media_type='application/pdf')
+        return FileResponse(reading_pdf.pdf_file(ctx, pid), media_type='application/pdf')
 
     @api.get('/api/papers/{pid}/pages')
     def page_layout(pid: str):
-        return pdf_pages.layout(ctx, pid)
+        return reading_pdf.layout(ctx, pid)
 
     @api.get('/api/papers/{pid}/page/{number}')
     def page_info(pid: str, number: int):
-        return pdf_pages.page_words(ctx, pid, number)
+        return reading_pdf.page_words(ctx, pid, number)
 
     @api.get('/api/papers/{pid}/page/{number}/image')
     def page_image(pid: str, number: int, scale: float = 1.6):
-        return Response(pdf_pages.page_png(ctx, pid, number, scale), media_type='image/png', headers={'Cache-Control': 'private, max-age=3600'})
+        return Response(reading_pdf.page_png(ctx, pid, number, scale), media_type='image/png', headers={'Cache-Control': 'private, max-age=3600'})
 
     @api.get('/api/papers/{pid}/search')
     def search_paper(pid: str, q: str = ''):
-        return pdf_pages.search(ctx, pid, q)
+        return reading_pdf.search(ctx, pid, q)
 
     @api.get('/api/papers/{pid}/crop')
     def crop(pid: str, page: int, x: float, y: float, w: float, h: float, scale: float = 1.6):
-        return Response(pdf_pages.crop_png(ctx.pdf, pid, page, x, y, w, h, scale), media_type='image/png')
+        return Response(reading_pdf.crop_png(ctx.pdf, pid, page, x, y, w, h, scale), media_type='image/png')
 
     return api

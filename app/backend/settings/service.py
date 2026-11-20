@@ -1,12 +1,22 @@
-"""Settings use cases: health, reading and saving settings, and the full-library backup and restore.
+"""Settings use cases: health, reading and saving settings, the full-library backup and restore, and the
+settings-page admin session.
 
 `save_settings` is the one settings transaction, shared by the settings page (`save`, which takes the write lock)
 and MCP `update_preferences` (whose caller already holds it). The backup is built on disk under the write lock;
-the restore merge itself is settings/restore.py."""
+the restore merge itself is settings/restore.py.
+
+Settings-page principal for local admin endpoints (pairing and revoking local clients, `BrowserAdmin`): the settings
+page opens a session explicitly; the server sets an HttpOnly, SameSite=Strict cookie scoped to the admin path and
+returns a CSRF token the page keeps only in memory. Every admin call must carry both, come from the PaperDesk origin
+itself (Fetch Metadata same-origin) and carry no Authorization header, so a paired client's bearer secret can never
+act as an admin. Used by the browser-extension pairing (PD-EXT-002); the MCP settings keep their equivalent check in
+`mcp_access` until that module is moved onto this one."""
+import hmac
 import json
 import math
 import os
 import re
+import secrets
 import sqlite3
 import tempfile
 import time
@@ -15,7 +25,7 @@ import zipfile
 from pathlib import Path
 from urllib.parse import urlparse
 
-from backend.shared.errors import Conflict, InvalidInput, OperationFailed
+from backend.shared.errors import Conflict, InvalidInput, OperationFailed, PreconditionFailed
 from backend.settings import restore as restore_library
 from backend.translation.transports import DICTIONARY_PROVIDERS, ENGINES, MODEL_SERVICES, dictionary_engines, service_availability
 
@@ -201,3 +211,41 @@ def restore(ctx, upload):
             return restore_library.merge(ctx, z)
     except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error):
         raise InvalidInput('备份包无效或已损坏，请使用 PaperDesk 导出的完整备份')
+
+
+# The settings-page admin session (see the module docstring).
+
+SESSION_SECONDS = 3600
+
+
+class BrowserAdmin:
+    def __init__(self, cookie, path, denied, expired):
+        self.cookie, self.path, self.denied, self.expired = cookie, path, denied, expired
+        self.sessions = {}
+
+    def _same_origin(self, request, require_origin):
+        origin = request.headers.get('origin')
+        if (request.headers.get('sec-fetch-site') != 'same-origin'
+                or request.headers.get('sec-fetch-mode') not in ('cors', 'same-origin')
+                or request.headers.get('authorization')
+                or (require_origin and not origin)
+                or (origin and origin != str(request.base_url).rstrip('/'))):
+            raise PreconditionFailed(self.denied)
+
+    def open(self, request):
+        """Start an admin session; returns (cookie value, csrf token). The route sets the cookie (`self.cookie`,
+        `self.path`, SESSION_SECONDS) and answers the csrf token."""
+        self._same_origin(request, True)
+        now = time.time()
+        self.sessions = {key: value for key, value in self.sessions.items() if value[1] > now}
+        cookie, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        self.sessions[cookie] = (csrf, now + SESSION_SECONDS)
+        return cookie, csrf
+
+    def check(self, request):
+        # Fetch GET may omit Origin; writes must carry it. CSRF + Fetch Metadata + cookie are always required.
+        self._same_origin(request, request.method != 'GET')
+        session = self.sessions.get(request.cookies.get(self.cookie, ''))
+        supplied = request.headers.get('x-paperdesk-csrf', '')
+        if not session or session[1] < time.time() or not hmac.compare_digest(session[0].encode(), supplied.encode()):
+            raise PreconditionFailed(self.expired)

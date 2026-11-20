@@ -1,7 +1,23 @@
-"""Reading provenance and non-mutating review of legacy derived positions."""
+"""Pure reading rules: the text a selection translation sends, selection anchors, and the provenance review of saved
+and imported reading positions. Values in, decisions out; nothing here opens the database, a PDF or reads the clock
+(`datetime` only parses the source's recorded time).
+
+Selection text (PD-STC-003): trim the ends (incl. Unicode spaces) and turn every real LF/CRLF/CR line break, together
+with the whitespace touching it, into one ordinary space. Other spaces, tabs, hyphens and a literal backslash-n stay as
+they are. Idempotent. The original selection stays the source; only the sent snapshot uses this.
+
+Selection anchors: normalized page rectangles and the per-page segments of one selection, shared by notes (where a
+note is anchored) and translation (which selection a task sent). Values are validated, never repaired; an invalid
+anchor is rejected with a domain error (HTTP 400).
+
+Positions: reading provenance and non-mutating review of legacy derived positions; the database reads that feed it
+(`source_records`, `impact_review`) are in reading/service.py.
+"""
 from datetime import datetime
-import json
 import math
+import re
+
+from backend.shared.errors import InvalidInput
 
 # Evidence for a legacy derived position reset to "no reliable position" by an
 # authorized correction plan (app/scripts/correct_reading_positions.py).
@@ -93,32 +109,28 @@ def position_evidence(paper,records=None,source_error=False):
             'warnings':['旧位置缺少独立交互凭据，保留现有非默认位置。'] if nondefault else []}
 
 
-def paper_sources(c,pid):
-    records=[]
-    for row in c.execute('SELECT source_json FROM readpaper_sources WHERE paper_id=?',(pid,)):
-        try:
-            parsed=json.loads(row[0])
-            if not isinstance(parsed,list) or any(not isinstance(r,dict) for r in parsed):
-                raise ValueError()
-            records.extend(parsed)
-        except (ValueError,TypeError):
-            return [],True
-    return records,False
+_LINE_BREAK = re.compile(r'[^\S\r\n]*(?:\r\n|\r|\n)(?:[^\S\r\n]*(?:\r\n|\r|\n))*[^\S\r\n]*')
 
 
-def impact_review(c):
-    rows=[]
-    for row in c.execute('SELECT * FROM papers ORDER BY id').fetchall():
-        p=dict(row);records,error=paper_sources(c,p['id'])
-        evidence=position_evidence(p,records,error)
-        source,ambiguous=latest_source(records)
-        progress,reason=source_progress(source)
-        review=(not evidence['known'] and bool(p.get('filename')) and p.get('pages',0)>0 and
-                (p.get('page',1)!=1 or p.get('read_offset',0)!=0 or evidence['evidence'] not in {'default_without_evidence','source_progress_missing','stored_position_evidence',CORRECTED_EVIDENCE}))
-        rows.append({'paper_id':p['id'],'saved':{k:p.get(k) for k in ('page','read_offset','reading_progress','last_read_at','read_position_known','read_position_evidence')},
-            'source':{'progress_present':'progress' in source,'progress':source.get('progress'),'readingStatus':source.get('readingStatus'),
-                      'lastReadTime':source.get('lastReadTime'),'ambiguous':ambiguous,'unreadable':error},
-            'assessment':evidence,'suggested_source_position':dict(zip(('page','read_offset'),approximate_position(progress,p.get('pages',0)))) if progress is not None and not ambiguous and p.get('pages',0)>0 else None,
-            'action':'review_only_no_write' if review else 'preserve_current' if evidence['known'] else 'no_recorded_position'})
-    return {'read_only':True,'applied':False,'papers':len(rows),'needs_review':sum(r['action']=='review_only_no_write' for r in rows),
-            'unrecorded_positions':sum(r['action']=='no_recorded_position' for r in rows),'items':rows}
+def send_text(text):
+    return _LINE_BREAK.sub(' ', str(text)).strip()
+
+
+def rects(value):
+    if not isinstance(value, list) or len(value) > 4000:
+        raise InvalidInput('标注坐标格式无效')
+    for r in value:
+        if not isinstance(r, list) or len(r) != 4 or any(type(v) not in (int, float) or not math.isfinite(v) for v in r) or min(r) < 0 or r[0]+r[2] > 1.01 or r[1]+r[3] > 1.01:
+            raise InvalidInput('标注坐标无效')
+    return value
+
+
+def segments(value, p):
+    if not isinstance(value, list) or len(value) > 100:
+        raise InvalidInput('选区片段格式无效')
+    result = []
+    for v in value:
+        if not isinstance(v, dict) or type(v.get('page')) != int or not 1 <= v['page'] <= max(1, p['pages']):
+            raise InvalidInput('选区来源页码无效')
+        result.append({'page': v['page'], 'quote': str(v.get('quote', ''))[:40000], 'rects': rects(v.get('rects', []))})
+    return result

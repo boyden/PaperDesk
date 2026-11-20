@@ -2,6 +2,9 @@
 
 New papers go through the library's one new-paper write (records.new_paper_row with the legacy author rule, then
 records.insert_paper); every other column of a restored paper is copied as stored in the backup.
+
+Settings writes no other domain's table itself (ADR-07 D10): each table's rows go to its owner's `merge_backup_rows`
+(listed in the owner's BACKUP_TABLES) inside this one restore transaction, in the order of TABLES below.
 """
 import hashlib
 import json
@@ -11,8 +14,12 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-from backend.library import ids as paper_ids
+from backend.analysis import service as analysis_service
 from backend.library import records as library_records
+from backend.library import service as library_service
+from backend.notes import service as notes_service
+from backend.reading import service as reading_service
+from backend.translation import service as translation_service
 
 # Backups of replaced PDFs (library.pdf_import.replace_pdf): replaced-pdfs/<paper id>/<folder>/previous.pdf|anchors.json.
 REPLACED_DIR = 'replaced-pdfs'
@@ -46,8 +53,10 @@ def merge_replaced(ctx, z):
     return written
 
 
-# Paper-owned and library tables merged after the papers, in this order.
+# Paper-owned and library tables merged after the papers, in this order; OWNERS maps each to its owner's merge.
 TABLES = ('folders', 'folder_order', 'paper_folders', 'sidebar_order', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'chats', 'translations', 'translation_batches', 'attachments', 'reading_activity', 'translation_jobs', 'translation_job_units', 'figure_regions', 'paper_sources')
+OWNERS = {table: owner.merge_backup_rows for owner in (library_service, notes_service, translation_service, reading_service, analysis_service)
+          for table in owner.BACKUP_TABLES}
 
 
 def merge(ctx, z):
@@ -90,7 +99,7 @@ def merge(ctx, z):
         with ctx.lock, ctx.connect() as c:
             accepted = set()
             if 'paper_short_ids' in tables:
-                paper_ids.restore_reservations(c, old.execute('SELECT short_id,paper_id FROM paper_short_ids'))
+                library_service.restore_reservations(c, old.execute('SELECT short_id,paper_id FROM paper_short_ids'))
             for p in papers:
                 exists = c.execute('SELECT id FROM papers WHERE id=? OR (sha256 IS NOT NULL AND sha256=?)', (p['id'], p['sha256'])).fetchone()
                 if exists:
@@ -111,17 +120,11 @@ def merge(ctx, z):
                     continue
                 old_cols = {r[1] for r in old.execute('PRAGMA table_info(' + table + ')')}
                 cols = [r[1] for r in c.execute('PRAGMA table_info(' + table + ')') if r[1] in old_cols]
-                for row in old.execute('SELECT * FROM ' + table):
-                    d = dict(row)
-                    if table not in ('folders', 'folder_order') and d['paper_id'] not in accepted:
-                        continue
-                    if table == 'translation_jobs' and d.get('status') in {'running', 'pausing'}:
-                        d['status'] = 'paused'
-                    if table == 'translation_job_units' and d.get('status') == 'running':
-                        d['status'] = 'pending'
-                    c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols])
-            c.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) SELECT ?,? WHERE EXISTS(SELECT 1 FROM folders WHERE id=?)',
-                          [(pid, fid, fid) for pid, fid in legacy_folders])
+                rows = (dict(row) for row in old.execute('SELECT * FROM ' + table))
+                if table not in ('folders', 'folder_order'):
+                    rows = (d for d in rows if d['paper_id'] in accepted)
+                OWNERS[table](c, table, cols, rows)
+            library_service.restore_legacy_memberships(c, legacy_folders)
         old.close()
     with ctx.lock:
         merge_replaced(ctx, z)
