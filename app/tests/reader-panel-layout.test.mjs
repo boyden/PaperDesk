@@ -133,3 +133,12 @@ test('recent restoration and explicit page or source opening never acquire a res
 test('malformed saved targets are not clamped into invented resume actions',()=>{
   for(const resume of [{page:0,offset:0},{page:9,offset:0},{page:1.5,offset:0},{page:8,offset:1},{page:8,offset:NaN},null])assert.equal(actionableResume({reason:'stale',resume},8),null);
 });
+
+test('table of contents is compact: 4px vertical padding, 28px minimum row (PD-RDR-011, HOF-20261119-008 r6)',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const css=readFileSync(new URL('../web/src/app/reader.css',import.meta.url),'utf8');
+  const rule=css.match(/\.navigation-content \.toc-item\{[^}]*\}/)[0];
+  assert.match(rule,/padding-top:4px;padding-bottom:4px;/);
+  assert.match(rule,/min-height:28px;margin:0;/);
+  assert.doesNotMatch(rule,/padding-top:9px/);
+});
