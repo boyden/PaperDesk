@@ -382,105 +382,159 @@ async function readDocument(id, highlight = '') {
   } catch (error) { if (request === readRequest) $('reader-text').textContent = error.message; }
 }
 
-/* ---------- graph ---------- */
+/* ---------- graph (same drawing as the original network view) ---------- */
 const canvas = $('network'), ctx = canvas.getContext('2d');
-const CENTERS = {product: [330, 250], engineering: [1270, 250], qa: [1270, 780], architecture: [330, 780], shared: [800, 950], coordination: [800, 520]};
-const graph = {positions: new Map(), nodes: [], edges: [], camera: {x: 0, y: 0, scale: .5}, size: {w: 0, h: 0}, hovered: null, drawn: new Map(), fitted: false, frame: null};
+const CENTERS = {product: [330, 250], engineering: [1270, 250], qa: [1270, 780], architecture: [330, 780], shared: [800, 950], coordination: [800, 440]};
+const GRAPH_TITLES = {all: '文档之间，如何协作', cross: '跨角色的直接关联', isolated: '完全孤立的文档', unreferenced: '还没有被其他文档引用',
+  indexOnly: '仅被索引收录的文档', broken: '含断开本地引用的文档', sessionNew: '本次监测新增的文档'};
+const graph = {positions: new Map(), all: new Map(), edges: [], nodes: [], visibleEdges: [], camera: {x: 0, y: 0, scale: .5}, size: {w: 0, h: 0},
+  hovered: null, drawn: new Map(), fitted: false, frame: null, view: 'all', query: ''};
+const isCross = edge => {
+  const from = graph.all.get(edge.source), to = graph.all.get(edge.target);
+  return EXECUTION_ROLES.has(from.role) && EXECUTION_ROLES.has(to.role) && from.role !== to.role;
+};
+const roleColor = node => state.data.roles[node.role].color;
 function graphDerive() {
   if (!state.data) return;
   const {nodes, edges} = deriveDocuments(state.data, {mentions: state.graph.mentions});
-  graph.all = nodes;
-  for (const node of nodes.values()) node.radius = Math.min(16, 5 + Math.sqrt(node.incoming + node.outgoing) * 1.4);
-  graph.nodes = [...nodes.values()].filter(node => state.graph.roles.has(node.role));
+  graph.all = nodes; graph.edges = edges;
+  for (const node of nodes.values()) node.radius = Math.min(18, 5.7 + Math.sqrt(node.incoming + node.outgoing) * 1.6);
+  const crossIds = new Set(edges.filter(isCross).flatMap(edge => [edge.source, edge.target]));
+  const query = graph.query.trim().toLocaleLowerCase();
+  graph.nodes = [...nodes.values()].filter(node => state.graph.roles.has(node.role)
+    && (!query || `${node.title} ${node.id} ${node.code}`.toLocaleLowerCase().includes(query))
+    && (graph.view === 'all' || (graph.view === 'cross' ? crossIds.has(node.id) : !!node[graph.view])));
   const ids = new Set(graph.nodes.map(node => node.id));
-  graph.edges = edges.filter(edge => ids.has(edge.source) && ids.has(edge.target));
+  graph.visibleEdges = edges.filter(edge => ids.has(edge.source) && ids.has(edge.target) && (graph.view !== 'cross' || isCross(edge)));
   let added = false;
   for (const role of Object.keys(state.data.roles)) {
     [...nodes.values()].filter(node => node.role === role).sort((a, b) => (b.incoming + b.outgoing) - (a.incoming + a.outgoing) || a.id.localeCompare(b.id))
       .forEach((node, index) => {
         if (graph.positions.has(node.id)) return;
         added = true;
-        const [cx, cy] = CENTERS[role] || [800, 600], angle = index * 2.399963, radius = index ? 56 * Math.sqrt(index) : 0;
+        const [cx, cy] = CENTERS[role] || [800, 600], angle = index * 2.399963, radius = index ? 58 * Math.sqrt(index) : 0;
         graph.positions.set(node.id, {x: cx + Math.cos(angle) * radius, y: cy + Math.sin(angle) * radius * .8});
       });
   }
   for (const id of graph.positions.keys()) if (!nodes.has(id)) graph.positions.delete(id);
-  if (added) graph.fitted = false;
+  if (added) {
+    const all = [...nodes.values()], scale = Math.max(.22, Math.min((graph.size.w || 700) / 1800, (graph.size.h || 430) / 1250));
+    for (let pass = 0; pass < 100; pass++) for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+      const a = graph.positions.get(all[i].id), b = graph.positions.get(all[j].id), dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+      const minimum = (all[i].radius + all[j].radius + 10) / scale;
+      if (d < minimum) { const push = (minimum - d) * .5; a.x -= dx / d * push; a.y -= dy / d * push; b.x += dx / d * push; b.y += dy / d * push; }
+    }
+    graph.fitted = false;
+  }
 }
 function renderGraph() {
   if (!state.data) return stateBox('graph-state', state.error ? 'error' : 'loading', state.error ? '无法读取文档' : '正在扫描文档…', state.error);
+  const all = [...graph.all.values()], metrics = state.data.metrics;
+  $('gs-documents').textContent = all.length; $('gs-untracked').textContent = `${metrics.untracked} 份未纳入 Git`;
+  $('gs-cross').textContent = graph.edges.filter(isCross).length;
+  $('gs-isolated').textContent = all.filter(node => node.isolated).length;
+  $('gs-broken').textContent = all.filter(node => node.broken).length; $('gs-broken-links').textContent = `共 ${state.data.brokenLinks.length} 条断开引用`;
+  $('gs-new').textContent = metrics.sessionNew; $('gs-created').textContent = `今日创建 ${metrics.createdToday} 份（文件系统时间）`;
   const chips = $('graph-roles'); chips.replaceChildren();
   for (const [role, info] of Object.entries(state.data.roles)) {
     const label = el('label', undefined, 'chip'), input = el('input'), dot = el('i', undefined, 'dot');
     input.type = 'checkbox'; input.checked = state.graph.roles.has(role); dot.style.background = info.color;
     input.addEventListener('change', () => { input.checked ? state.graph.roles.add(role) : state.graph.roles.delete(role); graphDerive(); graph.fitted = false; render(); });
-    label.append(input, dot, info.label); chips.append(label);
+    label.append(input, dot, `${info.label} ${all.filter(node => node.role === role).length}`); chips.append(label);
   }
-  $('graph-mentions').checked = state.graph.mentions;
-  $('graph-summary').textContent = `显示 ${graph.nodes.length} / ${state.docs.size} 份文档、${graph.edges.length} 条引用。线从引用者指向被引用者；点击节点查看详情。`;
-  if (!graph.nodes.length) stateBox('graph-state', 'empty', '没有选中的角色', '在上方勾选要显示的角色。'); else stateBox('graph-state');
+  $('graph-view').value = graph.view; $('graph-mentions').checked = state.graph.mentions;
+  $('graph-title').textContent = GRAPH_TITLES[graph.view];
+  $('graph-summary').textContent = `显示 ${graph.nodes.length} / ${all.length} 份文档 · ${graph.visibleEdges.length} 条当前范围内引用${state.graph.mentions ? '（含路径提及）' : ''} · 扫描于 ${time(state.data.generatedAt, true)}`;
+  if (!graph.nodes.length) stateBox('graph-state', 'empty', graph.view === 'isolated' ? '目前没有完全孤立的文档' : graph.view === 'sessionNew' ? '监测期间尚无新增文档' : '这个范围里没有文档',
+    graph.view === 'isolated' ? '每份文档都至少与另一份有引用关系。' : '试试其他角色、关注项或搜索词。', {label: '清除筛选', run: clearGraphFilters});
+  else stateBox('graph-state');
   if (!graph.fitted && graph.size.w) { fit(); graph.fitted = true; }
   draw();
+}
+function clearGraphFilters() {
+  state.graph.roles = new Set(Object.keys(state.data.roles)); graph.view = 'all'; graph.query = ''; $('graph-search').value = '';
+  graphDerive(); graph.fitted = false; render();
 }
 function screen(p) { const {x, y, scale} = graph.camera; return {x: p.x * scale + x, y: p.y * scale + y}; }
 function fit() {
   if (!graph.nodes.length || !graph.size.w) return;
   const ps = graph.nodes.map(node => graph.positions.get(node.id));
   const left = Math.min(...ps.map(p => p.x)), right = Math.max(...ps.map(p => p.x)), top = Math.min(...ps.map(p => p.y)), bottom = Math.max(...ps.map(p => p.y));
-  const scale = Math.max(.13, Math.min(1.2, (graph.size.w - 80) / Math.max(300, right - left + 80), (graph.size.h - 80) / Math.max(260, bottom - top + 80)));
-  graph.camera = {scale, x: graph.size.w / 2 - (left + right) / 2 * scale, y: graph.size.h / 2 - (top + bottom) / 2 * scale};
+  const scale = Math.min(1.15, (graph.size.w - 125) / Math.max(350, right - left + 130), (graph.size.h - 125) / Math.max(300, bottom - top + 130));
+  graph.camera = {scale: Math.max(.13, scale), x: graph.size.w / 2 - (left + right) / 2 * scale, y: graph.size.h / 2 - (top + bottom) / 2 * scale};
 }
 function scheduleDraw() { if (graph.frame === null) graph.frame = requestAnimationFrame(() => { graph.frame = null; draw(); }); }
 function draw() {
   if (state.route !== 'graph' || !state.data) return;
-  const {w, h} = graph.size, dpr = Math.min(window.devicePixelRatio || 1, 2), css = getComputedStyle(document.body);
-  const ink = css.getPropertyValue('--text').trim(), muted = css.getPropertyValue('--muted').trim(), surface = css.getPropertyValue('--surface').trim();
+  const {w, h} = graph.size, dpr = Math.min(window.devicePixelRatio || 1, 2);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h); graph.drawn.clear();
-  const focus = state.selected || graph.hovered, related = new Set([focus]);
-  for (const edge of graph.edges) if (edge.source === focus || edge.target === focus) { related.add(edge.source); related.add(edge.target); }
-  const color = node => state.data.roles[node.role].color;
-  for (const edge of graph.edges) {
-    const a = screen(graph.positions.get(edge.source)), b = screen(graph.positions.get(edge.target)), target = graph.all.get(edge.target);
-    const active = edge.source === focus || edge.target === focus;
-    ctx.strokeStyle = active ? ink : muted; ctx.globalAlpha = active ? .8 : focus ? .06 : .18; ctx.lineWidth = active ? 1.2 : .7;
-    ctx.setLineDash(edge.types.includes('link') ? [] : [3, 4]);
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]);
-    if (active) {
-      const angle = Math.atan2(b.y - a.y, b.x - a.x), tip = {x: b.x - Math.cos(angle) * (target.radius + 3), y: b.y - Math.sin(angle) * (target.radius + 3)};
-      ctx.fillStyle = ink; ctx.beginPath(); ctx.moveTo(tip.x, tip.y);
-      ctx.lineTo(tip.x - Math.cos(angle - .45) * 6, tip.y - Math.sin(angle - .45) * 6); ctx.lineTo(tip.x - Math.cos(angle + .45) * 6, tip.y - Math.sin(angle + .45) * 6); ctx.fill();
+  ctx.fillStyle = '#526781'; ctx.globalAlpha = .16;
+  for (let x = 24; x < w; x += 28) for (let y = 16; y < h; y += 28) ctx.fillRect(x, y, 1, 1);
+  ctx.globalAlpha = 1;
+  const selected = state.selected, hovered = graph.hovered, relevant = new Set([selected, hovered]);
+  for (const edge of graph.edges) if ([edge.source, edge.target].some(id => id === selected || id === hovered)) { relevant.add(edge.source); relevant.add(edge.target); }
+  for (const role of state.graph.roles) {
+    const members = graph.nodes.filter(node => node.role === role).map(node => graph.positions.get(node.id));
+    if (!members.length) continue;
+    const info = state.data.roles[role], center = screen({x: members.reduce((s, p) => s + p.x, 0) / members.length, y: members.reduce((s, p) => s + p.y, 0) / members.length});
+    ctx.globalAlpha = .035; ctx.fillStyle = info.color; ctx.beginPath();
+    ctx.ellipse(center.x, center.y, Math.max(58, 235 * graph.camera.scale), Math.max(45, 180 * graph.camera.scale), 0, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = .65; ctx.font = '500 10px -apple-system, "PingFang SC", sans-serif'; ctx.textAlign = 'center';
+    const labelY = Math.min(...members.map(p => screen(p).y)) - 25;
+    if (labelY > 12 && labelY < h - 16) ctx.fillText(info.label, center.x, labelY);
+  }
+  ctx.globalAlpha = 1;
+  for (const edge of graph.visibleEdges) {
+    const source = graph.all.get(edge.source), target = graph.all.get(edge.target), a = screen(graph.positions.get(edge.source)), b = screen(graph.positions.get(edge.target));
+    const active = [edge.source, edge.target].some(id => id === selected || id === hovered);
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, curve = Math.min(14, len * .06), cx = (a.x + b.x) / 2 - dy / len * curve, cy = (a.y + b.y) / 2 + dx / len * curve;
+    ctx.strokeStyle = active ? roleColor(target) : isCross(edge) ? '#7790b1' : roleColor(source);
+    ctx.globalAlpha = active ? .77 : selected ? .10 : .25; ctx.lineWidth = active ? 1.15 : .65;
+    ctx.setLineDash(edge.types.includes('link') ? [] : [3, 4]); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(cx, cy, b.x, b.y); ctx.stroke(); ctx.setLineDash([]);
+    if (active || (!selected && len > 70)) {
+      const angle = Math.atan2(b.y - cy, b.x - cx), tip = {x: b.x - Math.cos(angle) * (target.radius + 4), y: b.y - Math.sin(angle) * (target.radius + 4)};
+      ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.moveTo(tip.x, tip.y);
+      ctx.lineTo(tip.x - Math.cos(angle - .5) * 4, tip.y - Math.sin(angle - .5) * 4); ctx.lineTo(tip.x - Math.cos(angle + .5) * 4, tip.y - Math.sin(angle + .5) * 4); ctx.closePath(); ctx.fill();
     }
   }
   ctx.globalAlpha = 1;
   for (const node of graph.nodes) {
-    const p = screen(graph.positions.get(node.id)); graph.drawn.set(node.id, {...p, r: node.radius});
-    ctx.globalAlpha = focus && !related.has(node.id) ? .25 : 1;
-    ctx.beginPath(); ctx.arc(p.x, p.y, node.radius, 0, Math.PI * 2); ctx.fillStyle = color(node); ctx.fill();
-    ctx.lineWidth = 2; ctx.strokeStyle = surface; ctx.stroke();
-    if (node.id === state.selected) { ctx.lineWidth = 2; ctx.strokeStyle = ink; ctx.beginPath(); ctx.arc(p.x, p.y, node.radius + 4, 0, Math.PI * 2); ctx.stroke(); }
-    if (node.broken) { ctx.fillStyle = css.getPropertyValue('--danger').trim(); ctx.beginPath(); ctx.arc(p.x + node.radius * .75, p.y - node.radius * .75, 3.2, 0, Math.PI * 2); ctx.fill(); }
+    const p = screen(graph.positions.get(node.id)), isSelected = node.id === selected, isHovered = node.id === hovered, dim = selected && !relevant.has(node.id) ? .45 : 1;
+    graph.drawn.set(node.id, {...p, r: node.radius});
+    ctx.globalAlpha = dim;
+    if (isSelected || isHovered || node.sessionNew) { ctx.strokeStyle = node.sessionNew ? '#f5ac68' : roleColor(node); ctx.lineWidth = isSelected ? 1.4 : .8; ctx.beginPath(); ctx.arc(p.x, p.y, node.radius + 7, 0, Math.PI * 2); ctx.stroke(); }
+    if (node.isUntracked) { ctx.setLineDash([2, 3]); ctx.globalAlpha = dim * .7; ctx.strokeStyle = roleColor(node); ctx.lineWidth = .8; ctx.beginPath(); ctx.arc(p.x, p.y, node.radius + 3, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.globalAlpha = dim; ctx.beginPath(); ctx.arc(p.x, p.y, node.radius, 0, Math.PI * 2); ctx.fillStyle = roleColor(node); ctx.fill();
+    ctx.strokeStyle = '#101a28'; ctx.lineWidth = 2; ctx.stroke();
+    if (node.kind === 'index') { ctx.fillStyle = '#101a28'; ctx.fillRect(p.x - 2, p.y - 2, 4, 4); }
+    if (node.broken) { ctx.fillStyle = '#ff6b6b'; ctx.strokeStyle = '#101a28'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(p.x + node.radius * .72, p.y - node.radius * .72, 3.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
   }
-  ctx.globalAlpha = 1; ctx.textBaseline = 'top'; ctx.textAlign = 'center';
-  const occupied = [];
-  const labels = [...graph.nodes].sort((a, b) => Number(related.has(b.id)) - Number(related.has(a.id)) || (b.incoming + b.outgoing) - (a.incoming + a.outgoing));
+  ctx.globalAlpha = 1;
+  const occupied = [...graph.drawn.values()].map(p => ({x: p.x - p.r - 4, y: p.y - p.r - 4, w: p.r * 2 + 8, h: p.r * 2 + 8}));
+  const labels = [...graph.nodes].sort((a, b) => Number(b.id === hovered) - Number(a.id === hovered) || Number(b.id === selected) - Number(a.id === selected)
+    || Number(relevant.has(b.id)) - Number(relevant.has(a.id)) || (b.incoming + b.outgoing) - (a.incoming + a.outgoing));
   for (const node of labels) {
-    if (focus && !related.has(node.id)) continue;
-    const p = graph.drawn.get(node.id); let label = node.code || node.label; if (label.length > 16) label = label.slice(0, 15) + '…';
-    ctx.font = (node.id === focus ? '600 12px ' : '11px ') + '-apple-system, "PingFang SC", sans-serif';
-    const width = ctx.measureText(label).width, box = {x: p.x - width / 2, y: p.y + p.r + 4, w: width, h: 14};
-    if (box.x < 2 || box.x + width > w - 2 || box.y + 14 > h - 2 || occupied.some(o => box.x < o.x + o.w && box.x + box.w > o.x && box.y < o.y + o.h && box.y + box.h > o.y)) continue;
-    occupied.push(box); ctx.fillStyle = related.has(node.id) && focus ? ink : muted; ctx.fillText(label, p.x, box.y);
+    const p = graph.drawn.get(node.id), active = node.id === selected || node.id === hovered;
+    if (selected && !relevant.has(node.id) && !active) continue;
+    let label = node.code || node.label; if (label.length > 16) label = label.slice(0, 15) + '…';
+    ctx.font = (active ? '600 12px ' : '400 10px ') + '-apple-system, "PingFang SC", sans-serif';
+    const width = ctx.measureText(label).width + 8;
+    const box = [{x: p.x - width / 2, y: p.y + p.r + 8}, {x: p.x - width / 2, y: p.y - p.r - 23}, {x: p.x + p.r + 8, y: p.y - 7}, {x: p.x - p.r - width - 8, y: p.y - 7}]
+      .map(b => ({...b, w: width, h: 15})).find(b => b.x > 2 && b.x + b.w < w - 2 && b.y > 2 && b.y + b.h < h - 34
+        && !occupied.some(o => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y));
+    if (!box) continue;
+    occupied.push(box); ctx.fillStyle = active ? '#ecf5ff' : '#a0b2c9'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(label, box.x + 4, box.y);
   }
-  ctx.textBaseline = 'alphabetic';
+  ctx.textBaseline = 'alphabetic'; ctx.globalAlpha = 1;
 }
-function hit(x, y) { return [...graph.drawn.entries()].reverse().find(([, p]) => Math.hypot(p.x - x, p.y - y) <= p.r + 4)?.[0] || null; }
+function hit(x, y) { return [...graph.drawn.entries()].reverse().find(([, p]) => Math.hypot(p.x - x, p.y - y) <= p.r + 5)?.[0] || null; }
 function pointer(event) { const b = canvas.getBoundingClientRect(); return {x: event.clientX - b.left, y: event.clientY - b.top}; }
 function zoom(factor, x = graph.size.w / 2, y = graph.size.h / 2) {
   const old = graph.camera, scale = Math.max(.12, Math.min(3, old.scale * factor));
   graph.camera = {scale, x: x - (x - old.x) / old.scale * scale, y: y - (y - old.y) / old.scale * scale}; scheduleDraw();
 }
 let dragging = null;
-canvas.addEventListener('pointerdown', event => { if (event.button) return; const p = pointer(event); dragging = {id: hit(p.x, p.y), start: p, last: p, moved: false}; canvas.setPointerCapture(event.pointerId); $('node-tooltip').hidden = true; });
+canvas.addEventListener('pointerdown', event => { if (event.button) return; const p = pointer(event); dragging = {id: hit(p.x, p.y), start: p, last: p, moved: false}; canvas.setPointerCapture(event.pointerId); canvas.classList.add('dragging'); $('node-tooltip').hidden = true; });
 canvas.addEventListener('pointermove', event => {
   const p = pointer(event);
   if (dragging) {
@@ -490,31 +544,35 @@ canvas.addEventListener('pointermove', event => {
     dragging.last = p; scheduleDraw(); return;
   }
   const id = hit(p.x, p.y); if (id !== graph.hovered) { graph.hovered = id; scheduleDraw(); }
-  const tip = $('node-tooltip'); tip.hidden = !id; canvas.style.cursor = id ? 'pointer' : 'grab';
+  const tip = $('node-tooltip'); tip.hidden = !id; canvas.style.cursor = id ? 'pointer' : '';
   if (id) {
     const node = graph.all.get(id);
-    tip.replaceChildren(el('strong', docName(node)), el('span', `${roleLabel(node.role)} · 被引用 ${node.incoming} · 引用 ${node.outgoing}${node.broken ? ` · 断开 ${node.brokenCount}` : ''}`));
-    tip.style.left = Math.min(p.x + 14, graph.size.w - 280) + 'px'; tip.style.top = Math.min(p.y + 14, graph.size.h - 60) + 'px';
+    tip.replaceChildren(el('strong', node.title), el('span', `${roleLabel(node.role)} · ${KINDS[node.kind]} · 被引用 ${node.incoming} · 引用 ${node.outgoing}${node.broken ? ` · 断开 ${node.brokenCount}` : ''}${node.sessionNew ? ' · 本次新增' : ''}`));
+    tip.style.left = Math.max(8, Math.min(p.x + 16, graph.size.w - 285)) + 'px'; tip.style.top = Math.max(8, Math.min(p.y + 15, graph.size.h - 75)) + 'px';
   }
 });
-canvas.addEventListener('pointerup', event => { if (dragging && !dragging.moved && dragging.id) select(dragging.id); dragging = null; if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId); });
+canvas.addEventListener('pointerup', event => { if (dragging && !dragging.moved && dragging.id) select(dragging.id); dragging = null; canvas.classList.remove('dragging'); if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId); });
+canvas.addEventListener('pointercancel', () => { dragging = null; canvas.classList.remove('dragging'); });
 canvas.addEventListener('pointerleave', () => { if (!dragging) { graph.hovered = null; $('node-tooltip').hidden = true; scheduleDraw(); } });
 canvas.addEventListener('wheel', event => { event.preventDefault(); const p = pointer(event); zoom(Math.exp(-event.deltaY * .001), p.x, p.y); }, {passive: false});
 new ResizeObserver(([entry]) => {
   const box = entry.contentRect, dpr = Math.min(window.devicePixelRatio || 1, 2);
   graph.size = {w: box.width, h: box.height}; canvas.width = Math.round(box.width * dpr); canvas.height = Math.round(box.height * dpr);
-  if (box.width && !graph.fitted && graph.nodes.length) { fit(); graph.fitted = true; }
+  if (box.width && graph.nodes.length) { fit(); graph.fitted = true; }
   scheduleDraw();
 }).observe($('graph-wrap'));
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', scheduleDraw);
+$('graph-view').addEventListener('change', event => { graph.view = event.target.value; graphDerive(); graph.fitted = false; render(); });
+$('graph-search').addEventListener('input', event => { graph.query = event.target.value; graphDerive(); graph.fitted = false; render(); });
+$('graph-help').addEventListener('click', () => $('help-dialog').showModal());
+$('help-close').addEventListener('click', () => $('help-dialog').close()); $('help-done').addEventListener('click', () => $('help-dialog').close());
 
 /* ---------- wiring ---------- */
 setupDocumentFilters(); setupBrokenFilters();
 $('activity-kind').addEventListener('change', event => { state.activity.kind = event.target.value; state.activity.page = 1; render(); });
-$('graph-mentions').addEventListener('change', event => { state.graph.mentions = event.target.checked; graphDerive(); render(); });
+$('graph-mentions').addEventListener('change', event => { state.graph.mentions = event.target.checked; graphDerive(); graph.fitted = false; render(); });
 $('zoom-in').addEventListener('click', () => zoom(1.25)); $('zoom-out').addEventListener('click', () => zoom(.8)); $('zoom-fit').addEventListener('click', () => { fit(); scheduleDraw(); });
 $('drawer-close').addEventListener('click', closeDrawer);
-document.addEventListener('keydown', event => { if (event.key === 'Escape' && state.selected && !$('reader').open && $('columns-menu').hidden) closeDrawer(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && state.selected && !$('reader').open && !$('help-dialog').open && $('columns-menu').hidden) closeDrawer(); });
 $('detail-read').addEventListener('click', () => readDocument(state.selected));
 $('detail-copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(state.selected); toast('已复制路径'); } catch { toast('复制失败，请手动选择路径'); }

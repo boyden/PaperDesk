@@ -77,17 +77,28 @@
 
       <!-- Graph -->
       <section id="page-graph" class="page page-graph" aria-labelledby="graph-title" hidden>
-        <header class="page-head"><h1 id="graph-title">关系图</h1><p class="page-desc" id="graph-summary">节点是文档，线从引用者指向被引用者。点击节点查看详情。</p></header>
+        <header class="page-head graph-head"><div><h1 id="graph-title">关系图</h1><p class="page-desc" id="graph-summary">正在读取本地文档与引用…</p></div><button type="button" class="btn small" id="graph-help">如何阅读</button></header>
+        <dl class="graph-stats">
+          <div><dt>当前文档</dt><dd id="gs-documents">—</dd><small id="gs-untracked">—</small></div>
+          <div><dt>直接跨角色引用</dt><dd id="gs-cross">—</dd><small>架构 · 产品 · 开发 · 测试之间</small></div>
+          <div><dt>完全孤立</dt><dd id="gs-isolated">—</dd><small>没有传入或传出引用</small></div>
+          <div><dt>含断开引用</dt><dd id="gs-broken">—</dd><small id="gs-broken-links">—</small></div>
+          <div><dt>本次监测新增</dt><dd id="gs-new">—</dd><small id="gs-created">—</small></div>
+        </dl>
         <div class="filters">
-          <div class="role-chips" id="graph-roles" role="group" aria-label="显示的角色"></div>
+          <label class="field"><span>关注什么</span><select id="graph-view"><option value="all">全部文档</option><option value="cross">直接跨角色关联</option><option value="isolated">完全孤立</option><option value="unreferenced">没有被其他文档引用</option><option value="indexOnly">仅被索引引用</option><option value="broken">含断开的本地引用</option><option value="sessionNew">本次监测新增</option></select></label>
+          <label class="field grow"><span>搜索</span><input id="graph-search" type="search" placeholder="名称、编号或路径"></label>
+          <div class="field"><span>角色</span><div class="role-chips" id="graph-roles" role="group" aria-label="显示的角色"></div></div>
           <label class="check"><input id="graph-mentions" type="checkbox">显示路径提及（虚线）</label>
         </div>
         <div class="graph-wrap" id="graph-wrap">
-          <canvas id="network" role="img" aria-label="文档引用关系图；可在全部文档列表中逐条查看同样的关系"></canvas>
-          <div class="graph-tools"><button type="button" class="btn small" id="zoom-in" aria-label="放大">＋</button><button type="button" class="btn small" id="zoom-out" aria-label="缩小">−</button><button type="button" class="btn small" id="zoom-fit">适应窗口</button></div>
+          <canvas id="network" role="img" aria-label="按角色聚类的文档引用关系图；可在全部文档列表中逐条查看同样的关系"></canvas>
+          <div class="graph-tools"><button type="button" id="zoom-in" aria-label="放大">＋</button><button type="button" id="zoom-out" aria-label="缩小">−</button><button type="button" id="zoom-fit" aria-label="适应窗口">⌖</button></div>
+          <div class="graph-hint">拖动节点或画布 · 滚轮缩放 · 点击查看引用</div>
           <div id="node-tooltip" class="tooltip" hidden></div>
           <div class="state" id="graph-state" hidden></div>
         </div>
+        <div class="graph-legend"><span><i class="solid-line"></i>显式引用</span><span><i class="dashed-line"></i>路径提及</span><span><i class="ring new"></i>本次新增</span><span><i class="ring dashed"></i>未纳入 Git</span><span><i class="broken-dot"></i>含断开引用</span><span><i class="index-mark"></i>索引文档</span></div>
       </section>
 
       <!-- Activity -->
@@ -113,6 +124,7 @@
   </div>
 
   <dialog id="reader"><header class="drawer-head"><div><p class="muted" id="reader-path"></p><h2 id="reader-title">文档</h2></div><button type="button" class="btn icon" id="reader-close" aria-label="关闭全文">×</button></header><pre id="reader-text"></pre></dialog>
+  <dialog id="help-dialog"><header class="drawer-head"><h2>如何阅读关系图</h2><button type="button" class="btn icon" id="help-close" aria-label="关闭说明">×</button></header><dl class="help-list"><dt>节点与颜色</dt><dd>每个节点是一份当前维护的 Markdown 文档，按角色着色并聚在同一区域；节点越大，关联越多。角色按目录职责与文档明确声明的维护角色归类，不能证明实际作者。</dd><dt>线与方向</dt><dd>实线是文档中的显式本地链接，箭头从引用者指向被引用者；跨角色的线用中性色。勾选路径提及后增加虚线，它不等于已经完成角色间通信。</dd><dt>标记</dt><dd>外圈橙色：本次监测新增；虚线外圈：未纳入 Git；右上红点：含断开引用；中心小方块：索引文档。</dd><dt>孤立、未被引用与仅被索引引用</dt><dd>完全孤立表示在全部当前文档中没有传入、传出引用。未被引用仍可能引用其他文档；仅被索引引用也不一定无用。筛选后隐藏的连线不会把文档误判成孤立。</dd><dt>持续新增</dt><dd>每 4 秒重新扫描，本次新增从服务开始监测后计数。暂停只暂停当前页面刷新。</dd></dl><button type="button" class="btn primary" id="help-done">明白了</button></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>
