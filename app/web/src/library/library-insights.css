@@ -79,9 +79,6 @@ button.year-col:hover .year-col-bar{filter:brightness(.88)}
 .rank-card-search{margin-bottom:8px}
 .rank-card-more{align-self:flex-start;margin-top:8px;font-size:11px;color:var(--accent);padding:4px 8px;border-radius:5px}
 .rank-card-more:hover{background:#f1f5f9}
-.rank-card-note{margin-top:auto;padding-top:10px;font-size:10px;color:#94a3b8}
-.rank-card-empty{display:flex;flex-direction:column;align-items:flex-start;gap:10px;font-size:12px;color:#64748b;border:1px dashed #d8dadc;border-radius:8px;padding:14px}
-.rank-card-empty p{margin:0}
 
 /* Paper list */
 .insights-empty{border:1px dashed #d8dadc;border-radius:8px;padding:22px;font-size:12px;display:flex;flex-direction:column;align-items:flex-start;gap:12px}
@@ -100,3 +97,18 @@ button.year-col:hover .year-col-bar{filter:brightness(.88)}
 }
 @media(prefers-reduced-motion:reduce){.year-col-bar,.status-seg,.rank-row,.rank-row-track>span{transition:none}}
 @media(forced-colors:active){.year-col-bar,.rank-row-track>span,.status-seg,.status-item i{background:CanvasText;forced-color-adjust:none}}
+/* HOF-20261120-015: counting notes behind an info button; unfilled fields as one-line rows; titles open papers. */
+.insight-info{position:relative;display:inline-flex;align-items:center}
+.insight-info-button{display:grid;place-items:center;width:22px;height:22px;border-radius:5px;color:#94a3b8}
+.insight-info-button:hover,.insight-info.open .insight-info-button{color:#475569;background:#f1f5f9}
+.insight-info-button:focus-visible{outline:2px solid var(--brand-focus);outline-offset:1px}
+.insight-info-text{display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:30;width:max-content;max-width:min(260px,calc(100vw - 32px));padding:7px 10px;border:1px solid #64748b;border-radius:6px;background:#172033;color:#f8fafc;font-size:11px;font-weight:400;line-height:1.5;white-space:normal}
+.insight-info:hover .insight-info-text,.insight-info.open .insight-info-text{display:block}
+.insights-unfilled{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.insights-unfilled-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 12px;border:1px solid #e5e6e7;border-radius:8px;font-size:12px;color:#64748b;background:#fff}
+.insights-unfilled-row>strong{font-size:13px;font-weight:600;color:#383a3e}
+.insights-unfilled-row>.btn{margin-left:auto}
+.insights-paper-title{display:block;padding:0;text-align:left;font-size:13px;font-weight:600;color:#383a3e;overflow-wrap:anywhere;background:none}
+.insights-paper-title:hover{color:var(--accent);text-decoration:underline}
+.insights-paper-title:focus-visible{outline:2px solid var(--brand-focus);outline-offset:2px;border-radius:3px}
+.insights-paper-edit{color:#64748b}

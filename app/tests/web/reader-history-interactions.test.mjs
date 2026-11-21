@@ -134,6 +134,20 @@ test('search navigation exposes each official hit and Enter/ShiftEnter move with
   }finally{h.destroy();}
 });
 
+test('an explicit open request focuses and selects the search input once, keeps the query, and waits while the panel is hidden (PD-RDR-011)',()=>{
+  const props={pid:'synthetic',mode:'search',page:1,pages:3,search:'term',results:[],searchState:{query:'term',current:0,total:0,pending:false},focusRequest:0};
+  const h=lifecycle(ReaderNavigation,props),calls=[];
+  try{
+    let tree=h.render();const input=nodes(tree,node=>node.type==='input')[0];
+    input.props.ref.current={focus:()=>calls.push('focus'),select:()=>calls.push('select')};
+    tree=h.render({...props,focusRequest:1});assert.deepEqual(calls,['focus','select']);
+    assert.equal(nodes(tree,node=>node.type==='input')[0].props.value,'term','the previous query stays');
+    h.render({...props,focusRequest:1});assert.equal(calls.length,2,'the same request is not repeated on re-render');
+    h.render({...props,focusRequest:2,hidden:true});assert.equal(calls.filter(c=>c==='select').length,1,'no focus while hidden');
+    h.render({...props,focusRequest:2,hidden:false});assert.equal(calls.filter(c=>c==='select').length,2,'focus once the panel opens');
+  }finally{h.destroy();}
+});
+
 test('translation-first layout: one compact type selector, page switch only for several source pages, complete status not repeated',()=>{
   const single=row(),h=lifecycle(TranslationHistory,historyProps([single]));
   try{

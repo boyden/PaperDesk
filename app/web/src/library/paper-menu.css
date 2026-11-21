@@ -19,7 +19,7 @@
 .paper-menu-name>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.paper-menu-name>small{flex-shrink:0;color:var(--muted);font-size:10px}
 .paper-menu-name:hover:not(:disabled),.paper-menu-name:focus-visible{background:var(--brand-soft);color:var(--brand-ink);outline:none}
 .paper-menu-empty{padding:8px 10px;color:var(--muted);font-size:11px;line-height:1.6}
-/* 复制到…: a folder the paper is already in carries one ✓ and cannot be picked again. */
+/* 添加到文件夹…: a folder the paper is already in carries one ✓ and cannot be picked again. */
 .paper-menu-check{color:var(--brand-ink)!important;font-size:12px!important;font-weight:700}
 .paper-menu-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 /* 新建文件夹 inside the target tree; a folder just created (or a same-named one found) is outlined until the menu closes. */

@@ -24,3 +24,5 @@
 .settings-advanced .field:first-of-type{margin-top:12px}
 .settings-key-state{font-size:11px;line-height:1.6;color:#475569;margin:-8px 0 12px}
 .settings-key-state[data-configured="true"]{color:#15803d}
+/* On-demand help (how to use, install steps): collapsed under a short summary after the controls (PD-GEN-009 r6). */
+.settings-help{margin:16px 0 0;border-top:1px solid #e5e6e7;padding-top:12px}.settings-help>summary{cursor:pointer;font-size:12px;font-weight:550;color:#475569;width:fit-content;max-width:100%}.settings-help>summary:focus-visible{outline:2px solid var(--brand-focus);outline-offset:3px}.settings-help>p{margin:8px 0 0;font-size:12px;line-height:1.7;color:#64748b}

@@ -25,8 +25,22 @@ test('cell actions and algorithm metadata each remain inside a closed details se
   const html=render(FigureCatalog,base),table=html.match(/<details class="catalog-table">([\s\S]*?)<\/details>/)?.[1];
   assert.ok(table?.includes('复制表格'));assert.ok(table?.includes('/table.csv'));assert.ok(table?.includes('避免电子表格执行公式'));
   assert.doesNotMatch(html.replace(/<details class="catalog-table">[\s\S]*?<\/details>/,''),/复制表格|table\.csv/);
-  const details=html.match(/<details class="catalog-figure-details">([\s\S]*?)<\/details>/)?.[1];
-  assert.ok(details?.includes('网格表格'));assert.doesNotMatch(html.replace(/<details class="catalog-figure-details">[\s\S]*?<\/details>/,''),/网格表格/);
+  assert.doesNotMatch(html,/网格表格|catalog-figure-details/,'detection details stay collapsed by default');
+  assert.match(html,/<button type="button" class="catalog-details-toggle" aria-expanded="false" aria-controls="[^"]+">/);
+  assert.match(html,/识别详情/);assert.doesNotMatch(html,/点击放大/,'no per-card zoom label; the image itself opens');
+});
+test('long captions show about two lines with an accessible expand; short captions show in full (PD-FIG-001)',async()=>{
+  const {figureCaptionPreview}=await import('../../web/src/reader/figureEditing.js');
+  assert.deepEqual(figureCaptionPreview('Short caption.'),{text:'Short caption.',truncated:false});
+  assert.deepEqual(figureCaptionPreview(''),{text:'',truncated:false});
+  const long='Overview of the synthetic pipeline with several stages and repeated wording '.repeat(4);
+  const preview=figureCaptionPreview(long);
+  assert.equal(preview.truncated,true);assert.ok(preview.text.endsWith('…'));assert.ok(preview.text.length<=101);
+  assert.ok(long.startsWith(preview.text.slice(0,-1)),'the preview is a prefix cut at a word');
+  const cjk=figureCaptionPreview('合成图注'.repeat(20));
+  assert.equal(cjk.truncated,true);assert.ok(cjk.text.length<=51,'wide characters count double');
+  const html=render(FigureCatalog,{...base,figures:[{...figure,kind:'image',source:'vector',caption:'Figure 3. '+long+'with a distinctive closing clause.'}]});
+  assert.match(html,/展开图注与详情/);assert.doesNotMatch(html,/distinctive closing clause/,'the full caption is not rendered until expanded');
 });
 test('uncertain table extraction keeps its crop and exposes no copy or CSV action',()=>{
   const html=render(FigureCatalog,{...base,figures:[{...figure,caption:'Unknown table region',cells:[],corrected:true}]});

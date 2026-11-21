@@ -48,12 +48,15 @@ export default function ExtensionSettings(){
   const date=value=>typeof value==='number'&&value>0?new Date(value*1000).toLocaleString():'—';
   const manifest=state?.extension?.manifest;
   return <section className="settings-card extension-settings" aria-label={tr('浏览器扩展')}>
-    <div className="section-heading"><Puzzle size={20}/><div><h3>{tr('浏览器扩展')}</h3><p>{tr('Chrome桌面版“PaperDesk Importer”：在你允许的网站上发现打开或下载的PDF，确认是PDF后自动导入“全部文献”，不放入文件夹；已有相同文件时复用原论文。')}</p></div></div>
+    <div className="section-heading"><Puzzle size={20}/><div><h3>{tr('浏览器扩展')}</h3><p>{tr('“PaperDesk Importer”在你允许的网站上自动导入打开或下载的PDF。')}</p></div></div>
     {loading&&<p role="status"><LoaderCircle className="spin" size={14}/>{tr('正在读取扩展设置…')}</p>}
     {error&&<p role="alert" className="extension-error">{error}</p>}{message&&<p role="status">{message}</p>}
     {state&&<>
+      {/* PD-GEN-009 r6: one-sentence intro; without an active connection the real next step shows and the install steps open. */}
+      {!state.connections.some(c=>!c.revoked)&&<p className="settings-next">{tr('下一步：按下方步骤安装扩展，再生成配对码并在扩展面板中输入。')}</p>}
       <details className="extension-install" open={!state.connections.some(c=>!c.revoked)}>
         <summary>{tr('安装扩展（Chrome桌面版）')}</summary>
+        <p className="fineprint">{tr('确认是PDF后导入“全部文献”，不放入文件夹；已有相同文件时复用原论文。')}</p>
         <ol>
           <li>{tr('在Chrome地址栏打开')} <code>chrome://extensions</code>{tr('，打开右上角“开发者模式”。')}</li>
           <li>{tr('点“加载已解压的扩展程序”，选择此目录：')}<span className="extension-path"><code>{state.extension.path}</code><button type="button" className="btn small" onClick={()=>navigator.clipboard?.writeText(state.extension.path).then(()=>setMessage(tr('目录已复制。')),()=>setMessage(tr('自动复制失败，请手动选择目录文字。')))}><Copy size={13}/>{tr('复制')}</button></span></li>

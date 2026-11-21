@@ -1,7 +1,7 @@
 import {tr} from '../shared/i18n';
 import {settingsEditSubmission} from '../shared/settingsEditModel';
 import React,{useState,useEffect,useLayoutEffect,useRef,useId} from 'react';
-import {BookOpen,Check,Languages,LoaderCircle} from 'lucide-react';
+import {BookOpen,Languages,LoaderCircle} from 'lucide-react';
 import {api,json} from '../shared/ui';
 import {draftDirty,categoryTitle} from './settingsPagesModel';
 import {getLanguage} from '../shared/i18n';
@@ -79,7 +79,7 @@ export function TranslationSettings({ notify, onRegisterDraft, initial=null }) {
         {config.translation_provider !== 'model' && <label className="field">{tr("翻译接口完整地址")}<input required readOnly={!engine.custom_url} value={config.translation_url} onChange={e => setConfig({...config, translation_url:e.target.value, translation_key:'', has_translation_key:false})} /></label>}
         <label className="checkbox"><input type="checkbox" checked={advanced} onChange={e=>setAdvanced(e.target.checked)}/>{tr('显示高级翻译引擎')}</label>
       </SettingsAdvanced>
-      <button className="btn primary" disabled={saving}>{saving ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}{tr("保存翻译设置")}</button>
+      <button className="btn primary" disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{tr('保存')}</button>
     </form></section>;
 }
 
@@ -102,10 +102,13 @@ export function DictionarySettings({notify,onRegisterDraft,initial=null}){
   const capabilityId=useId();
   if(!config)return null;
   const capability=DICTIONARY_ENGINES.find(engine=>engine.id===config.dictionary_provider)?.capability;
-  return <section className="settings-card"><div className="section-heading"><BookOpen size={20}/><div><h3>{categoryTitle('dictionary',getLanguage())}</h3><p>{tr('阅读时划选单词或短语，点“查词”使用这里的默认引擎；查词卡片顶栏也可临时换一个。')}</p></div></div>
+  return <section className="settings-card"><div className="section-heading"><BookOpen size={20}/><div><h3>{categoryTitle('dictionary',getLanguage())}</h3></div></div>
     <form onSubmit={e=>{e.preventDefault();save();}}>
       <label className="field">{tr('查词引擎')}<select className="select-fit" aria-label={tr('查词引擎')} aria-describedby={capabilityId} value={config.dictionary_provider} disabled={saving} onChange={e=>setConfig({...config,dictionary_provider:e.target.value})}>{DICTIONARY_ENGINES.map(engine=><option key={engine.id} value={engine.id}>{tr(engine.name)}</option>)}</select></label>
       {capability&&<p id={capabilityId} className="fineprint">{tr(capability)}</p>}
-      <button className="btn primary" disabled={saving}>{saving?<LoaderCircle size={16} className="spin"/>:<Check size={16}/>}{tr('保存词典设置')}</button>
-    </form></section>;
+      <button className="btn primary" disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{tr('保存')}</button>
+    </form>
+    {/* How lookup is used is on demand, after the control (PD-GEN-009 r6, HOF-20261120-015). */}
+    <details className="settings-help"><summary>{tr('如何查词')}</summary><p>{tr('阅读时划选单词或短语，点“查词”使用这里的默认引擎；查词卡片顶栏也可临时换一个。')}</p></details>
+  </section>;
 }

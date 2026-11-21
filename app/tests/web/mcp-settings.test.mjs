@@ -58,9 +58,13 @@ test('loaded UI labels a past protocol test honestly, disables revoked configura
   const state={enabled:true,available:true,node_available:true,connections:[{id:'active',name:'Synthetic client',connected:true,scope_revision:'a',scopes:['read','organize'],import_roots:['/Synthetic/papers'],allow_translation:true,last_call:1730000000,last_error:''},{id:'revoked',scopes:['read'],name:'Revoked client',revoked:true,connected:false,scope_revision:'b'}]};
   let index=0;const component=load({...React,useEffect(){},useRef:value=>({current:value}),useState:value=>[index++===0?state:typeof value==='function'?value():value,()=>{}]}).default;
   const html=renderToStaticMarkup(React.createElement(component));
-  assert.match(html,/协议测试通过/);assert.match(html,/最近工具调用：/);assert.match(html,/已撤销/);assert.match(html,/权限：读取与阅读器控制/);assert.match(html,/允许导入的目录：<span class="mcp-roots"><code>\/Synthetic\/papers<\/code><\/span>/);assert.equal((html.match(/允许导入的目录：/g)||[]).length,1);assert.match(html,/翻译任务：已允许AI发起/);assert.equal((html.match(/翻译任务：/g)||[]).length,1);assert.match(html,/权限：读取、控制并整理资料/);
+  assert.match(html,/协议测试通过/);assert.match(html,/最近工具调用：/);assert.match(html,/已撤销/);assert.match(html,/允许导入的目录：<span class="mcp-roots"><code>\/Synthetic\/papers<\/code><\/span>/);assert.equal((html.match(/允许导入的目录：/g)||[]).length,1);assert.match(html,/翻译任务：已允许AI发起/);assert.equal((html.match(/翻译任务：/g)||[]).length,1);assert.match(html,/权限：读取、控制并整理资料/);
   assert.doesNotMatch(html,/>已连接<|PAPERDESK_MCP_TOKEN/);assert.equal((html.match(/<select/g)||[]).length,1);assert.match(html,/<option value="read" selected="">读取与阅读器控制<\/option><option value="organize">读取、控制并整理资料<\/option>/);
-  assert.equal((html.match(/disabled=""/g)||[]).length,5); // empty create + 4 revoked actions
+  assert.equal((html.match(/disabled=""/g)||[]).length,1); // only the empty create; revoked connections have no actions
+  // HOF-20261120-015: active connections first; revoked ones only in a collapsed history, one line each, record kept.
+  assert.ok(html.indexOf('Synthetic client')<html.indexOf('<details class="mcp-revoked"><summary>已撤销的连接（1）</summary>'));
+  assert.match(html,/<li class="mcp-revoked-row"><strong title="Revoked client">Revoked client<\/strong><span class="mcp-state is-revoked">连接已撤销<\/span><small>读取与阅读器控制 · 最近工具调用：尚无工具调用<\/small><\/li>/);
+  assert.equal((html.match(/<article class="mcp-connection">/g)||[]).length,1,'the revoked connection has no full card');
   // PD-MCP-001 r5 hierarchy: status and toggle, connections, then the create form and its button first,
   // with the selected permission's short impact (incl. client/model processing) visible under the select;
   // full capabilities, egress and setup steps follow in a closed disclosure, then the tool help.
@@ -127,4 +131,11 @@ test('import directories are one trimmed absolute path per line; blank lines are
   assert.deepEqual(importRootsFromText(''),[]);assert.deepEqual(importRootsFromText(undefined),[]);
   assert.deepEqual(importRootsFromText(' /a/b \r\n\n  \n/c d/e\n'),['/a/b','/c d/e']);
   assert.deepEqual(importRootsFromText('relative/path'),['relative/path']);
+});
+test('connections group into active (saved order) and revoked history; nothing is dropped',()=>{
+  const {mcpConnectionGroups}=load();
+  const list=[{id:'r1',revoked:true},{id:'a1'},{id:'r2',revoked:true},{id:'a2',revoked:false}];
+  const groups=mcpConnectionGroups(list);
+  assert.deepEqual(groups.active.map(c=>c.id),['a1','a2']);assert.deepEqual(groups.revoked.map(c=>c.id),['r1','r2']);
+  assert.deepEqual(mcpConnectionGroups(undefined),{active:[],revoked:[]});
 });

@@ -135,7 +135,7 @@ export function AttachmentManager({paperId,notify=()=>{},leaveGuardRef}){
     {uploadError&&<p className="attachment-error" role="alert">{tr(uploadError)}</p>}
     {readError&&<div className="attachment-read-error" role="alert"><p>{tr(readError.label)} {tr(readError.error)}</p><button type="button" className="btn small" disabled={loading||busy} onClick={()=>refresh(readError.label).catch(()=>{})}>{tr('重试刷新列表')}</button></div>}
     {loading&&!items.length&&<p role="status" className="fineprint">{tr('正在读取附件…')}</p>}
-    {!loading&&!readError&&!items.length&&!queue.length&&<p className="attachment-empty">{tr('暂无附件。可点“添加”，或把文件拖到这里。')}</p>}
+    {!loading&&!readError&&!items.length&&!queue.length&&<p className="attachment-empty">{tr('可拖入文件')}</p>}
     {queue.length>0&&<ul className="attachment-queue" aria-label={tr('添加进度')}>{queue.map(entry=><li key={entry.key} className={'attachment-queue-item is-'+entry.status}>
       <span className="attachment-queue-name" title={entry.name}>{entry.name}</span>
       <span className="attachment-queue-state" role={entry.status==='failed'?'alert':'status'}>{entry.status==='failed'?tr(entry.error||'添加失败'):tr(entry.status==='uploading'?'正在添加…':'等待添加')}</span>

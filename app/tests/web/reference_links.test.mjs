@@ -29,16 +29,43 @@ test('card link state separates unrecognised, unlinked and linked entries',async
   assert.equal(referenceLinkState({label:'3',links:[{url:'https://doi.org/10.1/x'}]}),'linked');
   assert.equal(referenceLinkState({label:'5',links:[],local_matches:[{id:'P1'}]}),'linked');
 });
-test('the no-link explanation appears once per list while each card keeps a short state and its actions',async()=>{
+test('row actions: one primary action, search only for an unlinked entry, the rest in more (PD-REF-001)',async()=>{
+  const {referenceRowActions}=await import('../../web/src/shared/referenceLinks.js');
+  const local=referenceRowActions({label:'1',text:'A',page:9,local_matches:[{id:'P1'}],links:[{url:'https://doi.org/10.1/a'}],search_url:'https://search.example/a'});
+  assert.equal(local.primary.kind,'local');assert.equal(local.primary.match.id,'P1');
+  assert.deepEqual(local.more,['details','locate','copy']);assert.ok(!local.more.includes('search'));
+  const linked=referenceRowActions({label:'2',text:'B',links:[{url:'https://doi.org/10.1/b',source:'DOI'}],search_url:'https://search.example/b'});
+  assert.deepEqual(linked.primary,{kind:'link',url:'https://doi.org/10.1/b',source:'DOI'},'a linked entry never offers search');
+  assert.deepEqual(linked.more,['details','copy'],'no locate without a page');
+  const unlinked=referenceRowActions({label:'3',text:'C',links:[],search_url:'https://search.example/c'});
+  assert.deepEqual(unlinked.primary,{kind:'search',url:'https://search.example/c'});assert.equal(unlinked.state,'unlinked');
+  assert.equal(referenceRowActions({label:'4',text:'D',links:[]}).primary,null,'no search URL means no primary action');
+  const missing=referenceRowActions({label:'5',missing:true,page:3,search_url:'https://search.example/e'});
+  assert.equal(missing.primary,null);assert.deepEqual(missing.more,['details','locate'],'nothing to copy for an unrecognised entry');
+});
+test('the reader panel renders compact rows without a list-level or per-row missing-link note',async()=>{
   const {readFile}=await import('node:fs/promises');
   const src=await readFile(new URL('../../web/src/reader/ReferenceCards.jsx',import.meta.url),'utf8');
   const page=await readFile(new URL('../../web/src/reader/ReaderPage.jsx',import.meta.url),'utf8');
+  const panel=page.slice(page.indexOf("{tab==='references'&&"),page.indexOf("<div hidden={tab!=='ai'}"));
+  assert.match(panel,/<ReferenceRow /);assert.doesNotMatch(panel,/ReferenceNoLinkNote|<ReferenceCard /);
+  const row=src.slice(src.indexOf('export function ReferenceRow('),src.indexOf('export function ReferenceNoLinkNote'));
+  assert.match(row,/className="reference-row-title" onClick=\{\(\)=>onDetails\(item\)\}/,'the title opens details');
+  assert.doesNotMatch(row,/原文无链接"\)\}<|reference-state|原文未提供/,'no repeated missing-link paragraph');
+  assert.match(row,/primary\?\.kind==='search'[^\n]*原文无链接，在外部检索此标题/,'the search action says it is a search');
+  const menu=src.slice(src.indexOf('function ReferenceMoreMenu('),src.indexOf('export function ReferenceRow('));
+  for(const label of ['查看引文卡片','定位参考文献','复制引文'])assert.ok(menu.includes(label),label+' stays reachable in more');
+  assert.match(menu,/aria-haspopup="menu"/);assert.match(menu,/role="menuitem"/);assert.match(menu,/ArrowDown/);assert.match(menu,/Escape/);
+});
+test('the full card keeps its actions and shows search only for unlinked entries; popup and popover state the reason once',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const src=await readFile(new URL('../../web/src/reader/ReferenceCards.jsx',import.meta.url),'utf8');
   const full='原文未提供可确定的文章链接，可检索标题或查看原文。';
-  const card=src.slice(src.indexOf('export function ReferenceCard('),src.indexOf('export function ReferenceNoLinkNote'));
+  const card=src.slice(src.indexOf('export function ReferenceCard('),src.indexOf('function ReferenceMoreMenu('));
   assert.ok(!card.includes(`>{tr("${full}")}<`),'full explanation is not a per-card paragraph');
   assert.ok(card.includes('reference-state')&&card.includes('原文无链接'),'unlinked cards keep a short state');
-  for(const action of ['检索文章','参考文献原文','复制引文','定位参考文献'])assert.ok(card.includes(action),action+' stays on each card');
+  assert.match(card,/unlinked&&item\.search_url&&/);
+  for(const action of ['检索文章','参考文献原文','复制引文','定位参考文献'])assert.ok(src.includes(action),action+' stays available');
   assert.equal(src.split(full).length-1,1,'one shared note component carries the full explanation');
   assert.equal((src.match(/<ReferenceNoLinkNote /g)||[]).length,2,'popup and popover show it once');
-  assert.ok(page.includes('<ReferenceNoLinkNote items={refs.items}'),'reference panel shows it once');
 });

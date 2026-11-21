@@ -2,7 +2,7 @@
 // and reports whether it holds unsaved edits. PD-NET-004: address and context limit sit under "高级".
 // PD-NET-003: the services come from the backend (`model_services`); each keeps its own address, model and key.
 import React,{useState,useEffect,useLayoutEffect,useRef} from 'react';
-import {Check,Sparkles,LoaderCircle,ShieldCheck} from 'lucide-react';
+import {Sparkles,LoaderCircle,ShieldCheck} from 'lucide-react';
 import {tr} from '../shared/i18n';
 import {settingsEditSubmission} from '../shared/settingsEditModel';
 import {api,json} from '../shared/ui';
@@ -74,8 +74,9 @@ export function ModelSettings({notify,onRegisterDraft,initial=null}){
           <label className="field">{tr("上下文上限（字符）")}<input type="number" min="4000" max="200000" value={s.context_chars} onChange={e=>set('context_chars',Number(e.target.value))}/></label>
         </SettingsAdvanced>
         <div className="info-box"><ShieldCheck size={19}/><p>{tr("整页、全文翻译和 AI 提问使用远程服务时，会展示完整请求，由你点击 ")}<strong>Send</strong>{tr(" 确认。密钥仅保存在本机后端配置中。")}</p></div>
-        <button className="btn primary" disabled={saving}>{saving?<LoaderCircle className="spin" size={16}/>:<Check size={16}/>}{tr("保存模型设置")}</button>
+        <button className="btn primary" disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{tr('保存')}</button>
       </form></section>
-    <section className="settings-card setup-guide"><h3>{tr("第一次使用本地 AI？")}</h3><ol><li>{tr("安装并启动 Ollama。")}</li><li>{tr("在终端运行 ")}<code>ollama pull qwen3-vl:4b</code>{tr("，或选择适合你电脑的模型。")}</li><li>{tr("将模型名称填入上方设置。")}</li></ol><p className="fineprint">{tr("首次下载模型需要网络和磁盘空间。模型未启动时，网站会明确提示连接失败。")}</p></section>
+    {/* Local-model install steps are on demand (PD-GEN-009 r6, HOF-20261120-015); the next step above points here. */}
+    <details className="settings-card setup-guide settings-help"><summary>{tr("第一次使用本地 AI？")}</summary><ol><li>{tr("安装并启动 Ollama。")}</li><li>{tr("在终端运行 ")}<code>ollama pull qwen3-vl:4b</code>{tr("，或选择适合你电脑的模型。")}</li><li>{tr("将模型名称填入上方设置。")}</li></ol><p className="fineprint">{tr("首次下载模型需要网络和磁盘空间。模型未启动时，网站会明确提示连接失败。")}</p></details>
   </>;
 }

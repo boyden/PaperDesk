@@ -103,3 +103,11 @@ export function yearSeries(result){
   const first=Math.min(...byYear.keys()),last=Math.max(...byYear.keys());
   return Array.from({length:last-first+1},(_,i)=>{const year=first+i,group=byYear.get(year);return {key:String(year),label:String(year),count:group?group.ids.length:0};});
 }
+
+// Ranked cards with at least one named group keep their chart; a dimension with none (e.g. keywords never filled in)
+// becomes one short status line with a way to see those papers and fill them in, instead of a large empty card.
+export function splitRankCards(dimensions,charts){
+  const ranked=[],unfilled=[];
+  for(const dimension of dimensions)(charts[dimension]?.groups.length?ranked:unfilled).push(dimension);
+  return {ranked,unfilled};
+}

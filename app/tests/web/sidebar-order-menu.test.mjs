@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {dropHalf,folderSiblingPlan,insertionLine,insertionPlan,isReorder,orderedMovedIds} from '../../web/src/library/sidebarOrderModel.js';
-import {actionItems,folderMenuItems,folderMoveCandidates,emptyTreeText,foldersAfterCopy,foldersAfterRemoval,menuPosition,menuStep,moveTargetUnchanged,moveTreeRows,paperMenuItems,revealFolder,sameNameFolder,submenuPosition} from '../../web/src/library/paperMenuModel.js';
+import {actionItems,folderMenuItems,folderMoveCandidates,emptyTreeText,foldersAfterAdd,foldersAfterRemoval,menuPosition,menuStep,moveTargetUnchanged,moveTreeRows,paperMenuItems,revealFolder,sameNameFolder,submenuPosition} from '../../web/src/library/paperMenuModel.js';
 import {beginPaperDrag,currentDrag,endDrag} from '../../web/src/library/folderDragModel.js';
 
 const order=['a','b','c','d'];
@@ -70,10 +70,10 @@ const paper=folder_ids=>({id:'p',title:'一篇很长的论文标题 '.repeat(8),
 
 test('one menu for every membership; removal lives in the delete confirmation (HOF-20261120-011)',()=>{
   const ids=items=>actionItems(items).map(item=>item.id);
-  assert.deepEqual(ids(paperMenuItems()),['open','copy','rename','attachments','move','copyTo','delete']);
+  assert.deepEqual(ids(paperMenuItems()),['open','copy','rename','attachments','move','addTo','delete']);
   const items=paperMenuItems();
   assert.equal(items[items.length-2].separator,true);assert.equal(items[items.length-1].danger,true);
-  assert.equal(items.find(item=>item.id==='move').submenu,true);assert.equal(items.find(item=>item.id==='copyTo').submenu,true);
+  assert.equal(items.find(item=>item.id==='move').submenu,true);assert.equal(items.find(item=>item.id==='addTo').submenu,true);
 });
 
 test('removing from a folder keeps the other memberships; the last one leaves the paper unfiled',()=>{

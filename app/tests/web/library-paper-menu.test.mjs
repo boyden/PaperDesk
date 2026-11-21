@@ -68,12 +68,12 @@ test('row handlers open the menu for the hit paper and scope only, and leave oth
 
 test('the menu is the same in every scope; the list passes its folder id (or nothing) for the delete choice',()=>{
   // HOF-20261120-011: 从此文件夹移除 moved into the 删除文献 confirmation (PD-LIB-013); the menu has no removal item.
-  assert.deepEqual(actionItems(paperMenuItems()).map(item=>item.id),['open','copy','rename','attachments','move','copyTo','delete']);
+  assert.deepEqual(actionItems(paperMenuItems()).map(item=>item.id),['open','copy','rename','attachments','move','addTo','delete']);
   const shell=read('app/AppShell.jsx');
   assert.match(shell,/const listMenuScope=currentFolder\?\.id\|\|'';/);
   assert.equal((shell.match(/paperMenu=\{listPaperMenu\} menuScope=\{listMenuScope\}/g)||[]).length,2,'table and cards');
   const hook=read('library/usePaperMenu.jsx');
-  assert.match(hook,/else if\(action==='delete'\)setDeleting\(\{id:paper\.id,scope\}\);/,'the delete carries the menu scope');
+  assert.match(hook,/else if\(action==='delete'\)setDeleting\(\{id:paper\.id,scope,opener\}\);/,'the delete carries the menu scope and the control that opened the menu');
   assert.match(hook,/<PaperDeleteDialog paper=\{deletePaper\} scopeId=\{deleting\.scope\}/);
   assert.doesNotMatch(hook,/action==='remove'/);
 });

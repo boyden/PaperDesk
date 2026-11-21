@@ -44,7 +44,7 @@ export function NotesPanel({pid,notes,page,pages=1,compose,onLocate,onFigure,not
       {n.kind==='screenshot'&&n.rects[0]&&oldFile&&<p className="note-old-file-crop">{tr('截图区域属于替换前的旧 PDF，当前文件中无法显示')}</p>}{n.kind==='screenshot'&&n.rects[0]&&!oldFile&&<button className="figure-preview-button" aria-label={tr`放大第 ${n.page} 页截图笔记`} onClick={()=>onFigure({page:n.page,rect:n.rects[0]})}><img className="note-crop" src={cropURL(pid,n.page,n.rects[0])} alt={tr("截图笔记")}/><span><Maximize2 size={14}/>{tr("点击放大")}</span></button>}
       {n.content?.trim()&&<Markdown text={n.content}/>}{tags.length>0&&<div className="tag-list">{tags.map(t=><button className="tag" key={t} onClick={()=>setTag(t)}>#{t}</button>)}</div>}
     </>}</article></React.Fragment>;})}
-    {!shown.length&&<NotesEmpty state={notesPanelEmptyState(uniqueNotes(notes),{category:filter,tag,color,source})} group={group} onClear={clearFilters} onCategory={setFilter} onCreate={()=>compose({page},'summary')}/>}<div className="note-blank" title={tr('双击此处新建笔记')} onDoubleClick={()=>compose({page},'summary')}/>
+    {!shown.length&&<NotesEmpty state={notesPanelEmptyState(uniqueNotes(notes),{category:filter,tag,color,source})} group={group} onClear={clearFilters} onCategory={setFilter} onCreate={()=>compose({page},'summary')}/>}
   </div>;
 }
 

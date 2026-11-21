@@ -91,8 +91,10 @@ export function AppShell() {
   const reload = useCallback(async () => { const data = await api('/library'); setLib(data); setLoaded(true); return data; }, []);
   useEffect(()=>{
     if(!libraryDrawer||!mobileNav||route.kind!=='library')return;
-    const outside=e=>{if(document.querySelector('.modal-backdrop,[data-paper-tags-open="true"]'))return;if(folderPane.current?.contains(e.target)||folderDrawerTrigger.current?.contains(e.target)||e.target.closest('.library-navigation,.library-aux-menu'))return;closeFolderDrawer(true);};
-    const escape=e=>{if(e.key!=='Escape'||e.isComposing||e.defaultPrevented||document.querySelector('[data-library-aux-menu-open="true"],[data-action-hint-open="true"],[data-paper-tags-open="true"],.modal-backdrop'))return;e.preventDefault();e.stopImmediatePropagation();closeFolderDrawer(true);};
+    // A paper or folder menu opened from the drawer is drawn on <body> (.paper-menu-layer), like dialogs: using it, or
+    // Esc inside it, belongs to that menu and keeps the drawer open, so its follow-up dialog and focus return stay visible.
+    const outside=e=>{if(document.querySelector('.modal-backdrop,[data-paper-tags-open="true"]'))return;if(folderPane.current?.contains(e.target)||folderDrawerTrigger.current?.contains(e.target)||e.target.closest('.library-navigation,.library-aux-menu,.paper-menu-layer'))return;closeFolderDrawer(true);};
+    const escape=e=>{if(e.key!=='Escape'||e.isComposing||e.defaultPrevented||document.querySelector('[data-library-aux-menu-open="true"],[data-action-hint-open="true"],[data-paper-tags-open="true"],.modal-backdrop,.paper-menu-layer'))return;e.preventDefault();e.stopImmediatePropagation();closeFolderDrawer(true);};
     document.addEventListener('pointerdown',outside,true);window.addEventListener('keydown',escape,true);
     const frame=requestAnimationFrame(()=>{const target=folderPane.current?.querySelector('.folder-tree-row.active .folder-link')||folderPane.current?.querySelector('button,a');target?.focus({preventScroll:true});});
     return()=>{cancelAnimationFrame(frame);document.removeEventListener('pointerdown',outside,true);window.removeEventListener('keydown',escape,true);};

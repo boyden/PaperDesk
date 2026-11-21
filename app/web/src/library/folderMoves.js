@@ -8,7 +8,7 @@ import {api,json} from '../shared/ui';
 import {folderIds,folderMovePlan} from './libraryFolderActions';
 import {folderMoveSummary} from './sidebarOrderModel.js';
 import {folderPath} from './folderDragModel.js';
-import {foldersAfterCopy,foldersAfterRemoval} from './paperMenuModel.js';
+import {foldersAfterAdd,foldersAfterRemoval} from './paperMenuModel.js';
 
 // Result wording: where the papers went and that it replaced their folders.
 export function paperMoveMessage(plan){
@@ -52,20 +52,20 @@ export async function moveFolder({folders,plan,reload,notify,onMoved,request=api
   return true;
 }
 
-// 复制到…: only adds one membership. The write carries the memberships it was based on, so a change made elsewhere
+// 添加到文件夹…: only adds one membership. The write carries the memberships it was based on, so a change made elsewhere
 // meanwhile is refused (409) and reloaded instead of being overwritten; a failure leaves everything as it was.
-export async function copyPaperToFolder({paper,targetId,folders,reload,notify,request=api}){
+export async function addPaperToFolder({paper,targetId,folders,reload,notify,request=api}){
   const target=folders.find(folder=>folder.id===targetId);
   if(!target){notify(tr('目标文件夹已不存在，请刷新后重试'));return false;}
-  const held=folderIds(paper),next=foldersAfterCopy(paper,target.id);
+  const held=folderIds(paper),next=foldersAfterAdd(paper,target.id);
   if(!next){notify(tr`已在“${target.name}”中`);return false;}
   try{await request('/papers/'+paper.id,json({folder_ids:next,expected_fields:{folder_ids:held}},'PATCH'));}
   catch(error){await conflictOrError(error,reload,notify,tr('文献归属已变化，已刷新，请重试'));return false;}
-  await refreshAfterWrite(reload,notify,tr`已复制到“${folderPath(folders,target.id)}”，原有文件夹保留`);
+  await refreshAfterWrite(reload,notify,tr`已添加到“${folderPath(folders,target.id)}”，原有文件夹保留`);
   return true;
 }
 
-// 从此文件夹移出: drops only this folder's membership (the last one leaves the paper unfiled). Like a copy, the write
+// 从此文件夹移出: drops only this folder's membership (the last one leaves the paper unfiled). Like an add, the write
 // carries the memberships it read, so a concurrent change is refused (409) and reloaded rather than overwritten.
 export async function removePaperFromFolder({paper,folderId,folders,reload,notify,request=api}){
   const held=folderIds(paper);
@@ -97,7 +97,7 @@ export function useFolderReparent({folders,reload,notify,onMoved}){
   return {request:plan=>once(()=>moveFolder({folders,plan,reload,notify,onMoved}))};
 }
 
-export function usePaperCopy({folders,reload,notify}){
+export function usePaperAdd({folders,reload,notify}){
   const once=useSingleFlight();
-  return {copy:(paper,targetId)=>once(()=>copyPaperToFolder({paper,targetId,folders,reload,notify}))};
+  return {add:(paper,targetId)=>once(()=>addPaperToFolder({paper,targetId,folders,reload,notify}))};
 }

@@ -12,13 +12,23 @@ import {tr,getLanguage} from '../shared/i18n';
 import {isOldFileAnchor,OLD_FILE_REASON} from './noteAnchorModel.js';
 import {loadReviewPreferences,saveReviewPreferences,noteTags,hasPersonalThought,hasNoteSource,noteCategory,noteCategoryValue,
   filterReviewNotes,reviewPage,groupReviewNotes,createVocabularyReview,vocabularyReviewAction,
-  vocabularyReviewCard,vocabularyKeyAction,REVIEW_PAGE_SIZES} from './noteReviewModel';
+  vocabularyReviewCard,vocabularyKeyAction,noteIsLong,REVIEW_PAGE_SIZES} from './noteReviewModel';
+import './notes-review.css';
 
 const colors={yellow:'黄色',blue:'蓝色',pink:'粉色',purple:'紫色',orange:'橙色'};
 function sourcePage(note){
   if(isOldFileAnchor(note))return null; // its page belongs to a replaced PDF (PD-REF-003)
   if(Number.isSafeInteger(note.page)&&note.page>0)return note.page;
   return (note.segments||[]).find(s=>Number.isSafeInteger(s.page)&&s.page>0)?.page||null;
+}
+// A card's quote, screenshot and text: a long note opens as a short summary with 展开全文 / 收起 (HOF-20261120-015).
+function NoteSummary({note,children}){
+  const [open,setOpen]=useState(false),id=React.useId(),long=noteIsLong(note);
+  if(!long)return children;
+  return <>
+    <div id={id} className={'note-summary'+(open?'':' collapsed')}>{children}</div>
+    <button type="button" className="note-summary-toggle" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(value=>!value)}>{open?tr('收起'):tr('展开全文')}</button>
+  </>;
 }
 function SourceButton({note,paperHref}){
   const page=sourcePage(note);
@@ -141,7 +151,7 @@ export function NotesReview({lib,onNotesChanged,onRegisterLeaveGuard}){
     {loading&&<p role="status">{tr('正在加载笔记…')}</p>}{error&&<p role="alert">{error}</p>}
     {groups.map(({key,value,rows,date})=><section key={key} className="notes-review-group"><h3>{value===null?tr(group==='tags'?'无标签':'时间未知'):date?date.toLocaleDateString(locale):value}</h3><div className="notes-grid">{rows.map(n=>n.kind==='vocabulary'?<article className="note-card vocab-card" key={n.id}><VocabularyEntry note={n} tags={noteTags(n)} onTag={t=>change('tag',t)} onEdit={editNote} onDelete={deleteNote} deleteDisabled={deleteBusy} sourceHref={n.paper_id?paperHref(n.paper_id,sourcePage(n)||undefined):null}/></article>:<article className="note-card" key={n.id}>
       <div className="note-heading"><span>{kindNames[section==='notes'&&n.kind==='highlight'&&hasPersonalThought(n)?'excerpt':n.kind]}</span><SourceButton note={n} paperHref={paperHref}/><button className="btn small" aria-label={tr`编辑笔记 ${n.content?.slice(0,24)||n.quote?.slice(0,24)||n.id}`} onClick={event=>editNote(n,event)}><Pencil size={13}/>{tr('编辑')}</button><NoteCardMenu note={n} disabled={deleteBusy} onDelete={deleteNote}/></div>
-      {n.quote&&<blockquote>{n.quote}</blockquote>}{n.kind==='screenshot'&&n.rects?.[0]&&!isOldFileAnchor(n)&&<img className="note-crop" src={cropURL(n.paper_id,n.page,n.rects[0])} alt={tr('截图笔记')}/>}<Markdown text={n.content}/>
+      <NoteSummary note={n}>{n.quote&&<blockquote>{n.quote}</blockquote>}{n.kind==='screenshot'&&n.rects?.[0]&&!isOldFileAnchor(n)&&<img className="note-crop" src={cropURL(n.paper_id,n.page,n.rects[0])} alt={tr('截图笔记')}/>}<Markdown text={n.content}/></NoteSummary>
       <div className="tag-list">{noteTags(n).map(t=><button className="tag" key={t} onClick={()=>change('tag',t)}>{t}</button>)}</div>
       {!hasNoteSource(n)&&<p className="fineprint">{tr('无可定位来源片段')}</p>}
       {n.paper_id?<a className="note-paper" href={paperHref(n.paper_id,sourcePage(n)||undefined)} target="_blank" rel="noopener noreferrer"><FileText size={14}/>{n.paper_title||tr('来源论文未知')}</a>:<p>{n.paper_title||tr('来源论文未知')}</p>}

@@ -5,6 +5,17 @@ export function splitFigureCaption(value=''){
   return match?{label:match[1],caption:caption.slice(match[0].length)}:{label:'',caption};
 }
 export function figureLabel(figure){return splitFigureCaption(figure.caption).label;}
+// PD-FIG-001: a card shows at most about two lines of caption; CJK characters count double.
+// truncated=true means the full caption is only available through the card's expand control.
+const wide=/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+export function figureCaptionPreview(value='',limit=100){
+  const full=String(value||'').replace(/\s+/g,' ').trim();
+  let units=0,end=0;
+  for(const ch of full){units+=wide.test(ch)?2:1;if(units>limit)break;end+=ch.length;}
+  if(end>=full.length)return {text:full,truncated:false};
+  let cut=full.slice(0,end);const space=cut.lastIndexOf(' ');if(space>end*.6)cut=cut.slice(0,space);
+  return {text:cut.replace(/[\s,.;:，。；：、\-–—]+$/,'')+'…',truncated:true};
+}
 // PD-FIG-001/005: automatic candidates without a matched figure number are display-filtered
 // out of the list, counts and window navigation; manual and corrected items always stay.
 export function isCatalogFigure(figure){return !!(figure.manual||figure.corrected||figureLabel(figure));}

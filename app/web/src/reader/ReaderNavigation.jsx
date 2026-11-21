@@ -3,10 +3,10 @@ import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {List,LayoutGrid,Search,ChevronUp,ChevronDown} from 'lucide-react';
 import {ActionHint} from '../shared/ActionHint';
 
-export function ReaderNavigation({pid,pdfVersion='',info,page,pages,mode,onMode,search,onSearch,results,searchState,onFindAgain,onSearchResult,onPage,toggle,layout='docked',hidden=false}){
+export function ReaderNavigation({pid,pdfVersion='',info,page,pages,mode,onMode,search,onSearch,focusRequest=0,results,searchState,onFindAgain,onSearchResult,onPage,toggle,layout='docked',hidden=false}){
   const toc=info?.toc||[];
   const current=toc.reduce((last,item,i)=>item[2]>0&&item[2]<=page?i:last,-1);
-  const content=useRef(null),input=useRef(null),tabs=useRef(new Map()),positions=useRef({}),keyboardTabs=useRef(false);
+  const content=useRef(null),input=useRef(null),tabs=useRef(new Map()),positions=useRef({}),keyboardTabs=useRef(false),focusHandled=useRef(0);
   const modes=['outline','pages','search'];
   const query=search.trim(),fresh=searchState?.query===query,pending=!!query&&(!fresh||searchState?.pending===true);
   const matches=fresh?results:[],canNavigate=!hidden&&!!query&&!pending&&searchState?.total>0;
@@ -15,6 +15,8 @@ export function ReaderNavigation({pid,pdfVersion='',info,page,pages,mode,onMode,
   function searchKey(event){if(event.key!=='Enter'||event.isComposing||event.keyCode===229)return;event.preventDefault();event.stopPropagation();if(canNavigate)onFindAgain?.(event.shiftKey===true);}
   useLayoutEffect(()=>{if(content.current&&!hidden)content.current.scrollTop=positions.current[mode]||0;},[mode,hidden]);
   useEffect(()=>{if(keyboardTabs.current){keyboardTabs.current=false;return;}if(mode==='search'&&!hidden)input.current?.focus({preventScroll:true});},[mode,hidden]);
+  // An explicit open request (toolbar button or Ctrl/Cmd+F) focuses the input even when search is already showing; the query is kept and selected.
+  useEffect(()=>{if(!focusRequest||focusRequest===focusHandled.current||mode!=='search'||hidden||!input.current)return;focusHandled.current=focusRequest;input.current.focus({preventScroll:true});input.current.select();},[focusRequest,mode,hidden]);
   function changeMode(value){if(content.current)positions.current[mode]=content.current.scrollTop;onMode(value);}
   function tabKey(event){
     if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;

@@ -1,35 +1,78 @@
 import {paperPath} from '../shared/paperRoutes';
-import {referenceLinkState} from '../shared/referenceLinks';
+import {referenceLinkState,referenceRowActions} from '../shared/referenceLinks';
 import {tr} from '../shared/i18n';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {ArrowUpRight,BookOpen,Copy,ExternalLink,Search,X} from 'lucide-react';
+import {ArrowUpRight,BookOpen,Copy,ExternalLink,MoreHorizontal,Search,X} from 'lucide-react';
 import {Modal} from '../shared/ui';
 import './reference-cards.css';
 
-export function ReferenceCard({item,onLocate,notify=()=>{},onExpand,compact=false}){
-  const label=item.number||/^\d+$/.test(item.label||'')?`[${item.label}]`:item.label||tr("参考文献");
-  const links=item.links||[];
-  return <article className={'reference-card '+(compact?'compact':'')}>
+const referenceLabel=item=>item.number||/^\d+$/.test(item.label||'')?`[${item.label}]`:item.label||tr("参考文献");
+const copyReference=(item,notify)=>navigator.clipboard.writeText(item.text).then(()=>notify(tr("原始引文已复制"))).catch(()=>notify(tr("复制失败，可展开原文手动复制")));
+
+export function ReferenceCard({item,onLocate,notify=()=>{}}){
+  const label=referenceLabel(item),links=item.links||[],unlinked=referenceLinkState(item)==='unlinked';
+  return <article className="reference-card">
     <header><span className="reference-label">{label}</span>{item.year&&<span className="reference-year">{item.year}</span>}{item.page&&<button className="reference-page" onClick={()=>onLocate?.(item)}>{tr("第 ")}{item.page}{tr(" 页 ")}<ArrowUpRight size={12}/></button>}</header>
     {item.missing?<p>{tr("尚未识别到此条参考文献。请定位文末核对编号。")}</p>:<>
       {item.title?<h4>{item.title}</h4>:<p className="reference-raw-summary">{item.text}</p>}
       {item.title&&item.authors&&<p className="reference-authors">{item.authors}</p>}
       {(item.doi||item.arxiv)&&<p className="reference-identifier">{item.doi?`DOI: ${item.doi}`:`arXiv: ${item.arxiv}`}</p>}
-      {!compact&&item.title&&<details className="reference-original"><summary>{tr("参考文献原文")}</summary><p>{item.text}</p></details>}
+      {item.title&&<details className="reference-original"><summary>{tr("参考文献原文")}</summary><p>{item.text}</p></details>}
       <div className="reference-links">{(item.local_matches||[]).map(match=><a key={match.id} className="btn small" href={paperPath(match)} target="_blank" rel="noopener noreferrer"><BookOpen size={13}/>{tr("在本地库打开")}</a>)}
-        {links.slice(0,compact?1:4).map((link,i)=><a className={'btn small '+(i===0?'reference-primary':'')} key={link.url} href={link.url} target="_blank" rel="noopener noreferrer" title={link.source||tr("参考文献提供的链接")}><ExternalLink size={13}/>{i===0?tr("打开文章"):link.label||tr("打开原始链接")}</a>)}
-        {item.search_url&&<a className="btn small" href={item.search_url} target="_blank" rel="noopener noreferrer"><Search size={13}/>{tr("检索文章")}</a>}
+        {links.slice(0,4).map((link,i)=><a className={'btn small '+(i===0?'reference-primary':'')} key={link.url} href={link.url} target="_blank" rel="noopener noreferrer" title={link.source||tr("参考文献提供的链接")}><ExternalLink size={13}/>{i===0?tr("打开文章"):link.label||tr("打开原始链接")}</a>)}
+        {unlinked&&item.search_url&&<a className="btn small" href={item.search_url} target="_blank" rel="noopener noreferrer"><Search size={13}/>{tr("检索文章")}</a>}
       </div>
-      {referenceLinkState(item)==='unlinked'&&<p className="reference-state">{tr("原文无链接")}</p>}
+      {unlinked&&<p className="reference-state">{tr("原文无链接")}</p>}
     </>}
-    <div className="reference-secondary">{onExpand&&<button onClick={()=>onExpand(item)}>{tr("查看引文卡片")}</button>}{item.page&&<button onClick={()=>onLocate?.(item)}>{tr("定位参考文献")}</button>}{!item.missing&&<button onClick={()=>navigator.clipboard.writeText(item.text).then(()=>notify(tr("原始引文已复制"))).catch(()=>notify(tr("复制失败，可展开原文手动复制")))}><Copy size={12}/>{tr("复制引文")}</button>}</div>
+    <div className="reference-secondary">{item.page&&<button onClick={()=>onLocate?.(item)}>{tr("定位参考文献")}</button>}{!item.missing&&<button onClick={()=>copyReference(item,notify)}><Copy size={12}/>{tr("复制引文")}</button>}</div>
+  </article>;
+}
+
+function ReferenceMoreMenu({item,actions,onDetails,onLocate,notify}){
+  const [open,setOpen]=useState(false),root=useRef(null),trigger=useRef(null);
+  useEffect(()=>{
+    if(!open)return;
+    const items=()=>[...(root.current?.querySelectorAll('[role="menuitem"]')||[])];
+    items()[0]?.focus({preventScroll:true});
+    const pointer=event=>{if(!root.current?.contains(event.target))setOpen(false);};
+    const key=event=>{
+      if(event.isComposing)return;
+      if(event.key==='Escape'||event.key==='Tab'){if(event.key==='Escape'){event.preventDefault();trigger.current?.focus({preventScroll:true});}event.stopImmediatePropagation();setOpen(false);return;}
+      if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+      event.preventDefault();event.stopImmediatePropagation();
+      const list=items(),at=list.indexOf(document.activeElement),next=event.key==='Home'?0:event.key==='End'?list.length-1:(at+(event.key==='ArrowUp'?-1:1)+list.length)%list.length;
+      list[next]?.focus({preventScroll:true});
+    };
+    document.addEventListener('pointerdown',pointer,true);document.addEventListener('keydown',key,true);
+    return()=>{document.removeEventListener('pointerdown',pointer,true);document.removeEventListener('keydown',key,true);};
+  },[open]);
+  const run=action=>()=>{setOpen(false);trigger.current?.focus({preventScroll:true});action();};
+  const entries={details:[tr("查看引文卡片"),()=>onDetails(item)],locate:[tr("定位参考文献"),()=>onLocate?.(item)],copy:[tr("复制引文"),()=>copyReference(item,notify)]};
+  return <div ref={root} className="reference-more"><button type="button" ref={trigger} className="icon-btn" title={tr("更多操作")} aria-label={tr`参考文献 ${referenceLabel(item)} 更多操作`} aria-haspopup="menu" aria-expanded={open} onClick={()=>setOpen(v=>!v)}><MoreHorizontal size={15}/></button>
+    {open&&<div role="menu" data-note-popover-open="true" aria-label={tr("更多操作")}>{actions.map(key=><button type="button" role="menuitem" key={key} onClick={run(entries[key][1])}>{entries[key][0]}</button>)}</div>}</div>;
+}
+
+// One compact row per entry in the reader's reference list (PD-REF-001): number, title,
+// authors and year. The title opens the full card; one primary action; the rest in "more".
+export function ReferenceRow({item,onDetails,onLocate,notify=()=>{}}){
+  const {primary,more}=referenceRowActions(item),meta=[item.title&&item.authors,item.year].filter(Boolean).join(' · ');
+  const external={target:'_blank',rel:'noopener noreferrer'};
+  return <article className="reference-row">
+    <span className="reference-label">{referenceLabel(item)}</span>
+    <div className="reference-row-text">{item.missing?<p className="reference-row-missing">{tr("尚未识别到此条参考文献")}</p>:<button type="button" className="reference-row-title" onClick={()=>onDetails(item)}>{item.title||item.text}</button>}{meta&&!item.missing&&<p className="reference-row-meta">{meta}</p>}</div>
+    <div className="reference-row-actions">
+      {primary?.kind==='local'&&<a className="icon-btn reference-row-primary" href={paperPath(primary.match)} {...external} title={tr("在本地库打开")} aria-label={tr("在本地库打开")}><BookOpen size={15}/></a>}
+      {primary?.kind==='link'&&<a className="icon-btn reference-row-primary" href={primary.url} {...external} title={primary.source||tr("打开文章")} aria-label={tr("打开文章")}><ExternalLink size={15}/></a>}
+      {primary?.kind==='search'&&<a className="reference-row-search" href={primary.url} {...external} title={tr("原文无链接，在外部检索此标题")} aria-label={tr("原文无链接，在外部检索此标题")}><Search size={12}/>{tr("检索")}</a>}
+      {!!more.length&&<ReferenceMoreMenu item={item} actions={more} onDetails={onDetails} onLocate={onLocate} notify={notify}/>}
+    </div>
   </article>;
 }
 
 // The shared reason for unlinked entries is stated once per list (PD-REF-001);
 // each card only carries the short "no link in source" state.
-export function ReferenceNoLinkNote({items,className='reference-hint'}){
+export function ReferenceNoLinkNote({items,className}){
   return (items||[]).some(item=>referenceLinkState(item)==='unlinked')?<p className={className}>{tr("原文未提供可确定的文章链接，可检索标题或查看原文。")}</p>:null;
 }
 

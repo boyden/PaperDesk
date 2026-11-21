@@ -11,7 +11,7 @@ import {createReadingProgressSession} from '../../web/src/reader/readingProgress
 const read=path=>readFileSync(new URL('../../web/src/'+path,import.meta.url),'utf8');
 
 test('替换 PDF is offered only for a paper that has a PDF',()=>{
-  assert.deepEqual(actionItems(paperMenuItems({hasPdf:true})).map(item=>item.id),['open','copy','rename','attachments','replacePdf','move','copyTo','delete']);
+  assert.deepEqual(actionItems(paperMenuItems({hasPdf:true})).map(item=>item.id),['open','copy','rename','attachments','replacePdf','move','addTo','delete']);
   assert.equal(paperMenuItems({hasPdf:true}).find(item=>item.id==='replacePdf').label,'替换 PDF');
   assert.ok(!paperMenuItems({hasPdf:false}).some(item=>item.id==='replacePdf'));
   assert.ok(!paperMenuItems().some(item=>item.id==='replacePdf'));

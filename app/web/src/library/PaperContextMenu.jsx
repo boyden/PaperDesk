@@ -8,14 +8,15 @@ import {tr} from '../shared/i18n';
 import {emptyTreeText,folderMenuItems,folderMoveCandidates,menuPosition,menuStep,moveTargetUnchanged,moveTreeRows,paperMenuItems,revealFolder,sameNameFolder,submenuPosition} from './paperMenuModel.js';
 import {folderIds} from './libraryFolderActions.js';
 import {folderPath} from './folderDragModel.js';
+import {tabbables,trapTabIndex} from '../shared/focusModel.js';
 import './paper-menu.css';
 
 const viewport=()=>{const v=window.visualViewport;return {width:v?.width||window.innerWidth,height:v?.height||window.innerHeight};};
 // A pointer crossing other items on its way to the open submenu gets this long before the submenu closes.
 const SUBMENU_GRACE_MS=250;
 
-// Searchable folder tree for "移动到…" and "复制到…". root: the first, folder-less target (未分类 for a paper move,
-// 顶层 for a folder) or null when there is none (copy). isCurrent(id) marks a target that would change nothing; it is
+// Searchable folder tree for "移动到…" and "添加到文件夹…". root: the first, folder-less target (未分类 for a paper move,
+// 顶层 for a folder) or null when there is none (add to folder). isCurrent(id) marks a target that would change nothing; it is
 // shown, marked by `mark` ('location': 当前位置, 'check': a single ✓) and cannot be picked. onCreate(name,parentId)
 // creates a folder (parent defaults to the folder last expanded in the tree, else the top level; changeable) and
 // resolves to it; the tree then shows and focuses it without picking it (PD-FLD-008).
@@ -24,6 +25,7 @@ function MoveTargets({box,label,folders,root,isCurrent,mark='location',emptyText
   const [draft,setDraft]=useState(null),[parent,setParent]=useState(''),[lastOpened,setLastOpened]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[fresh,setFresh]=useState(null);
   const nameInput=useRef(null),createButton=useRef(null),pendingFocus=useRef(null);
   const rows=moveTreeRows(folders,query,expanded),naming=draft!==null;
+  // focusSearch turns true once the picker is placed and visible: a still-hidden box cannot take focus.
   useEffect(()=>{if(focusSearch)search.current?.focus({preventScroll:true});},[focusSearch]);
   // While a name is being typed the submenu stays open when the pointer crosses other menu items.
   useEffect(()=>{onPin?.(naming);if(naming)nameInput.current?.focus({preventScroll:true});},[naming]);
@@ -127,6 +129,16 @@ function ContextMenu({label,items,anchor,className='',onClose,onAction,renderSub
   function closeSub(){stopGrace();pinned.current=false;setSubOpen(null);}
   function keys(event){
     if(event.nativeEvent.isComposing)return;
+    // Inside the target picker: Esc closes only the picker and returns to the item that opened it; Tab and
+    // Shift+Tab cycle within the picker instead of closing anything.
+    if(sub.current?.contains(document.activeElement)){
+      if(event.key==='Escape'){event.preventDefault();event.stopPropagation();leaveSub();return;}
+      if(event.key==='Tab'){
+        const items=tabbables(sub.current),next=trapTabIndex(items.length,items.indexOf(document.activeElement),event.shiftKey);
+        if(next>=0){event.preventDefault();items[next].focus();}
+        return;
+      }
+    }
     if(event.key==='Escape'){event.preventDefault();event.stopPropagation();onClose(true);return;}
     if(event.key==='Tab'){event.preventDefault();onClose(true);return;}
     if(!menu.current.contains(document.activeElement))return;
@@ -156,17 +168,17 @@ function ContextMenu({label,items,anchor,className='',onClose,onAction,renderSub
         onMouseEnter={event=>enter(event,item)}
         onClick={()=>click(item)}>{tr(item.label)}{item.submenu&&<ChevronRight size={13}/>}</button>)}
     </div>
-    {subOpen&&<React.Fragment key={subOpen.id}>{renderSubmenu(subOpen.id,{box:sub,focusSearch:subOpen.mode==='focus',onLeave:leaveSub,onPointerEnter:stopGrace,onPin:value=>{pinned.current=value;if(value)stopGrace();},style:subStyle})}</React.Fragment>}
+    {subOpen&&<React.Fragment key={subOpen.id}>{renderSubmenu(subOpen.id,{box:sub,focusSearch:subOpen.mode==='focus'&&!!subPos,onLeave:leaveSub,onPointerEnter:stopGrace,onPin:value=>{pinned.current=value;if(value)stopGrace();},style:subStyle})}</React.Fragment>}
   </div>,document.body);
 }
 
-// "移动到…" replaces every membership after confirmation; "复制到…" only adds one (PD-FLD-005/008). Both trees offer
+// "移动到…" replaces every membership after confirmation; "添加到文件夹…" only adds one (PD-FLD-005/008). Both trees offer
 // 新建文件夹; a created folder is shown and focused, and the user still picks the target.
 export function PaperContextMenu({paper,folders,anchor,onClose,onAction,onCreateFolder}){
   const held=folderIds(paper),empty=emptyTreeText({kind:'paper',folderCount:folders.length});
   return <ContextMenu label={paper.title} items={paperMenuItems({hasPdf:!!paper.filename})} anchor={anchor} onClose={onClose} onAction={onAction}
-    renderSubmenu={(id,props)=>id==='copyTo'
-      ?<MoveTargets {...props} label={tr('复制到…')} folders={folders} root={null} mark="check" emptyText={empty} isCurrent={target=>held.includes(target)} onPick={targetId=>onAction('copyTo',{targetId})} onCreate={onCreateFolder}/>
+    renderSubmenu={(id,props)=>id==='addTo'
+      ?<MoveTargets {...props} label={tr('添加到文件夹…')} folders={folders} root={null} mark="check" emptyText={empty} isCurrent={target=>held.includes(target)} onPick={targetId=>onAction('addTo',{targetId})} onCreate={onCreateFolder}/>
       :<MoveTargets {...props} label={tr('移动到…')} folders={folders} root={{label:tr('未分类'),icon:<Inbox size={14}/>,currentTitle:tr('已在未分类')}} emptyText={empty} isCurrent={target=>moveTargetUnchanged(paper,target)} onPick={targetId=>onAction('move',{targetId})} onCreate={onCreateFolder}/>}/>;
 }
 

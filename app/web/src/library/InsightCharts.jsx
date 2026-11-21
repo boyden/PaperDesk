@@ -1,7 +1,7 @@
 // Chart pieces of the library insights dashboard (PD-LIB-017). Every mark is a button with its name and count in
 // text (aria-label, visible label or legend), so nothing depends on colour or hover alone; hover adds a tooltip.
-import React,{useState} from 'react';
-import {Search} from 'lucide-react';
+import React,{useEffect,useId,useRef,useState} from 'react';
+import {Info,Search} from 'lucide-react';
 import {tr} from '../shared/i18n';
 import {statusNames} from '../shared/ui';
 import {MISSING} from './libraryInsightsModel.js';
@@ -55,6 +55,22 @@ export function StatusChart({result,selected,onPick}){
   </div>;
 }
 
+// How a chart counts (PD-LIB-017, HOF-20261120-015): behind an info button instead of a line under every chart.
+// Hover shows it, click/tap or Enter toggles it, Esc or a click elsewhere closes it; screen readers get it as the
+// button's description at any time.
+export function InsightInfo({title,note}){
+  const [open,setOpen]=useState(false),id=useId(),box=useRef(null);
+  useEffect(()=>{
+    if(!open)return;
+    const away=event=>{if(!box.current?.contains(event.target))setOpen(false);};
+    document.addEventListener('pointerdown',away,true);return()=>document.removeEventListener('pointerdown',away,true);
+  },[open]);
+  return <span ref={box} className={'insight-info'+(open?' open':'')} onKeyDown={event=>{if(event.key==='Escape'&&open){event.stopPropagation();setOpen(false);}}}>
+    <button type="button" className="insight-info-button" aria-label={tr`${title}统计口径`} aria-expanded={open} aria-describedby={id} onClick={()=>setOpen(value=>!value)}><Info size={13}/></button>
+    <span id={id} role="note" className="insight-info-text">{note}</span>
+  </span>;
+}
+
 // A ranked list with inline bars: top items first, expandable with search; the missing group stays last and hatched.
 export function RankCard({title,note,result,missingLabel,selected,onPick}){
   const [expanded,setExpanded]=useState(false),[search,setSearch]=useState('');
@@ -65,11 +81,7 @@ export function RankCard({title,note,result,missingLabel,selected,onPick}){
   // Named bars scale to the largest named group; a larger missing group is capped at a full bar (its count is printed).
   const max=Math.max(1,...result.groups.map(g=>g.ids.length));
   return <section className={'insight-card rank-card'+(expanded?' expanded':'')} aria-label={title}>
-    <header><h2>{title}</h2><span className="rank-card-count">{tr`${result.groups.length} 项`}</span></header>
-    {!result.groups.length?<div className="rank-card-empty">
-      <p>{result.missing.length?tr`范围内的 ${result.missing.length} 篇都还没有填写${title}。`:tr('范围内没有论文。')}</p>
-      {result.missing.length>0&&<button type="button" className={'btn small'+(selected===MISSING?' primary':'')} aria-pressed={selected===MISSING} onClick={()=>onPick(MISSING)}>{selected===MISSING?tr('已选这些论文'):tr('查看这些论文并补充资料')}</button>}
-    </div>:<>
+    <header><h2>{title}</h2><InsightInfo title={title} note={note}/><span className="rank-card-count">{tr`${result.groups.length} 项`}</span></header>
       {expanded&&result.groups.length>RANK_TOP&&<label className="search-box rank-card-search"><Search size={14}/><input value={search} aria-label={tr`搜索${title}`} placeholder={tr('搜索名称')} onChange={e=>setSearch(e.target.value)}/></label>}
       {!rows.length?<p className="fineprint">{tr('没有匹配的名称。')}</p>:<ol className="rank-rows">{rows.map(r=>{
         const on=selected===r.key;
@@ -78,7 +90,15 @@ export function RankCard({title,note,result,missingLabel,selected,onPick}){
           <span className="rank-row-label">{r.label}</span><span className="rank-row-count">{r.count}</span>
           <span className="rank-row-track" aria-hidden="true"><span style={{width:Math.min(100,Math.max(2,r.count/max*100))+'%'}}/></span></button></li>;})}</ol>}
       {result.groups.length>RANK_TOP&&<button type="button" className="rank-card-more" onClick={()=>{setExpanded(v=>!v);setSearch('');}}>{expanded?tr`只看前 ${RANK_TOP} 项`:tr`全部 ${result.groups.length} 项`}</button>}
-    </>}
-    <small className="rank-card-note">{note}</small>
   </section>;
+}
+
+// Dimensions with no named value in view: one line each with the missing count and a way to see (and fill in) them.
+export function UnfilledRow({title,note,result,selected,onPick}){
+  const on=selected===MISSING;
+  return <li className="insights-unfilled-row">
+    <strong>{title}</strong><InsightInfo title={title} note={note}/>
+    <span>{result.missing.length?tr`${result.missing.length} 篇未填写`:tr('范围内没有论文。')}</span>
+    {result.missing.length>0&&<button type="button" className={'btn small'+(on?' primary':'')} aria-pressed={on} onClick={()=>onPick(MISSING)}>{on?tr('已选这些论文'):tr('查看并补充')}</button>}
+  </li>;
 }

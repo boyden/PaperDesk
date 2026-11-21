@@ -7,8 +7,8 @@ import {siblingIds} from './sidebarOrderModel.js';
 // real folder, also offers 从此文件夹移除 (paperDeleteModel.js); the menu itself never lists a removal.
 // 替换 PDF (PD-REF-003) only for a paper that has a PDF; one without keeps the add-PDF import.
 export function paperMenuItems({hasPdf=false}={}){
-  // 移动 replaces every membership; 复制 only adds one. Both open the same folder tree.
-  return [{id:'open',label:'在新标签页打开'},{id:'copy',label:'复制论文链接'},{id:'rename',label:'重命名'},{id:'attachments',label:'附件…'},...(hasPdf?[{id:'replacePdf',label:'替换 PDF'}]:[]),{id:'move',label:'移动到…',submenu:true},{id:'copyTo',label:'复制到…',submenu:true},
+  // 移动 replaces every membership; 添加到文件夹 only adds one. Both open the same folder tree.
+  return [{id:'open',label:'在新标签页打开'},{id:'copy',label:'复制论文链接'},{id:'rename',label:'重命名'},{id:'attachments',label:'附件…'},...(hasPdf?[{id:'replacePdf',label:'替换 PDF'}]:[]),{id:'move',label:'移动到…',submenu:true},{id:'addTo',label:'添加到文件夹…',submenu:true},
     {id:'separator',separator:true},{id:'delete',label:'删除文献',danger:true}];
 }
 
@@ -28,8 +28,8 @@ export const actionItems=items=>items.filter(item=>!item.separator);
 // Removing this list's membership keeps every other one; the last one leaves the paper unfiled.
 export const foldersAfterRemoval=(paper,scopeId)=>folderIds(paper).filter(id=>id!==scopeId);
 
-// Copying adds the target and keeps every existing membership; a folder the paper is already in is not offered.
-export function foldersAfterCopy(paper,targetId){
+// Adding to a folder adds the target and keeps every existing membership; a folder the paper is already in is not offered.
+export function foldersAfterAdd(paper,targetId){
   const ids=folderIds(paper);
   return !targetId||ids.includes(targetId)?null:[...ids,targetId];
 }

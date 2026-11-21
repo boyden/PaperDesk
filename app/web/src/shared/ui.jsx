@@ -1,5 +1,7 @@
 import {tr,localizeLabels} from './i18n';
 import React, {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
+import {focusReturnTarget,tabbables,trapTabIndex} from './focusModel.js';
 import {X,BookOpen} from 'lucide-react';
 import {marked} from 'marked';
 import DOMPurify from 'dompurify';
@@ -25,27 +27,32 @@ export function Markdown({ text = '' }) {
   formulas.forEach((f, i) => { rendered = rendered.replace(`PAPERDESKMATH${i}END`, f); });
   return <div className="markdown" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(rendered, { FORBID_TAGS: ['iframe', 'form', 'input', 'button'], FORBID_ATTR: ['srcset'] }) }} />;
 }
+// Every dialog renders at the top of the page (a portal on <body>), so one opened from a drawer that then closes stays
+// visible and usable (PD-QLT-002). Focus moves into it, Tab stays inside, and closing returns focus to the control
+// that had it when the dialog opened, captured before any autoFocus child takes it.
 export function Modal({ title, children, onClose, wide = false }) {
-  const dialog=useRef(null),close=useRef(onClose);close.current=onClose;
-  const focusable=()=>[...dialog.current.querySelectorAll('button,a[href],input,textarea,select,[tabindex]')].filter(node=>!node.disabled&&node.tabIndex>=0&&!node.closest('[hidden],[inert]')&&node.getClientRects().length);
+  const dialog=useRef(null),close=useRef(onClose),opener=useRef(undefined);close.current=onClose;
+  if(opener.current===undefined)opener.current=typeof document==='undefined'?null:document.activeElement;
   useLayoutEffect(()=>{
-    const previous=document.activeElement,element=dialog.current,items=focusable();
-    const initial=items.find(node=>node.matches('input:not([type=file]),textarea,select'))||items[0]||element;initial.focus({preventScroll:true});
+    const previous=opener.current,element=dialog.current,items=tabbables(element);
+    if(!element.contains(document.activeElement)){const initial=items.find(node=>node.matches('input:not([type=file]),textarea,select'))||items[0]||element;initial.focus({preventScroll:true});}
     const escape=event=>{
       if(event.key!=='Escape'||event.defaultPrevented||event.isComposing||event.keyCode===229||event.target.closest('select'))return;
       const modals=[...document.querySelectorAll('[role=dialog][aria-modal=true]')];if(modals.at(-1)!==element)return;
       event.preventDefault();event.stopImmediatePropagation();close.current();
     };
     document.addEventListener('keydown',escape);
-    return()=>{document.removeEventListener('keydown',escape);if(previous?.isConnected&&(element.contains(document.activeElement)||document.activeElement===document.body))previous.focus?.({preventScroll:true});};
+    return()=>{document.removeEventListener('keydown',escape);if(element.contains(document.activeElement)||document.activeElement===document.body)focusReturnTarget([previous])?.focus({preventScroll:true});};
   },[]);
   function keys(event){
-    if(event.key!=='Tab'||event.isComposing||event.defaultPrevented)return;const items=focusable();
+    if(event.key!=='Tab'||event.isComposing||event.defaultPrevented)return;const items=tabbables(dialog.current);
     if(!items.length){event.preventDefault();dialog.current.focus();return;}
-    const at=items.indexOf(document.activeElement);
-    if(event.shiftKey&&(at<=0)||!event.shiftKey&&(at<0||at===items.length-1)){event.preventDefault();items[event.shiftKey?items.length-1:0].focus();}
+    const next=trapTabIndex(items.length,items.indexOf(document.activeElement),event.shiftKey);
+    if(next>=0){event.preventDefault();items[next].focus();}
   }
-  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={'modal ' + (wide ? 'wide' : '')} onKeyDown={keys}><header><h2>{title}</h2><button type="button" className="icon-btn" onClick={onClose} aria-label={tr("关闭")}><X size={20} /></button></header>{children}</section></div>;
+  const body=<div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={'modal ' + (wide ? 'wide' : '')} onKeyDown={keys}><header><h2>{title}</h2><button type="button" className="icon-btn" onClick={onClose} aria-label={tr("关闭")}><X size={20} /></button></header>{children}</section></div>;
+  // Server rendering (tests) has no document: render in place.
+  return typeof document==='undefined'?body:createPortal(body,document.body);
 }
 export function Empty({ icon: C = BookOpen, title, text, children }) { return <div className="empty"><div className="empty-icon"><C size={30} strokeWidth={1.2} /></div><h3>{title}</h3><p>{text}</p>{children}</div>; }
 

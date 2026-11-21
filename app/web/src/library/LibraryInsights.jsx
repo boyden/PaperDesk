@@ -6,8 +6,8 @@ import {LoaderCircle,Search,X} from 'lucide-react';
 import {tr} from '../shared/i18n';
 import {statusNames,Empty} from '../shared/ui';
 import {folderPath} from './folderDragModel.js';
-import {MULTI_VALUED,MISSING,insightScope,insightGroups,applyDrills,toggleDrill,insightSummary,yearSeries} from './libraryInsightsModel.js';
-import {YearChart,StatusChart,RankCard} from './InsightCharts.jsx';
+import {MULTI_VALUED,MISSING,insightScope,insightGroups,applyDrills,toggleDrill,insightSummary,yearSeries,splitRankCards} from './libraryInsightsModel.js';
+import {YearChart,StatusChart,RankCard,InsightInfo,UnfilledRow} from './InsightCharts.jsx';
 import './library-insights.css';
 
 const DIMENSION_LABELS={year:'发表年份',authors:'作者',keywords:'关键词',affiliations:'单位',journal:'发表载体',tags:'标签',folders:'文件夹',status:'阅读状态'};
@@ -43,6 +43,9 @@ export function LibraryInsights({lib,reload,onOpenPaper,onEdit,onBack}){
   const readShare=summary.total?Math.round(summary.status.done/summary.total*100):0;
   const stats=[[tr('论文'),summary.total],[tr('发表年份'),summary.firstYear?(summary.firstYear===summary.lastYear?summary.firstYear:summary.firstYear+'–'+summary.lastYear):'—'],[tr('作者'),summary.authors],[tr('发表载体'),summary.sources],[tr('已读'),readShare+'%']];
   const shown=inView.slice(0,limit);
+  // How each chart counts sits behind its info button (HOF-20261120-015); multi-valued charts add the overlap note.
+  const note=d=>tr(NOTES[d])+(MULTI_VALUED.has(d)&&charts[d].exceeds?' '+tr('一篇论文可进入多个分组。'):'');
+  const cards=splitRankCards(CARDS,charts);
   return <section className="library-insights">
     <div className="insights-filters" role="group" aria-label={tr('统计范围')}>
       <label>{tr('文件夹')}<select value={filters.folder} onChange={e=>setFilters(f=>({...f,folder:e.target.value}))}><option value="">{tr('全部')}</option>{lib.folders.map(f=><option key={f.id} value={f.id}>{folderPath(lib.folders,f.id)}</option>)}</select></label>
@@ -60,21 +63,22 @@ export function LibraryInsights({lib,reload,onOpenPaper,onEdit,onBack}){
     {!scope.length?<Empty title={tr('当前筛选没有论文')} text={scopeLabel}><div className="empty-actions"><button className="btn primary" onClick={clearAll}>{tr('清除筛选')}</button></div></Empty>:<>
       <div className="insights-hero">
         <section className="insight-card insight-card-year" aria-label={tr('发表年份')}>
-          <header><h2>{tr('发表年份')}</h2><small>{tr(NOTES.year)}</small></header>
+          <header><h2>{tr('发表年份')}</h2><InsightInfo title={tr('发表年份')} note={note('year')}/></header>
           <YearChart series={yearSeries(charts.year)} missing={charts.year.missing.length} selected={selectedKey('year')} onPick={pick('year')}/>
         </section>
         <section className="insight-card insight-card-status" aria-label={tr('阅读状态')}>
-          <header><h2>{tr('阅读状态')}</h2><small>{tr(NOTES.status)}</small></header>
+          <header><h2>{tr('阅读状态')}</h2><InsightInfo title={tr('阅读状态')} note={note('status')}/></header>
           <StatusChart result={charts.status} selected={selectedKey('status')} onPick={pick('status')}/>
         </section>
       </div>
-      <div className="insights-grid">{CARDS.map(d=><RankCard key={d} title={tr(DIMENSION_LABELS[d])} note={tr(NOTES[d])+(MULTI_VALUED.has(d)&&charts[d].exceeds?' '+tr('一篇论文可进入多个分组。'):'')}
+      <div className="insights-grid">{cards.ranked.map(d=><RankCard key={d} title={tr(DIMENSION_LABELS[d])} note={note(d)}
         result={charts[d]} missingLabel={keyLabel(d,MISSING)} selected={selectedKey(d)} onPick={pick(d)}/>)}</div>
+      {cards.unfilled.length>0&&<ul className="insights-unfilled" aria-label={tr('未填写的字段')}>{cards.unfilled.map(d=><UnfilledRow key={d} title={tr(DIMENSION_LABELS[d])} note={note(d)} result={charts[d]} selected={selectedKey(d)} onPick={pick(d)}/>)}</ul>}
       <section className="insight-card insights-papers-card" aria-label={tr('对应论文')}>
         <header><h2>{drills.length?tr`选中的论文 · ${inView.length} 篇`:tr`范围内的论文 · ${inView.length} 篇`}</h2>{!drills.length&&<small>{tr('点击上方任意图表项，查看对应的论文。')}</small>}</header>
         {!inView.length?<div className="insights-empty"><p>{tr('这些选择组合起来没有论文。')}</p><button type="button" className="btn small primary" onClick={()=>setDrills([])}>{tr('清除选择')}</button></div>
-        :<ul className="insights-papers">{shown.map(p=><li key={p.id}><div><strong>{p.title}</strong><small>{[(p.authors||[]).slice(0,3).join('; ')+((p.authors||[]).length>3?' …':''),p.year,p.journal].filter(Boolean).join(' · ')||tr('未填写题录')}</small></div>
-          <span className="insights-paper-actions"><button type="button" className="btn small" onClick={()=>onEdit(p)}>{tr('编辑资料')}</button><button type="button" className="btn small primary" onClick={()=>onOpenPaper(p)}>{tr('打开论文')}</button></span></li>)}</ul>}
+        :<ul className="insights-papers">{shown.map(p=><li key={p.id}><div><button type="button" className="insights-paper-title" onClick={()=>onOpenPaper(p)}>{p.title}</button><small>{[(p.authors||[]).slice(0,3).join('; ')+((p.authors||[]).length>3?' …':''),p.year,p.journal].filter(Boolean).join(' · ')||tr('未填写题录')}</small></div>
+          <span className="insights-paper-actions"><button type="button" className="btn small insights-paper-edit" aria-label={tr('编辑资料')+'：'+p.title} onClick={()=>onEdit(p)}>{tr('编辑资料')}</button></span></li>)}</ul>}
         {inView.length>limit&&<button type="button" className="btn small insights-more" onClick={()=>setLimit(n=>n+PAGE)}>{tr`再显示 ${Math.min(PAGE,inView.length-limit)} 篇（共 ${inView.length} 篇）`}</button>}
       </section>
     </>}

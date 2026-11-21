@@ -1,4 +1,4 @@
-// HOF-20261118-007 r24-r26 (PD-FLD-001/003/005/008, PD-LIB-012): one More entry for both row kinds, copy that only
+// HOF-20261118-007 r24-r26 (PD-FLD-001/003/005/008, PD-LIB-012): one More entry for both row kinds, 添加到文件夹 that only
 // adds, honest empty wording, 新建文件夹 inside target trees, and moves that commit at once without a confirm step.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,12 +6,12 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
-import {emptyTreeText,folderMoveCandidates,foldersAfterCopy,paperMenuItems,actionItems,revealFolder,sameNameFolder} from '../../web/src/library/paperMenuModel.js';
+import {emptyTreeText,folderMoveCandidates,foldersAfterAdd,paperMenuItems,actionItems,revealFolder,sameNameFolder} from '../../web/src/library/paperMenuModel.js';
 import {folderInsertionPlan,folderSiblingPlan} from '../../web/src/library/sidebarOrderModel.js';
 
 const require=createRequire(new URL('../../package.json',import.meta.url));
 async function bundle(file){const result=await build({entryPoints:[fileURLToPath(new URL('../../web/src/'+file,import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});const module={exports:{}};Function('require','module','exports',result.outputFiles[0].text)(require,module,module.exports);return module.exports;}
-const {movePapers,moveFolder,copyPaperToFolder}=await bundle('library/folderMoves.js');
+const {movePapers,moveFolder,addPaperToFolder}=await bundle('library/folderMoves.js');
 const read=name=>readFileSync(new URL('../../web/src/'+name,import.meta.url),'utf8');
 
 const folders=[{id:'a',name:'A',parent_id:null},{id:'b',name:'B',parent_id:null},{id:'c',name:'C',parent_id:null},{id:'a1',name:'A1',parent_id:'a'}];
@@ -24,33 +24,33 @@ function server(fail=null){
 }
 const harness=fail=>{const s=server(fail),notes=[];let reloads=0;return {...s,notes,get reloads(){return reloads;},reload:async()=>{reloads++;},notify:text=>notes.push(text)};};
 
-test('paper menu lists 移动到… and 复制到… as two submenus; folder menu has no copy',()=>{
+test('paper menu lists 移动到… and 添加到文件夹… as two submenus; folder menu has no add',()=>{
   const ids=actionItems(paperMenuItems()).map(item=>item.id);
-  assert.deepEqual(ids,['open','copy','rename','attachments','move','copyTo','delete']);
+  assert.deepEqual(ids,['open','copy','rename','attachments','move','addTo','delete']);
 });
 
-test('copy only adds: A+B → copy C = A+B+C, sent with the memberships it read (no overwrite of concurrent changes)',async()=>{
-  assert.deepEqual(foldersAfterCopy(paper('p',['a','b']),'c'),['a','b','c']);
+test('add to folder only adds: A+B → add C = A+B+C, sent with the memberships it read (no overwrite of concurrent changes)',async()=>{
+  assert.deepEqual(foldersAfterAdd(paper('p',['a','b']),'c'),['a','b','c']);
   const h=harness();
-  assert.equal(await copyPaperToFolder({paper:paper('p',['a','b']),targetId:'c',folders,reload:h.reload,notify:h.notify,request:h.request}),true);
+  assert.equal(await addPaperToFolder({paper:paper('p',['a','b']),targetId:'c',folders,reload:h.reload,notify:h.notify,request:h.request}),true);
   assert.deepEqual(h.calls,[{path:'/papers/p',method:'PATCH',body:{folder_ids:['a','b','c'],expected_fields:{folder_ids:['a','b']}}}]);
-  assert.equal(h.reloads,1);assert.match(h.notes[0],/已复制到“C”，原有文件夹保留/);
+  assert.equal(h.reloads,1);assert.match(h.notes[0],/已添加到“C”，原有文件夹保留/);
 });
 
-test('copy to a folder the paper is already in, or a vanished folder, writes nothing',async()=>{
+test('adding to a folder the paper is already in, or a vanished folder, writes nothing',async()=>{
   for(const targetId of ['b','gone','']){
     const h=harness();
-    assert.equal(await copyPaperToFolder({paper:paper('p',['a','b']),targetId,folders,reload:h.reload,notify:h.notify,request:h.request}),false);
+    assert.equal(await addPaperToFolder({paper:paper('p',['a','b']),targetId,folders,reload:h.reload,notify:h.notify,request:h.request}),false);
     assert.equal(h.calls.length,0,targetId);
   }
 });
 
-test('copy conflict (409) reloads and asks to retry; another failure keeps state without reloading',async()=>{
+test('add-to-folder conflict (409) reloads and asks to retry; another failure keeps state without reloading',async()=>{
   const conflict=harness({status:409,message:'stale'});
-  assert.equal(await copyPaperToFolder({paper:paper('p',['a']),targetId:'c',folders,reload:conflict.reload,notify:conflict.notify,request:conflict.request}),false);
+  assert.equal(await addPaperToFolder({paper:paper('p',['a']),targetId:'c',folders,reload:conflict.reload,notify:conflict.notify,request:conflict.request}),false);
   assert.equal(conflict.reloads,1);assert.match(conflict.notes[0],/已变化/);
   const broken=harness({status:500,message:'disk full'});
-  assert.equal(await copyPaperToFolder({paper:paper('p',['a']),targetId:'c',folders,reload:broken.reload,notify:broken.notify,request:broken.request}),false);
+  assert.equal(await addPaperToFolder({paper:paper('p',['a']),targetId:'c',folders,reload:broken.reload,notify:broken.notify,request:broken.request}),false);
   assert.equal(broken.reloads,0);assert.equal(broken.notes[0],'disk full');
 });
 
@@ -121,7 +121,7 @@ test('新建文件夹 in both trees, with or without folders; the new folder is 
   assert.equal(sameNameFolder(list,'methods',null),null);assert.equal(sameNameFolder(list,'methods','a')?.id,'b');
   const src=read('library/PaperContextMenu.jsx');
   assert.match(src,/\{onCreate&&\(!naming/,'the entry does not depend on the tree being empty');
-  assert.equal((src.match(/onCreate=\{onCreateFolder\}/g)||[]).length,2,'move and copy trees');
+  assert.equal((src.match(/onCreate=\{onCreateFolder\}/g)||[]).length,2,'move and add-to-folder trees');
   const create=src.slice(src.indexOf('async function create()'),src.indexOf('const rootCurrent'));
   assert.doesNotMatch(create,/onPick\(/);assert.match(create,/pendingFocus\.current=folder\.id/);
   assert.match(src,/event\.key==='Escape'\)\{event\.preventDefault\(\);event\.stopPropagation\(\);cancelCreate\(\);/,'Esc cancels only the name');

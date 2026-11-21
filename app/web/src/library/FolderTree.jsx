@@ -234,7 +234,7 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
       <a className="folder-paper-link" style={{paddingLeft:25+depth*12}} href={paperPath(paper)} target="_blank" rel="noopener noreferrer" title={paper.title} draggable aria-haspopup="menu" onDragStart={event=>beginPaperDrag(event,paper.id,selected,paperDragLabel,scopeIds(scope))} onClick={e=>{if(!e.defaultPrevented)onPaperOpen?.(paper);}} onAuxClick={e=>{if(e.button===1&&!e.defaultPrevented)onPaperOpen?.(paper);}}
         onContextMenu={event=>paperMenu.fromPointer(event,paper,scope)}
         onKeyDown={event=>{if(isMenuKey(event))paperMenu.fromKey(event,paper,scope);}}><FileText size={15}/><span>{paper.title}</span></a>
-      <button type="button" className="folder-paper-more sidebar-more icon-btn" aria-haspopup="menu" aria-expanded={paperMenu.isOpen(paper.id,scope)} aria-label={tr('更多')+' '+paper.title} title={tr('更多')} onClick={event=>{event.preventDefault();event.stopPropagation();const box=event.currentTarget.getBoundingClientRect();paperMenu.open(paper,scope,{x:box.left,y:box.bottom});}}><MoreHorizontal size={14}/></button>
+      <button type="button" className="folder-paper-more sidebar-more icon-btn" aria-haspopup="menu" aria-expanded={paperMenu.isOpen(paper.id,scope)} aria-label={tr('更多')+' '+paper.title} title={tr('更多')} onClick={event=>{event.preventDefault();event.stopPropagation();const box=event.currentTarget.getBoundingClientRect();paperMenu.open(paper,scope,{x:box.left,y:box.bottom},event.currentTarget);}}><MoreHorizontal size={14}/></button>
       {slotHint(key)}
     </div>;
   }

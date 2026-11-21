@@ -3,17 +3,21 @@ import {createPortal} from 'react-dom';
 import {tr} from './i18n';
 import './action-hint.css';
 
-export function actionHintPosition(anchor,bounds,size={}){
+// Where a hint goes: `placement` 'above' (default) or 'below' the anchor; when that side lacks room it uses the other
+// side, and the result is always clamped inside the visible bounds. The hint takes no pointer events, so it never
+// blocks the control it describes.
+export function actionHintPosition(anchor,bounds,size={},placement='above'){
   const margin=Math.min(8,bounds.width/2,bounds.height/2),width=Math.min(size.width||300,Math.max(0,bounds.width-margin*2));
   const maxHeight=Math.max(0,bounds.height-margin*2),height=Math.min(size.height||36,maxHeight);
   const left=Math.max(bounds.left+margin,Math.min(anchor.left+(anchor.width-width)/2,bounds.left+bounds.width-margin-width));
   const above=anchor.top-height-8,below=anchor.bottom+8;
-  const candidate=above>=bounds.top+margin?above:below;
+  const fitsAbove=above>=bounds.top+margin,fitsBelow=below+height<=bounds.top+bounds.height-margin;
+  const candidate=placement==='below'?(fitsBelow||!fitsAbove?below:above):(fitsAbove?above:below);
   const top=Math.max(bounds.top+margin,Math.min(candidate,bounds.top+bounds.height-margin-height));
   return {left,top,maxWidth:Math.max(0,Math.min(300,bounds.width-margin*2)),maxHeight};
 }
 
-export function ActionHint({label,reason='',disabled=false,children}){
+export function ActionHint({label,reason='',disabled=false,placement='above',children}){
   const child=Children.only(children),anchor=useRef(null),tooltip=useRef(null),timer=useRef(null);
   const [open,setOpen]=useState(false),[position,setPosition]=useState(null),id=useId();
   const name=tr(label),explanation=reason?tr(reason):'',description=[name,explanation].filter(Boolean).join(' · ');
@@ -34,7 +38,7 @@ export function ActionHint({label,reason='',disabled=false,children}){
       if(!anchor.current||!tooltip.current)return;
       if(anchor.current.closest('[aria-hidden="true"]')){hide();return;}
       const viewport=window.visualViewport;
-      setPosition(actionHintPosition(anchor.current.getBoundingClientRect(),{left:viewport?.offsetLeft||0,top:viewport?.offsetTop||0,width:viewport?.width||window.innerWidth,height:viewport?.height||window.innerHeight},tooltip.current.getBoundingClientRect()));
+      setPosition(actionHintPosition(anchor.current.getBoundingClientRect(),{left:viewport?.offsetLeft||0,top:viewport?.offsetTop||0,width:viewport?.width||window.innerWidth,height:viewport?.height||window.innerHeight},tooltip.current.getBoundingClientRect(),placement));
     };
     update();window.addEventListener('resize',update);window.addEventListener('scroll',update,true);
     window.visualViewport?.addEventListener('resize',update);window.visualViewport?.addEventListener('scroll',update);
