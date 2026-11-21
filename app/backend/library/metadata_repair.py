@@ -319,6 +319,9 @@ def apply(ctx, body):
             values = {k: r['candidate'][k] for k in FIELDS if r['eligible'] and not str(current[k] or '').strip() and r['candidate'] and r['candidate'][k]}
             if r['authors_eligible'] and not library_rules.author_names(current['authors']):
                 values['authors'] = library_rules.encode_authors(r['author_candidate']['authors'])
+            if 'journal' in values:
+                # A venue the user reviewed and applied is theirs: later imports only offer theirs (rules.venue_change).
+                values.update(journal_provenance='manual', journal_candidate='')
             if values:
                 c.execute('UPDATE papers SET '+','.join(k+'=?' for k in values)+',updated=? WHERE id=?', [*values.values(), time.time(), pid])
                 updated += 1

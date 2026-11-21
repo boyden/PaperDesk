@@ -44,7 +44,7 @@ test('default card widths: dictionary 320, selection translation 360; a saved ma
   assert.equal(defaultSelectionWidth(false),360);
   const {readFileSync}=await import('node:fs');
   const source=readFileSync(new URL('../../web/src/translation/SelectionTranslation.jsx',import.meta.url),'utf8');
-  assert.match(source,/model\.size\|\|model\.manual\|\|\{width:defaultSelectionWidth\(dictionary\)/);
+  assert.match(source,/model\.size\|\|\(model\.manual\?\.width\?model\.manual:null\)\|\|\{width:defaultSelectionWidth\(dictionary\)/);
   const css=readFileSync(new URL('../../web/src/translation/selection-translation.css',import.meta.url),'utf8');
   assert.match(css,/\.selection-translation-card\.dictionary-card\{width:320px\}/);
 });

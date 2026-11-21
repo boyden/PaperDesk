@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import {build} from 'esbuild';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {doiHref,presentReaderDetails,readerFolderRow,folderTreeOrder,folderMembershipPatch,saveReaderFolders,readerSource,readerImportance,saveReaderImportance} from '../../web/src/reader/readerDetailsModel.js';
+import {doiHref,presentReaderDetails,readerFolderRow,folderTreeOrder,folderMembershipPatch,saveReaderFolders,readerSource,readerImportance,saveReaderImportance,venuePatch,venueCandidate,adoptVenueCandidatePatch,dismissVenueCandidatePatch,saveReaderVenue} from '../../web/src/reader/readerDetailsModel.js';
 
 test('reader summary hides only empty fields while keeping zero and user values',()=>{
   assert.deepEqual(presentReaderDetails({title:'Paper',year:'',doi:null,score:0,notes:'  ',status:'Reading'}),[['title','Paper'],['score',0],['status','Reading']]);
@@ -77,9 +77,9 @@ test('one source: a usable web address, otherwise uploaded for local, unknown an
 });
 
 const require=createRequire(new URL('../../package.json',import.meta.url));
-const output=await build({stdin:{contents:"export {DoiValue,SourceValue,ReaderImportance} from './reader/ReaderTools';export {FolderRowValue} from './reader/ReaderFolderRow';export {ImportanceStars} from './library/PaperTable.jsx';export {setLanguage} from './shared/i18n';",resolveDir:fileURLToPath(new URL('../../web/src',import.meta.url)),loader:'jsx'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'dompurify-browser-boundary',setup(builder){builder.onResolve({filter:/^dompurify$/},()=>({path:'dompurify',namespace:'test-boundary'}));builder.onLoad({filter:/.*/,namespace:'test-boundary'},()=>({contents:'export default {sanitize: value=>value};',loader:'js'}));}}]});
+const output=await build({stdin:{contents:"export {DoiValue,SourceValue,ReaderImportance} from './reader/ReaderTools';export {FolderRowValue} from './reader/ReaderFolderRow';export {VenueRowValue,VenueCandidate} from './reader/ReaderVenueRow';export {ImportanceStars} from './library/PaperTable.jsx';export {setLanguage} from './shared/i18n';",resolveDir:fileURLToPath(new URL('../../web/src',import.meta.url)),loader:'jsx'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'dompurify-browser-boundary',setup(builder){builder.onResolve({filter:/^dompurify$/},()=>({path:'dompurify',namespace:'test-boundary'}));builder.onLoad({filter:/.*/,namespace:'test-boundary'},()=>({contents:'export default {sanitize: value=>value};',loader:'js'}));}}]});
 const bundle={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,bundle,bundle.exports);
-const {DoiValue,SourceValue,FolderRowValue,ReaderImportance,ImportanceStars,setLanguage}=bundle.exports;
+const {DoiValue,SourceValue,FolderRowValue,VenueRowValue,VenueCandidate,ReaderImportance,ImportanceStars,setLanguage}=bundle.exports;
 const render=(component,props)=>renderToStaticMarkup(React.createElement(component,props));
 
 test('summary DOI and sources open real addresses in a new tab and never show empty links',()=>{
@@ -183,4 +183,75 @@ test('folder picker: cancel and Esc never write, completion is the only save, fo
   const tools=readFileSync(new URL('../../web/src/reader/ReaderTools.jsx',import.meta.url),'utf8');
   assert.match(tools,/key==='folder_ids'\?<ReaderFolderRow /);
   assert.doesNotMatch(tools,/reader-info-sources|sources:/);
+});
+
+// HOF-20261121-003 r1 / PD-RDR-002 发表载体: always shown, added or edited in place, candidate offered after a replacement.
+test('the venue row is always present, also when empty',()=>{
+  assert.deepEqual(presentReaderDetails({title:'Paper',journal:''}),[['title','Paper'],['journal','']]);
+  assert.deepEqual(presentReaderDetails({journal:'Cell'}),[['journal','Cell']]);
+});
+
+test('venue edits write only journal with the value they started from; unchanged writes nothing',()=>{
+  assert.deepEqual(venuePatch('','  Nature   Medicine '),{journal:'Nature Medicine',expected_fields:{journal:''}});
+  assert.deepEqual(venuePatch('Cell','Cell Reports'),{journal:'Cell Reports',expected_fields:{journal:'Cell'}});
+  assert.deepEqual(venuePatch('Cell',''),{journal:'',expected_fields:{journal:'Cell'}});
+  assert.equal(venuePatch('Cell',' Cell '),null);
+  assert.equal(venuePatch('',''),null);
+  assert.equal(venuePatch(undefined,'  '),null);
+});
+
+test('a recognised candidate is offered only while it differs; use writes it, dismiss clears only the offer',()=>{
+  assert.equal(venueCandidate({journal:'My Venue',journal_candidate:'Cell'}),'Cell');
+  assert.equal(venueCandidate({journal:'cell',journal_candidate:' Cell '}),'');
+  assert.equal(venueCandidate({journal:'Cell',journal_candidate:''}),'');
+  assert.equal(venueCandidate({journal:'Cell'}),'');
+  assert.deepEqual(adoptVenueCandidatePatch({journal:'My Venue',journal_candidate:'Cell'}),{journal:'Cell',expected_fields:{journal:'My Venue'}});
+  assert.deepEqual(dismissVenueCandidatePatch({journal:'My Venue',journal_candidate:'Cell'}),{journal_candidate:'',expected_fields:{journal_candidate:'Cell'}});
+});
+
+test('venue save: unchanged, saved, conflict re-reads the paper, other failures keep the draft',async()=>{
+  assert.deepEqual(await saveReaderVenue({patch:null,save:async()=>{throw new Error('no');},load:async()=>null}),{ok:true,unchanged:true});
+  const sent=[];
+  const saved=await saveReaderVenue({patch:{journal:'Cell',expected_fields:{journal:''}},save:async body=>{sent.push(body);return {id:'p',journal:'Cell'};},load:async()=>null});
+  assert.deepEqual(sent,[{journal:'Cell',expected_fields:{journal:''}}]);
+  assert.deepEqual(saved,{ok:true,saved:{id:'p',journal:'Cell'}});
+  const conflict=Object.assign(new Error('文献信息已变化，请重新核对：journal'),{status:409});
+  const raced=await saveReaderVenue({patch:{journal:'A',expected_fields:{journal:''}},save:async()=>{throw conflict;},load:async()=>({id:'p',journal:'B'})});
+  assert.equal(raced.ok,false);assert.equal(raced.conflict,true);assert.deepEqual(raced.latest,{id:'p',journal:'B'});
+  const failure=new Error('offline');
+  assert.deepEqual(await saveReaderVenue({patch:{journal:'A',expected_fields:{journal:''}},save:async()=>{throw failure;},load:async()=>null}),{ok:false,error:failure});
+});
+
+test('venue row: empty shows Add, a value is an edit button, a candidate offers Use and Dismiss',()=>{
+  for(const [language,add,addLabel,edit,detected,use,dismiss] of [['zh','添加','添加发表载体','修改发表载体','识别到：Cell','使用','忽略'],['en','Add','Add venue','Edit venue','Detected: Cell','Use','Dismiss']]){
+    setLanguage(language);
+    const empty=render(VenueRowValue,{value:'',onEdit:()=>{}});
+    assert.match(empty,/^<button type="button" class="reader-venue-add"/);
+    assert.match(empty,new RegExp(`aria-label="${addLabel}"`));
+    assert.match(empty,new RegExp(`</svg>${add}</button>$`));
+    const value=render(VenueRowValue,{value:'Nature Medicine',onEdit:()=>{}});
+    assert.match(value,/class="reader-venue-value"/);
+    assert.match(value,new RegExp(`aria-label="${edit}：Nature Medicine"`));
+    assert.match(value,/<span>Nature Medicine<\/span>/);
+    assert.match(value,/reader-venue-pencil/);
+    assert.equal(render(VenueCandidate,{candidate:'',onUse:()=>{},onDismiss:()=>{}}),'');
+    const offer=render(VenueCandidate,{candidate:'Cell',onUse:()=>{},onDismiss:()=>{}});
+    assert.match(offer,new RegExp(`<span>${detected}</span>`));
+    assert.match(offer,new RegExp(`>${use}</button>`));
+    assert.match(offer,new RegExp(`>${dismiss}</button>`));
+  }
+  setLanguage('zh');
+});
+
+test('venue editor: Enter saves, Esc and cancel write nothing, the summary wires the row',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const row=readFileSync(new URL('../../web/src/reader/ReaderVenueRow.jsx',import.meta.url),'utf8');
+  assert.match(row,/event\.key==='Enter'\)\{event\.preventDefault\(\);save\(\);\}/);
+  assert.match(row,/event\.key==='Escape'\)\{event\.preventDefault\(\);event\.stopPropagation\(\);if\(!busyRef\.current\)close\(\);\}/);
+  const close=row.match(/function close\(\)\{([^\n]*)\}/)?.[1]||'';
+  assert.doesNotMatch(close,/onUpdate|api\(|save|write/,'closing writes nothing');
+  assert.match(close,/trigger\.current\?\.focus/,'focus returns to the venue row');
+  assert.match(row,/saveReaderVenue\(\{patch,save:onUpdate/);
+  const tools=readFileSync(new URL('../../web/src/reader/ReaderTools.jsx',import.meta.url),'utf8');
+  assert.match(tools,/key==='journal'\?<ReaderVenueRow paper=\{viewPaper\} onUpdate=\{onUpdate\}/);
 });

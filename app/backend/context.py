@@ -94,6 +94,8 @@ class AppContext:
             library_records.migrate_short_ids(c)
             # Keywords/affiliations (PD-LIB-017): additive nullable columns, no row rewritten.
             library_records.migrate_term_columns(c)
+            # Venue provenance (PD-LIB-003, PD-REF-003): additive columns; existing venues read as protected.
+            library_records.migrate_venue_columns(c)
             library_folders.migrate(c)
             # One current source per paper (HOF-20261121-002 r2): pdf_sha256 added once, every row kept.
             library_service.migrate_sources(c)

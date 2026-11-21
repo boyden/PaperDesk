@@ -97,10 +97,42 @@ export function AuthorFormField({value,onChange,disabled}){
 }
 
 // Table cell: first two authors and +N; the pencil or +N opens the list popover anchored to the cell.
+// Measures the cell and its font so the table summary fits (PD-LIB-016 r31). Before the first measure (and in
+// server rendering) it shows up to five names; the cell's CSS ellipsis is the last resort.
+let textCanvas=null;
+function textWidth(font,text){
+  if(typeof document==='undefined')return 0;
+  textCanvas=textCanvas||document.createElement('canvas');
+  const context=textCanvas.getContext?.('2d');if(!context)return text.length*7;
+  context.font=font;return context.measureText(text).width;
+}
+function useAuthorSummary(cell,names,reserved){
+  const [box,setBox]=useState(null);
+  useLayoutEffect(()=>{
+    const node=cell.current;if(!node||typeof window==='undefined')return;
+    const read=()=>{const width=node.clientWidth,font=getComputedStyle(node).font;setBox(current=>current&&current.width===width&&current.font===font?current:{width,font});};
+    read();
+    if(typeof ResizeObserver==='undefined')return;
+    const observer=new ResizeObserver(read);observer.observe(node);
+    return()=>observer.disconnect();
+  },[]);
+  return authorSummary(names,box&&box.width>0?{width:box.width,measure:text=>textWidth(box.font,text),reserved}:{});
+}
+const PENCIL_SPACE=4+24;
+
+// Read-only table cell (no save handler): the same summary; the full ordered list is in the tooltip.
+export function AuthorSummary({authors}){
+  const cell=useRef(null),names=authorNames(authors),summary=useAuthorSummary(cell,names,0),all=names.join('; ');
+  return <span ref={cell} className="author-cell author-cell-readonly" title={all}>
+    {names.length>0&&<span className="author-summary">{summary.shown.join('; ')}</span>}
+    {summary.more>0&&<span className="author-more" aria-label={tr`共 ${summary.total} 位作者`}>+{summary.more}</span>}
+  </span>;
+}
+
 export function AuthorCell({paper,onSave,onLatest}){
   const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[conflict,setConflict]=useState(null);
-  const trigger=useRef(null),popup=useRef(null),editor=useRef(null),id=useId();
-  const names=authorNames(paper.authors),summary=authorSummary(names);
+  const trigger=useRef(null),popup=useRef(null),editor=useRef(null),cell=useRef(null),id=useId();
+  const names=authorNames(paper.authors),summary=useAuthorSummary(cell,names,PENCIL_SPACE);
   const position=useAnchoredPopover(open,trigger,popup,[names.length,!!conflict]);
   function close(){setOpen(false);setConflict(null);requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}
   async function commit(next,keepMine=null){
@@ -125,7 +157,7 @@ export function AuthorCell({paper,onSave,onLatest}){
   const placed=!!position;
   useEffect(()=>{if(open&&placed)popup.current?.querySelector(names.length?'.author-name':'.author-add')?.focus({preventScroll:true});},[open,placed]);
   const label=names.length?tr('修改作者'):tr('添加作者');
-  return <span className="inline-edit author-cell reveal-cell">
+  return <span ref={cell} className="inline-edit author-cell reveal-cell">
     {names.length>0&&<span className="inline-edit-text author-summary" title={names.join('; ')}>{summary.shown.join('; ')}</span>}
     {summary.more>0&&<button type="button" className="author-more" aria-label={tr`查看全部 ${summary.total} 位作者`} onClick={event=>{event.stopPropagation();setOpen(true);}}>+{summary.more}</button>}
     <button ref={trigger} type="button" data-inline-edit-trigger="" className={names.length?'inline-edit-pencil':'inline-edit-add'} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?id:undefined} aria-label={label} title={label} onClick={event=>{event.stopPropagation();open?close():setOpen(true);}}>{names.length?<Pencil size={12}/>:<><Plus size={12}/>{tr('添加作者')}</>}</button>

@@ -57,6 +57,8 @@ def read_pdf(raw, name):
         lines = [line for b in blocks for line in b.get('lines', [])]
         year = library_rules.pdf_year(texts[0], [''.join(span['text'] for span in line['spans']) for line in lines])
         heading = _heading(blocks)
+        venue = library_rules.pdf_venue(_xmp(doc), meta.get('subject') or '', _margin_lines(doc[0], lines),
+                                        doi.group(0).rstrip('.,;') if doi else '', [_line_text(line) for line in lines])
         if not title or title.lower().endswith(('.docx', '.pdf')):
             # The largest span; the whole heading run when it holds that span (a title set over two lines).
             candidates = [(s.get('size', 0), s['text']) for line in lines for s in line['spans'] if len(s['text'].strip()) > 8 and not library_rules.arxiv_stamp(s['text'])]
@@ -64,11 +66,28 @@ def read_pdf(raw, name):
             if title.strip() and title.strip() in heading and library_rules.usable_title(heading):
                 title = heading
         return {'pages': len(doc), 'texts': texts, 'full': full, 'title': title or Path(name).stem, 'author': (meta.get('author') or '').strip(),
-                'year': year, 'doi': doi.group(0).rstrip('.,;') if doi else '',
+                'year': year, 'doi': doi.group(0).rstrip('.,;') if doi else '', 'venue': venue,
                 # Title evidence for the same-title check of pending_imports (comparison only); never the file name.
                 'title_evidence': [t for t in (meta_title, heading, title) if t]}
     finally:
         doc.close()
+
+
+def _line_text(line):
+    return ''.join(span['text'] for span in line['spans'])
+
+
+def _xmp(doc):
+    try:
+        return doc.get_xml_metadata() or ''
+    except Exception:
+        return ''
+
+
+def _margin_lines(page, lines):
+    """The first page's header and footer lines (top fifth, bottom quarter), where a venue is printed (PD-LIB-003)."""
+    height = page.rect.height or 1
+    return [_line_text(line) for line in lines if line['bbox'][1] < height * 0.2 or line['bbox'][3] > height * 0.75]
 
 
 def _heading(blocks):
@@ -98,13 +117,15 @@ def _paper_result(c, pid):
     return library_folders.memberships(c, [unpack(c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone())])[0]
 
 
-def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, source=None, parsed=None, title=None):
+def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, source=None, parsed=None, title=None, page_venue=''):
     """Import one PDF. Returns {'paper', 'duplicate'}; same bytes return the existing record (never a second copy).
 
     attach_to binds the PDF to an existing record without one. When the same bytes already belong to another
     record, that record is returned as the duplicate and the attach target and folders stay unchanged.
     `parsed` is this file's `read_pdf` result when the caller already read it; `title` (a title the user confirmed in
-    in pending_imports) replaces the extracted title of a new paper."""
+    in pending_imports) replaces the extracted title of a new paper. The venue is `rules.import_venue` of
+    `page_venue` (the matched article page's structured venue, extension only) and the PDF's own: a new paper stores
+    it as automatic; an added PDF applies `rules.venue_change` to the record's venue (PD-LIB-003)."""
     if len(raw) > MAX_BYTES:
         raise TooLarge('单个 PDF 最大 80 MB')
     folders = list(folders)
@@ -145,11 +166,14 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
                 now = time.time()
                 written = ctx.files / filename
                 written.write_bytes(raw)
+                venue = library_rules.import_venue(page_venue, parsed.get('venue', ''))
                 if attach_to:
                     c.execute('UPDATE papers SET filename=?,sha256=?,pages=?,fulltext=?,updated=? WHERE id=?', (filename, digest, parsed['pages'], parsed['full'], now, pid))
+                    records.apply_venue(c, pid, venue)
                 else:
                     records.insert_paper(c, records.new_paper_row({
                         'id': pid, 'title': (title or parsed['title'])[:600], 'authors': [parsed['author']], 'year': parsed['year'], 'doi': parsed['doi'],
+                        'journal': venue, 'journal_provenance': 'auto' if venue else '',
                         'filename': filename, 'sha256': digest, 'pages': parsed['pages'], 'created': now, 'updated': now,
                         'fulltext': parsed['full'], 'demo': int(demo)}, 'source'))
                 c.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid, fid) for fid in folders])
@@ -212,7 +236,7 @@ def _hold_previous(target, held):
         _write_synced(held, target.read_bytes())
 
 
-def replace_pdf(ctx, pid, raw, name, record=None, parsed=None, source=None):
+def replace_pdf(ctx, pid, raw, name, record=None, parsed=None, source=None, page_venue=''):
     """Replace the PDF of a paper that already has one (PD-REF-003). Returns {'paper', 'replaced', ...}.
 
     The paper keeps its ID, metadata, folders, tags, attachments and notes. Validation is the import's (signature,
@@ -232,7 +256,13 @@ def replace_pdf(ctx, pid, raw, name, record=None, parsed=None, source=None):
     A caller that keeps its own ledger (the extension) passes `record(c, result)`, run in the same transaction before
     the commit, and `parsed`, this file's `read_pdf` result when it already read it. `source` (kind, url) becomes the
     paper's current source in that same transaction, so it changes exactly when the PDF does (PD-EXT-001 来源记录);
-    the same bytes ('same_file') and any failure leave the current source as it was."""
+    the same bytes ('same_file') and any failure leave the current source as it was.
+
+    Venue (PD-REF-003 替换时的 Venue): the replacing file's venue (`rules.import_venue` of `page_venue` and the new
+    PDF) goes through `rules.venue_change` in the same transaction: an empty or automatic venue is updated, a manual
+    one is kept with the new value offered as `journal_candidate`, nothing recognised keeps it. The result's `venue`
+    is {'outcome': 'none'|'unchanged'|'updated'|'candidate', 'value': the recognised venue or ''}; never a reason to
+    refuse the replacement."""
     if len(raw) > MAX_BYTES:
         raise TooLarge('单个 PDF 最大 80 MB')
     digest = hashlib.sha256(raw).hexdigest()
@@ -274,6 +304,8 @@ def replace_pdf(ctx, pid, raw, name, record=None, parsed=None, source=None):
             regions = analysis_service.retire_figure_regions(c, pid)
             c.execute('UPDATE papers SET sha256=?,pages=?,fulltext=?,updated=? WHERE id=?', (digest, parsed['pages'], parsed['full'], now, pid))
             library_service.replace_page_texts(c, pid, parsed['texts'])
+            venue = library_rules.import_venue(page_venue, parsed.get('venue', ''))
+            venue_outcome = records.apply_venue(c, pid, venue)
             marked = notes_service.mark_old_file_anchors(c, pid, old_sha)
             translation_service.mark_history_file(c, pid, old_sha)
             # A fresh open: page 1, no trusted position; the old position is not carried to the new file.
@@ -281,7 +313,8 @@ def replace_pdf(ctx, pid, raw, name, record=None, parsed=None, source=None):
             if source is not None:
                 library_service.record_source(c, pid, *source, digest)
             result = {'paper': _paper_result(c, pid), 'replaced': True, 'same_file': False,
-                      'old_file_notes': len(marked), 'retired_figure_regions': len(regions)}
+                      'old_file_notes': len(marked), 'retired_figure_regions': len(regions),
+                      'venue': {'outcome': venue_outcome, 'value': venue}}
             if record is not None:
                 record(c, result)
             os.replace(temp, target)

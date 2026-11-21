@@ -8,6 +8,7 @@ import {
 import * as T from './lib/tasks.js';
 import {t} from './lib/i18n.js';
 import {fetchPdf, FetchError} from './lib/fetch-pdf.js';
+import {createRefererRules, refererFor} from './lib/referer.js';
 import {createClient, normalizeServer, PaperDeskError} from './lib/paperdesk.js';
 import {OFF_KEY, offSet, siteTurnedOff} from './lib/sites.js';
 
@@ -20,6 +21,8 @@ let loading = null;
 let chain = Promise.resolve();
 let pumping = false;
 const controllers = new Map(); // task id -> AbortController for an in-flight fetch in this worker
+// One temporary Referer rule per PDF fetch (HOF-20261121-006 r2); creating it removes rules a stopped worker left.
+const referers = createRefererRules({dnr: chrome.declarativeNetRequest, extensionId: chrome.runtime.id});
 
 function serial(fn) {
   const run = chain.then(fn, fn);
@@ -282,16 +285,18 @@ async function runTask(task) {
     await setTask(task.id, 'failed', {reason: 'no_permission', reconcile: false});
     return true;
   }
-  const started = await setTask(task.id, 'fetching', {attempts: (task.attempts || 0) + 1});
+  const started = await setTask(task.id, 'fetching', {attempts: (task.attempts || 0) + 1, redirectHost: ''});
   if (!started) return true;
   const controller = new AbortController();
   controllers.set(task.id, controller);
   let fetched;
   try {
-    fetched = await fetchPdf(task.url, {signal: controller.signal, isOwnUrl: url => isOwnUrl(url, own())});
+    // The Referer for this one request: the page the user was on, else the PDF address (never used as the Source).
+    fetched = await fetchPdf(task.url, {signal: controller.signal, isOwnUrl: url => isOwnUrl(url, own()),
+                                        referer: refererFor(task.url, pageUrl(task)), withReferer: referers.withReferer});
   } catch (error) {
     const code = error instanceof FetchError ? error.code : 'network';
-    if (code !== 'cancelled') await setTask(task.id, 'failed', {reason: code, detail: error.detail || '', reconcile: false});
+    if (code !== 'cancelled') await setTask(task.id, 'failed', {reason: code, detail: error.detail || '', redirectHost: error.redirectHost || '', reconcile: false});
     return true;
   } finally {
     controllers.delete(task.id);
@@ -303,7 +308,7 @@ async function runTask(task) {
   try {
     // The checked page's structured title helps PaperDesk find a paper with the same title (PD-EXT-001); a PDF opened
     // directly or downloaded has none and PaperDesk reads the PDF's own title.
-    const result = await api.submit(task.id, fetched.bytes, filename, pageUrl(task), task.source === 'page' ? task.title || '' : '', task.folders || []);
+    const result = await api.submit(task.id, fetched.bytes, filename, pageUrl(task), task.source === 'page' ? task.title || '' : '', task.folders || [], task.source === 'page' ? task.venue || '' : '');
     await mutate(current => { current.tasks = T.replace(current.tasks, T.settle(findTask(task.id), result)); });
     return true;
   } catch (error) {

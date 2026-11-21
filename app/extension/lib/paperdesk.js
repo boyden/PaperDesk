@@ -64,12 +64,14 @@ export function createClient({server, secret = '', fetchImpl = globalThis.fetch,
     // pageTitle: that checked page's structured article title (citation_title, DC.title or og:title), which PaperDesk
     // compares with the PDF's own title for the same-title check (PD-EXT-001); never the tab title.
     // folderIds: the folders the user chose before "保存到文献库" (PD-EXT-001 r18); none means 未分类.
-    submit(requestId, bytes, filename, pageUrl = '', pageTitle = '', folderIds = []) {
+    // pageVenue: that checked page's structured venue; PaperDesk uses it only when the page title matches the PDF.
+    submit(requestId, bytes, filename, pageUrl = '', pageTitle = '', folderIds = [], pageVenue = '') {
       const form = new FormData();
       form.append('request_id', requestId);
       if (typeof pageUrl === 'string' && /^https?:\/\//i.test(pageUrl) && pageUrl.length <= 2048) form.append('page_url', pageUrl);
       if (typeof pageTitle === 'string' && pageTitle.trim()) form.append('page_title', pageTitle.trim().slice(0, 1200));
       if (Array.isArray(folderIds) && folderIds.length) form.append('folder_ids', JSON.stringify(folderIds));
+      if (typeof pageVenue === 'string' && pageVenue.trim()) form.append('page_venue', pageVenue.trim().slice(0, 1000));
       form.append('file', new Blob([bytes], {type: 'application/pdf'}), filename);
       return call('imports', {form});
     },

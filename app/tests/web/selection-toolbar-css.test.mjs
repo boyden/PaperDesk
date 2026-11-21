@@ -17,7 +17,7 @@ test('toolbar has actual 32px single-row geometry with 28px controls and 2px gap
   const button=declarations(find(direct));assert.equal(button.width,'28px');assert.equal(button.height,'28px');assert.equal(button.padding,'0');assert.equal(button.border,'0');
   const [vertical,horizontal]=toolbar.padding.split(' ').map(value=>parseFloat(value));
   assert.equal(parseFloat(button.height)+vertical*2,parseFloat(toolbar['min-height']));
-  assert.equal(8*parseFloat(button.width)+7*parseFloat(toolbar.gap)+horizontal*2,246);
+  assert.equal(7*parseFloat(button.width)+6*parseFloat(toolbar.gap)+horizontal*2,216);
 });
 test('direct and settings-trigger buttons have the same fixed hit target and do not shrink on wrapping',()=>{
   for(const selector of [direct,settings]){
@@ -28,7 +28,7 @@ test('direct and settings-trigger buttons have the same fixed hit target and do 
   }
   assert.equal(toolbar['flex-wrap'],'wrap');assert.equal(toolbar.height,'auto');assert.equal(toolbar['min-width'],'0');
 });
-test('geometry sizing selectors target only the eight toolbar controls, excluding nested settings menu options',()=>{
+test('geometry sizing selectors target only the seven toolbar controls, excluding nested settings menu options',()=>{
   for(const rule of rules){
     if(!rule.selector.includes('.selection-context-toolbar')||!rule.nodes.some(node=>node.type==='decl'&&['width','height','min-width','min-height','max-width','max-height'].includes(node.prop)))continue;
     for(const selector of rule.selectors.filter(selector=>selector.includes('button'))){

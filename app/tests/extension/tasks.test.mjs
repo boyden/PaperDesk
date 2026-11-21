@@ -146,7 +146,8 @@ test('fetching keeps the browser credentials on the site and validates bytes, si
   const fails = async (response, options = {}) => (await fetchPdf('https://a.example/x.pdf', {fetchImpl: async () => response, ...options}).then(() => assert.fail('resolved'), error => error));
   assert.equal((await fails(stream(['<!doctype html><title>Sign in</title>'], {'content-type': 'text/html'}))).code, 'not_pdf');
   assert.equal((await fails(stream(['<html>' + ' '.repeat(3000)]))).code, 'not_pdf'); // stops at the first kilobyte
-  assert.equal((await fails(stream([''], {}, {status: 403}))).code, 'login');
+  assert.equal((await fails(stream([''], {}, {status: 401}))).code, 'login');
+  assert.equal((await fails(stream([''], {}, {status: 403}))).code, 'forbidden'); // a refusal, not proof of being signed out (r1)
   assert.equal((await fails(stream([''], {}, {status: 404}))).code, 'not_found');
   assert.equal((await fails(stream([''], {}, {status: 500}))).code, 'http');
   assert.equal((await fails(stream(['%PDF-'], {'content-length': '999999'}), {maxBytes: 1000})).code, 'too_large');
@@ -246,4 +247,14 @@ test('the client sends the page title only when given and posts choices to resol
   await api.resolve('req-1', {action: 'replace', paper_id: 'a', revision: 'r1'});
   assert.equal(calls[2][0], 'http://127.0.0.1:8421/api/extension/v1/imports/resolve');
   assert.deepEqual(JSON.parse(calls[2][1].body), {request_id: 'req-1', action: 'replace', paper_id: 'a', revision: 'r1'});
+});
+
+test('the client sends the page venue only when given (PD-LIB-003)', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options) => { calls.push([url, options]); return new Response('{"status":"imported"}', {status: 200}); };
+  const api = createClient({server: 'http://127.0.0.1:8421', secret: 's', fetchImpl});
+  await api.submit('req-v1', new Uint8Array([37]), 'a.pdf', 'https://example.org/article', 'Title', [], '  Cell  ');
+  await api.submit('req-v2', new Uint8Array([37]), 'a.pdf', '', 'Title');
+  assert.equal(calls[0][1].body.get('page_venue'), 'Cell');
+  assert.equal(calls[1][1].body.has('page_venue'), false);
 });

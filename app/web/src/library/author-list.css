@@ -23,6 +23,7 @@
 .author-form-field .author-list{border:1px solid #e2e8f0;border-radius:8px;padding:6px;max-height:280px;overflow:auto}
 /* Table cell: summary truncates, +N and the entry keep their size inside the cell. */
 .paper-table td .author-cell{display:flex;align-items:center;gap:4px;max-width:100%}
-.author-summary{min-width:0}
+.author-summary{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.author-cell-readonly .author-more{cursor:default}
 .author-more{flex:none;padding:0 4px;min-height:20px;border:0;border-radius:4px;background:#f1f5f9;color:#475569;font-size:11px;cursor:pointer}
 .author-more:hover{background:#e2e8f0}

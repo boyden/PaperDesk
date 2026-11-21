@@ -371,7 +371,7 @@ class ExtensionAccess:
             raise HTTPException(400, '请选择要加入的文件夹')
         return list(dict.fromkeys(ids))
 
-    def submit(self, request, request_id, upload, page_url='', page_title='', folder_ids=''):
+    def submit(self, request, request_id, upload, page_url='', page_title='', folder_ids='', page_venue=''):
         c = self.authenticate(request)
         request_id = self._request_id(request_id)
         folders = self._folder_ids(folder_ids)
@@ -394,8 +394,11 @@ class ExtensionAccess:
             if b'%PDF-' not in raw[:1024]:
                 raise InvalidInput(NOT_PDF)
             url = library_service.web_url(page_url)
+            # page_venue: the article page's structured venue (optional; PD-LIB-003). Unusable or unmatched values are ignored.
+            venue = page_venue if isinstance(page_venue, str) and len(page_venue) <= 1000 else ''
             result = pending_imports.submit(self.ctx, raw, name, c['id'], request_id, page_title if isinstance(page_title, str) else '',
-                                            ('web', url) if url else None, folders=folders, record=self._recorder(c['id'], request_id, outcome))
+                                            ('web', url) if url else None, folders=folders, record=self._recorder(c['id'], request_id, outcome),
+                                            page_venue=venue)
         except DomainError as error:
             self._note(c['id'], error=error.message)
             raise

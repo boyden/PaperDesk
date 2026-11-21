@@ -14,3 +14,4 @@
 @media(forced-colors:active){.selection-card-icon.is-saved{color:ButtonText}.selection-translation-card,.selection-card-menu,.selection-source-details{border-color:CanvasText}}
 /* Keep the compact header's 28px buttons clear of top resize hit targets. */
 .selection-resize-n{height:3px}.selection-resize-ne,.selection-resize-nw{width:8px;height:8px}
+.selection-mode-switch{display:flex;justify-content:flex-end;margin:8px 0 0}.selection-mode-switch .btn{display:inline-flex;align-items:center;gap:4px}

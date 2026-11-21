@@ -38,7 +38,7 @@ export function TagFilterButton({tags,value,onChange}){
   }
   return <span className={'tag-filter'+(value?' active':'')}>
     <button ref={trigger} type="button" className="tag-filter-button" aria-haspopup="listbox" aria-expanded={open} aria-controls={open?id:undefined} aria-label={value?tr`标签筛选：${value}`:tr('标签筛选')} title={value||tr('按标签筛选')} onClick={()=>open?close():setOpen(true)}>
-      <Tag size={14}/><span className="tag-filter-label">{value||tr('标签')}</span>
+      <Tag size={13}/><span className="tag-filter-label">{value||tr('标签')}</span>
     </button>
     {value&&<button type="button" className="tag-filter-clear" aria-label={tr('清除标签筛选')} title={tr('清除标签筛选')} onClick={()=>onChange('')}><X size={13}/></button>}
     {open&&createPortal(<section id={id} ref={popup} className="tag-filter-popover" role="dialog" aria-label={tr('选择标签')} style={popoverStyle(position)} onKeyDown={keys}>

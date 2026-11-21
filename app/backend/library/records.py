@@ -1,6 +1,7 @@
 """Paper records shared by the web API and MCP: row decoding, library listing, the one new-paper write with its
-short-ID reservation (and the short-ID and keyword/affiliation column upgrades), manual creation, the checked update
-transaction, deletion, search and the bulk update of status, folders and added tags."""
+short-ID reservation (and the short-ID, keyword/affiliation and venue-provenance column upgrades), the recognised
+venue applied to a stored one, manual creation, the checked update transaction, deletion, search and the bulk update of
+status, folders and added tags."""
 import json
 import math
 import re
@@ -122,6 +123,31 @@ def migrate_term_columns(c):
             c.execute('ALTER TABLE papers ADD COLUMN ' + field + ' TEXT')
 
 
+VENUE_COLUMNS = {'journal_provenance': "TEXT DEFAULT ''", 'journal_candidate': "TEXT DEFAULT ''"}
+
+
+def migrate_venue_columns(c):
+    """Venue provenance (PD-LIB-003, PD-REF-003; rules.venue_change): additive columns with '' defaults, so no row is
+    rewritten. Every venue stored before them reads provenance '' (unknown), which is protected like a manual value:
+    nothing recorded which venues were automatic, so none is overwritten by a later replacement."""
+    existing = {r[1] for r in c.execute('PRAGMA table_info(papers)')}
+    for field, sql in VENUE_COLUMNS.items():
+        if field not in existing:
+            c.execute('ALTER TABLE papers ADD COLUMN ' + field + ' ' + sql)
+
+
+def apply_venue(c, pid, venue):
+    """Apply a recognised venue to the paper's stored one inside the caller's transaction (rules.venue_change);
+    returns the outcome."""
+    row = c.execute('SELECT journal,journal_provenance,journal_candidate FROM papers WHERE id=?', (pid,)).fetchone()
+    if row is None:
+        raise NotFound('文献不存在')
+    fields, outcome = library_rules.venue_change(row['journal'], row['journal_provenance'], row['journal_candidate'], venue)
+    if fields:
+        c.execute('UPDATE papers SET ' + ','.join(k + '=?' for k in fields) + ' WHERE id=?', list(fields.values()) + [pid])
+    return outcome
+
+
 def create_from_metadata(ctx, body):
     """Manual creation from title/authors/year/journal/DOI; an existing DOI returns that paper as the duplicate.
 
@@ -141,7 +167,8 @@ def create_from_metadata(ctx, body):
         now = time.time()
         try:
             row = new_paper_row({'id': pid, 'title': title[:600], 'authors': body.get('authors', []), 'year': str(body.get('year', ''))[:10],
-                                 'journal': str(body.get('journal', ''))[:500], 'doi': doi[:300], 'created': now, 'updated': now})
+                                 'journal': str(body.get('journal', ''))[:500],
+                                 'journal_provenance': 'manual' if str(body.get('journal', '')).strip() else '', 'doi': doi[:300], 'created': now, 'updated': now})
         except library_rules.AuthorError as error:
             raise InvalidInput(str(error))
         insert_paper(c, row)
@@ -326,7 +353,7 @@ def update_paper_transaction(c, pid, body):
         raise InvalidInput('资料更新不能写阅读位置，请通过真实 PDF 阅读交互保存')
     if 'folder_id' in body:
         raise InvalidInput('文件夹归属请使用 folder_ids 数组')
-    allowed = {'title', 'authors', 'year', 'journal', 'doi', 'abstract', 'tags', 'status', 'remarks', 'takeaway', 'importance', 'impact_factor', 'quartile', 'metric_year', *library_rules.TERM_FIELDS}
+    allowed = {'title', 'authors', 'year', 'journal', 'journal_candidate', 'doi', 'abstract', 'tags', 'status', 'remarks', 'takeaway', 'importance', 'impact_factor', 'quartile', 'metric_year', *library_rules.TERM_FIELDS}
     if 'expected_fields' in body:
         expected = body['expected_fields']
         submitted = set(body) & (allowed | {'folder_ids'})
@@ -405,6 +432,15 @@ def update_paper_transaction(c, pid, body):
             values['importance'] = max(0, min(5, int(values['importance'])))
         except (ValueError, TypeError):
             raise InvalidInput('重要度无效')
+    # A venue written by a person is manual: later imports keep it and only offer their value (PD-REF-003). The offered
+    # candidate can only be dismissed here (''); adopting it is a venue write, which settles the offer as well.
+    if 'journal_candidate' in values and values['journal_candidate'] not in ('', None):
+        raise InvalidInput('识别到的发表载体只能采用或忽略；原资料未修改')
+    if 'journal' in values:
+        values['journal_provenance'] = 'manual'
+        values['journal_candidate'] = ''
+    elif 'journal_candidate' in values:
+        values['journal_candidate'] = ''
     values['updated'] = time.time()
     if 'takeaway' in values:
         if not isinstance(values['takeaway'], str) or len(values['takeaway']) > 1000:

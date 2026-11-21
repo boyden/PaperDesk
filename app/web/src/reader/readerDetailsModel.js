@@ -42,9 +42,9 @@ export async function saveReaderFolders({held,chosen,save,load}) {
   }
 }
 
-// Missing fields remain editable in the full form, rather than filling the summary with placeholders. 文件夹 is the
-// exception (PD-RDR-002): its row stays, empty or not, so a membership can be added from the summary.
-const ALWAYS_SHOWN=new Set(['folder_ids']);
+// Missing fields remain editable in the full form, rather than filling the summary with placeholders. 文件夹 and 发表载体
+// are the exceptions (PD-RDR-002, HOF-20261121-003): their rows stay, empty or not, so a value can be added in place.
+const ALWAYS_SHOWN=new Set(['folder_ids','journal']);
 export function presentReaderDetails(fields) {
   return Object.entries(fields).filter(([key,value])=>ALWAYS_SHOWN.has(key)||value!==null&&value!==undefined&&String(value).trim()!=='');
 }
@@ -90,4 +90,33 @@ export async function saveReaderImportance({confirmed,next,save,show}) {
     const value=readerImportance(saved?.importance??target);show(value);
     return {ok:true,value,saved};
   }catch(error){show(before);return {ok:false,value:before,error};}
+}
+
+// PD-RDR-002 发表载体 (HOF-20261121-003 r1): the in-place editor writes only journal, with the value it started from as
+// the expected one (a change made elsewhere meanwhile is refused with 409, never overwritten). Whitespace is collapsed;
+// an unchanged value writes nothing; clearing is allowed. The server marks a venue written here as manual (PD-REF-003).
+export const venueKey=value=>String(value??'').normalize('NFKC').replace(/\s+/g,' ').trim().toLowerCase();
+export function venuePatch(confirmed,next) {
+  const base=String(confirmed??''),value=String(next??'').replace(/\s+/g,' ').trim();
+  return value===base.replace(/\s+/g,' ').trim()?null:{journal:value,expected_fields:{journal:base}};
+}
+
+// PD-REF-003 替换时的 Venue: the venue recognised in a replacing PDF while a manual venue was kept. Offered only while
+// it differs from the stored venue; 使用 writes it as the venue, 忽略 clears the offer alone.
+export function venueCandidate(paper) {
+  const candidate=String(paper?.journal_candidate??'').trim();
+  return candidate&&venueKey(candidate)!==venueKey(paper?.journal)?candidate:'';
+}
+export const adoptVenueCandidatePatch=paper=>({journal:venueCandidate(paper),expected_fields:{journal:String(paper?.journal??'')}});
+export const dismissVenueCandidatePatch=paper=>({journal_candidate:'',expected_fields:{journal_candidate:String(paper?.journal_candidate??'')}});
+
+// Results as saveReaderFolders: {ok:true,unchanged} | {ok:true,saved} | {ok:false,conflict:true,latest,error} | {ok:false,error}.
+export async function saveReaderVenue({patch,save,load}) {
+  if(!patch)return {ok:true,unchanged:true};
+  try{return {ok:true,saved:await save(patch)};}
+  catch(error){
+    if(error?.status!==409)return {ok:false,error};
+    let latest=null;try{latest=await load();}catch{}
+    return {ok:false,conflict:true,latest,error};
+  }
 }

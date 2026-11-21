@@ -22,7 +22,10 @@ export const REASONS = {
   unpaired: '尚未连接PaperDesk。',
   site_off: '已在扩展设置中关闭此站点的自动处理。',
   no_permission: '文件位于 {0}，尚未允许访问该站点。授权后可重试。',
-  login: '网站要求登录或拒绝访问（HTTP {0}）。请在浏览器中登录后重试，或下载后在PaperDesk手动导入。',
+  login: '网站要求登录（HTTP {0}）。请在浏览器中登录后重试，或下载后在PaperDesk手动导入。',
+  // 403 is the site refusing the extension's request; it does not by itself mean the user is signed out (r1).
+  forbidden: '无法从此页面获取 PDF：网站拒绝了此次请求（HTTP {0}），不一定是未登录。请在浏览器中打开该 PDF 确认能查看或检查访问权限后重试。',
+  timeout: '网站在 {0} 秒内没有响应，已停止获取，可重试。',
   not_found: '网站上找不到该文件（HTTP {0}）。',
   http: '网站返回错误（HTTP {0}）。',
   network: '无法从网站获取（网络错误或网站不允许读取）。',
@@ -50,7 +53,11 @@ export function reasonText(task) {
   if (task.reason === 'rejected') return task.detail || '';
   const template = REASONS[task.reason];
   const detail = task.reason === 'no_permission' ? hostOf(task.url) : task.detail || '';
-  return template ? t(template, detail) : task.reason;
+  if (!template) return task.reason;
+  // The site sent the request on to another host: said so (host only), since the temporary Referer is set on the
+  // first address only.
+  const moved = task.redirectHost ? ' ' + t('网站将请求转到 {0}，临时来源页仅设置在原地址。', task.redirectHost) : '';
+  return t(template, detail) + moved;
 }
 
 const PENDING_ERRORS = {

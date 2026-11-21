@@ -1,15 +1,17 @@
 :root{--ink:#1f2937;--muted:#5b6675;--line:#e2e8f0;--brand:#2563eb;--ok:#2f7a4f;--warn:#9a6a12;--bad:#a24949;--bg:#f8fafc;--card:#fff}
 @media (prefers-color-scheme:dark){:root{--ink:#e5e7eb;--muted:#9aa4b2;--line:#334155;--bg:#0f172a;--card:#111c31}}
 *{box-sizing:border-box}
-body{margin:0;width:360px;max-width:100%;min-height:200px;font:13px/1.5 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg)}
+body{margin:0;width:320px;max-width:100%;min-height:200px;font:13px/1.5 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg)}
 .top{display:flex;align-items:center;gap:8px;height:44px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--card)}
 .top .brand{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
-.top h1{margin:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* r20 (320 px): the brand and a long status wrap to two lines inside the 44 px bar instead of being cut */
+.top h1{margin:0;font-size:14px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.top .chip{white-space:normal;max-width:112px;text-align:center;line-height:1.25}
 .chip{font-size:11px;padding:1px 8px;border-radius:10px;border:1px solid currentColor;white-space:nowrap}
 .chip.ok{color:var(--ok)}.chip.warn{color:var(--warn)}.chip.bad{color:var(--bad)}.chip.off{color:var(--muted)}
 button.icon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;background:none;border-radius:6px;color:var(--muted)}
 button.icon:hover:not(:disabled){background:var(--bg);color:var(--ink)}
-main{padding:10px 12px 12px;display:grid;gap:10px}
+main{padding:10px 12px 12px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 /* home: header and bottom bar stay put, the content between them scrolls (Chrome caps popups at 600px high) */
 body.home{display:flex;flex-direction:column;max-height:600px}
 body.home>.top,.bar{flex:none}
@@ -33,6 +35,8 @@ button.danger{color:var(--bad)}
 button.link{border:0;background:none;color:var(--brand);padding:0}
 button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
 .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+/* a long label ("Allow <host> and retry") wraps inside its button instead of pushing past the popup edge */
+.row>button:not(.icon):not(.ellipsis),.line>button:not(.icon):not(.ellipsis){max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}
 .line{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0}
 .line>.grow{flex:1;min-width:0}
 .ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -41,10 +45,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .notice{margin:0;padding:6px 10px;border-radius:6px;background:var(--card);border:1px solid var(--line);overflow-wrap:anywhere}
 .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
 .head h2{margin:0}
-.tasks{list-style:none;margin:0;padding:0;display:grid}
+.tasks{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr)}
 .task{border-top:1px solid var(--line);padding:6px 0}
 .task:first-child{border-top:0;padding-top:0}
-.task-head{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+/* r20: the title keeps at least NAME_MIN (popup-model) beside its actions; otherwise the actions move under it */
+.task-head{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:flex-start;justify-content:space-between}
+.task-head>.name{flex:1 1 140px}
+.task-head>.row{flex:0 1 auto;max-width:100%;justify-content:flex-end;margin-left:auto}
 .name{font-weight:600;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 button.name{border:0;background:none;padding:0;text-align:left;color:var(--brand);cursor:pointer;font-size:13px;white-space:normal}
 button.name:hover:not(:disabled){text-decoration:underline}
@@ -68,7 +75,7 @@ button.name:hover:not(:disabled){text-decoration:underline}
 .task.failed .reason{color:var(--bad)}
 .task .row{margin-top:4px}
 .task.result .task-head{align-items:center}
-.task.result .task-head>.row{flex-wrap:nowrap;flex:none;margin-top:0}
+.task.result .task-head>.row{margin-top:0}
 button.icon.folder{position:relative;flex:none;margin:-6px 0}
 button.icon.folder .ok-mark{position:absolute;right:1px;bottom:0;padding:0;font-size:11px;line-height:1}
 progress{width:100%;height:4px;margin-top:4px}
@@ -118,3 +125,6 @@ dl.about dt{color:var(--muted)}dl.about dd{margin:0;overflow-wrap:anywhere}
 .ok-mark{color:var(--ok);font-weight:700;border:0;background:none;padding:0 2px;font-size:13px}
 .pending{color:var(--warn);font-size:11px;white-space:nowrap}
 .pfoot{display:grid;gap:6px}
+.picker .line,.site-row>.line,.notice .line{flex-wrap:wrap;row-gap:4px}
+.picker .line>.row{margin-left:auto;justify-content:flex-end}
+.site-row>.line>.site-name{flex:1 1 120px}

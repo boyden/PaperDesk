@@ -127,7 +127,7 @@ export function candidateFromDownload(item, own) {
 /**
  * Explicit paper PDF links declared by a paper page: Highwire `citation_pdf_url` meta tags and
  * `<link rel="alternate" type="application/pdf">`. Other links (supplements, references) are never guessed.
- * page = {url, title, citation: [string], alternates: [string]} as read from the DOM.
+ * page = {url, title, venue, citation: [string], alternates: [string]} as read from the DOM.
  */
 export function candidatesFromPage(page, own, limit = 3) {
   if (!page || !isWebUrl(page.url) || isOwnUrl(page.url, own)) return [];
@@ -136,12 +136,13 @@ export function candidatesFromPage(page, own, limit = 3) {
   const declared = page.citation?.length ? page.citation : page.alternates || [];
   // The page's declared article title names its candidates; a bare file name like 9.pdf is not readable.
   const title = String(page.title || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const venue = String(page.venue || '').replace(/\s+/g, ' ').trim().slice(0, 300);
   for (const raw of declared) {
     let url;
     try { url = normalizeUrl(new URL(String(raw).trim(), page.url).href); } catch { continue; }
     if (!url || !isWebUrl(url) || isOwnUrl(url, own) || seen.has(url)) continue;
     seen.add(url);
-    found.push({url, source: 'page', filename: displayFilename(urlFilename(url)), title, pageUrl: normalizeUrl(page.url)});
+    found.push({url, source: 'page', filename: displayFilename(urlFilename(url)), title, venue, pageUrl: normalizeUrl(page.url)});
     if (found.length >= limit) break;
   }
   return found;
@@ -179,6 +180,8 @@ export function readDeclaredPdfLinks() {
     contentType: document.contentType || '',
     // The article's structured title only (never document.title, the tab title): Highwire, Dublin Core, Open Graph.
     title: values('meta[name="citation_title" i]')[0] || values('meta[name="dc.title" i]')[0] || values('meta[property="og:title" i]')[0] || '',
+    // The article's structured venue (PD-LIB-003): journal, conference, PRISM, or a non-URL Dublin Core source.
+    venue: values('meta[name="citation_journal_title" i]')[0] || values('meta[name="citation_conference_title" i]')[0] || values('meta[name="prism.publicationName" i]')[0] || values('meta[name="dc.source" i]').find(v => !/^https?:/i.test(v)) || (values('meta[name="citation_arxiv_id" i]')[0] ? 'arXiv' : ''),
     citation: values('meta[name="citation_pdf_url" i]'),
     alternates: values('link[rel~="alternate" i][type="application/pdf" i]'),
   };

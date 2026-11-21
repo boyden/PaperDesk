@@ -41,7 +41,7 @@ SQLite 连接由 `AppContext.connect()` 建立，启用外键；共享 `LOCK` �
 | 资料草稿 | `shared/` 下 `paperEditModel.js`、`PaperConflictChoices.jsx` | 列表编辑和阅读器资料共用基线/dirty比较、字段冲突选择、`expected_fields` 构造；标签和文件夹按集合比较，重要度/位置不加入整表回写 |
 | 路由 | `shared/paperRoutes.js`、`app/usePaperRoute.js`、`app/routeMetadata.js` | History API、UUID/短号路径、页码参数、复制链接；每次打开获取单篇服务端位置决策，不能以暖库缓存替代时钟判断 |
 | 选区与翻译 | `shared/selectionActions.js`、`reader/SelectionToolbar.jsx`、`translation/` 下 `SelectionTranslation.jsx`、`selectionTranslation.js` | 跨页选区、动作、卡片生命周期、结果完整性与存为笔记 |
-| 查词入口与来源 | `translation/` 下 `DictionaryLookupButton.jsx`、`DictionaryMenu.jsx`、`dictionaryMenuModel.js` | 浮条只有一个显式书本查词动作，来源切换仅在结果卡片菜单；旧split分支与独立箭头已移除，禁用原因仍由ActionHint显示 |
+| 查词与翻译入口与来源 | `translation/` 下 `SelectionLookupButton.jsx`、`DictionaryMenu.jsx`、`dictionaryMenuModel.js`；判定在 `shared/selectionActions.js` 的 `selectionIntent` | 浮条只有一个“查词与翻译”入口，本地判定单词/短语查词、句子/长段翻译，每次点击一次调用；结果卡片可切换模式，来源切换仅在结果卡片菜单；禁用原因仍由ActionHint显示 |
 | 请求审核 | `translation/UserRequestPreview.jsx`、`shared/requestPreviewActions.js` | 页/全文/问答的可读预览和 Send；查词 `lookup`、选区 `translate_selection` 各有独立显式执行方法 |
 | 阅读保存 | `reader/readingProgressSession.js` | 仅真实 PDF 活动产生待保存 revision，串行提交 `/reading-position`；纯页码观察不能自行产生写入 |
 | 图表与引文 | `reader/` 下 `FigureCatalog.jsx`、`FigureViewer.jsx`、`figureWindowGeometry.js`、`ReferenceCards.jsx`；`shared/referenceLinks.js` | 目录、校正、浮窗、定位及引文卡片 |

@@ -3,35 +3,66 @@
 import {dispositionFilename, hasPdfSignature, SIGNATURE_WINDOW} from './detect.js';
 
 export const MAX_BYTES = 80 * 1024 * 1024; // PD-LIB-001; PaperDesk enforces the same limit again.
+export const HEADERS_TIMEOUT = 60 * 1000; // no response headers by then: the request is stopped and reported as such
 
 export class FetchError extends Error {
-  constructor(code, detail = '') {
+  constructor(code, detail = '', {redirectHost = ''} = {}) {
     super(code);
     this.code = code;
     this.detail = detail;
+    this.redirectHost = redirectHost; // host only (never the full, possibly signed, address)
   }
 }
 
+// 401 asks for sign-in; 403 is the site refusing this request, which is not proof the user is signed out (r1).
 function statusCode(status) {
-  if (status === 401 || status === 403) return 'login';
+  if (status === 401) return 'login';
+  if (status === 403) return 'forbidden';
   if (status === 404 || status === 410) return 'not_found';
   return 'http';
 }
 
 /**
- * fetchPdf(url, {signal, fetchImpl, maxBytes, isOwnUrl}) -> {bytes, finalUrl, filename}
- * Throws FetchError with code: network | login | not_found | http | redirected_own | too_large | not_pdf | cancelled.
+ * fetchPdf(url, {signal, fetchImpl, maxBytes, isOwnUrl, referer, withReferer, timeoutMs}) -> {bytes, finalUrl, filename, refererApplied}
+ * `withReferer(url, referer, request)` (lib/referer.js) puts a Referer rule in place for this one request only and
+ * removes it once the headers arrive or the request fails, is cancelled or times out.
+ * Throws FetchError with code: network | login | forbidden | not_found | http | redirected_own | too_large | not_pdf |
+ * timeout | cancelled.
  */
-export async function fetchPdf(url, {signal, fetchImpl = globalThis.fetch, maxBytes = MAX_BYTES, isOwnUrl = () => false} = {}) {
-  let response;
+export async function fetchPdf(url, {signal, fetchImpl = globalThis.fetch, maxBytes = MAX_BYTES, isOwnUrl = () => false,
+                                     referer = '', withReferer = null, timeoutMs = HEADERS_TIMEOUT} = {}) {
+  const local = new AbortController();
+  const stop = () => local.abort();
+  if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, {once: true});
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; local.abort(); }, timeoutMs);
+  const request = () => fetchImpl(url, {credentials: 'include', redirect: 'follow', cache: 'no-store', signal: local.signal});
+  let response, refererApplied = false;
   try {
-    response = await fetchImpl(url, {credentials: 'include', redirect: 'follow', cache: 'no-store', signal});
+    if (withReferer && referer) ({response, applied: refererApplied} = await withReferer(url, referer, request));
+    else response = await request();
   } catch (error) {
-    throw new FetchError(signal?.aborted ? 'cancelled' : 'network', String(error?.message || ''));
+    throw new FetchError(timedOut ? 'timeout' : signal?.aborted ? 'cancelled' : 'network', timedOut ? String(Math.round(timeoutMs / 1000)) : String(error?.message || ''));
+  } finally {
+    clearTimeout(timer);
   }
+  try {
+    return await readPdf(url, response, {signal, maxBytes, isOwnUrl, refererApplied});
+  } finally {
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
+const hostOf = value => { try { return new URL(value).host; } catch { return ''; } };
+
+async function readPdf(url, response, {signal, maxBytes, isOwnUrl, refererApplied}) {
   const finalUrl = response.url || url;
   if (isOwnUrl(finalUrl)) throw new FetchError('redirected_own');
-  if (!response.ok) throw new FetchError(statusCode(response.status), String(response.status));
+  if (!response.ok) {
+    // A redirect to another host is named (host only): the temporary Referer is set on the first address only.
+    const moved = hostOf(finalUrl) !== hostOf(url) ? hostOf(finalUrl) : '';
+    throw new FetchError(statusCode(response.status), String(response.status), {redirectHost: moved});
+  }
   const declared = Number(response.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) throw new FetchError('too_large');
   const reader = response.body?.getReader();
@@ -63,7 +94,7 @@ export async function fetchPdf(url, {signal, fetchImpl = globalThis.fetch, maxBy
   if (total > maxBytes) throw new FetchError('too_large');
   const bytes = concat(chunks, total);
   if (!hasPdfSignature(bytes)) throw new FetchError('not_pdf');
-  return {bytes, finalUrl, filename: dispositionFilename(response.headers.get('content-disposition'))};
+  return {bytes, finalUrl, filename: dispositionFilename(response.headers.get('content-disposition')), refererApplied};
 }
 
 function concat(chunks, limit) {

@@ -33,3 +33,24 @@
 /* PD-REF-003: 替换 PDF sits under the file's source details, compact. */
 .reader-info .reader-info-file{display:flex;justify-content:flex-start;margin:2px 0 8px}
 .reader-info .reader-info-file .btn{display:inline-flex;align-items:center;gap:4px}
+/* PD-RDR-002 发表载体: always present; ＋添加 or the value (pencil on hover/focus) opens an inline editor in the row. */
+.reader-paper-details>.reader-venue-row{align-items:start}
+.reader-venue{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
+.reader-venue-value,.reader-venue-add{border:0;background:none;padding:2px 4px;margin:-2px -4px;font:inherit;text-align:left;cursor:pointer;border-radius:4px;min-height:24px;max-width:calc(100% + 8px)}
+.reader-venue-value{display:inline-flex;align-items:baseline;gap:4px;color:#26364d;overflow-wrap:anywhere}
+.reader-venue-value:hover{background:#f1f5f9}
+.reader-venue-pencil{flex:none;color:#64748b;opacity:0;align-self:center}
+.reader-venue-value:hover .reader-venue-pencil,.reader-venue-value:focus-visible .reader-venue-pencil{opacity:1}
+@media(hover:none){.reader-venue-pencil{opacity:.6}}
+.reader-venue-add{display:inline-flex;align-items:center;gap:3px;color:#2563eb}
+.reader-venue-add:hover{background:#eff6ff}
+.reader-venue-value:focus-visible,.reader-venue-add:focus-visible{outline:2px solid #2563eb;outline-offset:1px}
+.reader-venue-candidate{color:#64748b;font-size:12px;white-space:normal;overflow-wrap:anywhere}
+.reader-venue-candidate button{border:0;background:none;padding:0 2px;font:inherit;color:#2563eb;cursor:pointer;border-radius:3px}
+.reader-venue-candidate button:hover{text-decoration:underline}
+.reader-venue-candidate button:focus-visible{outline:2px solid #2563eb;outline-offset:1px}
+.reader-venue-editor{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;white-space:normal}
+.reader-venue-editor input{flex:1 1 140px;min-width:0;width:100%;font:inherit;padding:3px 6px;border:1px solid #cbd5e1;border-radius:5px}
+.reader-venue-editor input:focus-visible{outline:2px solid #2563eb;outline-offset:0}
+.reader-venue-actions{display:flex;gap:6px}
+.reader-venue-error{flex-basis:100%;color:#b42318;font-size:12px}

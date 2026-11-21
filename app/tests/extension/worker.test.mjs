@@ -29,6 +29,21 @@ function event() {
   return {listeners, addListener: fn => listeners.push(fn), fire: (...args) => listeners.map(fn => fn(...args))};
 }
 
+// Chrome's session rule set outlives a stopped worker within the browser session (HOF-20261121-006 r2).
+const dnr = {
+  rules: new Map([[42, {id: 42, action: {type: 'modifyHeaders'}, condition: {urlFilter: '|https://stale.example/|'}}]]),
+  async getSessionRules() { return [...this.rules.values()].map(rule => structuredClone(rule)); },
+  async updateSessionRules({removeRuleIds = [], addRules = []}) {
+    removeRuleIds.forEach(id => this.rules.delete(id));
+    for (const rule of addRules) { if (this.rules.has(rule.id)) throw new Error('duplicate rule id'); this.rules.set(rule.id, structuredClone(rule)); }
+  },
+  /** The Referer a request to `url` from the worker would carry under the current rules. */
+  refererFor(url) {
+    const rule = [...this.rules.values()].find(r => r.condition.urlFilter === `|${url}|` && r.condition.tabIds?.includes(-1) && r.condition.initiatorDomains?.includes('self'));
+    return rule?.action.requestHeaders?.find(h => h.header === 'Referer')?.value ?? null;
+  },
+};
+
 function fakeChrome(storage) {
   const alarms = new Map();
   return {
@@ -46,11 +61,12 @@ function fakeChrome(storage) {
       async get(id) { if (!(id in this.pages)) throw new Error('No tab with id: ' + id); return {id, url: this.pages[id]}; }},
     permissions: {granted: new Set(['http://127.0.0.1/*', 'https://allowed.example/*']), async contains({origins}) { return origins.every(o => this.granted.has(o)); }},
     scripting: {pages: {}, async executeScript({target}) { return [{result: this.pages[target.tabId]}]; }},
+    declarativeNetRequest: dnr,
   };
 }
 
 const paperdesk = {
-  offline: false, dropNextResponse: false, revoked: false, papers: new Map(), ledger: new Map(), deleted: new Set(), submits: [], sources: [], folderChoices: [], fetched: [],
+  offline: false, dropNextResponse: false, revoked: false, papers: new Map(), ledger: new Map(), deleted: new Set(), submits: [], sources: [], folderChoices: [], fetched: [], referers: [],
   folderTree: [{id: 'f1', name: 'Reading', parent_id: null}, {id: 'f2', name: 'Methods', parent_id: 'f1'}], foldersFail: false,
   // Same-title check (PD-EXT-001): a PDF whose text says "same title" is held as pending until the user decides.
   held: new Map(), titles: [], resolves: [], revision: 'r1',
@@ -126,6 +142,7 @@ const paperdesk = {
 globalThis.fetch = async (url, options = {}) => {
   if (url.startsWith(SERVER + '/api/extension/v1/')) return paperdesk.handle(url.slice((SERVER + '/api/extension/v1/').length), options);
   paperdesk.fetched.push(url);
+  paperdesk.referers.push([url, dnr.refererFor(url)]);
   if (!(url in site)) return new Response('missing', {status: 404});
   const response = new Response(site[url], {status: 200});
   Object.defineProperty(response, 'url', {value: url});
@@ -160,6 +177,7 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
   pdfLoaded('https://allowed.example/a.pdf');
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(storage.tasks || [], [], 'nothing is tracked before pairing');
+  assert.equal(dnr.rules.has(42), false, 'a Referer rule left by a stopped worker is removed at start-up');
 
   await t.test('pairing stores the secret only inside the worker storage', async () => {
     assert.equal((await send({type: 'pair', server: 'http://127.0.0.1:8421', code: 'bad'})).error, 'rejected');
@@ -190,6 +208,10 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     assert.equal(storage.tasks.filter(t => t.url === 'https://allowed.example/a.pdf').length, 1);
     // An opened PDF records the PDF page the user was on; a download has no known page (never its file address).
     assert.deepEqual(paperdesk.sources, ['https://allowed.example/a.pdf', null]);
+    // The PDF request carried a temporary Referer (the page the user was on, else the PDF address); no rule remains.
+    assert.deepEqual(paperdesk.referers, [['https://allowed.example/a.pdf', 'https://allowed.example/a.pdf'],
+                                          ['https://allowed.example/mirror/a-copy.pdf', 'https://allowed.example/mirror/a-copy.pdf']]);
+    assert.equal(dnr.rules.size, 0);
     assert.deepEqual(paperdesk.folderChoices, [null, null], 'no folder chosen: 未分类');
     assert.equal(chrome.action.badge, '');
   });
@@ -278,6 +300,8 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     await until(() => task('https://allowed.example/article/9.pdf')?.status === 'imported', 'explicit save');
     // A PDF saved from "检查此页" carries the article page the user checked (PD-EXT-001 来源记录) and the chosen folders.
     assert.equal(paperdesk.sources.at(-1), 'https://allowed.example/article/9');
+    assert.equal(new Map(paperdesk.referers).get('https://allowed.example/article/9.pdf'), 'https://allowed.example/article/9', 'Referer: the article page the user checked');
+    assert.equal(dnr.rules.size, 0);
     assert.equal(paperdesk.folderChoices.at(-1), '["f1","f2"]');
     assert.deepEqual(task('https://allowed.example/article/9.pdf').folders, ['f1', 'f2']);
     // A page whose address is the PDF's own: that is the page the user is on, so it is the source.

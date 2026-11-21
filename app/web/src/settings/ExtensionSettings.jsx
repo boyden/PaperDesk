@@ -11,6 +11,7 @@ export const PERMISSION_PURPOSES={
   scripting:'你点“检查此页”时读取该页写明的PDF地址（citation_pdf_url），列出后由你逐条导入',
   alarms:'PaperDesk暂时未运行时稍后自动重试',
   activeTab:'你点扩展图标后，可对当前标签页执行一次“检查此页”',
+  declarativeNetRequestWithHostAccess:'保存你选择的PDF时，仅为那一次请求临时设置来源页（Referer），请求结束即移除，不影响其他网页',
 };
 const safeErrors=new Set(['浏览器扩展管理会话已失效，请重新打开设置','扩展连接已在其他入口修改，请重新载入','此扩展连接已撤销','扩展连接不存在','浏览器扩展连接配置损坏，请保留文件并检查']);
 

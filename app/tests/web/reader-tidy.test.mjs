@@ -94,12 +94,11 @@ test('A12: the AI tab has no intro block; the hint is the placeholder and sugges
   assert.match(ai,/placeholder=\{tr\("围绕这篇论文提问；回答依据本文并附页码线索…"\)\}/);
 });
 
-test('A15: the selection toolbar keeps the eight PD-SEL-006 icons in order, gear included',()=>{
+test('A15: the selection toolbar keeps the seven PD-SEL-006 icons in order, gear included',()=>{
   const page=read('reader/ReaderPage.jsx'),bar=page.slice(page.indexOf('<SelectionToolbar '),page.indexOf('</SelectionToolbar>'));
   const labels=[...bar.matchAll(/aria-label=\{tr\('([^']+)'\)\}/g)].map(m=>m[1]);
-  assert.deepEqual(labels,['复制','高亮','摘录','翻译','提问','翻译设置','取消文字选区']);
-  assert.match(bar,/<DictionaryLookupButton /,'查词 sits between 翻译 and 提问');
-  assert.ok(bar.indexOf("'翻译'")<bar.indexOf('<DictionaryLookupButton')&&bar.indexOf('<DictionaryLookupButton')<bar.indexOf("'提问'"));
+  assert.deepEqual(labels,['复制','高亮','摘录','提问','翻译设置','取消文字选区']);
+  assert.ok(bar.indexOf("'摘录'")<bar.indexOf('<SelectionLookupButton ')&&bar.indexOf('<SelectionLookupButton ')<bar.indexOf("'提问'"),'查词与翻译 sits between 摘录 and 提问');
 });
 
 test('A30: a narrow window opens with drawer panels collapsed, session-only, ended per side by a toggle',()=>{

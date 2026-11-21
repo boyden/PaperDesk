@@ -4,6 +4,25 @@ import {isOwnUrl, isRestrictedUrl, isWebUrl, ownOrigins, sitePattern} from './de
 
 export const HOME_TASKS = 3;
 
+// Popup frame (PD-EXT-002 r20): 320 CSS px wide, 12 px side padding, cards with 12 px padding and a 1 px border. These
+// mirror popup.css (body width, .bar .actions minmax, .task-head>.name flex-basis); tests keep both in step.
+export const POPUP_WIDTH = 320;
+export const SIDE_PADDING = 12;
+export const BAR_BUTTON_MIN = 140; // "检查此页" and "打开文献库" side by side down to this width each, else stacked
+export const NAME_MIN = 140;       // a task title keeps this width beside its actions, else the actions wrap below it
+const GAP = 8;
+
+/** The widths the popup lays out at `width`: content and card interiors, and which rows sit side by side. */
+export function popupLayout(width = POPUP_WIDTH) {
+  const content = width - 2 * SIDE_PADDING;
+  const card = content - 2 * SIDE_PADDING - 2;
+  return {
+    content, card,
+    barSideBySide: 2 * BAR_BUTTON_MIN + GAP <= content,
+    actionsBesideName: actionsWidth => NAME_MIN + GAP + actionsWidth <= card,
+  };
+}
+
 const newest = (a, b) => (b.created || 0) - (a.created || 0);
 
 /**

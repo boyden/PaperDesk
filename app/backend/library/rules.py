@@ -31,9 +31,26 @@ import's title guess, the first-page heading and `usable_title` alike. `pdf_year
 identifier: a stamp's own date year first, else the identifier's YYMM (1904 -> 2019), else the first 19xx/20xx on
 the first page with arXiv identifiers removed.
 
+Publication venue (PD-LIB-003 Venue 识别, PD-REF-003 替换时的 Venue; HOF-20261121-003). One rule for the local upload,
+the browser extension and the MCP import. Only trusted, paper-matched structured evidence counts, nothing is fetched
+and nothing is guessed: `page_venue` (the article page's citation_journal_title / citation_conference_title /
+prism.publicationName / DC.source, sent by the extension and used only when the page's own title is the trusted title
+of this PDF, `page_venue_matches`), then `pdf_venue` from the PDF itself: its XMP prism:publicationName, a Subject that
+reads as a citation ("Cell, 183 (2020) 1-15", "Nature Communications, doi:10..."), a first-page "Published in / as a
+conference paper at" or "Proceedings of ..., pages" line, a journal header line (Elsevier "Journal 590 (2020) 125376", Nature
+"NATURE COMMUNICATIONS | (2020) 11:1234", IEEE "..., VOL. 4, NO. 2", ACS "Cite This: ... 2020, 142, 1", "PLOS ONE |
+https://doi.org/..."), then a bioRxiv / medRxiv header and finally an arXiv identifier stamp or arXiv DOI (-> "arXiv").
+A DOI prefix alone names a publisher, not a venue, and is never used. Publisher, database and site names, URLs and
+DOIs are never venues (`clean_venue`). `venue_change` decides what a recognised venue does to a stored one:
+papers.journal_provenance is 'auto' (written by this rule), 'manual' (written by a person: forms, in-place edit, MCP,
+metadata repair) or '' (unknown: every venue stored before provenance existed, ReadPaper and restored rows), and ''
+is protected like 'manual'. A new value fills an empty venue or updates an automatic one; a protected value is kept
+and the new value is offered as papers.journal_candidate; no recognised value keeps everything.
+
 Short IDs: persistent six-letter public IDs; internal paper/annotation IDs never change. Assigning one reads and
 writes the database and is in library/records.py.
 """
+import html
 import json
 import re
 import unicodedata
@@ -314,6 +331,125 @@ def comparison_titles(page, pdf_titles, filename=''):
         found = agreeing
     titles = ([page] if page else []) + [title for title in found if title_key(title) != title_key(page)]
     return {'titles': titles, 'reason': '', 'suggestion': titles[0], 'alternatives': titles[1:]}
+
+
+# ---------------------------------------------------------------- publication venue
+
+MAX_VENUE = 300
+# Publishers, databases and sites a page or PDF may name in a venue's place (compared as title keys).
+NOT_VENUES = frozenset({
+    'elsevier', 'elsevier b.v.', 'elsevier ltd', 'elsevier inc.', 'sciencedirect', 'science direct', 'springer',
+    'springer nature', 'springerlink', 'springer link', 'nature publishing group', 'wiley', 'john wiley & sons',
+    'wiley online library', 'wiley-blackwell', 'ieee', 'ieee xplore', 'acm', 'acm digital library', 'taylor & francis',
+    'taylor and francis', 'taylor & francis online', 'sage', 'sage publications', 'oxford university press', 'oup',
+    'oxford academic', 'cambridge university press', 'cambridge core', 'mdpi', 'frontiers', 'frontiers media sa',
+    'plos', 'cell press', 'american chemical society', 'acs publications', 'royal society of chemistry', 'rsc',
+    'iop publishing', 'de gruyter', 'karger', 'thieme', 'jstor', 'pubmed', 'pmc', 'pubmed central', 'europe pmc',
+    'google scholar', 'researchgate', 'semantic scholar', 'openreview', 'openreview.net', 'crossref', 'scopus',
+    'web of science', 'journal', 'proceedings', 'conference', 'unknown', 'none', 'n/a', 'na', 'null', 'untitled',
+    'pdf', 'article', 'research article', 'preprint',
+})
+PUBLISHED = re.compile(r'^published\s+(?:in|as\s+an?\s+(?:\w+\s+)?paper\s+(?:at|in))\s*:?\s*(.+)$', re.I)
+PROCEEDINGS = re.compile(r'^(proceedings\s+of\s+.+?),\s*(?:pages?|pp\.)\s*\d', re.I)
+VENUE_LINES = (
+    re.compile(r'^([A-Za-z][A-Za-z&.,:\'\- ]{2,150}?)\s+\d{1,4}\s+\((?:19|20)\d{2}\)\s+[A-Za-z]?\d[\d–—\-–]*$'),
+    re.compile(r'^([A-Za-z][A-Za-z&.:\'\- ]{2,150}?)\s*\|\s*\((?:19|20)\d{2}\)\s*\d+\s*:\s*\d+'),
+    re.compile(r'^([A-Za-z][A-Za-z&.:\'\- ]{2,150}?)\s*\|\s*(?:https?://)?(?:dx\.)?doi\.org/10\.', re.I),
+    re.compile(r'^([A-Z][A-Za-z&.:\'\- ]{4,150}?),\s*VOL\.\s*\d+,\s*NO\.\s*\d+', re.I),
+    re.compile(r'^cite\s+this:\s*([A-Za-z][A-Za-z&.:\'\- ]{2,150}?)\s+(?:19|20)\d{2},\s*\d+,\s*\d+', re.I),
+)
+PREPRINT_LINE = re.compile(r'^(bioRxiv|medRxiv)\s+preprint\b', re.I)
+ARXIV_DOI = re.compile(r'^10\.48550/arxiv\.', re.I)
+SUBJECT_CITATION = re.compile(r'^\s*([^,;]{2,200}?)\s*,\s*(?:doi:?\s*10\.|\d+\s*\((?:19|20)\d{2}\)|vol\.?\s*\d+|(?:19|20)\d{2},?\s*\d+)', re.I)
+XMP_NAME = re.compile(r'<prism:publicationName\b[^>]*>(.*?)</prism:publicationName>|prism:publicationName\s*=\s*"([^"]*)"', re.I | re.S)
+
+
+def clean_venue(value):
+    """The venue text when it can stand for a publication venue, else ''. Whitespace collapsed, NFKC, surrounding
+    punctuation trimmed; any arXiv form reads "arXiv". Never a publisher, database or site name, URL, DOI or number."""
+    if not isinstance(value, str):
+        return ''
+    text = re.sub(r'\s+', ' ', unicodedata.normalize('NFKC', html.unescape(value))).strip(' \t,;:|-–—')
+    if text.endswith('.') and '.' not in text[:-1]:
+        text = text[:-1].rstrip()  # a sentence's full stop; an abbreviated name ("J. Am. Chem. Soc.") keeps its own
+    key = text.casefold()
+    if re.fullmatch(r'arxiv(?:\.org)?(?: e-?prints?| preprint)?', key):
+        return 'arXiv'
+    if not 2 <= len(text) <= MAX_VENUE or sum(ch.isalpha() for ch in text) < 2 or key in NOT_VENUES:
+        return ''
+    if '://' in key or key.startswith(('www.', 'doi:', '10.')) or re.search(r'\b[\w-]+\.(?:com|org|net|edu|gov|io|cn)\b', key):
+        return ''
+    return text
+
+
+def _cut_venue(text):
+    """A venue named at the start of a citation line: up to the first parenthesis, comma, semicolon or volume, without
+    a trailing year ("ICLR 2020" -> "ICLR")."""
+    text = re.split(r'\s*\(|,|;|\s+vol(?:ume)?\.?\s', text, maxsplit=1, flags=re.I)[0]
+    return re.sub(r'\s+(?:19|20)\d{2}$', '', text.strip())
+
+
+def pdf_venue(xmp='', subject='', lines=(), doi='', stamps=()):
+    """The venue the PDF itself states ('' when none), from its XMP metadata, its Subject and its first page: `lines`
+    are the header and footer lines (where journals print their running head and "Published in" notes; a citation in
+    the body is never read), `stamps` every first-page line, searched only for an arXiv identifier stamp."""
+    for match in XMP_NAME.finditer(xmp if isinstance(xmp, str) else ''):
+        found = clean_venue(re.sub(r'<[^>]+>', ' ', match.group(1) if match.group(1) is not None else match.group(2)))
+        if found:
+            return found
+    match = SUBJECT_CITATION.match(unicodedata.normalize('NFKC', subject if isinstance(subject, str) else ''))
+    if match and clean_venue(match.group(1)):
+        return clean_venue(match.group(1))
+    texts = [re.sub(r'\s+', ' ', unicodedata.normalize('NFKC', line)).strip() for line in lines if isinstance(line, str)]
+    texts = [text for text in texts if 0 < len(text) <= 400]
+    for text in texts:
+        match = PUBLISHED.match(text)
+        found = clean_venue(_cut_venue(match.group(1))) if match else ''
+        if not found:
+            match = PROCEEDINGS.match(text)
+            found = clean_venue(match.group(1)) if match else ''
+        if not found:
+            for pattern in VENUE_LINES:
+                match = pattern.match(text)
+                if match and clean_venue(match.group(1)):
+                    found = clean_venue(match.group(1))
+                    break
+        if found:
+            return found
+    for text in texts:
+        match = PREPRINT_LINE.match(text)
+        if match:
+            return 'bioRxiv' if match.group(1).lower() == 'biorxiv' else 'medRxiv'
+    if any(arxiv_stamp(text) for text in list(texts) + [s for s in stamps if isinstance(s, str)]) or ARXIV_DOI.match(doi if isinstance(doi, str) else ''):
+        return 'arXiv'
+    return ''
+
+
+def page_venue_matches(page, judged, filename=''):
+    """True when the article page's structured venue describes this PDF: the page's own title is usable and the title
+    judgement (`comparison_titles`) trusted it without disagreement."""
+    return not judged.get('reason') and usable_title(page_title(page), filename)
+
+
+def import_venue(page_venue, pdf_venue_found):
+    """The venue an import records: the matched page's structured venue, else the PDF's own, else ''."""
+    return clean_venue(page_venue) or clean_venue(pdf_venue_found)
+
+
+def venue_change(journal, provenance, candidate, new):
+    """What a recognised venue does to a paper's stored one (PD-REF-003 替换时的 Venue): ({column: value}, outcome).
+
+    outcome: 'none' (nothing recognised; nothing changes), 'unchanged' (the same venue up to title_key), 'updated'
+    (an empty or automatic venue takes the new value, marked 'auto') or 'candidate' (a manual or unknown venue is
+    kept and the new value is offered in journal_candidate)."""
+    new, journal, candidate = clean_venue(new), journal or '', candidate or ''
+    if not new:
+        return {}, 'none'
+    if title_key(new) == title_key(journal):
+        return ({'journal_candidate': ''} if candidate else {}), 'unchanged'
+    if not journal.strip() or provenance == 'auto':
+        return {'journal': new, 'journal_provenance': 'auto', 'journal_candidate': ''}, 'updated'
+    return ({'journal_candidate': new} if candidate != new else {}), 'candidate'
 
 
 # ---------------------------------------------------------------- short IDs

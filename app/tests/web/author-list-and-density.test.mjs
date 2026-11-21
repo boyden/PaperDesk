@@ -31,14 +31,17 @@ test('author list edits keep order, names and duplicates; blank names are refuse
   assert.deepEqual(moveAuthor(['a','b','c'],2,-5),['c','a','b']);
   assert.deepEqual(list,['Smith, J.','WHO Group'],'inputs are never mutated');
   const fifty=Array.from({length:50},(_,i)=>'A'+i);
-  assert.deepEqual(authorSummary(fifty),{shown:['A0','A1'],more:48,total:50});
+  assert.deepEqual(authorSummary(fifty),{shown:['A0','A1','A2','A3','A4'],more:45,total:50});
+  assert.equal(fifty.length,50,'the summary never shortens the stored list');
 });
 
-test('the table cell shows the first two authors and +N, never all of them; empty has an add entry', () => {
-  const html=renderToStaticMarkup(React.createElement(authors.AuthorCell,{paper:{id:'p',authors:['A, B.','C','D','E']},onSave:async()=>({})}));
-  assert.match(html,/class="inline-edit-text author-summary" title="A, B\.; C; D; E">A, B\.; C</);
-  assert.match(html,/>\+2</);assert.match(html,/aria-label="修改作者"/);
-  assert.doesNotMatch(html,/>D</);
+test('the table cell shows up to five authors in order and +N for the rest; empty has an add entry (r31)', () => {
+  const html=renderToStaticMarkup(React.createElement(authors.AuthorCell,{paper:{id:'p',authors:['A, B.','C','D','E','F','G']},onSave:async()=>({})}));
+  assert.match(html,/class="inline-edit-text author-summary" title="A, B\.; C; D; E; F; G">A, B\.; C; D; E; F</);
+  assert.match(html,/>\+1</);assert.match(html,/aria-label="查看全部 6 位作者"/);assert.match(html,/aria-label="修改作者"/);
+  assert.doesNotMatch(html,/; G</);
+  const four=renderToStaticMarkup(React.createElement(authors.AuthorCell,{paper:{id:'p',authors:['A','B','C','D']},onSave:async()=>({})}));
+  assert.match(four,/>A; B; C; D</);assert.doesNotMatch(four,/author-more/,'four authors fit the cap: no +N');
   const empty=renderToStaticMarkup(React.createElement(authors.AuthorCell,{paper:{id:'p',authors:[]},onSave:async()=>({})}));
   assert.match(empty,/添加作者/);
   const form=renderToStaticMarkup(React.createElement(authors.AuthorFormField,{value:['First','Second'],onChange(){}}));
@@ -178,4 +181,75 @@ test('language menu is compact: 144px wide, 32px rows, fixed 16px check slot, ke
   assert.match(src,/<Check size=\{16\}/);
   assert.match(src,/left:Math\.max\(8,/);
   assert.doesNotMatch(css,/\.library-language-menu\{width:180px/);
+});
+
+// HOF-20261118-007 r31 (PD-LIB-016): up to five names; a narrow column shows fewer whole names and an accurate +N.
+test('author summary: 0/1/2/5/6 authors, and a measured width shows fewer names with an accurate +N', () => {
+  const list=n=>Array.from({length:n},(_,i)=>'Author'+i);
+  for(const [n,shown,more] of [[0,0,0],[1,1,0],[2,2,0],[5,5,0],[6,5,1],[60,5,55]]){
+    const s=authorSummary(list(n));
+    assert.equal(s.shown.length,shown,n+' shown');assert.equal(s.more,more,n+' more');assert.equal(s.total,n);
+    assert.equal(s.shown.length+s.more,n,'every author is either shown or counted in +N');
+  }
+  const measure=text=>text.length*6;// 'Author0' = 42 px, 'Author0; Author1' = 96 px
+  const narrow=authorSummary(list(6),{width:140,measure,reserved:28});
+  assert.deepEqual(narrow.shown,['Author0']);assert.equal(narrow.more,5,'+N counts every name not shown in full');
+  const middle=authorSummary(list(6),{width:200,measure,reserved:28});
+  assert.deepEqual(middle.shown,['Author0','Author1']);assert.equal(middle.more,4);
+  const wide=authorSummary(list(6),{width:2000,measure,reserved:28});
+  assert.equal(wide.shown.length,5);assert.equal(wide.more,1,'never more than five even when there is room');
+  const tiny=authorSummary(list(3),{width:10,measure,reserved:28});
+  assert.deepEqual(tiny.shown,['Author0'],'the first name always shows (the cell ellipsizes it)');assert.equal(tiny.more,2);
+  const exact=authorSummary(['A','B'],{width:measure('A; B'),measure});
+  assert.deepEqual(exact.shown,['A','B'],'no badge is reserved when all names fit');
+  const src=readFileSync(new URL('../../web/src/library/AuthorList.jsx',import.meta.url),'utf8');
+  assert.match(src,/new ResizeObserver\(read\)/,'the cell re-measures when the column is resized');
+  assert.match(src,/useAuthorSummary\(cell,names,PENCIL_SPACE\)/,'the editable cell keeps room for its pencil');
+});
+
+test('read-only table cells use the same five-name summary (r31)', async () => {
+  const {PaperTable}=await load('library/PaperTable.jsx');
+  const paper={id:'p'.repeat(32),short_id:'abcdef',title:'T',authors:['A','B','C','D','E','F','G'],tags:[],folder_ids:[],status:'unread',importance:0,filename:'p.pdf'};
+  const html=renderToStaticMarkup(React.createElement(PaperTable,{rows:[paper],selected:[],setSelected(){},sort:'title',dir:'asc',onSort(){},onEdit(){},notify(){}}));
+  const cell=html.match(/<td class="pt-authors">[\s\S]*?<\/td>/)[0];
+  assert.match(cell,/title="A; B; C; D; E; F; G"/);assert.match(cell,/>A; B; C; D; E</);assert.match(cell,/>\+2</);
+  assert.doesNotMatch(readFileSync(new URL('../../web/src/library/PaperTable.jsx',import.meta.url),'utf8'),/authors\|\|\[\]\)\.slice\(0,2\)/);
+});
+
+// HOF-20261118-007 r30/r32 (PD-LIB-004): in-place title editing in the list is a must-keep basic capability.
+// This test fails if the title pencil or its in-place editor is removed, or if the menu rename/new-tab link goes away.
+test('list title: hover/focus pencil edits the title in place; the title still opens a new tab; menu 重命名 stays (r30/r32)', async () => {
+  const {PaperTable}=await load('library/PaperTable.jsx');
+  const paper={id:'p'.repeat(32),short_id:'abcdef',title:'Synthetic title',authors:['A'],tags:[],folder_ids:[],status:'unread',importance:0,filename:'p.pdf'};
+  const props={rows:[paper],selected:[],setSelected(){},sort:'title',dir:'asc',onSort(){},onEdit(){},notify(){},onSaveFields:async()=>({}),paperMenu:{isRenaming:()=>false,isOpen:()=>false}};
+  const titleCell=html=>html.match(/<td class="pt-title[^"]*">[\s\S]*?<\/td>/)[0];
+  const idle=titleCell(renderToStaticMarkup(React.createElement(PaperTable,props)));
+  assert.match(idle,/<span class="inline-edit reveal-cell ">\s*<a href="\/papers\/abcdef" target="_blank" rel="noopener noreferrer" data-paper-menu-title="p{32}" aria-haspopup="menu" title="Synthetic title">Synthetic title<\/a>/,'the title stays a new-tab link inside the in-place editor');
+  assert.match(idle,/<button type="button" data-inline-edit-trigger="" data-inline-edit-simple="" class="inline-edit-pencil" aria-label="修改标题" title="修改标题">/,'a pencil sits beside the title');
+  forceFirstFalse=true;seen=0;
+  const editing=titleCell(renderToStaticMarkup(React.createElement(PaperTable,props)));
+  forceFirstFalse=false;
+  assert.match(editing,/<textarea[^>]*class="inline-edit-input" aria-label="修改标题"[^>]*><\/textarea>/,'the pencil opens a textarea in the same cell');
+  assert.doesNotMatch(editing,/<a href=/,'while editing, only the input is shown');
+  const readOnly=titleCell(renderToStaticMarkup(React.createElement(PaperTable,{...props,onSaveFields:undefined})));
+  assert.doesNotMatch(readOnly,/inline-edit-pencil/,'no save handler, no pencil');assert.match(readOnly,/<a href="\/papers\/abcdef" target="_blank"/);
+  const src=readFileSync(new URL('../../web/src/library/PaperTable.jsx',import.meta.url),'utf8');
+  assert.match(src,/cell\(p,'title','修改标题',\{reveal:'cell',multiline:true,display:<a href=\{paperPath\(p\)\} target="_blank"/);
+  assert.match(src,/const save=\(p,values,options\)=>onSaveFields\(p,values,options\);/,'title saves go through the same CAS save as the other inline fields and the menu rename');
+  assert.match(src,/isRenaming\(p\.id,menuScope\)&&onSaveFields\?<InlineField key="rename" startEditing multiline/,'menu 重命名 still edits in place');
+  const css=readFileSync(new URL('../../web/src/library/inline-edit.css',import.meta.url),'utf8');
+  assert.match(css,/\.paper-table td:hover \.inline-edit\.reveal-cell>\.inline-edit-pencil,\.paper-table \.inline-edit\.reveal-cell:focus-within>\.inline-edit-pencil/,'shown on cell hover or keyboard focus');
+  assert.match(css,/@media \(hover:none\)\{[^}]*\.inline-edit\.reveal-cell>\.inline-edit-pencil\{opacity:1\}/,'always visible on touch');
+  assert.match(css,/\.pt-title-cell \.inline-edit>a\{flex:0 1 auto;min-width:0\}/,'a long title shrinks before the pencil');
+});
+
+// HOF-20261118-007 r29 (PD-LIB-008): the Tags filter button is a little smaller but keeps icon, text and target.
+test('Tags filter button is compact: 28 px tall, 8 px side padding, icon and label kept, clear stays 24 px (r29)', () => {
+  const css=readFileSync(new URL('../../web/src/library/inline-edit.css',import.meta.url),'utf8');
+  const rule=css.match(/\.tag-filter-button\{[^}]*\}/)[0];
+  assert.match(rule,/min-height:28px/);assert.match(rule,/padding:0 8px/);assert.match(rule,/gap:4px/);assert.match(rule,/font-size:12px/);
+  assert.doesNotMatch(css,/min-height:34px;padding:0 10px/);
+  assert.match(css,/\.tag-filter-clear\{[^}]*width:24px;height:24px/);
+  const src=readFileSync(new URL('../../web/src/library/TagFilterButton.jsx',import.meta.url),'utf8');
+  assert.match(src,/<Tag size=\{13\}\/><span className="tag-filter-label">\{value\|\|tr\('标签'\)\}<\/span>/);
 });

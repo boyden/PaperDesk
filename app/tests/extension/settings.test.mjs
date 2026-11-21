@@ -17,7 +17,7 @@ const response = (body, status = 200) => ({ok: status < 400, status, json: async
 
 test('manifest asks only for the documented permissions and no blanket install-time site access', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.deepEqual(manifest.permissions, ['storage', 'webRequest', 'downloads', 'scripting', 'alarms', 'activeTab']);
+  assert.deepEqual(manifest.permissions, ['storage', 'webRequest', 'downloads', 'scripting', 'alarms', 'activeTab', 'declarativeNetRequestWithHostAccess']);
   assert.deepEqual(manifest.host_permissions, ['http://127.0.0.1/*', 'http://localhost/*']);
   assert.deepEqual(manifest.optional_host_permissions, ['http://*/*', 'https://*/*']);
   assert.equal('content_scripts' in manifest, false);

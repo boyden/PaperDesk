@@ -28,6 +28,10 @@ the library (its bytes belong to a paper: settled before a crash removed it) or 
 leaves the library and the staged file as they were, so the user can retry. Source files on the user's disk are never
 touched: the browser uploads a copy.
 
+Venue (PD-LIB-003, HOF-20261121-003): the extension may send the article page's structured venue (`page_venue`). It is
+kept with the decision only when the page's title is this PDF's trusted title (`rules.page_venue_matches`), and every
+write (import, attach, replace) passes it to `pdf_import`, which combines it with the PDF's own venue by one rule.
+
 `record(c, status, paper)`, when a caller keeps its own ledger (the extension), runs inside the library write's
 transaction. `source` becomes the current source of the PDF written in that transaction (imported, attached or
 replaced, PD-EXT-001 来源记录); `existing` (identical bytes), keep and failures leave the paper's source unchanged.
@@ -232,7 +236,8 @@ def _import(ctx, raw, name, meta, record, title=None, parsed=None):
     def wrapped(c, result):
         if record is not None:
             record(c, 'existing' if result['duplicate'] else 'imported', result['paper'])
-    result = pdf_import.ingest(ctx, raw, name, meta['folders'], record=wrapped, source=_source(meta), parsed=parsed, title=title)
+    result = pdf_import.ingest(ctx, raw, name, meta['folders'], record=wrapped, source=_source(meta), parsed=parsed, title=title,
+                               page_venue=meta.get('page_venue', ''))
     return {'status': 'existing' if result['duplicate'] else 'imported', 'paper': result['paper']}
 
 
@@ -244,19 +249,19 @@ def _replace(ctx, raw, name, meta, pid, record):
     def wrapped(c, result):
         if record is not None:
             record(c, 'replaced', result['paper'])
-    result = pdf_import.replace_pdf(ctx, pid, raw, name, record=wrapped, source=_source(meta))
-    return {'status': 'replaced', 'paper': result['paper']}
+    result = pdf_import.replace_pdf(ctx, pid, raw, name, record=wrapped, source=_source(meta), page_venue=meta.get('page_venue', ''))
+    return {'status': 'replaced', 'paper': result['paper'], 'venue': result['venue']}
 
 
 def _attach(ctx, raw, name, meta, pid, record):
     def wrapped(c, result):
         if record is not None:
             record(c, 'existing' if result['duplicate'] else 'attached', result['paper'])
-    result = pdf_import.ingest(ctx, raw, name, attach_to=pid, record=wrapped, source=_source(meta))
+    result = pdf_import.ingest(ctx, raw, name, attach_to=pid, record=wrapped, source=_source(meta), page_venue=meta.get('page_venue', ''))
     return {'status': 'existing' if result['duplicate'] else 'attached', 'paper': result['paper']}
 
 
-def submit(ctx, raw, name, owner, key, page_title='', source=None, folders=(), record=None, limit=None):
+def submit(ctx, raw, name, owner, key, page_title='', source=None, folders=(), record=None, limit=None, page_venue=''):
     """Judge one uploaded PDF: {'status': 'imported'|'existing', 'paper'} or {'status': 'pending', 'pending': view}.
     A key that is already waiting answers its pending state again (`replayed`) without reading the new bytes."""
     if len(raw) > pdf_import.MAX_BYTES:
@@ -277,7 +282,8 @@ def submit(ctx, raw, name, owner, key, page_title='', source=None, folders=(), r
     parsed = pdf_import.read_pdf(raw, name)  # validation: readable, unencrypted, page limit
     judged = rules.comparison_titles(page_title, parsed['title_evidence'], name)
     meta.update(titles=judged['titles'], reason=judged['reason'], suggestion=judged['suggestion'],
-                alternatives=judged['alternatives'], kind='title' if judged['reason'] else 'same_title')
+                alternatives=judged['alternatives'], kind='title' if judged['reason'] else 'same_title',
+                page_venue=rules.clean_venue(page_venue) if rules.page_venue_matches(page_title, judged, name) else '')
     if meta['kind'] == 'same_title':
         # Atomic re-check right before the write: two same-title uploads cannot both create a paper.
         with ctx.lock:
