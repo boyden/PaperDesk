@@ -2,7 +2,7 @@
 their web routes (`routes`) and the note, annotated-PDF and bilingual exports (`exports`).
 
 Public modules (ADR-07 D11), the only ones other domains and the entry adapters import (PUBLIC_MODULES below,
-checked by tests/test_architecture_sql.py):
+checked by tests/backend/test_architecture_sql.py):
 - service, rules.
 - exports: the notes' document and PDF export adapter (PyMuPDF, Markdown): the library's per-paper export dispatch
   hands it the annotated-PDF, Markdown and HTML kinds, and MCP its bilingual export.

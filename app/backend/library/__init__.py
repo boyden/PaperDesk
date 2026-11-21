@@ -1,7 +1,7 @@
 """Library domain: papers, authors, folders, terms, PDF import, metadata repair and library exports.
 
 Public modules (ADR-07 D11), the only ones other domains and the entry adapters import (PUBLIC_MODULES below,
-checked by tests/test_architecture_sql.py):
+checked by tests/backend/test_architecture_sql.py):
 - service: library use cases and queries: the library view, page texts, paper sources, exports, restore merges.
 - rules: pure library rules: the author-list and keyword/affiliation codecs (PD-LIB-016/017) and the short-ID format;
   note exports print a paper's byline with it.

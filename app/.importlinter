@@ -1,7 +1,7 @@
 # Backend dependency rules of ADR-07 D6 (docs/architecture/07-backend-architecture-style.md).
 # Run from app/: .venv/bin/lint-imports --config .importlinter   (scripts/run_qa.py full runs it; a broken contract fails QA)
 # Rules imports cannot express (no SQL in routes, adapters touch only their own tables, pure-rule modules free of
-# sqlite3/fastapi) are checked by tests/test_architecture_sql.py.
+# sqlite3/fastapi) are checked by tests/backend/test_architecture_sql.py.
 
 [importlinter]
 root_package = backend

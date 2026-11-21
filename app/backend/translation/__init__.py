@@ -2,7 +2,7 @@
 (`transports`) and local Ollama jobs (`jobs`).
 
 Public modules (ADR-07 D11), the only ones other domains and the entry adapters import (PUBLIC_MODULES below,
-checked by tests/test_architecture_sql.py):
+checked by tests/backend/test_architecture_sql.py):
 - service: history, task provenance, running a reviewed snapshot and recording its results, restore merge.
 - plans: the reviewed preview snapshots the web and MCP both send (the settings fingerprint and effective settings
   included); kept apart from service.py by size (D12).

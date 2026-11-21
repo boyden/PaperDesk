@@ -98,7 +98,7 @@ app.py（装配） → 驱动方适配器 → 领域公开函数 → 领域核�
 | `routes-only-imported-by-app` | 任何 `routes` 模块只允许 `backend.app` import |
 | `adapters-independent` | `mcp`、`extension`、`readpaper` 三个适配器互相独立 |
 
-import 检查覆盖不到的规则（路由和适配器不写业务 SQL、D8–D11、纯规则模块不 import `sqlite3`/`fastapi` 且不读取时钟）由源码检查测试 [test_architecture_sql.py](../../app/tests/test_architecture_sql.py) 把关，同样在全量 QA 中执行。
+import 检查覆盖不到的规则（路由和适配器不写业务 SQL、D8–D11、纯规则模块不 import `sqlite3`/`fastapi` 且不读取时钟）由源码检查测试 [test_architecture_sql.py](../../app/tests/backend/test_architecture_sql.py) 把关，同样在全量 QA 中执行。
 
 ### D7｜明确不采用
 

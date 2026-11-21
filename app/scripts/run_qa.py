@@ -16,20 +16,21 @@ import time
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+# Patterns are relative to tests/ (ADR-08 E3): backend/ is Python, web/ and extension/ are Node.
 SUITES = {
-    'smoke': (['test_workflows.py', 'test_paper_routes.py', 'test_pdf_delivery.py'],
-              ['paper-routes.test.mjs', 'selection-actions.test.mjs', 'selection_translation.test.mjs', 'request-preview-actions.test.mjs']),
-    'reader': (['test_pdf_delivery.py', 'test_pdf_rotation.py', 'test_pdf_resolution.py', 'test_paper_routes.py', 'test_short_paper_ids.py'],
-               ['pdf*.test.mjs', 'paper-routes.test.mjs', 'selection*.test.mjs', 'viewer-controller.test.mjs', 'reader-bridge.test.mjs', 'coordinate-adapter.test.mjs', 'text-layer-adapter.test.mjs']),
-    'notes': (['test_reader_details.py', 'test_reading_exports.py'],
-              ['selection*.test.mjs', 'notes-review.test.mjs', 'takeaway.test.mjs']),
-    'figures': (['test_figure_catalog.py', 'test_reference_catalog.py', 'test_pdf_rotation.py'],
-                ['figure-window-geometry.test.mjs', 'reference_links.test.mjs']),
-    'translation': (['test_workflows.py', 'test_request_review.py', 'test_translation_jobs.py', 'test_selection_actions.py', 'test_dictionary_details.py', 'test_reading_exports.py', 'test_pm_delivery.py'],
-                    ['selection*.test.mjs', 'request-preview-actions.test.mjs']),
-    'library': (['test_workflows.py', 'test_reader_details.py', 'test_paper_routes.py', 'test_short_paper_ids.py', 'test_readpaper_folders.py', 'test_migration_value.py', 'test_pm_delivery.py', 'test_discovery_metrics.py'],
-                ['paper-routes.test.mjs', 'library-list.test.mjs', 'route-metadata.test.mjs', 'takeaway.test.mjs']),
-    'full': (['test_*.py'], ['*.test.mjs']),
+    'smoke': (['backend/test_core_api.py', 'backend/test_paper_routes.py', 'backend/test_pdf_delivery.py'],
+              ['web/paper-routes.test.mjs', 'web/selection-actions.test.mjs', 'web/selection_translation.test.mjs', 'web/request-preview-actions.test.mjs']),
+    'reader': (['backend/test_pdf_delivery.py', 'backend/test_pdf_rotation.py', 'backend/test_pdf_resolution.py', 'backend/test_paper_routes.py', 'backend/test_short_paper_ids.py'],
+               ['web/pdf*.test.mjs', 'web/paper-routes.test.mjs', 'web/selection*.test.mjs', 'web/viewer-controller.test.mjs', 'web/reader-bridge.test.mjs', 'web/coordinate-adapter.test.mjs', 'web/text-layer-adapter.test.mjs']),
+    'notes': (['backend/test_reader_details.py', 'backend/test_reading_exports.py'],
+              ['web/selection*.test.mjs', 'web/notes-review.test.mjs', 'web/takeaway.test.mjs']),
+    'figures': (['backend/test_figure_catalog.py', 'backend/test_reference_catalog.py', 'backend/test_pdf_rotation.py'],
+                ['web/figure-window-geometry.test.mjs', 'web/reference_links.test.mjs']),
+    'translation': (['backend/test_core_api.py', 'backend/test_request_review.py', 'backend/test_translation_jobs.py', 'backend/test_selection_actions.py', 'backend/test_dictionary_details.py', 'backend/test_reading_exports.py', 'backend/test_model_preview_and_write_limits.py'],
+                    ['web/selection*.test.mjs', 'web/request-preview-actions.test.mjs']),
+    'library': (['backend/test_core_api.py', 'backend/test_reader_details.py', 'backend/test_paper_routes.py', 'backend/test_short_paper_ids.py', 'backend/test_readpaper_folders.py', 'backend/test_readpaper_conversion_and_repair.py', 'backend/test_model_preview_and_write_limits.py', 'backend/test_discovery_metrics.py'],
+                ['web/paper-routes.test.mjs', 'web/library-list.test.mjs', 'web/route-metadata.test.mjs', 'web/takeaway.test.mjs']),
+    'full': (['backend/test_*.py'], ['web/*.test.mjs', 'extension/*.test.mjs']),
 }
 COPY_DIRS = ('backend', 'web', 'tests', 'scripts', 'licenses', 'mcp', 'extension')
 COPY_FILES = ('package.json', 'package-lock.json', 'vite.config.js', 'requirements.txt', '.importlinter')

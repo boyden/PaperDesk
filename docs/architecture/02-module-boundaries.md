@@ -22,7 +22,7 @@
 
 \* 写入所有权以 [07 · D10](07-backend-architecture-style.md) 为准；本表依据 ENG-20261120-016 阶段 J 的所有权检查（另含 `paper_sources` 与分析缓存两表，待 07 页补入）。
 
-依赖规则由 [app/.importlinter](../../app/.importlinter) 的 4 条契约与 `app/tests/test_architecture_sql.py` 守住，均在 `run_qa.py full` 中执行，违反即 QA 失败：业务领域与 storage/shared 不依赖 `integrations`/`app`；storage/shared 不依赖业务领域；只有 `app.py` import `routes`；三个适配器互相独立；领域模块不 import fastapi/starlette、适配器无 `except HTTPException`（D8）；`routes.py` 只用白名单 import 且不含 SQL（D9）；写入只在表的所有者中、阅读位置列只由 reading 更新（D10）；跨领域只 import 各领域 `PUBLIC_MODULES`（D11）；纯规则模块不做 I/O、不读时钟。见 [ENG-20261120-016](../engineering/2026-11-20-016-adr07-implementation.md)。
+依赖规则由 [app/.importlinter](../../app/.importlinter) 的 4 条契约与 `app/tests/backend/test_architecture_sql.py` 守住，均在 `run_qa.py full` 中执行，违反即 QA 失败：业务领域与 storage/shared 不依赖 `integrations`/`app`；storage/shared 不依赖业务领域；只有 `app.py` import `routes`；三个适配器互相独立；领域模块不 import fastapi/starlette、适配器无 `except HTTPException`（D8）；`routes.py` 只用白名单 import 且不含 SQL（D9）；写入只在表的所有者中、阅读位置列只由 reading 更新（D10）；跨领域只 import 各领域 `PUBLIC_MODULES`（D11）；纯规则模块不做 I/O、不读时钟。见 [ENG-20261120-016](../engineering/2026-11-20-016-adr07-implementation.md)。
 
 SQLite 连接由 `AppContext.connect()` 建立，启用外键；共享 `LOCK` 是进程内 `RLock`，并不是跨进程锁。部分写路径没有取得同一把锁，因而不能仅凭这个锁推断所有写入与备份严格串行。SQLite 自身仍承担数据库事务与锁定。
 
