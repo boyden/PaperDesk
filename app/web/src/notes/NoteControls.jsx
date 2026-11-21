@@ -14,7 +14,8 @@ export function NoteCategoryMenu({category,onSelect}){
 }
 
 /** Shared compact header. Popovers never participate in list layout. */
-export function NoteControls({category='all',count=0,onCategory,conditions=[],onClear,onCreate,children}){
+// heading (QA A32): 筛选 unless the popover also orders the list (all-notes passes 筛选与排序).
+export function NoteControls({category='all',count=0,onCategory,conditions=[],onClear,onCreate,heading='筛选',children}){
   const [open,setOpen]=useState(''),[bounds,setBounds]=useState(null);
   const root=useRef(null),popover=useRef(null),categoryButton=useRef(null),filterButton=useRef(null),trigger=useRef(null);
   const focusOnOpen=useRef(false);
@@ -49,9 +50,9 @@ export function NoteControls({category='all',count=0,onCategory,conditions=[],on
     </button>
     <button type="button" ref={filterButton} className="note-filter-trigger" aria-label={filterLabel} title={filterLabel} aria-describedby={summary?id+'-summary':undefined} aria-haspopup="dialog" aria-expanded={open==='filters'} aria-controls={open==='filters'?id:undefined} onClick={()=>toggle('filters')}><SlidersHorizontal size={16}/>{conditions.length>0&&<><small className="note-filter-badge">{conditions.length}</small><span className="note-filter-summary" role="tooltip" id={id+'-summary'}>{summary}</span></>}</button>
     {onCreate&&<button type="button" className="note-create-trigger" title={tr('新建笔记')} aria-label={tr('新建笔记')} onClick={()=>{close();onCreate();}}><Plus size={16}/></button>}
-    {open&&typeof document!=='undefined'&&createPortal(<div ref={popover} id={id} data-note-popover-open="true" className={'note-controls-popover '+(open==='category'?'note-category-menu':'note-filter-popover')} style={{...bounds,visibility:bounds?'visible':'hidden'}} role={open==='category'?'menu':'dialog'} aria-label={tr(open==='category'?'笔记与标注':'筛选与排序')} onKeyDown={event=>{if(open!=='category')return;const options=[...popover.current.querySelectorAll('[role="menuitemradio"]')],next=noteMenuIndex(event.key,options.indexOf(document.activeElement),options.length);if(next!==null){event.preventDefault();focusNotePopoverItem(popover.current,options[next]);}}}>
+    {open&&typeof document!=='undefined'&&createPortal(<div ref={popover} id={id} data-note-popover-open="true" className={'note-controls-popover '+(open==='category'?'note-category-menu':'note-filter-popover')} style={{...bounds,visibility:bounds?'visible':'hidden'}} role={open==='category'?'menu':'dialog'} aria-label={tr(open==='category'?'笔记与标注':heading)} onKeyDown={event=>{if(open!=='category')return;const options=[...popover.current.querySelectorAll('[role="menuitemradio"]')],next=noteMenuIndex(event.key,options.indexOf(document.activeElement),options.length);if(next!==null){event.preventDefault();focusNotePopoverItem(popover.current,options[next]);}}}>
       {open==='category'?<NoteCategoryMenu category={category} onSelect={value=>{onCategory(value);close(true);}}/>:<>
-        <header><strong>{tr('筛选与排序')}</strong><button type="button" aria-label={tr('关闭')} onClick={()=>close(true)}><X size={16}/></button></header>
+        <header><strong>{tr(heading)}</strong><button type="button" aria-label={tr('关闭')} onClick={()=>close(true)}><X size={16}/></button></header>
         {conditions.length>0&&<div className="note-active-conditions">{conditions.map(condition=><button type="button" key={condition.key} title={tr('移除筛选')+' '+condition.label} onClick={condition.onRemove}>{condition.label}<X size={12}/></button>)}<button type="button" className="note-clear-filters" onClick={onClear}>{tr('清除筛选')}</button></div>}
         <div className="note-filter-fields">{children}</div>
       </>}

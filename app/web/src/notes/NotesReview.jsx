@@ -12,6 +12,7 @@ import {isOldFileAnchor,OLD_FILE_REASON} from './noteAnchorModel.js';
 import {loadReviewPreferences,saveReviewPreferences,noteTags,hasPersonalThought,hasNoteSource,noteCategory,noteCategoryValue,
   filterReviewNotes,reviewPage,groupReviewNotes,createVocabularyReview,vocabularyReviewAction,
   vocabularyReviewCard,vocabularyKeyAction,noteIsLong,REVIEW_PAGE_SIZES} from './noteReviewModel';
+import {paginationParts} from '../shared/pagination.js';
 import './notes-review.css';
 
 const colors={yellow:'黄色',blue:'蓝色',pink:'粉色',purple:'紫色',orange:'橙色'};
@@ -41,11 +42,12 @@ function SourceButton({note,paperHref}){
 }
 function NotePagination({paged,onPage,onSize}){
   if(!paged.total)return null;
+  const parts=paginationParts(paged.total,paged.pages,REVIEW_PAGE_SIZES); // QA A06: one page shows only the total
   return <nav className="pagination" aria-label={tr('笔记分页')}>
-    <span className="page-range">{tr`第 ${paged.from}–${paged.to} 条，共 ${paged.total} 条笔记`}</span>
-    <div className="page-buttons"><button className="btn small" disabled={paged.page<=1} onClick={()=>onPage(paged.page-1)}>{tr('上一页')}</button><span>{paged.page} / {paged.pages}</span><button className="btn small" disabled={paged.page>=paged.pages} onClick={()=>onPage(paged.page+1)}>{tr('下一页')}</button></div>
-    <select aria-label={tr('每页笔记数')} value={paged.size} onChange={e=>onSize(Number(e.target.value))}>{REVIEW_PAGE_SIZES.map(n=><option key={n} value={n}>{tr`${n} 条/页`}</option>)}</select>
-    <form className="page-jump" onSubmit={e=>{e.preventDefault();const page=Number(e.currentTarget.elements.page.value);if(Number.isFinite(page)&&page>0)onPage(Math.trunc(page));e.currentTarget.reset();}}><label>{tr('跳至')}<input name="page" type="number" min={1} max={paged.pages} aria-label={tr('跳转笔记页码')} placeholder={String(paged.page)}/></label></form>
+    <span className="page-range">{parts.pager?tr`第 ${paged.from}–${paged.to} 条，共 ${paged.total} 条笔记`:tr`共 ${paged.total} 条笔记`}</span>
+    {parts.pager&&<div className="page-buttons"><button className="btn small" disabled={paged.page<=1} onClick={()=>onPage(paged.page-1)}>{tr('上一页')}</button><span>{paged.page} / {paged.pages}</span><button className="btn small" disabled={paged.page>=paged.pages} onClick={()=>onPage(paged.page+1)}>{tr('下一页')}</button></div>}
+    {parts.size&&<select aria-label={tr('每页笔记数')} value={paged.size} onChange={e=>onSize(Number(e.target.value))}>{REVIEW_PAGE_SIZES.map(n=><option key={n} value={n}>{tr`${n} 条/页`}</option>)}</select>}
+    {parts.pager&&<form className="page-jump" onSubmit={e=>{e.preventDefault();const page=Number(e.currentTarget.elements.page.value);if(Number.isFinite(page)&&page>0)onPage(Math.trunc(page));e.currentTarget.reset();}}><label>{tr('跳至')}<input name="page" type="number" min={1} max={paged.pages} aria-label={tr('跳转笔记页码')} placeholder={String(paged.page)}/></label></form>}
   </nav>;
 }
 function scrollContainer(node){
@@ -139,7 +141,7 @@ export function NotesReview({lib,onNotesChanged,onRegisterLeaveGuard}){
   return <div ref={root}>
     <div className="notes-review-toolbar">
       <label className="search-box"><Search size={17}/><input value={q} onChange={e=>{const value=e.target.value;guardContext(()=>setQ(value));}} placeholder={tr('搜索笔记、摘录或文献标题…')}/></label>
-      <NoteControls category={noteCategoryValue(section,kind)} count={filtered.length} onCategory={value=>guardContext(()=>{const category=noteCategory(value);setPreferences(p=>({...p,section:category.section,kind:category.kind}));})} conditions={conditions} onClear={clearFilters}>
+      <NoteControls category={noteCategoryValue(section,kind)} count={filtered.length} onCategory={value=>guardContext(()=>{const category=noteCategory(value);setPreferences(p=>({...p,section:category.section,kind:category.kind}));})} conditions={conditions} onClear={clearFilters} heading="筛选与排序">
         <label>{tr('笔记标签')}<select aria-label={tr('笔记标签')} value={tag} onChange={e=>change('tag',e.target.value)}><option value="">{tr('全部标签')}</option>{tag&&!tags.includes(tag)&&<option value={tag}>{tag}</option>}{tags.map(t=><option key={t}>{t}</option>)}</select></label>
         <label>{tr('笔记来源论文')}<select aria-label={tr('笔记来源论文')} value={paper} onChange={e=>change('paper',e.target.value)}><option value="">{tr('全部论文')}</option>{paper&&!papers.some(([id])=>id===paper)&&<option value={paper}>{tr('来源论文未知')}</option>}{papers.map(([id,title])=><option key={id} value={id}>{title}</option>)}</select></label>
         <label>{tr('笔记颜色')}<select aria-label={tr('笔记颜色')} value={color} onChange={e=>change('color',e.target.value)}><option value="any">{tr('任意颜色')}</option><option value="none">{tr('无颜色')}</option>{Object.entries(colors).map(([id,name])=><option key={id} value={id}>{tr(name)}</option>)}</select></label>
@@ -164,7 +166,8 @@ export function NotesReview({lib,onNotesChanged,onRegisterLeaveGuard}){
       {!hasNoteSource(n)&&<p className="fineprint">{tr('无可定位来源片段')}</p>}
     </article>)}</div></section>)}
     <NotePagination paged={paged} onPage={value=>guardContext(()=>setPage(value))} onSize={value=>change('size',value)}/>
-    {!loading&&!error&&!filtered.length&&<Empty icon={NotebookPen} title={tr('暂无匹配笔记')} text={tr('可调整标签与时间筛选，或从论文选词保存新的要点。')}><button className="btn" onClick={clearFilters}>{tr('清除筛选')}</button></Empty>}
+    {!loading&&!error&&!notes.length&&<p className="notes-review-empty" role="status">{tr('在论文里选中文字即可保存笔记')}</p>}
+    {!loading&&!error&&notes.length>0&&!filtered.length&&<Empty icon={NotebookPen} title={tr('暂无匹配笔记')} text={tr('可调整标签与时间筛选，或从论文选词保存新的要点。')}><button className="btn" onClick={clearFilters}>{tr('清除筛选')}</button></Empty>}
     {editing&&<NoteEditor key={editing.id} note={editing} pages={lib?.papers?.find(p=>p.id===editing.paper_id)?.pages||0} onSave={saveExisting} onClose={closeEditor} guardRef={editorGuard}/>}
   </div>;
 }

@@ -2,7 +2,7 @@
 // everything else is computed in the browser. Clicking any chart item cross-filters the other charts and the paper
 // list below (dimensions combine with AND); each chart is drawn from the other selections so its own choice stays in view.
 import React,{useEffect,useMemo,useState} from 'react';
-import {LoaderCircle,Search,X} from 'lucide-react';
+import {LoaderCircle,Pencil,X} from 'lucide-react';
 import {tr} from '../shared/i18n';
 import {statusNames,Empty} from '../shared/ui';
 import {folderPath} from './folderDragModel.js';
@@ -40,19 +40,22 @@ export function LibraryInsights({lib,reload,onOpenPaper,onEdit,onBack}){
   if(load!=='ready')return <section className="library-insights">{load==='loading'?<div className="loading" role="status"><LoaderCircle className="spin"/>{tr('正在读取文献库')}</div>:<Empty title={tr('暂时无法读取文献库')} text={tr('分析只读取本机资料，没有写入任何内容。')}><div className="empty-actions"><button className="btn primary" onClick={refresh}>{tr('重试')}</button></div></Empty>}</section>;
   if(!lib.papers.length)return <section className="library-insights"><Empty title={tr('文献库还没有论文')} text={tr('导入论文后，可在这里查看年份、作者、发表载体等组成。')}><div className="empty-actions"><button className="btn primary" onClick={onBack}>{tr('返回文献库')}</button></div></Empty></section>;
 
-  const readShare=summary.total?Math.round(summary.status.done/summary.total*100):0;
-  const stats=[[tr('论文'),summary.total],[tr('发表年份'),summary.firstYear?(summary.firstYear===summary.lastYear?summary.firstYear:summary.firstYear+'–'+summary.lastYear):'—'],[tr('作者'),summary.authors],[tr('发表载体'),summary.sources],[tr('已读'),readShare+'%']];
+  // QA A28: the paper count is in the 范围 line and the list header, the read share in the status chart's legend.
+  const stats=[[tr('发表年份'),summary.firstYear?(summary.firstYear===summary.lastYear?summary.firstYear:summary.firstYear+'–'+summary.lastYear):'—'],[tr('作者'),summary.authors],[tr('发表载体'),summary.sources]];
   const shown=inView.slice(0,limit);
   // How each chart counts sits behind its info button (HOF-20261120-015); multi-valued charts add the overlap note.
   const note=d=>tr(NOTES[d])+(MULTI_VALUED.has(d)&&charts[d].exceeds?' '+tr('一篇论文可进入多个分组。'):'');
   const cards=splitRankCards(CARDS,charts);
   return <section className="library-insights">
-    <div className="insights-filters" role="group" aria-label={tr('统计范围')}>
-      <label>{tr('文件夹')}<select value={filters.folder} onChange={e=>setFilters(f=>({...f,folder:e.target.value}))}><option value="">{tr('全部')}</option>{lib.folders.map(f=><option key={f.id} value={f.id}>{folderPath(lib.folders,f.id)}</option>)}</select></label>
-      <label>{tr('标签')}<select value={filters.tag} onChange={e=>setFilters(f=>({...f,tag:e.target.value}))}><option value="">{tr('全部')}</option>{tags.map(t=><option key={t} value={t}>{t}</option>)}</select></label>
-      <label>{tr('阅读状态')}<select value={filters.status} onChange={e=>setFilters(f=>({...f,status:e.target.value}))}><option value="all">{tr('全部')}</option>{Object.entries(statusNames).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-      <p className="insights-scope" aria-live="polite">{tr('范围')}：<strong>{scopeLabel}</strong> · {tr`${scope.length} 篇论文`}</p>
-    </div>
+    {/* QA A28: the three scope choices fold into one 范围 control; chart clicks stay the main filter. */}
+    <details className="insights-filters">
+      <summary className="insights-scope" aria-live="polite">{tr('范围')}：<strong>{scopeLabel}</strong> · {tr`${scope.length} 篇论文`}</summary>
+      <div className="insights-filter-fields" role="group" aria-label={tr('统计范围')}>
+        <label>{tr('文件夹')}<select value={filters.folder} onChange={e=>setFilters(f=>({...f,folder:e.target.value}))}><option value="">{tr('全部')}</option>{lib.folders.map(f=><option key={f.id} value={f.id}>{folderPath(lib.folders,f.id)}</option>)}</select></label>
+        <label>{tr('标签')}<select value={filters.tag} onChange={e=>setFilters(f=>({...f,tag:e.target.value}))}><option value="">{tr('全部')}</option>{tags.map(t=><option key={t} value={t}>{t}</option>)}</select></label>
+        <label>{tr('阅读状态')}<select value={filters.status} onChange={e=>setFilters(f=>({...f,status:e.target.value}))}><option value="all">{tr('全部')}</option>{Object.entries(statusNames).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+      </div>
+    </details>
     {drills.length>0&&<div className="insights-chips" role="group" aria-label={tr('图表中的选择')}>
       <span>{tr('已选')}</span>
       {drills.map(d=><button key={d.dimension} type="button" className="insights-chip" onClick={()=>pick(d.dimension)(d.key)} aria-label={tr`取消选择 ${tr(DIMENSION_LABELS[d.dimension])}：${keyLabel(d.dimension,d.key)}`}>
@@ -78,7 +81,7 @@ export function LibraryInsights({lib,reload,onOpenPaper,onEdit,onBack}){
         <header><h2>{drills.length?tr`选中的论文 · ${inView.length} 篇`:tr`范围内的论文 · ${inView.length} 篇`}</h2>{!drills.length&&<small>{tr('点击上方任意图表项，查看对应的论文。')}</small>}</header>
         {!inView.length?<div className="insights-empty"><p>{tr('这些选择组合起来没有论文。')}</p><button type="button" className="btn small primary" onClick={()=>setDrills([])}>{tr('清除选择')}</button></div>
         :<ul className="insights-papers">{shown.map(p=><li key={p.id}><div><button type="button" className="insights-paper-title" onClick={()=>onOpenPaper(p)}>{p.title}</button><small>{[(p.authors||[]).slice(0,3).join('; ')+((p.authors||[]).length>3?' …':''),p.year,p.journal].filter(Boolean).join(' · ')||tr('未填写题录')}</small></div>
-          <span className="insights-paper-actions"><button type="button" className="btn small insights-paper-edit" aria-label={tr('编辑资料')+'：'+p.title} onClick={()=>onEdit(p)}>{tr('编辑资料')}</button></span></li>)}</ul>}
+          <span className="insights-paper-actions"><button type="button" className="icon-btn insights-paper-edit" aria-label={tr('编辑信息')+'：'+p.title} title={tr('编辑信息')} onClick={()=>onEdit(p)}><Pencil size={14}/></button></span></li>)}</ul>}
         {inView.length>limit&&<button type="button" className="btn small insights-more" onClick={()=>setLimit(n=>n+PAGE)}>{tr`再显示 ${Math.min(PAGE,inView.length-limit)} 篇（共 ${inView.length} 篇）`}</button>}
       </section>
     </>}

@@ -51,7 +51,7 @@ class AppContext:
         self.figures = figures.FigureCatalog(self)
         # Live local translation job threads; jobs of another data directory are never seen or stopped here.
         self.translation_jobs = translation_jobs.Workers()
-        # Crossref metadata-repair batches awaiting Send, review or apply, keyed by single-use token.
+        # Metadata-repair batches awaiting Send, review or apply, keyed by single-use token.
         self.repair_batches = {}
         # MCP access (pairing, tools, readers, tasks) of this data directory; created by the app assembly.
         self.mcp_access = None

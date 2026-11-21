@@ -3,7 +3,9 @@ import {MoreHorizontal,FileText,ChevronUp,ChevronDown,ChevronLeft,ChevronRight} 
 import {tr,getLanguage} from '../shared/i18n';
 import {ReadingStatusMenu} from './ReadingStatusMenu.jsx';
 import {paperPath} from '../shared/paperRoutes';
-import {pageNumbers,folderChain,PAGE_SIZES,pageSelection,togglePageSelection} from './libraryList';
+import {pageNumbers,folderChain,PAGE_SIZES,pageSelection,togglePageSelection,narrowPaperLine} from './libraryList';
+import {paginationParts} from '../shared/pagination.js';
+import {statusNames} from '../shared/ui';
 import {TakeawayPreview} from '../shared/TakeawayField';
 import {PaperTags} from './PaperTags';
 import {InlineField,MetricsEditor,TagManager,ColumnMenu,visibleColumns} from './InlineEdit.jsx';
@@ -121,7 +123,7 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
     </tr></thead>
     <tbody>{rows.map(p=>{const checked=selected.includes(p.id);return <tr key={p.id} className={checked?'selected':''} draggable onDragStart={e=>beginPaperDrag(e,p.id,selected,count=>tr`移动 ${count} 篇`)} {...paperMenuRowProps(paperMenu,p,menuScope)}>
       <td className="pt-check"><input type="checkbox" aria-label={tr("选择文献：")+p.title} checked={checked} onChange={e=>toggle(p,e.target.checked)}/></td>
-      <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell">{paperMenu?.isRenaming(p.id,menuScope)&&onSaveFields?<InlineField key="rename" startEditing multiline value={p.title} display={null} editLabel="重命名" onSave={(values,options)=>save(p,typeof values==='string'?{title:values}:values,options)} onLatest={onLatest} onFinish={()=>paperMenu.finishRename(menuScope,p.id)}/>:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" data-paper-menu-title={p.id} aria-haspopup={paperMenu?'menu':undefined} title={p.title}>{p.title}</a>}</div>{String(p.takeaway||'').trim()&&<div className="pt-takeaway-row"><TakeawayPreview value={p.takeaway} compact/>{onSaveFields&&<TakeawayEditor paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>}</div>}{!p.filename&&<div className="pt-meta"><span><FileText size={11}/>{tr('仅元数据')}</span></div>}</td>
+      <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell">{paperMenu?.isRenaming(p.id,menuScope)&&onSaveFields?<InlineField key="rename" startEditing multiline value={p.title} display={null} editLabel="重命名" onSave={(values,options)=>save(p,typeof values==='string'?{title:values}:values,options)} onLatest={onLatest} onFinish={()=>paperMenu.finishRename(menuScope,p.id)}/>:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" data-paper-menu-title={p.id} aria-haspopup={paperMenu?'menu':undefined} title={p.title}>{p.title}</a>}</div>{String(p.takeaway||'').trim()&&<div className="pt-takeaway-row"><TakeawayPreview value={p.takeaway} compact/>{onSaveFields&&<TakeawayEditor paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>}</div>}{!p.filename&&<div className="pt-meta"><span><FileText size={11}/>{tr('仅元数据')}</span></div>}<div className="pt-narrow-line">{narrowPaperLine(p,statusNames[p.status]||'')}</div></td>
       <td className="pt-tags"><div className="pt-tags-cell"><PaperTags tags={p.tags} onTag={onTag}/>{onTagChange&&<TagManager paper={p} allTags={allTags} onChange={change=>onTagChange(p,change)}/>}</div></td>
       <td className="pt-authors">{onSaveFields?<AuthorCell paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:<span title={(p.authors||[]).join('; ')}>{(p.authors||[]).slice(0,2).join('; ')}{(p.authors||[]).length>2?' +'+((p.authors||[]).length-2):''}</span>}</td>
       <td className="pt-year">{cell(p,'year','修改年份',{inputMode:'numeric'})}</td>
@@ -138,15 +140,16 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
 
 export function Pagination({total,page,pages,from,to,size,onPage,onSize}){
   if(!total)return null;
+  const parts=paginationParts(total,pages,PAGE_SIZES);
   return <nav className="pagination" aria-label={tr('分页')}>
-    <span className="page-range">{tr`第 ${from}–${to} 篇，共 ${total} 篇`}</span>
-    <div className="page-buttons">
+    <span className="page-range">{parts.pager?tr`第 ${from}–${to} 篇，共 ${total} 篇`:tr`共 ${total} 篇`}</span>
+    {parts.pager&&<div className="page-buttons">
       <button type="button" className="icon-btn" disabled={page<=1} aria-label={tr('上一页')} onClick={()=>onPage(page-1)}><ChevronLeft size={15}/></button>
       {pageNumbers(page,pages).map(n=>typeof n==='string'?<span key={n} className="page-gap">…</span>:<button type="button" key={n} className={n===page?'current':''} aria-current={n===page?'page':undefined} onClick={()=>onPage(n)}>{n}</button>)}
       <button type="button" className="icon-btn" disabled={page>=pages} aria-label={tr('下一页')} onClick={()=>onPage(page+1)}><ChevronRight size={15}/></button>
-    </div>
-    <select aria-label={tr('每页篇数')} value={size} onChange={e=>onSize(Number(e.target.value))}>{PAGE_SIZES.map(n=><option key={n} value={n}>{tr`${n} 篇/页`}</option>)}</select>
-    <form className="page-jump" onSubmit={e=>{e.preventDefault();const n=parseInt(e.currentTarget.elements.page.value,10);if(n)onPage(Math.min(pages,Math.max(1,n)));e.currentTarget.reset();}}><label>{tr('跳至')}<input name="page" inputMode="numeric" pattern="[0-9]*" aria-label={tr('跳转页码')} placeholder={String(page)}/></label><span>{tr`/ ${pages} 页`}</span></form>
+    </div>}
+    {parts.size&&<select aria-label={tr('每页篇数')} value={size} onChange={e=>onSize(Number(e.target.value))}>{PAGE_SIZES.map(n=><option key={n} value={n}>{tr`${n} 篇/页`}</option>)}</select>}
+    {parts.pager&&<form className="page-jump" onSubmit={e=>{e.preventDefault();const n=parseInt(e.currentTarget.elements.page.value,10);if(n)onPage(Math.min(pages,Math.max(1,n)));e.currentTarget.reset();}}><label>{tr('跳至')}<input name="page" inputMode="numeric" pattern="[0-9]*" aria-label={tr('跳转页码')} placeholder={String(page)}/></label><span>{tr`/ ${pages} 页`}</span></form>}
   </nav>;
 }
 

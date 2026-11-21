@@ -81,3 +81,12 @@ export function actionableResume(opening,pages){
   const resume=opening?.resume;
   return ['stale','unknown_time','future_time'].includes(opening?.reason)&&Number.isInteger(resume?.page)&&resume.page>=1&&resume.page<=pages&&Number.isFinite(resume.offset)&&resume.offset>=0&&resume.offset<1&&!(resume.page===1&&resume.offset===0)?resume:null;
 }
+/**
+ * QA A30: a reader opened in a window too narrow to dock a saved-open panel starts with that panel collapsed, so the
+ * PDF is visible instead of a drawer covering it. Session-only: the paper's saved open state is untouched, and the
+ * first explicit toggle of a side (button, shortcut, AI link) ends the collapse for that side.
+ */
+export function readerOpeningCollapse(preference,width){
+  const layout=readerPanelLayout({...preference,width});
+  return {left:['drawer','hidden'].includes(layout.left),right:['drawer','hidden'].includes(layout.right)};
+}

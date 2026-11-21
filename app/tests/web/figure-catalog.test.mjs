@@ -25,9 +25,12 @@ test('cell actions and algorithm metadata each remain inside a closed details se
   const html=render(FigureCatalog,base),table=html.match(/<details class="catalog-table">([\s\S]*?)<\/details>/)?.[1];
   assert.ok(table?.includes('复制表格'));assert.ok(table?.includes('/table.csv'));assert.ok(table?.includes('避免电子表格执行公式'));
   assert.doesNotMatch(html.replace(/<details class="catalog-table">[\s\S]*?<\/details>/,''),/复制表格|table\.csv/);
-  assert.doesNotMatch(html,/网格表格|catalog-figure-details/,'detection details stay collapsed by default');
-  assert.match(html,/<button type="button" class="catalog-details-toggle" aria-expanded="false" aria-controls="[^"]+">/);
-  assert.match(html,/识别详情/);assert.doesNotMatch(html,/点击放大/,'no per-card zoom label; the image itself opens');
+  // QA A18: detection details (type, method) live only inside the card's closed ⋯ menu; a short caption has no toggle.
+  const menu=html.match(/<details class="catalog-menu">([\s\S]*?)<\/details>/)?.[1];
+  assert.match(menu,/<div class="catalog-figure-details"><p>类型：表格<\/p><p>识别方式：网格表格<\/p><\/div>/);
+  assert.doesNotMatch(html.replace(/<details class="catalog-menu">[\s\S]*?<\/details>/,''),/网格表格|catalog-figure-details/);
+  assert.doesNotMatch(html,/catalog-details-toggle|识别详情|展开图注/,'no toggle when the caption is not truncated');
+  assert.doesNotMatch(html,/点击放大/,'no per-card zoom label; the image itself opens');
 });
 test('long captions show about two lines with an accessible expand; short captions show in full (PD-FIG-001)',async()=>{
   const {figureCaptionPreview}=await import('../../web/src/reader/figureEditing.js');
@@ -40,7 +43,9 @@ test('long captions show about two lines with an accessible expand; short captio
   const cjk=figureCaptionPreview('合成图注'.repeat(20));
   assert.equal(cjk.truncated,true);assert.ok(cjk.text.length<=51,'wide characters count double');
   const html=render(FigureCatalog,{...base,figures:[{...figure,kind:'image',source:'vector',caption:'Figure 3. '+long+'with a distinctive closing clause.'}]});
-  assert.match(html,/展开图注与详情/);assert.doesNotMatch(html,/distinctive closing clause/,'the full caption is not rendered until expanded');
+  assert.match(html,/<p id="([^"]+)" class="catalog-caption">[^<]*…<\/p><button type="button" class="catalog-details-toggle" aria-expanded="false" aria-controls="\1">[^]*?展开图注<\/button>/);
+  assert.doesNotMatch(html,/distinctive closing clause/,'the full caption is not rendered until expanded');
+  assert.match(html.match(/<details class="catalog-menu">([\s\S]*?)<\/details>/)[1],/识别方式：矢量图/,'details stay reachable from the menu');
 });
 test('uncertain table extraction keeps its crop and exposes no copy or CSV action',()=>{
   const html=render(FigureCatalog,{...base,figures:[{...figure,caption:'Unknown table region',cells:[],corrected:true}]});

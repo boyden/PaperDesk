@@ -2,7 +2,7 @@
 // and reports whether it holds unsaved edits. PD-NET-004: address and context limit sit under "高级".
 // PD-NET-003: the services come from the backend (`model_services`); each keeps its own address, model and key.
 import React,{useState,useEffect,useLayoutEffect,useRef} from 'react';
-import {Sparkles,LoaderCircle,ShieldCheck} from 'lucide-react';
+import {LoaderCircle} from 'lucide-react';
 import {tr} from '../shared/i18n';
 import {settingsEditSubmission} from '../shared/settingsEditModel';
 import {api,json} from '../shared/ui';
@@ -57,7 +57,7 @@ export function ModelSettings({notify,onRegisterDraft,initial=null}){
   const set=(k,v)=>setS({...s,[k]:v}),advanced=modelAdvanced(s),services=s.model_services||{},service=services[s.provider]||{};
   const keyState=s.has_key?tr('已保存 API 密钥'):tr('尚未保存 API 密钥');
   return <>
-    <section className="settings-card"><div className="section-heading"><Sparkles size={20}/><div><h3>{tr("AI 模型")}</h3><p>{tr("阅读、笔记和文献管理无需模型即可使用。")}</p></div></div>
+    <section className="settings-card"><div className="section-heading"><div><h3>{tr("AI 模型")}</h3></div></div>
       <form onSubmit={e=>{e.preventDefault();save();}} onInvalidCapture={()=>setAdvancedOpen(true)}>
         <label className="field">{tr("模型服务")}<select value={s.provider} onChange={e=>setS(modelServiceDraft(baseline.current,s,e.target.value))}>{Object.entries(services).map(([id,value])=><option key={id} value={id}>{tr(value.name)}</option>)}{!services[s.provider]&&<option value={s.provider}>{s.provider}</option>}</select></label>
         {service.fixed_url&&<p className="settings-next">{tr("远程服务，按 API 用量计费；使用官方接口地址，仅接入文本能力。")}</p>}
@@ -73,7 +73,8 @@ export function ModelSettings({notify,onRegisterDraft,initial=null}){
           <label className="field">{tr("API 地址")}<input required value={s.base_url} readOnly={!!service.fixed_url} onChange={e=>set('base_url',e.target.value)} placeholder={tr("https://你的模型服务/v1")}/></label>
           <label className="field">{tr("上下文上限（字符）")}<input type="number" min="4000" max="200000" value={s.context_chars} onChange={e=>set('context_chars',Number(e.target.value))}/></label>
         </SettingsAdvanced>
-        <div className="info-box"><ShieldCheck size={19}/><p>{tr("整页、全文翻译和 AI 提问使用远程服务时，会展示完整请求，由你点击 ")}<strong>Send</strong>{tr(" 确认。密钥仅保存在本机后端配置中。")}</p></div>
+        {/* QA A26: the privacy note is one line of small text; the next step and the key state above stay. */}
+        <p className="fineprint settings-model-privacy">{tr("远程请求先展示完整内容，点 Send 确认后才发送；密钥只保存在本机。")}</p>
         <button className="btn primary" disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{tr('保存')}</button>
       </form></section>
     {/* Local-model install steps are on demand (PD-GEN-009 r6, HOF-20261120-015); the next step above points here. */}

@@ -26,3 +26,10 @@
 .settings-key-state[data-configured="true"]{color:#15803d}
 /* On-demand help (how to use, install steps): collapsed under a short summary after the controls (PD-GEN-009 r6). */
 .settings-help{margin:16px 0 0;border-top:1px solid #e5e6e7;padding-top:12px}.settings-help>summary{cursor:pointer;font-size:12px;font-weight:550;color:#475569;width:fit-content;max-width:100%}.settings-help>summary:focus-visible{outline:2px solid var(--brand-focus);outline-offset:3px}.settings-help>p{margin:8px 0 0;font-size:12px;line-height:1.7;color:#64748b}
+/* QA A21: the General page has one setting, so no card; its select is as wide as its options. */
+.settings-general .field{margin:12px 0}
+.settings-general .field select.select-fit{display:block;width:auto;min-width:160px;max-width:100%}
+/* QA A35: export and restore buttons side by side; the restore status and preview below take the full row. */
+.data-actions{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin:12px 0}
+.data-actions>.restore-backup{display:contents}
+.data-actions>.restore-backup>:not(button){flex-basis:100%}

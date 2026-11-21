@@ -96,7 +96,10 @@ test('settings forms save with one word; three forms stay separate',()=>{
   assert.match(model,/<details className="settings-card setup-guide settings-help"><summary>\{tr\("第一次使用本地 AI？"\)\}/,'install steps on demand');
   const extension=read('settings/ExtensionSettings.jsx');
   assert.match(extension,/“PaperDesk Importer”在你允许的网站上自动导入打开或下载的PDF。/);
-  assert.match(extension,/下一步：按下方步骤安装扩展/,'the real next step without an active connection');
+  // QA A25: 生成配对码 is the main action, before the install steps, which stay closed under 如何安装.
+  assert.ok(extension.indexOf('生成配对码')<extension.indexOf("<details className=\"extension-install\">"));
+  assert.match(extension,/<details className="extension-install">\n\s*<summary>\{tr\('如何安装'\)\}<\/summary>/);
+  assert.doesNotMatch(extension,/下一步：按下方步骤安装扩展|extension-install" open|tr\('重新载入'\)|尚无扩展连接/);
 });
 
 test('insights: unfilled dimensions become one-line rows; counting notes sit behind an info button; titles open papers',()=>{

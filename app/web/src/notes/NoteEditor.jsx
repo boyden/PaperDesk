@@ -1,6 +1,6 @@
 import {apiErrorMessage} from '../shared/apiErrorMessage';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {Check,Image,LoaderCircle,Move,X} from 'lucide-react';
+import {Check,LoaderCircle,Move,X} from 'lucide-react';
 import {Markdown,kindNames,cropURL} from '../shared/ui';
 import {tr} from '../shared/i18n';
 import {NoteMetaRow} from './NoteMetaRow';
@@ -61,12 +61,12 @@ export function NoteEditor({note,pages=0,paperId,title,onSave,onClose,guardRef})
     </div>
     {segments.some(segment=>segment.quote)&&<div className="compose-quote" aria-label={tr('只读来源原文')}>{segments.filter(segment=>segment.quote).map((segment,index)=><blockquote key={index}><small>{segment.page>0?tr`第 ${segment.page} 页`:tr('来源页码未知')}</small><p>{segment.quote}</p></blockquote>)}</div>}
     {source.kind==='screenshot'&&source.rects?.[0]&&(source.paper_id||paperId)&&source.page>0&&<img className="compose-crop" src={cropURL(source.paper_id||paperId,source.page,source.rects[0])} alt={tr('所选截图')}/>}
-    {!preview&&<NoteMarkdownTools disabled={busy} onFormat={format} onLink={startLink} onCancelLink={cancelLink} linkDraft={linkDraft} onLinkDraft={setLinkDraft} linkError={linkError} escapeRef={formatEscape}/>}
-    <label className="field">{tr('个人正文')}{preview?<div className="note-preview"><Markdown text={draft.content}/></div>:<textarea ref={textarea} autoFocus className="note-editor" value={draft.content} disabled={busy} onSelect={rememberSelection} onBlur={rememberSelection} onKeyDown={event=>{const action=markdownShortcut(event);if(!action)return;event.preventDefault();event.stopPropagation();rememberSelection();if(action==='link')startLink();else format(action);}} onChange={event=>{field('content',event.target.value);setLinkDraft(null);rememberSelection();}} rows={8} placeholder={tr('写下你的观察与思考… 支持 Markdown 和 $LaTeX$ 公式')}/>}</label>
-    <label className="btn small insert-local-image"><Image size={13}/>{tr('插入本地图片')}<input className="hidden" disabled={busy} type="file" accept="image/png,image/jpeg,image/webp" onChange={addImage}/></label>
+    {!preview&&<NoteMarkdownTools disabled={busy} onFormat={format} onLink={startLink} onCancelLink={cancelLink} linkDraft={linkDraft} onLinkDraft={setLinkDraft} linkError={linkError} escapeRef={formatEscape} onImage={addImage}/>}
+    {/* QA A27: no 个人正文 caption or footer explanation; the textarea keeps the name for screen readers. */}
+    <div className="field note-body-field">{preview?<div className="note-preview"><Markdown text={draft.content}/></div>:<textarea ref={textarea} autoFocus className="note-editor" value={draft.content} disabled={busy} onSelect={rememberSelection} onBlur={rememberSelection} onKeyDown={event=>{const action=markdownShortcut(event);if(!action)return;event.preventDefault();event.stopPropagation();rememberSelection();if(action==='link')startLink();else format(action);}} onChange={event=>{field('content',event.target.value);setLinkDraft(null);rememberSelection();}} rows={8} aria-label={tr('个人正文')} placeholder={tr('写下你的观察与思考… 支持 Markdown 和 $LaTeX$ 公式')}/>}</div>
     <NoteMetaRow tags={draft.tags} color={draft.color} suggestions={suggestions} disabled={busy} onTags={value=>field('tags',value)} onColor={value=>field('color',value)} escapeRef={metaEscape}/>
     {error&&<p role="alert" className="selection-translation-save-error">{error}</p>}
     {confirm&&<div role="alertdialog" aria-label={tr('未保存的笔记修改')} className="selection-draft-confirm"><p>{tr('有未保存的修改，离开前如何处理？')}</p><button type="button" className="btn small primary" disabled={busy} onClick={()=>save(true)}>{tr('保存并离开')}</button><button type="button" className="btn small" disabled={busy} onClick={()=>{const next=leaveAction.current;leaveAction.current=null;setConfirm(false);callbacks.current.onClose();next?.();}}>{tr('放弃修改')}</button><button type="button" className="btn small" disabled={busy} onClick={()=>{leaveAction.current=null;setConfirm(false);}}>{tr('继续编辑')}</button></div>}
-    <footer><small>{tr(source.id?'修改会保存到原笔记，来源保持不变。':'原文位置会随笔记保存。')}</small><button type="button" className="btn primary" disabled={busy||(!!source.id&&!dirty)} onClick={()=>save(false)}>{busy?<LoaderCircle size={16} className="spin"/>:<Check size={16}/>} {tr(busy?'保存中…':'保存笔记')}</button></footer>
+    <footer><button type="button" className="btn primary" disabled={busy||(!!source.id&&!dirty)} onClick={()=>save(false)}>{busy?<LoaderCircle size={16} className="spin"/>:<Check size={16}/>} {tr(busy?'保存中…':'保存笔记')}</button></footer>
   </section>;
 }

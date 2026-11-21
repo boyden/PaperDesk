@@ -2,10 +2,12 @@
    always printed as text. Status uses three steps of the same hue (unread → done), always with a named legend. */
 .library-insights{margin-top:20px;color:#52565c;--ins-bar:var(--accent);--ins-track:#eef1f5;--ins-dim:.32;--ins-card:#fff;--ins-line:#e5e7eb;
   --ins-unread:#bfdbfe;--ins-reading:#60a5fa;--ins-done:#1d4ed8}
-.insights-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px}
-.insights-filters label{display:flex;flex-direction:column;gap:5px;font-size:10px;color:#64748b;min-width:0}
-.insights-filters select{border:1px solid #e0e2e4;background:#fff;border-radius:6px;padding:7px 10px;font-size:11px;color:#52565c;max-width:260px}
-.insights-scope{font-size:11px;color:#64748b;margin:0 0 8px auto;overflow-wrap:anywhere}
+.insights-filters{font-size:11px;color:#64748b}
+.insights-filters>summary{cursor:pointer;width:fit-content;max-width:100%;overflow-wrap:anywhere}
+.insights-filters>summary:focus-visible{outline:2px solid var(--brand-focus);outline-offset:3px;border-radius:3px}
+.insights-filter-fields{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;margin-top:10px}
+.insights-filter-fields label{display:flex;flex-direction:column;gap:5px;font-size:10px;color:#64748b;min-width:0}
+.insights-filter-fields select{border:1px solid #e0e2e4;background:#fff;border-radius:6px;padding:7px 10px;font-size:11px;color:#52565c;max-width:260px}
 .insights-scope strong{color:#45484d;font-weight:600}
 .insights-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:14px;font-size:11px;color:#64748b}
 .insight-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--accent);background:var(--brand-soft,#eff6ff);color:var(--brand-ink,#1d4ed8);border-radius:999px;padding:4px 8px 4px 10px;font-size:11px;font-weight:600;max-width:320px}
@@ -92,8 +94,7 @@ button.year-col:hover .year-col-bar{filter:brightness(.88)}
 @media(max-width:900px){.insights-hero{grid-template-columns:1fr}}
 @media(max-width:700px){
   .insights-papers li{flex-wrap:wrap}
-  .insights-filters select{max-width:100%}
-  .insights-scope{margin-left:0}
+  .insights-filter-fields select{max-width:100%}
 }
 @media(prefers-reduced-motion:reduce){.year-col-bar,.status-seg,.rank-row,.rank-row-track>span{transition:none}}
 @media(forced-colors:active){.year-col-bar,.rank-row-track>span,.status-seg,.status-item i{background:CanvasText;forced-color-adjust:none}}
@@ -111,4 +112,7 @@ button.year-col:hover .year-col-bar{filter:brightness(.88)}
 .insights-paper-title{display:block;padding:0;text-align:left;font-size:13px;font-weight:600;color:#383a3e;overflow-wrap:anywhere;background:none}
 .insights-paper-title:hover{color:var(--accent);text-decoration:underline}
 .insights-paper-title:focus-visible{outline:2px solid var(--brand-focus);outline-offset:2px;border-radius:3px}
-.insights-paper-edit{color:#64748b}
+.insights-paper-edit{color:#64748b;opacity:0}
+/* QA A28: 编辑信息 is a pencil that shows on row hover or keyboard focus; touch screens always show it. */
+.insights-papers li:hover .insights-paper-edit,.insights-paper-edit:focus-visible{opacity:1}
+@media (hover:none){.insights-paper-edit{opacity:1}}

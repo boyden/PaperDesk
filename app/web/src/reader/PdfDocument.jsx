@@ -5,7 +5,7 @@ import {OverlayManager} from '../viewer/OverlayManager';
 import {SelectionAdapter} from '../viewer/SelectionAdapter';
 import {ReaderBridge} from '../viewer/ReaderBridge';
 import {installReferenceLinks} from '../viewer/InternalLinks';
-import {panAvailability} from './readingControlModel';
+import {panAvailability,panStep} from './readingControlModel';
 export {Drawing} from '../viewer/OverlayManager';
 
 /** Compatibility boundary: existing reader business props never enter PDF.js. */
@@ -64,7 +64,9 @@ export const PdfDocument=forwardRef(function PdfDocument(props,ref){
     return()=>{end();root.classList.remove('pdf-pan-mode');root.removeEventListener('pointerdown',down,true);root.removeEventListener('pointermove',move);for(const name of ['pointerup','pointercancel','lostpointercapture'])root.removeEventListener(name,end);window.removeEventListener('blur',end);};
   },[controller,panMode,cropMode,drawTool]);
   useImperativeHandle(ref,()=>({jumpTo:(...args)=>controller?.jumpTo(...args),position:()=>controller?.position()||null,
-    focus:()=>controller?.focus(),panBy:dx=>controller?.panBy(dx),search:query=>bridge.current?.search(query),
+    focus:()=>controller?.focus(),panBy:dx=>controller?.panBy(dx),
+    // PD-RDR-009: a pan button moves a quarter of the visible document width.
+    panStep:direction=>controller?.panBy(panStep(direction,controller.container.clientWidth)),search:query=>bridge.current?.search(query),
     goToSearchResult:result=>bridge.current?.goToSearchResult(result),findAgain:previous=>bridge.current?.findAgain(previous)}),[controller]);
   return <><PdfViewerHost pid={pid} initialPage={initialPage} initialOffset={initialOffset} zoom={zoom} onZoom={onZoom}
     onController={setController} onReady={onReady} onPage={onPage} onReadingActivity={onReadingActivity}/>

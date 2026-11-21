@@ -10,8 +10,8 @@ import {TakeawayField} from '../shared/TakeawayField';
 import {AttachmentManager} from '../notes/AttachmentManager';
 import {FolderMemberships} from '../library/FolderTree';
 import {tr} from '../shared/i18n';
-import React,{useEffect,useRef,useState} from 'react';
-import {Pencil,Copy,FileUp} from 'lucide-react';
+import React,{useEffect,useId,useRef,useState} from 'react';
+import {Pencil,Copy,FileUp,ListChecks} from 'lucide-react';
 import {canReplacePdf} from '../library/replacePdf.js';
 import {api,json,statusNames} from '../shared/ui';
 // PD-RDR-002: the publication venue is "发表载体"; "来源" is where the PDF came from. Reading status stays in the library.
@@ -83,7 +83,7 @@ export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard
   const folderNames=readerFolderNames(viewPaper.folder_ids,availableFolders,tr('文件夹信息暂不可用'));
   const readable={title:viewPaper.title,authors:(viewPaper.authors||[]).join('; '),year:viewPaper.year,journal:viewPaper.journal,doi:viewPaper.doi,sources:readerSources(viewPaper.sources),keywords:(viewPaper.keywords||[]).join('; '),affiliations:(viewPaper.affiliations||[]).join('\n'),takeaway:viewPaper.takeaway,remarks:viewPaper.remarks,tags:(viewPaper.tags||[]).join('、'),folder_ids:folderNames,importance:importanceShown??readerImportance(viewPaper.importance),impact_factor:viewPaper.impact_factor,quartile:viewPaper.quartile,metric_year:viewPaper.metric_year};
   return <div className="reader-info" onKeyDown={e=>{if(editing&&e.key==='Escape'&&!e.isComposing){e.preventDefault();e.stopPropagation();requestLeave(()=>setEditing(false));}}}>
-    {!editing?<div className="reader-info-summary"><button type="button" className="icon-btn reader-info-edit" aria-label={tr('编辑资料')} title={tr('编辑资料')} onClick={beginEdit}><Pencil size={16}/></button><dl className="reader-paper-details">{presentReaderDetails(readable).map(([key,value])=><div key={key} className={key==='importance'?'reader-importance-row':undefined}><dt>{tr(SUMMARY_LABELS[key]||key)}</dt><dd>{key==='doi'?<DoiValue value={value}/>:key==='sources'?<SourceList items={value}/>:key==='importance'?<ReaderImportance value={value} saving={importanceBusy} onSet={setImportance}/>:value}</dd></div>)}</dl>
+    {!editing?<div className="reader-info-summary"><button type="button" className="icon-btn reader-info-edit" aria-label={tr('编辑信息')} title={tr('编辑信息')} onClick={beginEdit}><Pencil size={16}/></button><dl className="reader-paper-details">{presentReaderDetails(readable).map(([key,value])=><div key={key} className={key==='importance'?'reader-importance-row':undefined}><dt>{tr(SUMMARY_LABELS[key]||key)}</dt><dd>{key==='doi'?<DoiValue value={value}/>:key==='sources'?<SourceList items={value}/>:key==='importance'?<ReaderImportance value={value} saving={importanceBusy} onSet={setImportance}/>:value}</dd></div>)}</dl>
       {onReplacePdf&&canReplacePdf(viewPaper)&&<div className="reader-info-file"><button type="button" className="btn small" disabled={replacingPdf} aria-busy={replacingPdf||undefined} title={tr('选择新的 PDF 替换当前文件；题录、笔记和附件保留，旧文件不再保留')} onClick={onReplacePdf}><FileUp size={13}/>{tr(replacingPdf?'正在替换 PDF…':'替换 PDF')}</button></div>}</div>:<>
       <form ref={formElement} onSubmit={e=>{e.preventDefault();save();}}><fieldset disabled={busy||!!conflictState} style={{border:0,padding:0,margin:0}}>
         {field('title',tr('标题'),{required:true})}<AuthorFormField value={form.authors} onChange={authors=>updateForm({...formRef.current,authors})}/><div className="form-row">{field('year',tr('年份'))}{field('journal',tr('发表载体'))}</div>{field('doi','DOI')}<TermListFields value={form} onChange={values=>updateForm({...formRef.current,...values})}/><TakeawayField value={form.takeaway||''} onChange={takeaway=>updateForm({...form,takeaway})}/>{field('tags',tr('标签（逗号分隔）'))}
@@ -101,9 +101,26 @@ export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard
   </div>;
 }
 export function ReadingStats(){const [stats,setStats]=useState(null);useEffect(()=>{api('/statistics').then(setStats).catch(()=>{});},[]);return stats?<div className="reading-stats"><strong>{Math.floor(stats.seconds/60)}{tr(" 分钟")}</strong><span>{tr("本机累计活跃阅读 · 最近 30 天 ")}{stats.days.length}{tr(" 天有记录")}</span></div>:null;}
-export function DeepReading({notes,page,compose,ask,busy}){
+// PD-AI-008 精读十问 panel, opened from the 建议问题 row's 精读十问 chip.
+export function DeepReading({id,notes,page,compose,ask,busy}){
   const questions=[tr("这篇论文要解决什么问题？"),tr("为什么这个问题值得研究？"),tr("已有方法的不足是什么？"),tr("作者提出的核心假设是什么？"),tr("方法的关键步骤和输入输出是什么？"),tr("实验设计与对照是否充分？"),tr("哪些结果直接支持主要结论？"),tr("图表与统计结果该如何理解？"),tr("局限性和适用范围是什么？"),tr("这篇论文如何影响我的研究，下一步可做什么？")];
   const [active,setActive]=useState(0);
   const saved=notes.filter(n=>n.tags.includes('精读十问'));
-  return <details className="deep-reading"><summary>{tr("精读十问")}</summary><select aria-label={tr("精读问题")} value={active} onChange={e=>setActive(Number(e.target.value))}>{questions.map((q,i)=><option key={q} value={i}>{i+1}. {q}</option>)}</select><p>{questions[active]}</p><div className="translation-actions"><button className="btn small" disabled={busy} onClick={()=>ask('chat',questions[active],'')}>{tr("向 AI 提问")}</button><button className="btn small" onClick={()=>compose({page,kind:'summary',tags:['精读十问'],content:`### ${active+1}. ${questions[active]}\n\n`},'summary')}>{tr("写下我的回答")}</button></div><small>{tr("已保存 ")}{saved.length}{tr(" 条回答，可在“总结”中按 #精读十问 筛选。")}</small></details>;
+  return <section className="deep-reading" id={id} aria-label={tr("精读十问")}><select aria-label={tr("精读问题")} value={active} onChange={e=>setActive(Number(e.target.value))}>{questions.map((q,i)=><option key={q} value={i}>{i+1}. {q}</option>)}</select><p>{questions[active]}</p><div className="translation-actions"><button className="btn small" disabled={busy} onClick={()=>ask('chat',questions[active],'')}>{tr("向 AI 提问")}</button><button className="btn small" onClick={()=>compose({page,kind:'summary',tags:['精读十问'],content:`### ${active+1}. ${questions[active]}\n\n`},'summary')}>{tr("写下我的回答")}</button></div><small>{tr("已保存 ")}{saved.length}{tr(" 条回答，可在“总结”中按 #精读十问 筛选。")}</small></section>;
+}
+export const AI_SUGGESTED_QUESTIONS=["这篇论文的核心问题是什么？","梳理研究方法与主要结论","有哪些局限性和未解决的问题？"];
+/**
+ * QA A12: one 建议问题 row replaces the intro block and the two question sets. The three preset questions show only
+ * before the conversation has messages; the 精读十问 chip stays so PD-AI-008 is always reachable.
+ */
+export function AiSuggestions({chatting=false,notes,page,compose,ask,busy}){
+  const [deep,setDeep]=useState(false),id=useId();
+  return <div className="ai-suggestions">
+    <div className="ai-suggestion-row" role="group" aria-label={tr("建议问题")}>
+      {!chatting&&<span className="ai-suggestion-label" aria-hidden="true">{tr("建议问题")}</span>}
+      {!chatting&&AI_SUGGESTED_QUESTIONS.map(q=><button key={q} type="button" className="ai-suggestion" disabled={busy} onClick={()=>ask('chat',tr(q),'')}>{tr(q)}</button>)}
+      <button type="button" className={'ai-suggestion ai-deep-toggle'+(deep?' active':'')} aria-expanded={deep} aria-controls={deep?id:undefined} onClick={()=>setDeep(v=>!v)}><ListChecks size={13} aria-hidden="true"/>{tr("精读十问")}</button>
+    </div>
+    {deep&&<DeepReading id={id} notes={notes} page={page} compose={compose} ask={ask} busy={busy}/>}
+  </div>;
 }

@@ -1,7 +1,7 @@
 import {tr} from '../shared/i18n';
 import {settingsEditSubmission} from '../shared/settingsEditModel';
 import React,{useState,useEffect,useLayoutEffect,useRef,useId} from 'react';
-import {BookOpen,Languages,LoaderCircle} from 'lucide-react';
+import {LoaderCircle} from 'lucide-react';
 import {api,json} from '../shared/ui';
 import {draftDirty,categoryTitle} from './settingsPagesModel';
 import {getLanguage} from '../shared/i18n';
@@ -58,7 +58,7 @@ export function TranslationSettings({ notify, onRegisterDraft, initial=null }) {
       translation_target:target, translation_key:'', has_translation_key:profile?.has_key || false, clear_translation_key:false });
   };
   const attention=translationAdvanced(config);
-  return <section className="settings-card"><div className="section-heading"><Languages size={20} /><div><h3>{categoryTitle('translation',getLanguage())}</h3></div></div>
+  return <section className="settings-card"><div className="section-heading"><div><h3>{categoryTitle('translation',getLanguage())}</h3></div></div>
     <form onSubmit={e => { e.preventDefault(); save(); }} onInvalidCapture={()=>setAdvancedOpen(true)}>
       <label className="field">{tr("翻译引擎")}<select aria-label={tr("翻译引擎")} value={config.translation_provider} disabled={saving} onChange={e => selectEngine(e.target.value)}>
         {Object.entries(config.translation_engines).filter(([id,entry])=>!entry.dictionary&&(advanced||['microsoft','model','deepl',config.translation_provider].includes(id))).map(([id,entry])=><option value={id} key={id}>{tr(entry.name)}</option>)}
@@ -102,7 +102,7 @@ export function DictionarySettings({notify,onRegisterDraft,initial=null}){
   const capabilityId=useId();
   if(!config)return null;
   const capability=DICTIONARY_ENGINES.find(engine=>engine.id===config.dictionary_provider)?.capability;
-  return <section className="settings-card"><div className="section-heading"><BookOpen size={20}/><div><h3>{categoryTitle('dictionary',getLanguage())}</h3></div></div>
+  return <section className="settings-card"><div className="section-heading"><div><h3>{categoryTitle('dictionary',getLanguage())}</h3></div></div>
     <form onSubmit={e=>{e.preventDefault();save();}}>
       <label className="field">{tr('查词引擎')}<select className="select-fit" aria-label={tr('查词引擎')} aria-describedby={capabilityId} value={config.dictionary_provider} disabled={saving} onChange={e=>setConfig({...config,dictionary_provider:e.target.value})}>{DICTIONARY_ENGINES.map(engine=><option key={engine.id} value={engine.id}>{tr(engine.name)}</option>)}</select></label>
       {capability&&<p id={capabilityId} className="fineprint">{tr(capability)}</p>}

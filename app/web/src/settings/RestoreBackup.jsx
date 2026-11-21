@@ -57,7 +57,7 @@ export function RestoreBackup({notify,reload}){
   const busy=restoreBusy(state),preview=state.phase==='preview'||state.phase==='applying'?state.preview:null;
   const items=restoreItems(preview),warnings=restoreWarnings(preview);
   return <div className="restore-backup">
-    <button type="button" ref={chooser} className="btn full-width" disabled={busy||!!preview} onClick={()=>file.current.click()}>{state.phase==='checking'?<LoaderCircle className="spin" size={16}/>:<FileUp size={16}/>}{tr(" 从备份合并恢复")}</button>
+    <button type="button" ref={chooser} className="btn" disabled={busy||!!preview} onClick={()=>file.current.click()}>{state.phase==='checking'?<LoaderCircle className="spin" size={16}/>:<FileUp size={16}/>}{tr(" 从备份合并恢复")}</button>
     <input type="file" accept=".zip,application/zip" ref={file} className="hidden" tabIndex={-1} aria-hidden="true" onChange={choose}/>
     <p className="restore-status" role="status" aria-live="polite">
       {state.phase==='checking'?tr`正在校验 ${state.name}…`:state.phase==='applying'?tr("正在生成恢复点并应用恢复，请勿关闭 PaperDesk…"):''}

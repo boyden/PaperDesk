@@ -4,15 +4,18 @@ import {saveInlineFields} from '../library/inlinePaperEdit.js';
 import {InlineField} from '../library/InlineEdit.jsx';
 import {noteEditSubmission} from '../notes/noteEditSubmission';
 import {tr,useLanguage} from '../shared/i18n';
-import {readerPanelLayout,readerPanelResizeBounds,readReaderLayout,readReaderWidths,saveReaderLayout,saveReaderWidth,READER_WIDTHS_KEY,actionableResume} from './readerPanelLayout';
+import {readerOpeningCollapse,readerPanelLayout,readerPanelResizeBounds,readReaderLayout,readReaderWidths,saveReaderLayout,saveReaderWidth,READER_WIDTHS_KEY,actionableResume} from './readerPanelLayout';
 import {ReaderPanelResizer} from './ReaderPanelResizer';
 import {ReaderExportMenu} from './ReaderExportMenu';
+import {ReaderViewMenu} from './ReaderViewMenu';
+import {AnnotationToolbar} from './AnnotationToolbar';
+import {readReaderAppearance,saveReaderAppearance,readerAppearanceClasses} from './readerAppearance';
 import {McpCommandNotice,nextFrames,useMcpReaderLink} from './McpReaderControl';
 import {layoutNeedsGuard} from './mcpReaderLink';
 import {figureContext as createFigureContext,resolveFigureContext} from './figureContext';
 import {NoteEditor} from '../notes/NoteEditor.jsx';
 import React,{useState,useEffect,useLayoutEffect,useRef,useCallback,useMemo} from 'react';
-import {NotebookPen,Settings,ArrowUpRight,FileText,X,Sparkles,PanelLeftOpen,PanelLeftClose,PanelRightClose,PanelRightOpen,Highlighter,Quote,Languages,ScanLine,Image,Link,Send,LoaderCircle,Pencil,ArrowLeft,ShieldCheck,Copy,Sun,Moon,Pin,Maximize2,Search} from 'lucide-react';
+import {NotebookPen,Settings,FileText,X,Sparkles,PanelLeftOpen,PanelLeftClose,PanelRightClose,PanelRightOpen,Highlighter,Quote,Languages,ScanLine,Image,Link,Send,LoaderCircle,Pencil,ArrowLeft,ShieldCheck,Copy,Pin,Maximize2,Search} from 'lucide-react';
 import {PdfDocument} from './PdfDocument';
 import {createReadingProgressSession} from './readingProgressSession';
 import {FigureViewer} from './FigureViewer';
@@ -34,11 +37,10 @@ import './reader-ux.css';
 import {FigureCatalog,FigureRegionEditor} from './FigureCatalog';
 import {catalogFigures} from './figureEditing';
 import {api,json,Markdown,Modal,SideEmpty,cropURL} from '../shared/ui';
-import {DeepReading,ReaderInfo} from './ReaderTools';
+import {AiSuggestions,ReaderInfo} from './ReaderTools';
 import {TranslationPanel} from '../translation/TranslationPanel';
 import {NotesPanel} from '../notes/NotesPanel';
 import {announceSavedNote,panelFiltersShowing,NOTE_PANEL_CONDITIONS} from '../notes/savedNoteReveal.js';
-import {ColorChoices} from '../notes/ColorChoices';
 import {currentFileNotes,isOldFileAnchor,OLD_FILE_REASON} from '../notes/noteAnchorModel.js';
 import {choosePdfFile,replacePdf,replacePdfMessage} from '../library/replacePdf.js';
 export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfReplaced }) {
@@ -49,10 +51,13 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
   const opening=useRef(initial.opening_position).current;
   const [layoutPreference,setLayoutPreference]=useState(()=>readReaderLayout(localStorage,initial.id));
   const [readerWidth,setReaderWidth]=useState(()=>window.innerWidth);
-  const navigationOpen=layoutPreference.leftOpen,side=layoutPreference.rightOpen,navigationMode=layoutPreference.leftTab,tab=layoutPreference.rightTab;
+  // QA A30: a narrow window opens with drawer panels collapsed so the PDF shows; never saved, ended per side by its first toggle.
+  const [openingCollapse,setOpeningCollapse]=useState(()=>readerOpeningCollapse(layoutPreference,window.innerWidth));
+  const endOpeningCollapse=name=>setOpeningCollapse(v=>v[name]?{...v,[name]:false}:v);
+  const navigationOpen=layoutPreference.leftOpen&&!openingCollapse.left,side=layoutPreference.rightOpen&&!openingCollapse.right,navigationMode=layoutPreference.leftTab,tab=layoutPreference.rightTab;
   const [resizeLayout,setResizeLayout]=useState(null);
-  const setNavigationOpen=value=>{setResizeLayout(null);setLayoutPreference(v=>{const open=typeof value==='function'?value(v.leftOpen):value;return {...v,leftOpen:open,...(open?{lastOpened:'left'}:{})};});if(value===false)requestAnimationFrame(()=>readerRef.current?.querySelector('.navigation-toggle')?.focus({preventScroll:true}));};
-  const setSide=value=>{setResizeLayout(null);setLayoutPreference(v=>{const open=typeof value==='function'?value(v.rightOpen):value;return {...v,rightOpen:open,...(open?{lastOpened:'right'}:{})};});if(value===false)requestAnimationFrame(()=>readerRef.current?.querySelector('.reader-side-toggle')?.focus({preventScroll:true}));};
+  const setNavigationOpen=value=>{endOpeningCollapse('left');setResizeLayout(null);setLayoutPreference(v=>{const open=typeof value==='function'?value(v.leftOpen):value;return {...v,leftOpen:open,...(open?{lastOpened:'left'}:{})};});if(value===false)requestAnimationFrame(()=>readerRef.current?.querySelector('.navigation-toggle')?.focus({preventScroll:true}));};
+  const setSide=value=>{endOpeningCollapse('right');setResizeLayout(null);setLayoutPreference(v=>{const open=typeof value==='function'?value(v.rightOpen):value;return {...v,rightOpen:open,...(open?{lastOpened:'right'}:{})};});if(value===false)requestAnimationFrame(()=>readerRef.current?.querySelector('.reader-side-toggle')?.focus({preventScroll:true}));};
   const setNavigationMode=value=>setLayoutPreference(v=>({...v,leftTab:value}));
   const setTab=value=>setLayoutPreference(v=>({...v,rightTab:value}));
   const [panelPreview,setPanelPreview]=useState(null);
@@ -66,7 +71,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
   const [p,setP]=useState(initial),[page,setPage]=useState(opening.initial_page),[info,setInfo]=useState(null),[resumeDismissed,setResumeDismissed]=useState(false);
   const readingSession=useRef(null),readyStatusChecked=useRef(false),leaveWithoutPosition=useRef(false);
   const [closePositionError,setClosePositionError]=useState('');
-  const [notes, setNotes] = useState([]), [zoom, setZoom] = useState(100), [dark, setDark] = useState(localStorage.getItem('paperdesk-dark')==='true');
+  const [notes, setNotes] = useState([]), [zoom, setZoom] = useState(100), [appearance,setAppearance]=useState(()=>readReaderAppearance(localStorage)),[fullscreen,setFullscreen]=useState(false);
   // Notes anchored to a replaced PDF stay in the list but are never drawn on this file (PD-REF-003).
   const pdfNotes=useMemo(()=>currentFileNotes(notes),[notes]);
   const [replacingPdf,setReplacingPdf]=useState(false);
@@ -97,7 +102,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
   const setFigureView=(figure,collection=catalog)=>setFigureContextState(figure?createFigureContext(figure,figures,collection):null);
   const [drawTool,setDrawTool]=useState(''),[markColor,setMarkColor]=useState('yellow'),[noteFilter,setNoteFilter]=useState('all'),[noteConditions,setNoteConditions]=useState(NOTE_PANEL_CONDITIONS),[revealNote,setRevealNote]=useState(null),[activeNote,setActiveNote]=useState(null);
   const [history,setHistory]=useState({undo:0,redo:0}),[referenceView,setReferenceView]=useState(null),[referenceCard,setReferenceCard]=useState(null),[flash,setFlash]=useState(null);
-  const [translations,setTranslations]=useState([]),[help,setHelp]=useState(false),[folded,setFolded]=useState(true),[tone,setTone]=useState(localStorage.getItem('paperdesk-tone')||'gray');
+  const [translations,setTranslations]=useState([]),[help,setHelp]=useState(false),[folded,setFolded]=useState(true);
   const documentRef = useRef(null),readerRef=useRef(null),flashTimer=useRef(null),historyBusy=useRef(false),lastActive=useRef(0),selectionGuard=useRef(null);
   const creationTokens=useRef(new Map());
   function creationToken(key){if(!creationTokens.current.has(key))creationTokens.current.set(key,crypto.randomUUID());return creationTokens.current.get(key);}
@@ -151,11 +156,12 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
     return()=>{session.destroy();if(readingSession.current===session)readingSession.current=null;window.removeEventListener('pagehide',leaving);clearInterval(timer);clearTimeout(flashTimer.current);};
   },[]);
   useEffect(()=>{if(noteModal||requestPreview||referenceView||figureView)setDismissedTranslation(selection?.key||'');},[noteModal,requestPreview,referenceView,figureView]);
-  useEffect(()=>{localStorage.setItem('paperdesk-dark',String(dark));localStorage.setItem('paperdesk-tone',tone);},[dark,tone]);
+  useEffect(()=>saveReaderAppearance(localStorage,appearance),[appearance]);
+  useEffect(()=>{const sync=()=>setFullscreen(document.fullscreenElement===readerRef.current);document.addEventListener('fullscreenchange',sync);return()=>document.removeEventListener('fullscreenchange',sync);},[]);
   useEffect(() => {
     const key = e => {
       if(e.isComposing||e.keyCode===229)return;
-      if(document.querySelector('.modal-backdrop,[data-reader-export-menu-open="true"],[data-note-popover-open="true"]'))return;
+      if(document.querySelector('.modal-backdrop,[data-reader-export-menu-open="true"],[data-reader-view-menu-open="true"],[data-note-popover-open="true"]'))return;
       if(document.querySelector('[data-dictionary-menu-open="true"]')||e.key==='Escape'&&document.querySelector('[data-action-hint-open="true"]'))return;
       if (e.target.closest('.figure-viewer') || figureEdit || noteModal || requestPreview || referenceView || help || e.defaultPrevented || e.target.closest('input,textarea,select,[contenteditable="true"]')) return;
       if(e.key==='Escape'){if(!selectionSettings&&!selectionCardVisible&&!cropMode&&!drawTool&&(panelLayout.left==='drawer'||panelLayout.right==='drawer')){e.preventDefault();panelLayout.right==='drawer'?guardEditors(()=>setSide(false)):setNavigationOpen(false);return;}if(selectionSettings){e.preventDefault();setSelectionSettings(false);settingsTrigger.current?.focus();return;}if(selectionCardVisible)return;setFigureCapture(undefined);setCropMode(false);setDrawTool('');clearSelection();return;}
@@ -196,6 +202,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
         const patch=command.patch;setResizeLayout(null);
         if('zoom' in patch||patch.fit_width)setZoom(patch.fit_width?100:patch.zoom);
         if(patch.right_tab&&patch.right_tab!==tab)tabScrollPositions.current[tab]=sideScroll.current?.scrollTop||0;
+        for(const name of ['left','right'])if(name+'_open' in patch)endOpeningCollapse(name);
         setLayoutPreference(v=>({...v,...('left_open' in patch?{leftOpen:patch.left_open,...(patch.left_open?{lastOpened:'left'}:{})}:{}),...('right_open' in patch?{rightOpen:patch.right_open,...(patch.right_open?{lastOpened:'right'}:{})}:{}),
           ...('left_width' in patch?{leftWidth:patch.left_width}:{}),...('right_width' in patch?{rightWidth:patch.right_width}:{}),...(patch.right_tab?{rightTab:patch.right_tab}:{})}));
         for(const side of ['left','right'])if(side+'_width' in patch)saveReaderWidth(localStorage,side,patch[side+'_width']);
@@ -308,10 +315,12 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
     else{setSearch('References');setNavigationMode('search');setNavigationOpen(true);}
   }
   function openSearch(){setNavigationMode('search');setNavigationOpen(true);setSearchFocus(n=>n+1);}
+  function toggleFullscreen(){if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});else if(readerRef.current?.requestFullscreen)readerRef.current.requestFullscreen().catch(()=>notify(tr("浏览器未允许全屏")));else notify(tr("浏览器未允许全屏"));}
+  function chooseTool(value){setDrawTool(value);setPanMode(false);setFigureCapture(undefined);setCropMode(false);}
 
   const leftToggle=<ActionHint label={navVisible?tr("收起左侧目录"):tr("展开左侧目录")}><button className={'tool-btn navigation-toggle '+(navVisible?'pressed':'')} aria-label={navVisible?tr("收起左侧目录"):tr("展开左侧目录")} aria-expanded={navVisible} aria-controls="reader-document-navigation" onClick={()=>setNavigationOpen(!navVisible)}>{navVisible?<PanelLeftClose size={16}/>:<PanelLeftOpen size={16}/>}</button></ActionHint>;
 
-  return <div ref={readerRef} style={{'--reader-nav-width':panelLayout.leftWidth+'px','--reader-side-width':panelLayout.rightWidth+'px'}} data-reader-nav-layout={panelLayout.left} data-reader-side-layout={panelLayout.right} className={'reader reader-ux reader-tone-'+tone+' '+(dark?'reader-dark':'')+(!folded?' reader-annotation-open':'')}><header className="reader-header"><button className="btn reader-back" disabled={closingReader} onClick={closeReader}><ArrowLeft size={17} />{tr(" 文献库")}</button><div className="reader-heading reader-title-center"><InlineField readerTitle value={p.title} display={<strong title={p.title}>{p.title}</strong>} editLabel="修改标题" onSave={(title,{keepMine}={})=>saveInlineFields({paper:p,values:{title},load:id=>api('/papers/'+id),save:async(latest,submission)=>{const saved=await onUpdate(latest,submission);setP(v=>({...v,...saved}));return saved;},keepMine})} onLatest={latest=>setP(v=>({...v,...latest}))}/></div><div className="reader-header-actions"><button className="icon-btn copy-paper-link" title={tr("复制文献链接")} aria-label={tr("复制文献链接")} onClick={()=>copyPaperLink(p).then(()=>notify(tr("文献链接已复制"))).catch(()=>notify(tr("复制失败，可复制地址栏中的链接")))}><Link size={17}/></button><button className="icon-btn" title={tr("切换背景")} onClick={() => setDark(!dark)}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button><ReaderExportMenu paperId={p.id}/><button className="icon-btn reader-side-toggle" title={tr("切换侧栏")} aria-label={tr("切换侧栏")} aria-expanded={sideVisible} aria-controls="reader-workspace-side" onClick={() => guardEditors(()=>setSide(!sideVisible))}>{sideVisible ? <PanelRightClose size={19} /> : <PanelRightOpen size={19} />}</button></div></header>
+  return <div ref={readerRef} style={{'--reader-nav-width':panelLayout.leftWidth+'px','--reader-side-width':panelLayout.rightWidth+'px'}} data-reader-nav-layout={panelLayout.left} data-reader-side-layout={panelLayout.right} className={'reader reader-ux '+readerAppearanceClasses(appearance)+(!folded?' reader-annotation-open':'')}><header className="reader-header"><button className="btn reader-back" disabled={closingReader} onClick={closeReader}><ArrowLeft size={17} />{tr(" 文献库")}</button><div className="reader-heading reader-title-center"><InlineField readerTitle value={p.title} display={<strong title={p.title}>{p.title}</strong>} editLabel="修改标题" onSave={(title,{keepMine}={})=>saveInlineFields({paper:p,values:{title},load:id=>api('/papers/'+id),save:async(latest,submission)=>{const saved=await onUpdate(latest,submission);setP(v=>({...v,...saved}));return saved;},keepMine})} onLatest={latest=>setP(v=>({...v,...latest}))}/></div><div className="reader-header-actions"><button className="icon-btn copy-paper-link" title={tr("复制文献链接")} aria-label={tr("复制文献链接")} onClick={()=>copyPaperLink(p).then(()=>notify(tr("文献链接已复制"))).catch(()=>notify(tr("复制失败，可复制地址栏中的链接")))}><Link size={17}/></button><ReaderViewMenu appearance={appearance} onAppearance={setAppearance} fullscreen={fullscreen} onFullscreen={toggleFullscreen} onShortcuts={()=>setHelp(true)}/><ReaderExportMenu paperId={p.id}/><button className="icon-btn reader-side-toggle" title={tr("切换侧栏")} aria-label={tr("切换侧栏")} aria-expanded={sideVisible} aria-controls="reader-workspace-side" onClick={() => guardEditors(()=>setSide(!sideVisible))}>{sideVisible ? <PanelRightClose size={19} /> : <PanelRightOpen size={19} />}</button></div></header>
     <div ref={bodyRef} className="reader-body">{(panelLayout.left==='drawer'||panelLayout.right==='drawer')&&<button type="button" className="reader-panel-backdrop" aria-label={tr("关闭侧栏抽屉")} onClick={()=>panelLayout.right==='drawer'?guardEditors(()=>setSide(false)):setNavigationOpen(false)}/>}<ReaderNavigation pdfVersion={pdfSha} layout={panelLayout.left} hidden={!navVisible} toggle={leftToggle} pid={p.id} info={info} page={page} pages={p.pages} mode={navigationMode} onMode={setNavigationMode} search={search} onSearch={setSearch} focusRequest={searchFocus} results={results} searchState={searchState} onFindAgain={previous=>{markReading('navigate');documentRef.current?.findAgain(previous);}} onSearchResult={n=>{markReading('navigate');documentRef.current?.goToSearchResult(n);}} onPage={go}/>{panelHandle('left')}<div className="reader-canvas">
     <div className="reader-toolbar primary-reader-toolbar" role="toolbar" aria-label={tr("PDF 页面操作")}>
       {panelLayout.left!=='drawer'&&leftToggle}
@@ -323,15 +332,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
       {!resumeDismissed&&<ResumePrompt resume={resume} onResume={()=>{go(resume.page,resume.offset,'resume');setResumeDismissed(true);}} onDismiss={()=>setResumeDismissed(true)}/>}
     </div>
     <div className="reader-pdf-overlays">
-    {!folded&&<div className="reader-detail-tools">
-      <button className="tool-btn" disabled={!history.undo} onClick={()=>replay('undo')} title="Ctrl/Cmd+Z">{tr("↶ 撤销")}</button><button className="tool-btn" disabled={!history.redo} onClick={()=>replay('redo')} title="Ctrl/Cmd+Shift+Z">{tr("↷ 重做")}</button>
-      <span className="toolbar-divider"/><ColorChoices value={markColor} onChange={setMarkColor}/>
-      <select aria-label={tr("PDF 标注工具")} value={drawTool} onChange={e=>{setDrawTool(e.target.value);setPanMode(false);setFigureCapture(undefined);setCropMode(false);}}><option value="">{tr("选择文字")}</option><option value="text">{tr("文字标注")}</option><option value="rect">{tr("矩形")}</option><option value="ellipse">{tr("椭圆")}</option><option value="line">{tr("直线")}</option><option value="arrow">{tr("箭头")}</option><option value="pen">{tr("自由笔迹")}</option></select>
-      <div className="toolbar-spacer"/>
-      <select aria-label={tr("阅读背景")} value={tone} onChange={e=>setTone(e.target.value)}><option value="gray">{tr("灰白背景")}</option><option value="sepia">{tr("米色背景")}</option></select>
-      <button className="tool-btn" onClick={()=>{if(document.fullscreenElement)document.exitFullscreen();else readerRef.current.requestFullscreen?.().catch(()=>notify(tr("浏览器未允许全屏")));}}>{tr("全屏")}</button>
-      <button className="tool-btn" aria-label={tr("快捷键帮助")} onClick={()=>setHelp(true)}>?</button>
-    </div>}
+    {!folded&&<AnnotationToolbar tool={drawTool} onTool={chooseTool} color={markColor} onColor={setMarkColor} history={history} onReplay={replay}/>}
     {closePositionError&&<div className="reading-resume-prompt reading-position-error" role="alert"><span>{tr('阅读位置保存失败，仍保留上次已保存的位置。')} {closePositionError}</span><button className="btn small" disabled={closingReader} onClick={performCloseReader}>{tr('重试并离开')}</button><button className="btn small" disabled={closingReader} onClick={()=>{leaveWithoutPosition.current=true;readingSession.current?.destroy();onClose();}}>{tr('仍然离开')}</button><button className="btn small" onClick={()=>setClosePositionError('')}>{tr('继续阅读')}</button></div>}
       {drawTool&&<div className="crop-hint">{drawTool==='text'?tr("点击页面放置文字"):tr("在页面拖动绘制")} <button onClick={()=>setDrawTool('')}>{tr("取消")}</button></div>}
       {analysisWaitState&&<AnalysisWaitHint state={analysisWaitState} onCancel={()=>analysisWait.current.cancel()} onRetry={()=>openLink(analysisWaitState.context)}/>}
@@ -350,7 +351,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
       <PdfDocument ref={documentRef} pid={p.id} initialPage={opening.initial_page} initialOffset={opening.initial_offset} onReadingActivity={markReading} onReady={readerReady} zoom={zoom} onZoom={changeZoom} notes={pdfNotes} figures={catalog} references={refs.items} search={search} onSearchResults={setResults} onSearchState={setSearchState} cropMode={cropMode}
         drawTool={drawTool} panMode={panMode} onClearSelection={clearSelection} markColor={markColor} selection={selection} flash={flash} onLink={openLink} onBlank={n=>compose(n,'summary')} onDraw={draw} onNote={openNote}
         onPage={observePage} onPanRange={setPanRange} onLayout={setInfo} onSelection={selectSegments} onCrop={finishCrop} onFigure={setFigureView}/>
-      <ReadingControls page={page} pages={p.pages} zoom={zoom} onPage={go} onZoom={changeZoom} onPan={dx=>{markReading('scroll');documentRef.current?.panBy(dx);}} onFit={()=>setZoom(100)} panMode={panMode} onPanMode={changePanMode} panRange={panRange}/>
+      <ReadingControls page={page} pages={p.pages} zoom={zoom} onPage={go} onZoom={changeZoom} onPan={direction=>{markReading('scroll');documentRef.current?.panStep(direction);}} onFit={()=>setZoom(100)} panMode={panMode} onPanMode={changePanMode} panRange={panRange}/>
     </div>
       {panelHandle('right')}<aside id="reader-workspace-side" hidden={!sideVisible} inert={!sideVisible} data-layout={panelLayout.right} className={'reader-side'+(panelLayout.right==='drawer'?' is-drawer':'')}><div className="reader-tabs" role="tablist" aria-label={tr("阅读工作区")} onKeyDown={workspaceTabKey}>{[['notes', NotebookPen, tr("笔记")], ['figures', Image, tr("图表")], ['references', Quote, tr("引文")], ['ai', Sparkles, 'AI'], ['translation',Languages,tr("翻译")], ['info',FileText,tr("资料")]].map(([key, C, text]) => <ActionHint key={key} label={text}><button role="tab" id={'reader-tab-'+key} tabIndex={tab===key?0:-1} aria-label={text} aria-selected={tab===key} className={tab === key ? 'active' : ''} onClick={()=>changeTab(key)}><C size={14} aria-hidden="true"/><span className="reader-tab-text">{text}</span></button></ActionHint>)}</div><div className="side-content" ref={sideScroll} onScroll={e=>{if(sideVisible)tabScrollPositions.current[tab]=e.currentTarget.scrollTop;}}>
         {pin && <div className="pinned-figure"><header><span><Pin size={13} />{tr(" 固定图表 · 第 ")}{pin.page}{tr(" 页")}</span><button className="icon-btn" onClick={() => setPin(null)}><X size={14} /></button></header><button className="figure-preview-button" aria-label={tr("放大固定图表")} onClick={() => setFigureView(pin)}><img src={cropURL(p.id, pin.page, pin.rect)} alt={tr("固定图表")} /><span><Maximize2 size={14}/>{tr("点击放大")}</span></button><button className="figure-ask" onClick={() => { setAiFigure(pin); setAiSelection(''); changeTab('ai'); setQuestion(tr("解释这张图表或公式，说明主要信息及其与正文的关系。")); }}><Sparkles size={13} />{tr("询问这张图表")}</button></div>}
@@ -360,7 +361,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
         <div hidden={tab!=='figures'} inert={tab!=='figures'}><FigureCatalog pid={p.id} pdfSha={pdfSha} figures={catalog} loading={figuresLoading} analysis={analysisState.figures} onRetry={()=>retryAnalysis('figures')} onFigure={setFigureView} onLocate={go} onPin={setPin} onCapture={captureFigure} reload={loadFigures} notify={notify}/></div>
         {tab==='references'&&<><div className="side-heading"><h3>{tr("参考文献 ")}<small>{refs.items.length}</small></h3></div><AnalysisStatus state={analysisState.references} running={tr("正在识别参考文献…")} onRetry={()=>retryAnalysis('references')}/><div className="reference-rows">{refs.items.map(r=><ReferenceRow key={r.id||r.label} item={r} onLocate={locateReference} notify={notify} onDetails={item=>setReferenceView([item])}/>)}</div>{!refs.items.length&&!analysisState.references&&<SideEmpty text={tr("尚未识别出参考文献")}><button className="btn small" disabled={!p.pages} onClick={()=>go(p.pages)}>{tr("跳到文末")}</button><button className="btn small" onClick={()=>{setSearch('References');openSearch();}}><Search size={14}/>{tr("搜索 References")}</button></SideEmpty>}</>}
 
-        <div hidden={tab!=='ai'} inert={tab!=='ai'}><DeepReading notes={notes} page={page} compose={compose} ask={ask} busy={aiBusy}/><div className="ai-intro"><span className="ai-orb"><Sparkles size={24} /></span><h3>{tr("一起读懂这篇论文")}</h3><p>{tr("回答依据文献文本，并提供页码线索。")}<br />{tr("模型服务可在设置中更换。")}</p></div><div className="prompt-grid">{[tr("这篇论文的核心问题是什么？"), tr("梳理研究方法与主要结论"), tr("有哪些局限性和未解决的问题？")].map(q => <button key={q} disabled={aiBusy} onClick={() => ask('chat', q, '')}>{q}<ArrowUpRight size={13} /></button>)}</div>{messages.map(m => <div className={'chat-message ' + m.role} key={m.id}><span>{m.role === 'assistant' ? tr("阅读助手") : tr("你")}</span><Markdown text={m.content} />{m.role === 'assistant' && <button className="chat-save" onClick={() => compose({ page, content: m.content, kind: 'summary' }, 'summary')}><NotebookPen size={13} />{tr("存为笔记")}</button>}</div>)}{aiBusy && <div className="ai-working"><LoaderCircle size={17} className="spin" />{tr(" 正在等待模型回应…")}</div>}<div className="question-box">{aiFigure && <div className="context-chip"><Image size={12} /><span>{tr("已附上第 ")}{aiFigure.page}{tr(" 页图表 · 需要视觉模型")}</span><button onClick={() => setAiFigure(null)}><X size={12} /></button></div>}{aiSelection && <div className="context-chip"><Quote size={12} /><span>{aiSelection.slice(0, 75)}</span><button onClick={() => setAiSelection('')}><X size={12} /></button></div>}<textarea value={question} onChange={e => setQuestion(e.target.value)} placeholder={tr("围绕这篇论文提问…")} rows="3" /><footer><small>{tr("基于本文 · 可核对原文")}</small><button disabled={aiBusy || !question.trim()} onClick={() => ask()} title={tr("预览问题")}><Send size={16} /></button></footer></div></div>
+        <div hidden={tab!=='ai'} inert={tab!=='ai'}><AiSuggestions chatting={messages.length>0} notes={notes} page={page} compose={compose} ask={ask} busy={aiBusy}/>{messages.map(m => <div className={'chat-message ' + m.role} key={m.id}><span>{m.role === 'assistant' ? tr("阅读助手") : tr("你")}</span><Markdown text={m.content} />{m.role === 'assistant' && <button className="chat-save" onClick={() => compose({ page, content: m.content, kind: 'summary' }, 'summary')}><NotebookPen size={13} />{tr("存为笔记")}</button>}</div>)}{aiBusy && <div className="ai-working"><LoaderCircle size={17} className="spin" />{tr(" 正在等待模型回应…")}</div>}<div className="question-box">{aiFigure && <div className="context-chip"><Image size={12} /><span>{tr("已附上第 ")}{aiFigure.page}{tr(" 页图表 · 需要视觉模型")}</span><button onClick={() => setAiFigure(null)}><X size={12} /></button></div>}{aiSelection && <div className="context-chip"><Quote size={12} /><span>{aiSelection.slice(0, 75)}</span><button onClick={() => setAiSelection('')}><X size={12} /></button></div>}<textarea value={question} onChange={e => setQuestion(e.target.value)} placeholder={tr("围绕这篇论文提问；回答依据本文并附页码线索…")} rows="3" /><footer><small>{tr("基于本文 · 可核对原文")}</small><button disabled={aiBusy || !question.trim()} onClick={() => ask()} title={tr("预览问题")}><Send size={16} /></button></footer></div></div>
       </div>{tab==='notes'&&<footer className="reader-side-footer"><ShieldCheck size={12} />{tr(" 笔记自动保存在本机")}</footer>}</aside>
     </div>
     {figureEdit&&<FigureRegionEditor pid={p.id} pdfSha={pdfSha} figures={figures} figure={figureEdit} onClose={()=>setFigureEdit(null)} onSaved={async()=>{try{await loadFigures();}catch{notify(tr('图表已保存，但列表暂未刷新。'));}setFigureEdit(null);changeTab('figures');setSide(true);}}/>}

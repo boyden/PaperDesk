@@ -113,11 +113,11 @@ test('top tag filter is a compact button; choices are sorted, searchable and nev
 
 test('card: checkbox, cover, then title and authors beside it; status and More share the footer row', () => {
   const html=renderToStaticMarkup(React.createElement(card.PaperCard,{paper:{id:'a'.repeat(32),title:'A long title',authors:['First, A.','Second'],journal:'J',year:'2024',pages:12,filename:'p.pdf',status:'reading',importance:2,note_count:3,last_read_at:0},selected:false,selection:[],onSelect(){},onEdit(){}}));
-  assert.match(html,/^<article class="paper-card"[^>]*><input class="paper-card-select"[^>]*><a class="paper-card-thumb"[^>]*>.*<\/a><div class="paper-card-text"><a class="paper-card-title"[^>]*title="A long title">A long title<\/a><p class="paper-card-authors" title="First, A\.; Second">First, A\.; Second<\/p>/);
+  assert.match(html,/^<article class="paper-card"[^>]*><input class="paper-card-select"[^>]*><a class="paper-card-thumb[^"]*"[^>]*>.*<\/a><div class="paper-card-text"><a class="paper-card-title"[^>]*title="A long title">A long title<\/a><p class="paper-card-authors" title="First, A\.; Second">First, A\.; Second<\/p>/);
   assert.match(html,/<footer class="paper-card-foot"><span class="reading-status-control[^]*paper-card-more/);
   assert.match(html,/12 页/);
   const bare=renderToStaticMarkup(React.createElement(card.PaperCard,{paper:{id:'b'.repeat(32),title:'T',authors:[],status:'unread',pages:0,filename:''},selected:true,selection:['q'],onSelect(){},onEdit(){}}));
-  assert.match(bare,/作者待补充/);assert.match(bare,/待添加 PDF/);assert.match(bare,/仅元数据/);
+  assert.match(bare,/作者待补充/);assert.doesNotMatch(bare,/待添加 PDF/,'QA A08: one no-PDF flag');assert.equal((bare.match(/仅元数据/g)||[]).length,1);
 });
 
 test('capturing a figure region pauses the text selection like the crop shortcut; it never clears it silently (PM-009 A08)', () => {

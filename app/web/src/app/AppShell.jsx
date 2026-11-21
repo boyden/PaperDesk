@@ -9,7 +9,6 @@ import {tr,useLanguage} from '../shared/i18n';
 import {AttachmentManager} from '../notes/AttachmentManager';
 import {FolderTree} from '../library/FolderTree';
 import {usePaperMenu} from '../library/usePaperMenu.jsx';
-import {PaperDeleteDialog} from '../library/PaperDeleteDialog';
 import {PaperTable,Pagination,FolderBreadcrumb,sortPapers,pageSlice,defaultDirection,PAGE_SIZES} from '../library/PaperTable';
 import {LibrarySidebarResizer} from '../library/LibrarySidebarResizer';
 import {LibraryNavigation} from '../library/LibraryNavigation';
@@ -79,7 +78,6 @@ export function AppShell() {
   const folderPane=useRef(null),folderDrawerTrigger=useRef(null);
   const changeDrawerMode=useCallback(value=>{setLibraryDrawer(value);if(!value)setMobileNav(false);},[]);
   const closeFolderDrawer=useCallback((restore=false)=>{setMobileNav(false);if(restore)requestAnimationFrame(()=>folderDrawerTrigger.current?.focus({preventScroll:true}));},[]);
-  const [pendingDelete, setPendingDelete] = useState(null);
   const [attach, setAttach] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [selected,setSelected]=useState([]),[tagFilter,setTagFilter]=useState(''),[folderEdit,setFolderEdit]=useState(null);
@@ -226,7 +224,7 @@ export function AppShell() {
   const listPaperMenu=usePaperMenu({folders:lib.folders,papers:lib.papers,reload,notify,AttachmentManager,onEdit:setEdit,
     findTarget:(scope,id)=>document.querySelector('.main-workspace [data-paper-menu-title="'+id+'"]')});
   const saveFields=(p,values,{keepMine}={})=>saveInlineFields({paper:p,values,load:loadPaper,save:update,keepMine});
-  const title = currentFolder?.name || ({ unfiled: tr('未分类文献'), library: tr("我的文献库"), recent: tr("继续阅读"), imported: tr('本次导入结果'), insights: tr('文献分析'), notes: tr("全部笔记"), discover: tr("发现文献"), settings: tr("工作台设置") }[view]);
+  const title = currentFolder?.name || ({ unfiled: tr('未分类文献'), library: tr("全部文献"), recent: tr("继续阅读"), imported: tr('本次导入结果'), insights: tr('文献分析'), notes: tr("全部笔记"), discover: tr("发现文献"), settings: tr("工作台设置") }[view]);
 
 
   return <div className="app-shell" data-library-drawer={libraryDrawer} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); importFiles(e.dataTransfer.files, ''); } }}>
@@ -252,10 +250,9 @@ export function AppShell() {
       </div>
     </main>
     {route.kind !== 'library' && routeReady === route && reader?.filename && <ReaderPage key={reader.id} initial={reader} folders={lib.folders} onClose={openLibrary} notify={notify} onUpdate={update} onPdfReplaced={async paper=>{const refreshed=await reload().catch(()=>null);openPaperRoute(refreshed?.papers.find(item=>item.id===paper.id)||paper.id);}} />}
-    {route.kind !== 'library' && (routeReady !== route || !reader?.filename) && <div className="paper-route-state"><header><button className="btn" onClick={openLibrary}><ArrowLeft size={16}/>{tr("文献库")}</button></header>{routeReady !== route ? <div className="loading"><LoaderCircle className="spin"/>{tr("正在打开文献")}</div> : routeError ? <Empty title={tr("暂时无法打开文献")} text={routeError}><button className="btn" onClick={()=>route.kind==='paper'?openPaperRoute(route.id,route.page):openLibrary()}>{tr("重试")}</button></Empty> : reader ? <Empty title={reader.title} text={tr("这篇文献尚未添加 PDF。添加后会沿用当前编号和地址。")}><div className="paper-identity"><span>{tr("文献编号")}</span><code>{reader.short_id||reader.id}</code></div><div className="empty-actions"><button className="btn primary" onClick={()=>{setAttach(reader.id);input.current.click();}}>{tr("添加 PDF")}</button><button className="btn" onClick={()=>setEdit(reader)}>{tr("编辑资料")}</button><button className="btn" onClick={()=>copyPaperLink(reader).then(()=>notify(tr("文献链接已复制"))).catch(()=>notify(tr("复制失败，可复制地址栏中的链接")))}>{tr("复制文献链接")}</button></div></Empty> : <PaperNotFound onBack={openLibrary}/>}</div>}
+    {route.kind !== 'library' && (routeReady !== route || !reader?.filename) && <div className="paper-route-state"><header><button className="btn" onClick={openLibrary}><ArrowLeft size={16}/>{tr("文献库")}</button></header>{routeReady !== route ? <div className="loading"><LoaderCircle className="spin"/>{tr("正在打开文献")}</div> : routeError ? <Empty title={tr("暂时无法打开文献")} text={routeError}><button className="btn" onClick={()=>route.kind==='paper'?openPaperRoute(route.id,route.page):openLibrary()}>{tr("重试")}</button></Empty> : reader ? <Empty title={reader.title} text={tr("这篇文献尚未添加 PDF。添加后会沿用当前编号和地址。")}><div className="paper-identity"><span>{tr("文献编号")}</span><code>{reader.short_id||reader.id}</code></div><div className="empty-actions"><button className="btn primary" onClick={()=>{setAttach(reader.id);input.current.click();}}>{tr("添加 PDF")}</button><button className="btn" onClick={()=>setEdit(reader)}>{tr("编辑信息")}</button><button className="btn" onClick={()=>copyPaperLink(reader).then(()=>notify(tr("文献链接已复制"))).catch(()=>notify(tr("复制失败，可复制地址栏中的链接")))}>{tr("复制文献链接")}</button></div></Empty> : <PaperNotFound onBack={openLibrary}/>}</div>}
     {repair&&<MetadataRepair papers={selected.length?rows.filter(p=>selected.includes(p.id)):rows} onClose={()=>setRepair(false)} reload={reload} notify={notify}/>}
-    {edit && <EditPaper paper={edit} folders={lib.folders} onClose={() => setEdit(null)} onSave={async values => { await update(edit, values); notify(tr("文献信息已保存")); }} onDelete={() => { setPendingDelete(edit); setEdit(null); }} />}
-    {pendingDelete && <PaperDeleteDialog paper={pendingDelete} folders={lib.folders} reload={reload} notify={notify} onClose={() => setPendingDelete(null)}/>}
+    {edit && <EditPaper paper={edit} folders={lib.folders} onClose={() => setEdit(null)} onSave={async values => { await update(edit, values); notify(tr("文献信息已保存")); }} />}
     {folderEdit&&<FolderEditor folder={folderEdit} folders={lib.folders} papers={lib.papers} onDeleted={id=>{if(view==='folder:'+id)navigate('library');}} reload={reload} notify={notify} onClose={()=>setFolderEdit(null)}/>}
     {folderModal && <Modal title={tr("新建文件夹")} onClose={() => setFolderModal(false)}><form onSubmit={async e => { e.preventDefault(); try { await api('/folders', json({ name: folderName, parent_id: folderParent })); await reload(); setFolderModal(false); setFolderName(''); } catch (e) { notify(e.message); } }}><label className="field">{tr("文件夹名称")}<input autoFocus value={folderName} onChange={e => setFolderName(e.target.value)} required placeholder={tr("例如：空间蛋白组学")} /></label><label className="field">{tr("放入文件夹")}<select value={folderParent} onChange={e => setFolderParent(e.target.value)}><option value="">{tr("顶层文件夹")}</option>{lib.folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label><footer><button className="btn primary" type="submit">{tr("创建文件夹")}</button></footer></form></Modal>}
     {importProgress && <div className="busy-pill" role="status"><LoaderCircle size={17} className="spin" /><span className="busy-progress"><span>{tr`正在导入 ${importProgress.index + 1} / ${importProgress.total} · ${importProgress.name}`}</span><small>{importProgress.cancelling ? tr('当前文件处理完后停止，已完成的文献保留') : tr`新增 ${importProgress.counts.added} · 已在库中 ${importProgress.counts.duplicate} · 待确认 ${importProgress.counts.pending} · 失败 ${importProgress.counts.failed}`}</small></span><button type="button" className="btn small" disabled={importProgress.cancelling} onClick={() => { importCancel.current = true; setImportProgress(p => p && {...p, cancelling: true}); }}>{tr('取消剩余文件')}</button></div>}

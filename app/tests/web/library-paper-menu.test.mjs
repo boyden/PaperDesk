@@ -96,9 +96,9 @@ test('the shared menu never touches the multi-selection; the sidebar and the lis
   assert.match(read('library/FolderTree.jsx'),/usePaperMenu\(\{folders,papers,reload,notify,onOpen:onPaperOpen,onEdit:onEditPaper,moving,/);
   assert.doesNotMatch(read('library/FolderTree.jsx'),/<PaperContextMenu/,'mounted only through the hook');
   assert.match(read('app/AppShell.jsx'),/usePaperMenu\(\{folders:lib\.folders,papers:lib\.papers,reload,notify,/);
-  // The edit form's 删除 uses the same delete dialog as the menu (HOF-20261120-011).
-  assert.match(read('app/AppShell.jsx'),/pendingDelete && <PaperDeleteDialog paper=\{pendingDelete\}/);
-  assert.doesNotMatch(read('app/AppShell.jsx'),/onDelete:setPendingDelete/);
+  // QA A10: deleting is only in the paper menu (which knows the current folder); the edit form has no 删除 of its own.
+  assert.doesNotMatch(read('app/AppShell.jsx'),/pendingDelete|PaperDeleteDialog|onDelete=/);
+  assert.doesNotMatch(read('library/EditPaper.jsx'),/onDelete|Trash2|删除/);
 });
 
 test('从此文件夹移出 drops only that membership with the memberships it read; 409 reloads, other failures keep state',async()=>{

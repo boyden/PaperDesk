@@ -141,7 +141,7 @@ def router(ctx):
     def demo():
         return paper_import.demo(ctx)
 
-    # Title-only Crossref metadata repair (library/metadata_repair.py): preview -> explicit Send -> review -> apply.
+    # Metadata repair (Crossref fields plus DOI/clue-based author lookup): preview -> explicit Send -> review -> apply.
     @api.post('/api/metadata-repair/preview')
     def preview(body: dict):
         return metadata_repair.preview(ctx, body)

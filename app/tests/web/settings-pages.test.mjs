@@ -71,7 +71,7 @@ const markers={
   model:['模型服务','API 地址','模型名称','上下文上限（字符）','API 密钥','第一次使用本地 AI？'],
   translation:['翻译引擎','选中长段文字后'],
   dictionary:['查词引擎','有道词典'],
-  mcp:['工具清单与客户端配置说明','paperdesk_list_papers'],
+  mcp:['让信任的本机AI客户端读取资料'],
   extension:['PaperDesk Importer'],
   data:['数据目录','导出完整备份','从备份合并恢复','ReadPaper 迁移记录'],
 };

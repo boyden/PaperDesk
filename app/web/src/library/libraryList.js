@@ -49,3 +49,9 @@ export function folderChain(folders,current){
   for(let f=current;f&&!seen.has(f.id);f=folders.find(x=>x.id===f.parent_id)){seen.add(f.id);chain.unshift(f);}
   return chain;
 }
+// QA A30: in a narrow library each paper is its title over one line "first author +N · year · status".
+export function narrowPaperLine(paper,statusName=''){
+  const authors=(Array.isArray(paper?.authors)?paper.authors:[]).map(text).filter(Boolean);
+  const who=authors.length?authors[0]+(authors.length>1?' +'+(authors.length-1):''):'';
+  return [who,text(paper?.year),statusName].filter(Boolean).join(' · ');
+}

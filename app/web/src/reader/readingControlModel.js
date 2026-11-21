@@ -10,3 +10,9 @@ export function validatePageInput(value,pages){
   const text=String(value).trim(),page=Number(text);
   return !!text&&Number.isSafeInteger(page)&&page>=1&&page<=pages?{page,error:''}:{page:null,error:'请输入文档范围内的整数页码'};
 }
+
+// PD-RDR-009: one pan-button click moves a quarter of the visible document width (at least 1 px), left or right.
+export function panStep(direction,clientWidth){
+  const width=Number(clientWidth)>0?Number(clientWidth):0,sign=Math.sign(Number(direction)||0);
+  return sign?sign*Math.max(1,Math.round(width*.25)):0;
+}

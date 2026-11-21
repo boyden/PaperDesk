@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Plug,Copy,LoaderCircle,Check,Pencil,ShieldOff} from 'lucide-react';
+import {Copy,LoaderCircle,Check,Pencil,ShieldOff} from 'lucide-react';
 import {tr} from '../shared/i18n';
 import './mcp-settings.css';
 
@@ -52,6 +52,7 @@ export async function copyMcpConfiguration(client,id,writeText){
 export default function McpSettings(){
   const [state,setState]=useState(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(''),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [name,setName]=useState(''),[permission,setPermission]=useState('read'),[editing,setEditing]=useState(null),[manual,setManual]=useState(null),[testResult,setTestResult]=useState(null),[created,setCreated]=useState('');
+  const [reloadNeeded,setReloadNeeded]=useState(false); // QA A24: the list reload exists only as 重试 after a read failed or went stale
   const client=useRef(null),lock=useRef(false),alive=useRef(false);
   useEffect(()=>{alive.current=true;const abort=new AbortController(),api=createMcpAdminClient();client.current=api;
     (async()=>{try{await api.initialize(abort.signal);const data=await api.request('/mcp/admin',{signal:abort.signal});if(alive.current&&!abort.signal.aborted)setState(data);}catch(reason){if(alive.current&&!abort.signal.aborted)setError(reason.message);}finally{if(alive.current&&!abort.signal.aborted)setLoading(false);}})();
@@ -60,9 +61,9 @@ export default function McpSettings(){
   async function refresh(explicit=false){const data=await client.current.request('/mcp/admin');if(!alive.current)return;setState(data);setManual(value=>value&&data.enabled&&data.connections.some(c=>c.id===value.id&&!c.revoked)?value:null);if(explicit)setEditing(value=>{const latest=data.connections.find(c=>c.id===value?.id&&!c.revoked);return latest?{...value,revision:latest.scope_revision}:null;});}
   async function run(action,task){
     if(lock.current)return;lock.current=true;setBusy(action);setError('');setMessage('');
-    try{await task();}catch(reason){if(alive.current)setError(reason.message||tr('MCP操作失败，请重试。'));}finally{lock.current=false;if(alive.current)setBusy('');}
+    try{await task();}catch(reason){if(alive.current){setError(reason.message||tr('MCP操作失败，请重试。'));if(reason.message===tr('MCP连接已在其他入口修改，请重新载入'))setReloadNeeded(true);}}finally{lock.current=false;if(alive.current)setBusy('');}
   }
-  async function afterWrite(){try{await refresh();}catch{if(alive.current)setError(tr('操作已完成，但列表刷新失败；请重新载入，勿重复创建。'));}}
+  async function afterWrite(){try{await refresh();}catch{if(alive.current){setError(tr('操作已完成，但列表刷新失败；请重新载入，勿重复创建。'));setReloadNeeded(true);}}}
   async function testConnection(connection){
     setTestResult(null);
     try{const result=await client.current.request('/mcp/connections/'+encodeURIComponent(connection.id)+'/test',{method:'POST',body:{}});if(!alive.current)return;if(result.ok!==true)throw Error(tr('MCP协议测试未通过。'));patchConnection({...connection,connected:true,last_error:''});setTestResult({id:connection.id,protocol:result.protocol_version,version:result.server_version,tools:result.tools});setMessage(tr('协议测试通过；这不是客户端永久在线状态。'));await afterWrite();}
@@ -73,14 +74,16 @@ export default function McpSettings(){
   const date=value=>typeof value==='number'&&value>0?new Date(value*1000).toLocaleString():tr('尚无工具调用');
   const groups=mcpConnectionGroups(state?.connections);
   return <section className="settings-card mcp-settings" aria-label={tr('AI 连接')}>
-    <div className="section-heading"><Plug size={20}/><div><h3>{tr('AI 连接')}</h3><p>{tr('让信任的本机AI客户端读取资料、控制已打开的阅读器，或在你允许时整理资料。')}</p></div></div>
+    <div className="section-heading"><div><h3>{tr('AI 连接')}</h3><p>{tr('让信任的本机AI客户端读取资料、控制已打开的阅读器，或在你允许时整理资料。')}</p></div></div>
     {loading&&<p role="status"><LoaderCircle className="spin" size={14}/>{tr('正在读取MCP设置…')}</p>}
     {error&&<p role="alert" className="mcp-error">{error}</p>}{message&&<p role="status">{message}</p>}
     {state&&<>
-      <div className="mcp-master"><strong>{tr(state.enabled?'MCP已启用':'MCP未启用')}</strong><button type="button" className="btn small" disabled={!!busy} onClick={()=>run('enabled',async()=>{const result=await client.current.request('/mcp/admin',{method:'PUT',body:{enabled:!state.enabled}});if(!alive.current)return;setState(value=>({...value,enabled:result.enabled,connections:result.enabled?value.connections:value.connections.map(c=>({...c,connected:false}))}));setManual(null);setTestResult(null);await afterWrite();})}>{busy==='enabled'?<LoaderCircle className="spin" size={14}/>:null}{tr(state.enabled?'关闭全部MCP连接':'启用MCP')}</button></div>
-      {!state.available&&<p className="mcp-error">{tr('MCP组件未安装，暂时不能复制配置或测试。')}</p>}
-      {!state.node_available&&<p className="mcp-error">{tr('未找到Node.js，暂时不能复制配置或测试。')}</p>}
-      <h4 className="mcp-subtitle">{tr('已有连接')}</h4>
+      {/* QA A24: one "允许 AI 连接" switch; off means the heading line and this switch only. */}
+      <label className="mcp-master"><input type="checkbox" role="switch" checked={!!state.enabled} disabled={!!busy} onChange={()=>run('enabled',async()=>{const result=await client.current.request('/mcp/admin',{method:'PUT',body:{enabled:!state.enabled}});if(!alive.current)return;setState(value=>({...value,enabled:result.enabled,connections:result.enabled?value.connections:value.connections.map(c=>({...c,connected:false}))}));setManual(null);setTestResult(null);await afterWrite();})}/><strong>{tr('允许 AI 连接')}</strong>{busy==='enabled'&&<LoaderCircle className="spin" size={14}/>}{state.enabled&&<small>{tr('关闭后全部连接停止访问资料')}</small>}</label>
+      {reloadNeeded&&<button type="button" className="btn small" disabled={!!busy} onClick={()=>run('refresh',async()=>{await refresh(true);if(alive.current){setReloadNeeded(false);setError('');}})}>{tr('重试')}</button>}
+      {state.enabled&&!state.available&&<p className="mcp-error">{tr('MCP组件未安装，暂时不能复制配置或测试。')}</p>}
+      {state.enabled&&!state.node_available&&<p className="mcp-error">{tr('未找到Node.js，暂时不能复制配置或测试。')}</p>}
+      {(state.enabled||state.connections.length>0)&&<><h4 className="mcp-subtitle">{tr('已有连接')}</h4>
       <div className="mcp-connections">{groups.active.map(connection=><article key={connection.id} className="mcp-connection">
         <header><strong>{connection.name}</strong><span className="mcp-state">{tr(connection.connected?'协议测试通过':'尚未通过协议测试')}</span></header>
         <p className="fineprint">{tr('权限：')}{tr(MCP_PERMISSIONS.find(([value])=>value===mcpPermission(connection))[1])}</p>{mcpPermission(connection)==='organize'&&<p className="fineprint">{tr('允许导入的目录：')}{(connection.import_roots||[]).length?<span className="mcp-roots">{connection.import_roots.map(root=><code key={root}>{root}</code>)}</span>:tr('未设置（不能导入PDF）')}</p>}{mcpPermission(connection)==='organize'&&<p className="fineprint">{tr('翻译任务：')}{tr(connection.allow_translation===true?'已允许AI发起':'未允许')}</p>}<p className="fineprint">{tr('最近工具调用：')}{date(connection.last_call)}</p>{created===connection.id&&!connection.connected&&<p className="fineprint mcp-next-step">{tr('下一步：点“复制连接配置”，在AI客户端中粘贴并启动，再点“测试连接”。')}</p>}{connection.last_error&&<p className="mcp-error">{tr('最近错误：')}<code>{publicErrorCodes.has(connection.last_error)?connection.last_error:'TOOL_CALL_FAILED'}</code></p>}
@@ -93,18 +96,16 @@ export default function McpSettings(){
         {testResult?.id===connection.id&&<p className="fineprint">{tr('协议版本：')}{testResult.protocol} · {tr('服务版本：')}{testResult.version}<br/>{(testResult.tools||[]).join(' · ')}</p>}
         {manual?.id===connection.id&&<div className="mcp-manual"><label className="field">{tr('连接配置（含密钥，仅临时显示）')}<textarea readOnly value={manual.text} spellCheck={false} onFocus={event=>event.target.select()} rows={9}/></label><button type="button" className="btn small" onClick={()=>setManual(null)}>{tr('隐藏配置')}</button></div>}
       </article>)}</div>
-      {!groups.active.length&&<p className="fineprint">{tr(groups.revoked.length?'尚无有效连接。可新建连接；已撤销的旧配置不能再访问资料。':'尚无连接。启用后可为信任的本机客户端新建连接。')}</p>}
+      {!groups.active.length&&<p className="fineprint">{tr(groups.revoked.length?'尚无有效连接。可新建连接；已撤销的旧配置不能再访问资料。':'尚无连接。')}</p>}
       {groups.revoked.length>0&&<details className="mcp-revoked"><summary>{tr`已撤销的连接（${groups.revoked.length}）`}</summary>
         <ul>{groups.revoked.map(connection=><li key={connection.id} className="mcp-revoked-row"><strong title={connection.name}>{connection.name}</strong><span className="mcp-state is-revoked">{tr('连接已撤销')}</span><small>{tr(MCP_PERMISSIONS.find(([value])=>value===mcpPermission(connection))[1])} · {tr('最近工具调用：')}{date(connection.last_call)}</small></li>)}</ul>
-      </details>}
-      <button type="button" className="btn small" disabled={!!busy} onClick={()=>run('refresh',()=>refresh(true))}>{tr('重新载入')}</button>
-      <section className="mcp-create-section" aria-labelledby="mcp-create-title"><h4 id="mcp-create-title">{tr('新建连接')}</h4>
+      </details>}</>}
+      {state.enabled&&<section className="mcp-create-section" aria-labelledby="mcp-create-title"><h4 id="mcp-create-title">{tr('新建连接')}</h4>
         <form className="mcp-create" onSubmit={event=>{event.preventDefault();run('create',async()=>{const connection=await client.current.request('/mcp/connections',{method:'POST',body:{name:name.trim(),permission}});if(!alive.current)return;setState(value=>({...value,connections:[...value.connections,connection]}));setCreated(connection.id);setName('');setPermission('read');setMessage(tr('连接已创建，尚未配置客户端。'));await afterWrite();});}}>
-          <label className="field">{tr('客户端显示名')}<input value={name} onChange={event=>setName(event.target.value)} disabled={!!busy||!state.enabled} maxLength={80} required autoComplete="off" placeholder={tr('例如：本机AI客户端')}/></label>
-          <div className="field mcp-permission-field"><label>{tr('连接权限')}<select value={permission} onChange={event=>setPermission(event.target.value)} disabled={!!busy||!state.enabled} aria-describedby="mcp-permission-impact">{MCP_PERMISSIONS.map(([value,label])=><option key={value} value={value}>{tr(label)}</option>)}</select></label><p id="mcp-permission-impact" className="fineprint mcp-permission-impact">{tr(MCP_PERMISSION_IMPACT[permission])}{tr('客户端可读取授权资料，其模型可能处理这些内容。')}</p></div>
-          <div className="mcp-create-actions"><button className="btn small primary" disabled={!!busy||!state.enabled||!name.trim()}>{tr('新建连接')}</button></div>
+          <label className="field">{tr('客户端显示名')}<input value={name} onChange={event=>setName(event.target.value)} disabled={!!busy} maxLength={80} required autoComplete="off" placeholder={tr('例如：本机AI客户端')}/></label>
+          <div className="field mcp-permission-field"><label>{tr('连接权限')}<select value={permission} onChange={event=>setPermission(event.target.value)} disabled={!!busy} aria-describedby="mcp-permission-impact">{MCP_PERMISSIONS.map(([value,label])=><option key={value} value={value}>{tr(label)}</option>)}</select></label><p id="mcp-permission-impact" className="fineprint mcp-permission-impact">{tr(MCP_PERMISSION_IMPACT[permission])}{tr('客户端可读取授权资料，其模型可能处理这些内容。')}</p></div>
+          <div className="mcp-create-actions"><button className="btn small primary" disabled={!!busy||!name.trim()}>{tr('新建连接')}</button></div>
         </form>
-        {!state.enabled&&<p className="fineprint">{tr('请先启用MCP连接')}</p>}
         <details className="mcp-create-details"><summary>{tr('权限详情、可能外发的内容与配置步骤')}</summary>
           <dl className="mcp-scope">
             <dt>{tr('读取与阅读器控制')}</dt><dd>{tr('可读取文献信息、页文、笔记、图表、引文、附件和已存翻译，控制本机已打开的阅读器，并把导出文件放在本机导出目录（24小时后过期）；不修改任何资料。')}</dd>
@@ -114,13 +115,13 @@ export default function McpSettings(){
           <p className="fineprint">{tr('新建时只选权限；导入目录和翻译许可在创建后通过“编辑”设置。权限、目录和翻译许可只能在此处修改，收窄后立即生效。')}</p>
           <p className="fineprint">{tr('创建后点“复制连接配置”，在AI客户端中粘贴并启动，再回此处点“测试连接”。')}</p>
         </details>
-      </section>
+      </section>}
     </>}
     {!loading&&!state&&<button type="button" className="btn small" onClick={()=>{setLoading(true);setError('');run('session',async()=>{const api=createMcpAdminClient();client.current=api;try{await api.initialize();await refresh();}finally{if(alive.current)setLoading(false);}});}}>{tr('重试')}</button>}
-    <details className="mcp-help"><summary>{tr('工具清单与客户端配置说明')}</summary>
+    {state?.enabled&&<details className="mcp-help"><summary>{tr('工具清单与客户端配置说明')}</summary>
       <p className="fineprint">{tr('已交付读取、阅读器控制、本地整理（资料、文件夹、笔记、默认来源）、导出与取消任务、从允许目录导入PDF，以及单独允许后由AI发起的翻译任务。')}</p>
       <p className="fineprint">{tr('通用 stdio 提供 command、args、env；请按客户端要求配置，不保证所有客户端可直接粘贴。')}</p>
       {MCP_TOOL_GROUPS.map(([title,tools])=><div key={title} className="mcp-tool-list"><h5>{tr(title)}</h5><ul>{tools.map(tool=><li key={tool}><code>{tool}</code></li>)}</ul></div>)}
-    </details>
+    </details>}
   </section>;
 }

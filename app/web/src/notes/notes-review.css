@@ -23,3 +23,5 @@ a.review-note-paper:hover,a.review-note-paper:focus-visible{color:var(--brand);t
 .note-summary-toggle{align-self:flex-start;margin:4px 0;padding:2px 0;font-size:12px;color:var(--accent);background:none}
 .note-summary-toggle:hover{text-decoration:underline}
 .note-summary-toggle:focus-visible{outline:2px solid var(--brand-focus);outline-offset:2px;border-radius:3px}
+/* QA A29: no notes at all is one grey line, apart from "no match for these filters". */
+.notes-review-empty{margin:18px 0 0;color:#64748b;font-size:13px}

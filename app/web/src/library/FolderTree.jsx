@@ -14,6 +14,8 @@ import {HOVER_EXPAND_MS,EDGE_DELAY_MS,beginFolderDrag,beginPaperDrag,currentDrag
 export {folderIds} from './libraryFolderActions';
 
 export const paperDragLabel=count=>tr`移动 ${count} 篇`;
+// QA A09: tighter tree so folder names keep more characters in a 240 px sidebar (was 8 / 25 px and 12 px per level).
+const FOLDER_INDENT=4,PAPER_INDENT=18,TREE_STEP=10;
 const folderDragLabel=name=>tr('移动文件夹 ')+name;
 
 export function FolderTree({folders,papers,order={},view,selected,onNavigate,onPaperOpen,onFolderDeleted,reload,notify,emptyAction,onImportFiles,onSaveFields,AttachmentManager,onEditPaper}){
@@ -140,7 +142,7 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
       onDragLeave:event=>{leave(event);if(!event.currentTarget.contains(event.relatedTarget))setFslot(current=>current?.key===folder.id?null:current);},
       onDrop:event=>folderDrag(event)?folderDrop(event,folder):drop(event,folder)};
   };
-  const insertLine=(folder,side,depth)=>fslot?.key===folder.id&&fslot.line?.side===side&&<div className="folder-insert-line" style={{'--indent':(8+depth*12)+'px'}} aria-hidden="true"/>;
+  const insertLine=(folder,side,depth)=>fslot?.key===folder.id&&fslot.line?.side===side&&<div className="folder-insert-line" style={{'--indent':(FOLDER_INDENT+depth*TREE_STEP)+'px'}} aria-hidden="true"/>;
   // Folder drags show only the green line / target outline; the words stay for screen readers (PD-FLD-003 r20).
   const fslotHint=folder=>fslot?.key===folder.id&&<span className="folder-slot-status" role="status">{fslot.label}</span>;
   const hoverClass=key=>hover?.key===key?(hover.valid?' drop-target':' drop-invalid'):'';
@@ -229,9 +231,9 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
 
   function paperRow(paper,scope,depth){
     const key=rowKey(scope,paper.id),line=slot?.valid&&slot.scope===scope&&slot.line?.rowId===paper.id?' insert-'+slot.line.side:'',bad=slot&&!slot.valid&&slot.key===key?' insert-invalid':'';
-    if(paperMenu.isRenaming(paper.id,scope)&&onSaveFields)return <div key={key} className="folder-paper-row editing" data-paper-row={key} style={{paddingLeft:25+depth*12}}><FileText size={15}/><InlineField startEditing value={paper.title} display={null} editLabel="重命名" onSave={(title,{keepMine}={})=>onSaveFields(paper,{title},{keepMine})} onLatest={()=>reload().catch(error=>notify(error.message))} onFinish={()=>paperMenu.finishRename(scope,paper.id)}/></div>;
+    if(paperMenu.isRenaming(paper.id,scope)&&onSaveFields)return <div key={key} className="folder-paper-row editing" data-paper-row={key} style={{paddingLeft:PAPER_INDENT+depth*TREE_STEP}}><FileText size={15}/><InlineField startEditing value={paper.title} display={null} editLabel="重命名" onSave={(title,{keepMine}={})=>onSaveFields(paper,{title},{keepMine})} onLatest={()=>reload().catch(error=>notify(error.message))} onFinish={()=>paperMenu.finishRename(scope,paper.id)}/></div>;
     return <div key={key} className={'folder-paper-row'+line+bad} data-paper-row={key} {...slotProps(scope,event=>({rowId:paper.id,half:dropHalf(event.currentTarget.getBoundingClientRect(),event.clientY)}),key)}>
-      <a className="folder-paper-link" style={{paddingLeft:25+depth*12}} href={paperPath(paper)} target="_blank" rel="noopener noreferrer" title={paper.title} draggable aria-haspopup="menu" onDragStart={event=>beginPaperDrag(event,paper.id,selected,paperDragLabel,scopeIds(scope))} onClick={e=>{if(!e.defaultPrevented)onPaperOpen?.(paper);}} onAuxClick={e=>{if(e.button===1&&!e.defaultPrevented)onPaperOpen?.(paper);}}
+      <a className="folder-paper-link" style={{paddingLeft:PAPER_INDENT+depth*TREE_STEP}} href={paperPath(paper)} target="_blank" rel="noopener noreferrer" title={paper.title} draggable aria-haspopup="menu" onDragStart={event=>beginPaperDrag(event,paper.id,selected,paperDragLabel,scopeIds(scope))} onClick={e=>{if(!e.defaultPrevented)onPaperOpen?.(paper);}} onAuxClick={e=>{if(e.button===1&&!e.defaultPrevented)onPaperOpen?.(paper);}}
         onContextMenu={event=>paperMenu.fromPointer(event,paper,scope)}
         onKeyDown={event=>{if(isMenuKey(event))paperMenu.fromKey(event,paper,scope);}}><FileText size={15}/><span>{paper.title}</span></a>
       <button type="button" className="folder-paper-more sidebar-more icon-btn" aria-haspopup="menu" aria-expanded={paperMenu.isOpen(paper.id,scope)} aria-label={tr('更多')+' '+paper.title} title={tr('更多')} onClick={event=>{event.preventDefault();event.stopPropagation();const box=event.currentTarget.getBoundingClientRect();paperMenu.open(paper,scope,{x:box.left,y:box.bottom},event.currentTarget);}}><MoreHorizontal size={14}/></button>
@@ -247,12 +249,12 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
     return folders.filter(f=>(f.parent_id||null)===parent&&!ancestors.includes(f.id)).map(folder=>{
       const members=byFolder.get(folder.id)||[];
       const hasChildren=folders.some(f=>f.parent_id===folder.id)||members.length>0,open=expanded.has(folder.id);
-      return <React.Fragment key={folder.id}>{insertLine(folder,'before',ancestors.length)}<div data-folder-row={folder.id} className={'folder-tree-row '+(view==='folder:'+folder.id?'active':'')+hoverClass(folder.id)} style={{paddingLeft:8+ancestors.length*12}} {...folderRowProps(folder)}>
+      return <React.Fragment key={folder.id}>{insertLine(folder,'before',ancestors.length)}<div data-folder-row={folder.id} className={'folder-tree-row '+(view==='folder:'+folder.id?'active':'')+hoverClass(folder.id)} style={{paddingLeft:FOLDER_INDENT+ancestors.length*TREE_STEP}} {...folderRowProps(folder)}>
         {hasChildren?<button className="folder-toggle" aria-label={tr(open?'收起文件夹':'展开文件夹')+' '+folder.name} aria-expanded={open} onClick={()=>setExpanded(prev=>{const next=new Set(prev);open?next.delete(folder.id):next.add(folder.id);autoOpened.current.delete(folder.id);return next;})}>{open?<ChevronDown size={13}/>:<ChevronRight size={13}/>}</button>:<span className="folder-toggle"/>}
-        {folderRenaming===folder.id?<span className="folder-link editing"><Folder size={16}/><InlineField startEditing value={folder.name} display={null} editLabel="重命名" onSave={async name=>{await renameFolder(folder,name);await reload();}} onFinish={()=>{setFolderRenaming(null);focusFolder(folder.id);}}/></span>
+        {folderRenaming===folder.id?<span className="folder-link editing"><Folder size={15}/><InlineField startEditing value={folder.name} display={null} editLabel="重命名" onSave={async name=>{await renameFolder(folder,name);await reload();}} onFinish={()=>{setFolderRenaming(null);focusFolder(folder.id);}}/></span>
         :<button className="folder-link" draggable aria-haspopup="menu" onDragStart={event=>beginFolderDrag(event,folder,folderDragLabel)} onContextMenu={event=>{event.preventDefault();event.stopPropagation();setFolderMenu({id:folder.id,anchor:{x:event.clientX,y:event.clientY}});}}
           onKeyDown={event=>{if(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey){event.preventDefault();const box=event.currentTarget.getBoundingClientRect();setFolderMenu({id:folder.id,anchor:{x:box.left+28,y:box.bottom}});}}}
-          onClick={()=>onNavigate('folder:'+folder.id)} title={folder.name}><Folder size={16}/><span>{folder.name}</span><small>{members.length}</small></button>}
+          onClick={()=>onNavigate('folder:'+folder.id)} title={folder.name}><Folder size={15}/><span>{folder.name}</span><small>{members.length}</small></button>}
         <button type="button" className="folder-edit sidebar-more icon-btn" aria-haspopup="menu" aria-expanded={folderMenu?.id===folder.id} aria-label={tr('更多')+' '+folder.name} title={tr('更多')} onClick={event=>{const box=event.currentTarget.getBoundingClientRect();setFolderMenu({id:folder.id,anchor:{x:box.left,y:box.bottom}});}}><MoreHorizontal size={14}/></button>
         {hint(folder.id)}{fslotHint(folder)}
       </div>{open&&<>{children(folder.id,[...ancestors,folder.id])}{paperRows(folder.id,ancestors.length+1)}</>}{insertLine(folder,'after',ancestors.length)}</React.Fragment>;

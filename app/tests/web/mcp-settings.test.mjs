@@ -39,20 +39,22 @@ test('error responses never echo arbitrary secret-bearing server text and preser
   await client.initialize();fail=true;await assert.rejects(client.request('/mcp/connections/id',{method:'PATCH',body:{name:'Renamed',expected_revision:'seen'}}),/其他入口修改/);
   detail='Bearer THIS_IS_A_SYNTHETIC_SECRET';await assert.rejects(client.request('/mcp/admin'),error=>!error.message.includes('SYNTHETIC_SECRET'));
 });
-test('initial SSR neither enables nor creates anything and lists exactly the delivered read and write tools with clear delivery boundaries',()=>{
-  const html=renderToStaticMarkup(React.createElement(McpSettings));
+test('initial SSR neither enables nor creates anything; the tool list is in the closed help once AI connections are allowed (QA A24)',()=>{
+  const loading=renderToStaticMarkup(React.createElement(McpSettings));
+  assert.doesNotMatch(loading,/<select|type="checkbox"|PAPERDESK_MCP_TOKEN|<textarea|永久在线状态|<details/);
+  let index=0;const component=load({...React,useEffect(){},useRef:value=>({current:value}),useState:value=>[index++===0?{enabled:true,available:true,node_available:true,connections:[]}:typeof value==='function'?value():value,()=>{}]}).default;
+  const html=renderToStaticMarkup(React.createElement(component));
   assert.match(html,/已交付读取、阅读器控制、本地整理（资料、文件夹、笔记、默认来源）、导出与取消任务、从允许目录导入PDF，以及单独允许后由AI发起的翻译任务。/);
   assert.match(html,/翻译任务工具（需“整理资料”权限，并在连接里勾选允许AI发起翻译任务；本机与远程服务都直接执行，不再在PaperDesk点Send）/);
   // Tool lists and stdio details live only inside the closed help disclosure.
   const help=html.slice(html.indexOf('<details class="mcp-help">'));
   assert.ok(help.startsWith('<details class="mcp-help"><summary>工具清单与客户端配置说明</summary>'));assert.doesNotMatch(help,/<details[^>]* open/);
   assert.match(help,/通用 stdio 提供 command、args、env/);
-  assert.equal((html.match(/<details/g)||[]).length,1);
   for(const name of [...MCP_READ_TOOLS,...MCP_TRANSLATION_TOOLS])assert.ok(help.includes(name));
   assert.equal(MCP_READ_TOOLS.length,16);assert.equal(MCP_READER_TOOLS.length,5);assert.equal(MCP_WRITE_TOOLS.length,9);assert.deepEqual(MCP_TASK_TOOLS,['paperdesk_export','paperdesk_cancel_operation']);assert.deepEqual(MCP_IMPORT_TOOLS,['paperdesk_import_pdf']);
   assert.deepEqual(MCP_TRANSLATION_TOOLS,['paperdesk_prepare_translation','paperdesk_execute_translation','paperdesk_retry_translation']);
-  for(const name of [...MCP_READ_TOOLS,...MCP_READER_TOOLS,...MCP_WRITE_TOOLS,...MCP_TASK_TOOLS,...MCP_IMPORT_TOOLS,...MCP_TRANSLATION_TOOLS])assert.ok(html.includes(name));
-  assert.doesNotMatch(html,/<select|type="checkbox"|PAPERDESK_MCP_TOKEN|<textarea|永久在线状态/);
+  for(const name of [...MCP_READ_TOOLS,...MCP_READER_TOOLS,...MCP_WRITE_TOOLS,...MCP_TASK_TOOLS,...MCP_IMPORT_TOOLS,...MCP_TRANSLATION_TOOLS])assert.ok(help.includes(name));
+  assert.doesNotMatch(html,/PAPERDESK_MCP_TOKEN|<textarea|永久在线状态/);
 });
 test('loaded UI labels a past protocol test honestly, disables revoked configuration and shows last tool call separately',()=>{
   const state={enabled:true,available:true,node_available:true,connections:[{id:'active',name:'Synthetic client',connected:true,scope_revision:'a',scopes:['read','organize'],import_roots:['/Synthetic/papers'],allow_translation:true,last_call:1730000000,last_error:''},{id:'revoked',scopes:['read'],name:'Revoked client',revoked:true,connected:false,scope_revision:'b'}]};
@@ -69,12 +71,12 @@ test('loaded UI labels a past protocol test honestly, disables revoked configura
   // with the selected permission's short impact (incl. client/model processing) visible under the select;
   // full capabilities, egress and setup steps follow in a closed disclosure, then the tool help.
   const at=text=>{const index=html.indexOf(text);assert.ok(index>=0,text);return index;};
-  const order=['MCP已启用','关闭全部MCP连接','已有连接','Synthetic client','重新载入','<h4 id="mcp-create-title">新建连接','<form class="mcp-create"','aria-describedby="mcp-permission-impact"','<p id="mcp-permission-impact" class="fineprint mcp-permission-impact">所选权限只读取资料并控制已打开的阅读器，不修改资料。客户端可读取授权资料，其模型可能处理这些内容。</p>','>新建连接</button>','<details class="mcp-create-details"><summary>权限详情、可能外发的内容与配置步骤</summary>','可读取文献信息、页文','另可直接修改资料字段','可能离开本机的内容','远程服务会收到原文','创建后点“复制连接配置”','<details class="mcp-help">','paperdesk_list_papers'].map(at);
+  const order=['role="switch" checked=""','允许 AI 连接','已有连接','Synthetic client','<h4 id="mcp-create-title">新建连接','<form class="mcp-create"','aria-describedby="mcp-permission-impact"','<p id="mcp-permission-impact" class="fineprint mcp-permission-impact">所选权限只读取资料并控制已打开的阅读器，不修改资料。客户端可读取授权资料，其模型可能处理这些内容。</p>','>新建连接</button>','<details class="mcp-create-details"><summary>权限详情、可能外发的内容与配置步骤</summary>','可读取文献信息、页文','另可直接修改资料字段','可能离开本机的内容','远程服务会收到原文','创建后点“复制连接配置”','<details class="mcp-help">','paperdesk_list_papers'].map(at);
   assert.deepEqual(order,[...order].sort((a,b)=>a-b));
   const create=html.slice(at('<h4 id="mcp-create-title">'),at('<details class="mcp-create-details">'));
   assert.doesNotMatch(create,/可读取文献信息|可能离开本机的内容|<dl|info-box/);
   assert.doesNotMatch(html,/<details[^>]* open/);
-  assert.doesNotMatch(html,/请先启用MCP连接|下一步：/);
+  assert.doesNotMatch(html,/请先启用MCP连接|下一步：|重新载入|>重试</,'reloading is only a 重试 after a failure');
   // Switching the create permission changes the one-line impact; the read line disappears.
   index=0;const organize=renderToStaticMarkup(React.createElement(load({...React,useEffect(){},useRef:value=>({current:value}),useState:value=>{const i=index++;return [i===0?state:i===6?'organize':typeof value==='function'?value():value,()=>{}];}}).default));
   assert.match(organize,/<option value="organize" selected="">/);
@@ -88,14 +90,18 @@ test('the connection just created shows its copy-and-test next step beside it un
   assert.equal((html.match(/下一步：点“复制连接配置”，在AI客户端中粘贴并启动，再点“测试连接”。/g)||[]).length,1);
   assert.ok(html.indexOf('New client')<html.indexOf('下一步：')&&html.indexOf('下一步：')<html.indexOf('Old client'));
 });
-test('while MCP is disabled the status, enable action and blocked creation reason come before the help',()=>{
+test('QA A24: with AI connections off the page is the one-line purpose and one 允许 AI 连接 switch; list, form and help wait',()=>{
   let index=0;const component=load({...React,useEffect(){},useRef:value=>({current:value}),useState:value=>[index++===0?{enabled:false,available:true,node_available:true,connections:[]}:typeof value==='function'?value():value,()=>{}]}).default;
   const html=renderToStaticMarkup(React.createElement(component));
-  const positions=['MCP未启用','启用MCP','尚无连接。','<form class="mcp-create"','请先启用MCP连接','<details class="mcp-create-details">','<details class="mcp-help">'].map(text=>html.indexOf(text));
+  const positions=['<h3>AI 连接</h3><p>让信任的本机AI客户端读取资料','<label class="mcp-master"><input type="checkbox" role="switch"','允许 AI 连接'].map(text=>html.indexOf(text));
   assert.ok(positions.every(position=>position>=0));assert.deepEqual(positions,[...positions].sort((a,b)=>a-b));
-  assert.equal((html.match(/disabled=""/g)||[]).length,3); // name, permission and create stay disabled until enabled
+  assert.doesNotMatch(html,/checked=""|已有连接|尚无连接|<form|<details|<select|请先启用MCP连接|重新载入|MCP未启用|启用MCP/);
+  assert.doesNotMatch(html,/disabled=""/,'nothing greyed out');
+  // Connections that already exist (here a revoked one) stay listed while off, so their record and history are reachable.
+  index=0;const kept=load({...React,useEffect(){},useRef:value=>({current:value}),useState:value=>[index++===0?{enabled:false,available:true,node_available:true,connections:[{id:'old',name:'Old client',revoked:true,scopes:['read'],scope_revision:'r'}]}:typeof value==='function'?value():value,()=>{}]}).default;
+  const withHistory=renderToStaticMarkup(React.createElement(kept));
+  assert.match(withHistory,/已有连接[^]*<details class="mcp-revoked"><summary>已撤销的连接（1）<\/summary>/);assert.doesNotMatch(withHistory,/<form|mcp-help/);
 });
-
 test('edit and revoke handlers submit their observed revision and the chosen permission; a failed re-test clears the prior passed status',async()=>{
   const initial={id:'active',name:'Client',connected:true,scope_revision:'observed-revision',last_error:''};
   const make=(editing=null,failTest=false)=>{
@@ -110,14 +116,14 @@ test('edit and revoke handlers submit their observed revision and the chosen per
   };
   const rename=make({id:'active',name:'Renamed',permission:'organize',revision:'observed-revision',roots:'  /Synthetic/a \r\n\n/Synthetic/b\n',translation:false});
   // The translation permission is an explicit checkbox of the organize edit form, unticked unless the user ticks it.
-  const checkbox=()=>rename.find(node=>node.type==='input'&&node.props.type==='checkbox');
+  const checkbox=()=>rename.find(node=>node.type==='input'&&node.props.type==='checkbox'&&node.props.role!=='switch');
   assert.equal(checkbox().props.checked,false);
   checkbox().props.onChange({target:{checked:true}});rename.render();assert.equal(checkbox().props.checked,true);
   rename.find(node=>node.type==='form'&&!node.props.className).props.onSubmit({preventDefault(){}});
   for(let n=0;n<12;n++)await Promise.resolve();
   assert.deepEqual(rename.calls[0],['/mcp/connections/active',{method:'PATCH',body:{name:'Renamed',permission:'organize',expected_revision:'observed-revision',import_roots:['/Synthetic/a','/Synthetic/b'],allow_translation:true}}]);
   const narrow=make({id:'active',name:'Client',permission:'read',revision:'observed-revision',roots:'/Synthetic/a',translation:true});
-  assert.equal(narrow.find(node=>node.type==='input'&&node.props.type==='checkbox'),null);
+  assert.equal(narrow.find(node=>node.type==='input'&&node.props.type==='checkbox'&&node.props.role!=='switch'),null);
   narrow.find(node=>node.type==='form'&&!node.props.className).props.onSubmit({preventDefault(){}});
   for(let n=0;n<12;n++)await Promise.resolve();
   assert.deepEqual(narrow.calls[0],['/mcp/connections/active',{method:'PATCH',body:{name:'Client',permission:'read',expected_revision:'observed-revision'}}]);

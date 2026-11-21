@@ -10,23 +10,25 @@ const sources=localizeLabels({grid:'网格表格',ruled:'三线表',raster:'嵌�
 const cellText=value=>{const text=String(value??'').replace(/[\t\r\n]+/g,' ');return /^[\s]*[=+@-]/.test(text)?"'"+text:text;};
 
 function FigureMenu({figure,onPin,onEdit,onReframe,onRemove,busy}){
+  const kind=figure.kind==='table'?tr("表格"):tr("图片 / 矢量图"),source=(sources[figure.source]||figure.source||tr("图表"))+(figure.corrected?tr(" · 已校正"):'');
   const details=useRef(null);
   useEffect(()=>{const outside=e=>{if(details.current&&!details.current.contains(e.target))details.current.open=false;};document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside);},[]);
   const run=action=>{details.current.open=false;action(figure);};
   return <details className="catalog-menu" ref={details} onKeyDown={e=>{if(e.key==='Escape'&&!e.nativeEvent.isComposing){e.preventDefault();e.stopPropagation();details.current.open=false;details.current.querySelector('summary')?.focus();}}}>
     <summary aria-label={tr("图表操作")} title={tr("图表操作")}><MoreHorizontal size={17}/></summary>
-    <div className="catalog-menu-items"><button onClick={()=>run(onPin)}><Pin size={13}/>{tr("固定查看")}</button><button onClick={()=>run(onEdit)}>{tr("编辑图表")}</button><button onClick={()=>run(onReframe)}><ScanLine size={13}/>{tr("重新框选")}</button><button disabled={busy} onClick={()=>run(onRemove)}>{figure.manual?<Trash2 size={13}/>:<EyeOff size={13}/>} {figure.manual?tr("删除"):tr("隐藏")}</button></div>
+    <div className="catalog-menu-items"><button onClick={()=>run(onPin)}><Pin size={13}/>{tr("固定查看")}</button><button onClick={()=>run(onEdit)}>{tr("编辑图表")}</button><button onClick={()=>run(onReframe)}><ScanLine size={13}/>{tr("重新框选")}</button><button disabled={busy} onClick={()=>run(onRemove)}>{figure.manual?<Trash2 size={13}/>:<EyeOff size={13}/>} {figure.manual?tr("删除"):tr("隐藏")}</button><div className="catalog-figure-details"><p>{tr("类型")}：{kind}</p><p>{tr("识别方式")}：{source}</p></div></div>
   </details>;
 }
 
-// PD-FIG-001: the card keeps one or two caption lines; the full caption and detection details open on demand.
+// PD-FIG-001: the card keeps one or two caption lines; a long caption expands in place. Detection details (type and
+// method) sit in the card's closed ⋯ menu, so a short caption needs no toggle (QA A18).
 function FigureCardText({figure:f}){
   const [open,setOpen]=useState(false),id=useId();
   const caption=splitFigureCaption(f.caption).caption,preview=figureCaptionPreview(caption);
+  if(!caption)return null;
   return <>
-    {!!caption&&<p className={'catalog-caption'+(open?' is-expanded':'')}>{open?caption:preview.text}</p>}
-    <button type="button" className="catalog-details-toggle" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(v=>!v)}>{open?<ChevronUp size={12}/>:<ChevronDown size={12}/>}{tr(open?"收起":preview.truncated?"展开图注与详情":"识别详情")}</button>
-    {open&&<div className="catalog-figure-details" id={id}><p>{tr("类型")}：{f.kind==='table'?tr("表格"):tr("图片 / 矢量图")}</p><p>{tr("识别方式")}：{sources[f.source]||f.source||tr("图表")}{f.corrected?tr(" · 已校正"):''}</p></div>}
+    <p id={id} className={'catalog-caption'+(open?' is-expanded':'')}>{open?caption:preview.text}</p>
+    {preview.truncated&&<button type="button" className="catalog-details-toggle" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(v=>!v)}>{open?<ChevronUp size={12}/>:<ChevronDown size={12}/>}{tr(open?"收起":"展开图注")}</button>}
   </>;
 }
 
