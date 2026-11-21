@@ -72,7 +72,7 @@
   1. `app/` 下 `review_reading_positions` 0 处，`check_positions.py` 存在且文档字符串写明用途；
   2. 03、05 页等现行文档中的脚本链接指向新路径，无失效链接；
   3. 相关测试与 `test_architecture_sql.py` 通过，`run_qa.py full` PASS。
-- 通知状态及证据：MSG-20261120-ARC-009，未发送，仅共享文件落盘。
+- 通知状态及证据：MSG-20261120-ARC-009，2026-11-20 22:49 用户回复 Send 后经 SendMessage 送入“开发工程师角色”会话收件箱（msg_id `455ee726-21f4-4a0a-9c6c-cab2103888a6`）；送达不等于已读或接收。
 - 回执、结果与关闭：待填写。
 
 <a id="hof-20261120-012-closure"></a>
