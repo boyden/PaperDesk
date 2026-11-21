@@ -189,6 +189,18 @@ def with_pdf(c, digest):
     return c.execute('SELECT id FROM papers WHERE sha256=?', (digest,)).fetchone()
 
 
+def same_title(c, titles):
+    """Papers whose whole title equals one of `titles` up to library_rules.title_key (PD-EXT-001 同标题冲突), oldest
+    first: id, short_id, title, authors (list), year, has_pdf and sha256. Comparison only; nothing is written."""
+    keys = {library_rules.title_key(title) for title in titles} - {''}
+    if not keys:
+        return []
+    rows = c.execute('SELECT id,short_id,title,authors,year,filename,sha256 FROM papers ORDER BY created, id')
+    return [{'id': row['id'], 'short_id': row['short_id'], 'title': row['title'], 'year': row['year'] or '',
+             'authors': library_rules.decode_authors(row['authors']), 'has_pdf': bool(row['filename']), 'sha256': row['sha256'] or ''}
+            for row in rows if library_rules.title_key(row['title']) in keys]
+
+
 def touch(c, pid, now):
     """Mark the paper as changed at now (folder membership edits from other entries)."""
     c.execute('UPDATE papers SET updated=? WHERE id=?', (now, pid))

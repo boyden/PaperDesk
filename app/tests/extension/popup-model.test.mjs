@@ -2,9 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  allTasks, connectionActions, connectionView, currentPattern, extensionSettingsUrl, SETTINGS_SECTIONS, currentSite, canAddFolders, checkOutcome, displayName, hasFinished, hiddenCount, opensPaper, permissionTarget, recentTasks, resultRows, taskActions,
+  allTasks, connectionActions, connectionView, currentPattern, extensionSettingsUrl, SETTINGS_SECTIONS, currentSite, canAddFolders, checkOutcome, displayName, hasFinished, hiddenCount, opensPaper, pendingChoices, permissionTarget, recentTasks, resultRows, taskActions, toConfirm,
 } from '../../extension/lib/popup-model.js';
-import {reasonText} from '../../extension/lib/labels.js';
+import {t} from '../../extension/lib/i18n.js';
+import {candidateByline, pendingText, reasonText} from '../../extension/lib/labels.js';
 
 const task = (id, status, extra = {}) => ({id, status, url: `https://allowed.example/${id}.pdf`, filename: id + '.pdf', created: Number(id.replace(/\D/g, '')) || 0, reason: '', paper: null, ...extra});
 
@@ -115,4 +116,30 @@ test('restricted browser page: short state in the site row and one full explanat
   assert.doesNotMatch(card,/浏览器受限页面，扩展无法读取/);
   assert.match(i18n,/'此页面': 'This page'/);
   assert.doesNotMatch(i18n,/浏览器受限页面/);
+});
+
+test('pending decisions stay on the home page and offer only the allowed choices (PD-EXT-001 r15)', () => {
+  const one = {kind: 'same_title', title: 'Same', papers: [{id: 'a', title: 'Same', authors: ['X', 'Y', 'Z'], more_authors: true, year: '2020', has_pdf: true, revision: 'r'}]};
+  const old = task('t1', 'pending', {pending: one});
+  const tasks = [old, task('t5', 'imported'), task('t4', 'existing'), task('t3', 'failed'), task('t2', 'queued')];
+  assert.deepEqual(recentTasks(tasks).map(item => item.id), ['t1', 't5', 't4']);
+  assert.equal(hiddenCount(tasks), 2);
+  assert.deepEqual(toConfirm(tasks), ['t1', 't5', 't4']);
+  assert.deepEqual(taskActions(old), []);
+  assert.deepEqual(pendingChoices(old), {target: one.papers[0], actions: ['replace', 'keep']});
+  const noPdf = {...one, papers: [{...one.papers[0], has_pdf: false}]};
+  assert.deepEqual(pendingChoices(task('t1', 'pending', {pending: noPdf})).actions, ['attach', 'keep']);
+  const two = {...one, papers: [one.papers[0], {...one.papers[0], id: 'b'}]};
+  assert.deepEqual(pendingChoices(task('t1', 'pending', {pending: two})), {target: null, actions: ['choose', 'keep']}, 'never picked automatically');
+  assert.equal(pendingChoices(task('t1', 'pending', {pending: two}), 'b').target.id, 'b');
+  assert.deepEqual(pendingChoices(task('t1', 'pending', {pending: {...one, papers: []}})).actions, ['import', 'keep']);
+  assert.deepEqual(pendingChoices(task('t1', 'pending', {pending: {kind: 'title', reason: 'no_title', suggestion: '', alternatives: [], papers: []}})).actions, ['check', 'cancel']);
+  assert.deepEqual(pendingChoices(task('t1', 'imported')).actions, []);
+  assert.equal(candidateByline(one.papers[0]), 'X, Y, Z ' + t('等') + ' · 2020');
+  assert.equal(pendingText(old).heading, t('已存在同标题文献'));
+  assert.equal(pendingText(task('t1', 'pending', {pending: two})).detail, t('有 {0} 篇同标题文献，请选择要替换 PDF 的一篇。', 2));
+  assert.equal(pendingText(task('t1', 'pending', {pending: {...one, changed: true}, error: 'offline'})).error, t('PaperDesk未运行或无法连接，选择未提交，可重试。'));
+  const replaced = task('t1', 'replaced', {paper: {id: 'a', short_id: 'aaaaaa', title: 'Same'}});
+  assert.equal(canAddFolders(replaced), true);
+  assert.equal(opensPaper(replaced), true);
 });

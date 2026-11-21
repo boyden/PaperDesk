@@ -61,13 +61,19 @@ export function createClient({server, secret = '', fetchImpl = globalThis.fetch,
     // page the extension reliably knows (PD-EXT-001 来源记录). PaperDesk records it as the paper's source. A PDF loaded
     // directly or downloaded has no known article page: the caller passes '' and the source stays unknown. Anything but
     // an http(s) URL of at most 2048 characters is left out, and the import goes ahead without it.
-    submit(requestId, bytes, filename, articleUrl = '') {
+    // pageTitle: that same checked page's structured article title (citation_title, DC.title or og:title), which
+    // PaperDesk compares with the PDF's own title for the same-title check (PD-EXT-001); never the tab title.
+    submit(requestId, bytes, filename, articleUrl = '', pageTitle = '') {
       const form = new FormData();
       form.append('request_id', requestId);
       if (typeof articleUrl === 'string' && /^https?:\/\//i.test(articleUrl) && articleUrl.length <= 2048) form.append('article_url', articleUrl);
+      if (typeof pageTitle === 'string' && pageTitle.trim()) form.append('page_title', pageTitle.trim().slice(0, 1200));
       form.append('file', new Blob([bytes], {type: 'application/pdf'}), filename);
       return call('imports', {form});
     },
+    // The user's choice for a pending request: {action: 'check', title} | {action: 'replace' | 'attach', paper_id,
+    // revision} | {action: 'import'} | {action: 'keep'}. PaperDesk re-checks before it writes.
+    resolve: (requestId, choice) => call('imports/resolve', {json: {request_id: requestId, ...choice}}),
     membership: requestId => call('imports/membership', {json: {request_id: requestId}}),
     addFolders: (requestId, folderIds) => call('imports/folders', {json: {request_id: requestId, folder_ids: folderIds}}),
   };

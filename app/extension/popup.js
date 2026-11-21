@@ -5,7 +5,7 @@ import {DEFAULT_SERVER, normalizeServer} from './lib/paperdesk.js';
 import * as M from './lib/popup-model.js';
 import * as S from './lib/sites.js';
 import * as F from './lib/folder-picker.js';
-import {reasonText, SOURCE_LABEL, statusText} from './lib/labels.js';
+import {candidateByline, pendingText, reasonText, SOURCE_LABEL, statusText} from './lib/labels.js';
 
 const app = document.getElementById('app');
 const top = document.getElementById('top');
@@ -23,6 +23,8 @@ let check = NOT_CHECKED;
 // Folder pickers by task id (one per task, bound to that task's paper_id), the last fresh membership read per task,
 // and the tasks whose membership this popup has already asked PaperDesk for.
 const pickers = new Map(), known = new Map(), asked = new Set();
+// Pending decisions (PD-EXT-001): the same-title candidate the user picked and the title being edited, per task.
+const chosen = new Map(), drafts = new Map();
 let userSites = [], perms = {}, sites = [], extra = [], query = '', confirming = null, siteOff = new Set();
 const openGroups = new Set([S.USER_GROUP.id]);
 // Site rows whose details the user opened; kept across re-renders of the list.
@@ -304,6 +306,53 @@ function taskReason(task) {
   return reasonText(task);
 }
 
+/**
+ * A task waiting for the user (PD-EXT-001 冲突交互): confirm the paper's title, or choose what happens with a paper of
+ * the same title. PaperDesk holds the PDF meanwhile and re-checks the library before it writes anything.
+ */
+function pendingBlock(task) {
+  const p = task.pending, text = pendingText(task);
+  const {target, actions} = M.pendingChoices(task, chosen.get(task.id));
+  const resolve = (action, extra = {}) => act({type: 'resolve', id: task.id, action, ...extra});
+  const box = el('div', {class: 'pending-box', role: 'group', 'aria-label': text.heading},
+    el('strong', {class: 'pending-head'}, text.heading),
+    el('p', {class: 'fine'}, text.detail),
+    text.changed && el('p', {class: 'reason', role: 'alert'}, text.changed),
+    text.error && el('p', {class: 'reason bad', role: 'alert'}, text.error));
+  if (p.kind === 'title') {
+    const input = el('input', {class: 'title-input', value: drafts.get(task.id) ?? p.suggestion, 'aria-label': t('论文标题'), placeholder: t('论文标题'),
+      autocomplete: 'off', spellcheck: 'false', maxlength: '600', 'data-task': task.id,
+      oninput: event => { drafts.set(task.id, event.target.value); check.disabled = busy || !event.target.value.trim(); }});
+    const options = [...new Set([p.suggestion, ...p.alternatives].filter(Boolean))];
+    const check = el('button', {class: 'primary', disabled: busy || !input.value.trim(), onclick: () => resolve('check', {title: input.value})}, t('检查'));
+    box.append(el('label', {class: 'field'}, t('论文标题'), input),
+      options.length > 1 && el('div', {class: 'row'}, el('span', {class: 'fine'}, t('候选标题')),
+        options.map(option => el('button', {class: 'link chip-option', title: option, onclick: () => { drafts.set(task.id, option); render(); }}, option))),
+      el('div', {class: 'row'}, check, el('button', {disabled: busy, onclick: () => resolve('keep')}, t('取消'))));
+    return box;
+  }
+  if (p.papers.length) {
+    box.append(el('p', {class: 'cand-title', title: p.title}, p.title));
+    if (p.papers.length > 1) box.append(el('p', {class: 'fine'}, t('替换后旧 PDF 不保留，旧笔记位置可能无法定位。')));
+    box.append(el('ul', {class: 'cands'}, p.papers.map(paper => el('li', {class: 'cand'},
+      el('label', {class: 'cand-line'},
+        p.papers.length > 1 && el('input', {type: 'radio', name: 'pick-' + task.id, checked: target?.id === paper.id, disabled: busy,
+          onchange: () => { chosen.set(task.id, paper.id); render(); }}),
+        el('span', {class: 'cand-text'}, el('span', {class: 'cand-name'}, paper.title),
+          el('span', {class: 'fine'}, [candidateByline(paper), paper.has_pdf ? '' : t('无 PDF')].filter(Boolean).join(' · ')))),
+      paper.short_id && el('button', {class: 'link', title: t('在文献库打开'), onclick: () => send({type: 'openCandidate', id: task.id, paperId: paper.id})}, t('打开'))))));
+  }
+  const buttons = {
+    replace: () => el('button', {class: 'primary', disabled: busy, onclick: () => resolve('replace', {paperId: target.id, revision: target.revision})}, t('替换 PDF')),
+    attach: () => el('button', {class: 'primary', disabled: busy, onclick: () => resolve('attach', {paperId: target.id, revision: target.revision})}, t('添加 PDF')),
+    choose: () => el('button', {class: 'primary', disabled: true, title: t('请选择一篇文献')}, t('替换 PDF')),
+    import: () => el('button', {class: 'primary', disabled: busy, onclick: () => resolve('import')}, t('作为新文献导入')),
+    keep: () => el('button', {disabled: busy, onclick: () => resolve('keep')}, t(p.papers.length ? '不替换' : '不导入')),
+  };
+  box.append(el('div', {class: 'row'}, actions.map(name => buttons[name]())));
+  return box;
+}
+
 function taskRow(task) {
   const reason = taskReason(task);
   const actions = actionButtons(task);
@@ -314,6 +363,7 @@ function taskRow(task) {
     ['fetching', 'importing'].includes(task.status) && el('progress', {'aria-label': statusText(task)}),
     reason && el('p', {class: 'reason'}, reason),
     actions.length > 0 && el('div', {class: 'row'}, actions),
+    M.pendingChoices(task).actions.length > 0 && pendingBlock(task),
     pickers.has(task.id) && pickerNode(task));
 }
 
@@ -595,6 +645,7 @@ function render() {
   const body = {home, tasks: tasksScreen, settings, pair: pairing}[screen]();
   // Keep what the user is typing when something refreshes the page.
   const active = document.activeElement, typed = ['code', 'server'].includes(active?.id) ? [active.id, active.value] : null;
+  const editing = active?.classList?.contains('title-input') ? active.dataset.task : null;
   app.replaceChildren(...body.filter(Boolean));
   // Only the home page has the bottom bar; the task list scrolls above it (popup.css body.home).
   const actions = screen === 'home' ? homeBar().filter(Boolean) : [];
@@ -602,6 +653,8 @@ function render() {
   bar.hidden = !actions.length;
   bar.replaceChildren(...actions);
   if (typed) { const field = document.getElementById(typed[0]); if (field) { field.value = typed[1]; field.focus(); } }
+  const title = editing && document.querySelector(`.title-input[data-task="${CSS.escape(editing)}"]`);
+  if (title) { title.focus(); title.setSelectionRange(title.value.length, title.value.length); }
 }
 
 chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && !busy) refresh(); });

@@ -68,7 +68,8 @@ async function paintIcon(color) {
 }
 async function showMark(mark) {
   await chrome.action.setBadgeText({text: ''});
-  const title = mark.text === '!' ? t('PaperDesk Importer · 有导入失败') : mark.text ? t('PaperDesk Importer · {0} 项进行中', mark.text) : 'PaperDesk Importer';
+  const title = mark.text === '?' ? t('PaperDesk Importer · {0} 项待处理', mark.count) : mark.text === '!' ? t('PaperDesk Importer · 有导入失败')
+    : mark.text ? t('PaperDesk Importer · {0} 项进行中', mark.text) : 'PaperDesk Importer';
   await chrome.action.setTitle({title});
   await paintIcon(mark.text ? mark.color : '').catch(() => {});
 }
@@ -166,7 +167,7 @@ async function readPage(tabId) {
 async function confirmPresence(ids) {
   await load();
   if (!state.connection?.secret || ['revoked', 'unpaired'].includes(state.connection.status)) return;
-  const todo = state.tasks.filter(task => ids.includes(task.id) && T.IN_LIBRARY.has(task.status));
+  const todo = state.tasks.filter(task => ids.includes(task.id) && (T.IN_LIBRARY.has(task.status) || T.canResolve(task)));
   if (!todo.length) return;
   const api = client();
   const answers = await Promise.all(todo.map(task => api.lookup(task.id, task.paper?.id).catch(error => {
@@ -176,9 +177,17 @@ async function confirmPresence(ids) {
   await mutate(current => {
     todo.forEach((task, index) => {
       const now = current.tasks.find(item => item.id === task.id);
-      if (now) current.tasks = T.replace(current.tasks, T.confirm(now, answers[index].error ? null : answers[index]));
+      if (!now) return;
+      const answer = answers[index].error ? null : answers[index];
+      // A pending task shows PaperDesk's fresh candidates (a target may have been deleted or edited meanwhile); one
+      // PaperDesk no longer holds is fetched again under the same request. Offline leaves it as it was.
+      const next = !T.canResolve(now) ? T.confirm(now, answer)
+        : answer?.status === 'pending' || T.OUTCOMES.has(answer?.status) || answer?.status === 'deleted' ? T.settle(now, answer)
+        : answer?.status === 'unknown' ? T.resolved(now, answer, '') : now;
+      current.tasks = T.replace(current.tasks, next);
     });
   });
+  if (answers.some((answer, index) => answer.status === 'unknown' && T.canResolve(todo[index]))) pump();
   const lost = answers.find(answer => ['revoked', 'unpaired'].includes(answer.error?.kind));
   if (lost) await connectionLost(lost.error);
 }
@@ -250,7 +259,7 @@ async function runTask(task) {
       // Unknown receipt: ask about this same request before sending again. `deleted` means it landed and the user
       // has deleted that paper since; it is never resent under this request_id.
       const found = await api.lookup(task.id);
-      if (['imported', 'existing', 'deleted'].includes(found.status)) {
+      if (T.OUTCOMES.has(found.status) || ['deleted', 'pending'].includes(found.status)) {
         await mutate(current => { current.tasks = T.replace(current.tasks, T.settle(findTask(task.id), found)); });
         return true;
       }
@@ -289,7 +298,9 @@ async function runTask(task) {
   const sending = await setTask(task.id, 'importing', {reconcile: true, filename});
   if (!sending) return true;
   try {
-    const result = await api.submit(task.id, fetched.bytes, filename, articleUrl(task, fetched));
+    // The checked page's structured title helps PaperDesk find a paper with the same title (PD-EXT-001); a PDF opened
+    // directly or downloaded has none and PaperDesk reads the PDF's own title.
+    const result = await api.submit(task.id, fetched.bytes, filename, articleUrl(task, fetched), task.source === 'page' ? task.title || '' : '');
     await mutate(current => { current.tasks = T.replace(current.tasks, T.settle(findTask(task.id), result)); });
     return true;
   } catch (error) {
@@ -432,6 +443,33 @@ const handlers = {
     if (cancelled) controllers.get(id)?.abort();
     return {ok: cancelled};
   },
+  // The user's choice on a pending task (PD-EXT-001 冲突交互). PaperDesk re-checks the library before it writes and
+  // answers pending again (changed) instead of overwriting a paper that changed; a retry replays the recorded outcome.
+  async resolve({id, action, paperId, revision, title}) {
+    await load();
+    const task = findTask(id);
+    if (!task || !T.canResolve(task) || !state.connection?.secret) return {error: 'gone'};
+    const choice = {action, ...(paperId ? {paper_id: paperId, revision: revision || ''} : {}), ...(action === 'check' ? {title: String(title || '')} : {})};
+    let result;
+    try {
+      result = await client().resolve(id, choice);
+    } catch (error) {
+      if (!(error instanceof PaperDeskError)) throw error;
+      if (error.kind === 'revoked' || error.kind === 'unpaired') await connectionLost(error);
+      // Nothing changed on PaperDesk's side that the task does not know: it stays pending with the reason shown.
+      await mutate(current => {
+        const now = current.tasks.find(item => item.id === id);
+        if (now && T.canResolve(now)) current.tasks = T.replace(current.tasks, {...now, error: error.kind === 'rejected' ? error.detail || 'rejected' : error.kind});
+      });
+      return {error: error.kind, detail: error.detail || ''};
+    }
+    await mutate(current => {
+      const now = current.tasks.find(item => item.id === id);
+      if (now) current.tasks = T.replace(current.tasks, T.resolved(now, result, action));
+    });
+    if (result.status === 'unknown') pump();
+    return {ok: true, status: result.status};
+  },
   async clearFinished() {
     await mutate(current => { current.tasks = T.clearFinished(current.tasks); });
     return {ok: true};
@@ -461,6 +499,15 @@ const handlers = {
     const server = state.connection?.server;
     if (!server) return {ok: false};
     await chrome.tabs.create({url: task && T.IN_LIBRARY.has(task.status) && task.paper?.short_id ?`${server}/papers/${task.paper.short_id}` : server + '/'});
+    return {ok: true};
+  },
+  // A same-title candidate of a pending task, opened in PaperDesk so the user can check it before choosing.
+  async openCandidate({id, paperId}) {
+    await load();
+    const paper = findTask(id)?.pending?.papers.find(item => item.id === paperId);
+    const server = state.connection?.server;
+    if (!server || !/^[a-z]{6}$/.test(paper?.short_id || '')) return {ok: false};
+    await chrome.tabs.create({url: `${server}/papers/${paper.short_id}`});
     return {ok: true};
   },
 };

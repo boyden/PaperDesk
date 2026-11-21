@@ -47,8 +47,13 @@ def router(ctx):
         return access.connection(request, body)
 
     @api.post('/api/extension/v1/imports')
-    def submit(request: Request, request_id: str = Form(...), file: UploadFile = File(...), article_url: str = Form('')):
-        return access.submit(request, request_id, file, article_url)
+    def submit(request: Request, request_id: str = Form(...), file: UploadFile = File(...), article_url: str = Form(''),
+               page_title: str = Form('')):
+        return access.submit(request, request_id, file, article_url, page_title)
+
+    @api.post('/api/extension/v1/imports/resolve')
+    def resolve(request: Request, body: dict):
+        return access.resolve(request, body)
 
     @api.post('/api/extension/v1/imports/lookup')
     def lookup(request: Request, body: dict):

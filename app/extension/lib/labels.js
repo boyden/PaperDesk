@@ -5,6 +5,7 @@ import {hostOf, IN_LIBRARY} from './tasks.js';
 export const STATUS_LABEL = {
   discovered: '待导入', queued: '等待中', fetching: '导入中', importing: '导入中',
   imported: '成功', existing: '已在文献库', failed: '失败', cancelled: '已取消', deleted: '已从文献库删除',
+  pending: '待处理', replaced: '已替换 PDF', attached: '已添加 PDF', kept: '未导入',
 };
 const UNCONFIRMED = '无法确认';
 
@@ -14,6 +15,7 @@ export const REASONS = {
   offline: 'PaperDesk未运行或无法连接，恢复后自动重试。',
   server: 'PaperDesk处理出错，稍后自动重试。',
   restarted: '浏览器或扩展重启后恢复，将重新获取。',
+  restaged: 'PaperDesk 未保留待处理的文件，将重新获取后再检查。',
   no_receipt: '未收到PaperDesk回执，将先核对是否已导入再重试。',
   revoked: '连接已在PaperDesk中撤销，请重新配对。',
   unpaired: '尚未连接PaperDesk。',
@@ -38,6 +40,7 @@ export function statusText(task) {
 
 /** Reason shown under a task; PaperDesk's own rejection message is shown as PaperDesk wrote it. */
 export function reasonText(task) {
+  if (task.status === 'kept') return t('保留了文献库中的原文献，此 PDF 未导入。');
   if (task.status === 'deleted') return t('论文已从文献库删除，可重新导入；旧笔记和文件夹不会恢复。');
   if (unconfirmed(task)) return t('暂时无法确认论文是否仍在文献库，可重试。');
   if (!task.reason || task.reason === 'cancelled') return '';
@@ -45,4 +48,37 @@ export function reasonText(task) {
   const template = REASONS[task.reason];
   const detail = task.reason === 'no_permission' ? hostOf(task.url) : task.detail || '';
   return template ? t(template, detail) : task.reason;
+}
+
+const PENDING_ERRORS = {
+  offline: 'PaperDesk未运行或无法连接，选择未提交，可重试。',
+  server: 'PaperDesk处理出错，选择未提交，可重试。',
+  revoked: '连接已在PaperDesk中撤销，请重新配对。',
+  unpaired: '尚未连接PaperDesk。',
+};
+
+/** What a pending task asks of the user (PD-EXT-001): its heading, explanation and the last error of a choice. */
+export function pendingText(task) {
+  const p = task.pending || {};
+  const error = task.error ? (PENDING_ERRORS[task.error] ? t(PENDING_ERRORS[task.error]) : task.error) : '';
+  if (p.kind === 'title') {
+    return {heading: t('确认论文标题'), error,
+            detail: t(p.reason === 'mismatch' ? '网页标题与 PDF 标题不一致，请确认论文实际标题后检查；确认前不会导入。'
+              : '未能可靠识别论文标题，请填写论文实际标题后检查；确认前不会导入。')};
+  }
+  const papers = p.papers || [];
+  return {
+    heading: papers.length ? t('已存在同标题文献') : t('同标题文献已不在文献库'),
+    detail: !papers.length ? t('可作为新文献导入，或不导入。')
+      : papers.length > 1 ? t('有 {0} 篇同标题文献，请选择要替换 PDF 的一篇。', papers.length)
+      : papers[0].has_pdf ? t('替换后旧 PDF 不保留，旧笔记位置可能无法定位。') : t('这篇文献还没有 PDF，可把此 PDF 添加给它。'),
+    changed: p.changed ? t('文献库中的同标题文献已变化，请重新确认。') : '',
+    error,
+  };
+}
+
+/** One candidate's byline: authors (with "等" when more) and year. */
+export function candidateByline(paper) {
+  const authors = (paper.authors || []).join(', ') + (paper.more_authors ? ' ' + t('等') : '');
+  return [authors, paper.year].filter(Boolean).join(' · ');
 }

@@ -102,6 +102,8 @@ class AppContext:
         schema_upgrades.folder_single_source(self.db, self.data)
         # A PDF replacement interrupted by a crash: put the old file back or finish removing it (PD-REF-003).
         paper_import.recover_replacements(self)
+        # Pending extension uploads (PD-EXT-001 后台及并发): keep complete ones, remove settled, broken or expired staging.
+        extension_access.recover_staging(self)
 
     def get_settings(self):
         defaults = {'provider': 'ollama', 'base_url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'api_key': '', 'context_chars': 24000,

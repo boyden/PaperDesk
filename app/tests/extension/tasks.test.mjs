@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../../extension/lib/tasks.js';
+import {t} from '../../extension/lib/i18n.js';
 import {REASONS, reasonText, statusText, STATUS_LABEL} from '../../extension/lib/labels.js';
 import {fetchPdf, FetchError} from '../../extension/lib/fetch-pdf.js';
 import {createClient, normalizeServer, PaperDeskError} from '../../extension/lib/paperdesk.js';
@@ -172,4 +173,52 @@ test('PaperDesk client: loopback addresses only, bearer only to PaperDesk, error
   const pairCall = [];
   await createClient({server: 'http://127.0.0.1:8421', fetchImpl: async (u, o) => { pairCall.push(o); return new Response('{}'); }}).pair('ABCD-EFGH', 'Chrome');
   assert.equal(pairCall[0].headers.Authorization, undefined);
+});
+
+test('same-title pending tasks: settled by the user, kept across restarts, shown first on the icon (PD-EXT-001 r15)', () => {
+  const task = T.move(T.move(T.createTask(candidate(), {id: 'p1', now: 1}), 'fetching'), 'importing', {reconcile: true});
+  const papers = [{id: 'a', short_id: 'aaaaaa', title: 'Same', authors: ['X'], year: '2020', has_pdf: true, revision: 'r1'}];
+  const pending = T.settle(task, {status: 'pending', pending: {kind: 'same_title', title: 'Same', papers}});
+  assert.equal(pending.status, 'pending');
+  assert.equal(pending.reconcile, false); // it reached PaperDesk: never sent again
+  assert.deepEqual(pending.pending.papers.map(p => [p.id, p.revision, p.has_pdf]), [['a', 'r1', true]]);
+  assert.deepEqual(T.recover([pending]), [pending]);
+  assert.deepEqual(T.badge([pending, T.createTask(candidate('https://b.example/b.pdf'), {id: 'q'})]), {text: '?', color: '#b7791f', count: 1});
+  // A refresh with the library changed shows the change; an outcome settles it.
+  const changed = T.resolved(pending, {status: 'pending', pending: {kind: 'same_title', papers: [], changed: true}}, 'replace');
+  assert.equal(changed.pending.changed, true);
+  assert.equal(changed.pending.papers.length, 0);
+  const replaced = T.resolved(pending, {status: 'replaced', paper: {id: 'a', short_id: 'aaaaaa', title: 'Same'}}, 'replace');
+  assert.equal(replaced.status, 'replaced');
+  assert.equal(replaced.pending, null);
+  assert.equal(T.IN_LIBRARY.has('replaced') && T.IN_LIBRARY.has('attached'), true);
+  assert.equal(T.confirm(replaced, {status: 'replaced', paper: {id: 'a', short_id: 'aaaaaa', title: 'Same'}}).presence, '');
+  // Keep existing ends as "kept" (nothing written); cancelling a title confirmation can be retried later.
+  assert.equal(T.resolved(pending, {status: 'discarded'}, 'keep').status, 'kept');
+  const titled = T.settle(task, {status: 'pending', pending: {kind: 'title', reason: 'no_title', suggestion: ''}});
+  const cancelled = T.resolved(titled, {status: 'discarded'}, 'keep');
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal(T.canRetry(cancelled), true);
+  // PaperDesk no longer holds the file: fetch again under the same request.
+  const again = T.resolved(pending, {status: 'unknown'}, 'replace');
+  assert.equal(again.status, 'queued');
+  assert.equal(again.reason, 'restaged');
+  assert.equal(again.id, 'p1');
+  assert.equal(T.resolved(replaced, {status: 'discarded'}, 'keep'), replaced, 'a settled task does not move');
+  assert.equal(statusText(pending), t('待处理'));
+  assert.equal(statusText(replaced), t('已替换 PDF'));
+  assert.equal(reasonText(T.resolved(pending, {status: 'discarded'}, 'keep')), t('保留了文献库中的原文献，此 PDF 未导入。'));
+});
+
+test('the client sends the page title only when given and posts choices to resolve', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options) => { calls.push([url, options]); return new Response('{"status":"pending"}', {status: 200}); };
+  const api = createClient({server: 'http://127.0.0.1:8421', secret: 's', fetchImpl});
+  await api.submit('req-1', new Uint8Array([37]), 'a.pdf', '', '  Page Title ');
+  await api.submit('req-2', new Uint8Array([37]), 'a.pdf');
+  assert.equal(calls[0][1].body.get('page_title'), 'Page Title');
+  assert.equal(calls[1][1].body.has('page_title'), false);
+  await api.resolve('req-1', {action: 'replace', paper_id: 'a', revision: 'r1'});
+  assert.equal(calls[2][0], 'http://127.0.0.1:8421/api/extension/v1/imports/resolve');
+  assert.deepEqual(JSON.parse(calls[2][1].body), {request_id: 'req-1', action: 'replace', paper_id: 'a', revision: 'r1'});
 });

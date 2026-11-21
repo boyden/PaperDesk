@@ -52,6 +52,18 @@ button.name:hover:not(:disabled){text-decoration:underline}
 .badge.imported,.badge.existing{color:var(--ok)}.badge.failed{color:var(--bad)}.badge.cancelled{color:var(--muted)}
 .badge.fetching,.badge.importing,.badge.queued{color:var(--brand)}
 .badge.deleted,.badge.unconfirmed{color:var(--muted)}
+.badge.replaced,.badge.attached{color:var(--ok)}.badge.pending{color:var(--warn)}.badge.kept{color:var(--muted)}
+.pending-box{display:grid;gap:4px;margin-top:4px}
+.pending-head{font-size:12.5px}
+.pending-box .reason.bad{color:var(--bad)}
+.cand-title,.cand-name{overflow-wrap:anywhere}
+.cand-title{margin:0;font-weight:600}
+.cands{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.cand{display:flex;gap:6px;align-items:flex-start;justify-content:space-between;border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+.cand-line{display:flex;gap:6px;align-items:flex-start;min-width:0}
+.cand-text{display:grid;min-width:0}
+.title-input{width:100%;box-sizing:border-box}
+.chip-option{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reason{margin:2px 0;font-size:12px;color:var(--warn);overflow-wrap:anywhere}
 .task.failed .reason{color:var(--bad)}
 .task .row{margin-top:4px}

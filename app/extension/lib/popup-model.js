@@ -1,13 +1,20 @@
 // What the popup shows, decided without touching the DOM (PD-EXT-002). popup.js only draws these results.
-import {canCancel, canReimport, canRetry, canStart, FINAL, hostOf, IN_LIBRARY} from './tasks.js';
+import {canCancel, canReimport, canResolve, canRetry, canStart, FINAL, hostOf, IN_LIBRARY} from './tasks.js';
 import {isOwnUrl, isRestrictedUrl, isWebUrl, ownOrigins, sitePattern} from './detect.js';
 
 export const HOME_TASKS = 3;
 
 const newest = (a, b) => (b.created || 0) - (a.created || 0);
 
-/** Home list: the newest tasks first, at most `limit`. Page candidates still waiting for "导入" are listed apart. */
-export const recentTasks = (tasks, limit = HOME_TASKS) => tasks.filter(task => task.status !== 'discovered').sort(newest).slice(0, limit);
+/**
+ * Home list: every task waiting for the user's decision (pending) first, then the newest others up to `limit` in all.
+ * Page candidates still waiting for "导入" are listed apart.
+ */
+export function recentTasks(tasks, limit = HOME_TASKS) {
+  const listed = tasks.filter(task => task.status !== 'discovered').sort(newest);
+  const waiting = listed.filter(canResolve);
+  return [...waiting, ...listed.filter(task => !canResolve(task)).slice(0, Math.max(0, limit - waiting.length))];
+}
 export const allTasks = tasks => tasks.filter(task => task.status !== 'discovered').sort(newest);
 
 /**
@@ -32,8 +39,11 @@ export function checkOutcome(result) {
 /** Readable name for a row: the paper's title, the page's declared title, the file name, or just "PDF". */
 export const displayName = task => task.paper?.title || task.title || (task.filename && task.filename !== 'document.pdf' ? task.filename : 'PDF');
 
-/** Finished tasks whose paper PaperDesk should confirm again when the popup shows them (PD-EXT-002 r14). */
-export const toConfirm = tasks => tasks.filter(task => IN_LIBRARY.has(task.status)).map(task => task.id);
+/**
+ * Tasks PaperDesk should answer again when the popup shows them: finished papers (still in the library? PD-EXT-002
+ * r14) and pending decisions (fresh same-title candidates, PD-EXT-001).
+ */
+export const toConfirm = tasks => tasks.filter(task => IN_LIBRARY.has(task.status) || canResolve(task)).map(task => task.id);
 
 /** Reported in the library earlier, but PaperDesk could not confirm it now (offline, no answer): never "deleted". */
 export const unconfirmed = task => IN_LIBRARY.has(task.status) && task.presence === 'unknown';
@@ -42,9 +52,9 @@ export const unconfirmed = task => IN_LIBRARY.has(task.status) && task.presence 
 export const inLibrary = task => IN_LIBRARY.has(task.status) && !unconfirmed(task);
 
 /** A finished import with a real paper_id offers the folder button, on the home page as in the full list. */
-export const canAddFolders = task => ['imported', 'existing'].includes(task.status) && Boolean(task.paper?.id);
+export const canAddFolders = task => IN_LIBRARY.has(task.status) && Boolean(task.paper?.id);
 export const hasFinished = tasks => tasks.some(task => FINAL.has(task.status));
-export const hiddenCount = (tasks, limit = HOME_TASKS) => Math.max(0, allTasks(tasks).length - limit);
+export const hiddenCount = (tasks, limit = HOME_TASKS) => Math.max(0, allTasks(tasks).length - recentTasks(tasks, limit).length);
 
 /** Connection chip and what the home page offers: 'unpaired' | 'lost' | 'offline' | 'ok'. */
 export function connectionView(connection) {
@@ -103,7 +113,22 @@ export function taskActions(task) {
   return actions;
 }
 
-export const opensPaper = task => ['imported', 'existing'].includes(task.status) && Boolean(task.paper?.short_id);
+export const opensPaper = task => IN_LIBRARY.has(task.status) && Boolean(task.paper?.short_id);
+
+/**
+ * The choices a pending task offers (PD-EXT-001 冲突交互), given the candidate the user selected (`chosen`, a paper id):
+ * 'title' kind: check (with the edited title) and cancel. 'same_title': with one candidate it is chosen already;
+ * with several nothing is chosen until the user picks one. Replace for a chosen paper with a PDF, attach for one
+ * without; keep is always there; import only when no same-title paper is left.
+ */
+export function pendingChoices(task, chosen = '') {
+  const p = task.pending;
+  if (!p || !canResolve(task)) return {target: null, actions: []};
+  if (p.kind === 'title') return {target: null, actions: ['check', 'cancel']};
+  if (!p.papers.length) return {target: null, actions: ['import', 'keep']};
+  const target = p.papers.length === 1 ? p.papers[0] : p.papers.find(paper => paper.id === chosen) || null;
+  return {target, actions: [target ? (target.has_pdf ? 'replace' : 'attach') : 'choose', 'keep']};
+}
 
 /** The PDF's own host when it is not authorized: named to the user, who may allow exactly that host and retry. */
 export function permissionTarget(task) {

@@ -5,7 +5,13 @@
 // queued      waiting for its turn or for PaperDesk to become reachable (retried automatically)
 // fetching    the extension is reading the PDF bytes with the browser's own access to the site
 // importing   bytes sent to PaperDesk; the outcome is unknown until PaperDesk answers
-// imported / existing / failed / cancelled are final (failed and cancelled can be retried by the user)
+// pending     PaperDesk holds the PDF until the user decides (PD-EXT-001 同标题冲突): `pending.kind` is 'title' (confirm
+//             the paper's title) or 'same_title' (replace a same-title paper's PDF, add it to one without a PDF, or
+//             keep the existing paper). The staged file lives on PaperDesk, so this survives closing the popup and
+//             restarts; the task's `pending` copy is refreshed from PaperDesk whenever the popup shows it.
+// imported / existing / replaced / attached / kept / failed / cancelled are final (failed and cancelled can be retried
+// by the user). replaced: the chosen paper's PDF was replaced; attached: the PDF was added to the chosen paper without
+// one; kept: the user kept the existing paper and nothing was written.
 //
 // Every task keeps one request_id for life. A task whose upload may have reached PaperDesk carries
 // `reconcile: true`, and the next attempt first asks PaperDesk for that request_id before sending again.
@@ -15,22 +21,29 @@
 // `presence: 'unknown'` marks one PaperDesk could not confirm (offline, no answer); only PaperDesk's `deleted` answer
 // makes it `deleted`. Importing again replaces it with a new task, i.e. a new request_id (HOF-20261119-001 r14).
 
-export const STATUSES = ['discovered', 'queued', 'fetching', 'importing', 'imported', 'existing', 'failed', 'cancelled', 'deleted'];
+export const STATUSES = ['discovered', 'queued', 'fetching', 'importing', 'pending', 'imported', 'existing', 'replaced', 'attached', 'kept', 'failed', 'cancelled', 'deleted'];
 export const ACTIVE = new Set(['queued', 'fetching', 'importing']);
-export const FINAL = new Set(['imported', 'existing', 'failed', 'cancelled', 'deleted']);
+export const FINAL = new Set(['imported', 'existing', 'replaced', 'attached', 'kept', 'failed', 'cancelled', 'deleted']);
 /** Tasks whose paper PaperDesk once reported in the library; whether it still is must be asked again. */
-export const IN_LIBRARY = new Set(['imported', 'existing']);
+export const IN_LIBRARY = new Set(['imported', 'existing', 'replaced', 'attached']);
+/** PaperDesk's recorded outcomes of one request (anything else is pending, deleted or unknown). */
+export const OUTCOMES = new Set(['imported', 'existing', 'replaced', 'attached']);
 export const MAX_TASKS = 100;
 
 const MOVES = {
   discovered: ['queued', 'failed', 'cancelled'],
-  queued: ['queued', 'fetching', 'imported', 'existing', 'deleted', 'failed', 'cancelled'],
+  queued: ['queued', 'fetching', 'pending', 'imported', 'existing', 'replaced', 'attached', 'deleted', 'failed', 'cancelled'],
   fetching: ['queued', 'importing', 'failed', 'cancelled'],
-  importing: ['queued', 'imported', 'existing', 'deleted', 'failed'],
+  importing: ['queued', 'pending', 'imported', 'existing', 'replaced', 'attached', 'deleted', 'failed'],
+  // A pending task is settled by the user's choice; `queued` fetches again when PaperDesk no longer holds the file.
+  pending: ['pending', 'queued', 'imported', 'existing', 'replaced', 'attached', 'deleted', 'kept', 'cancelled'],
   failed: ['queued'],
   cancelled: ['queued'],
   imported: ['deleted'],
   existing: ['deleted'],
+  replaced: ['deleted'],
+  attached: ['deleted'],
+  kept: [],
   deleted: [],
 };
 
@@ -131,17 +144,56 @@ export function nextRunnable(tasks, now = Date.now()) {
     .sort((a, b) => a.created - b.created)[0] || null;
 }
 
-/** Applies PaperDesk's answer ({status, paper}) to an importing/queued task; `deleted` when that paper is gone since. */
+/** The pending decision as PaperDesk described it (only the fields the popup shows). */
+function pendingOf(result) {
+  const p = result.pending || {};
+  const papers = Array.isArray(p.papers) ? p.papers.map(paper => ({
+    id: paper.id, short_id: paper.short_id, title: paper.title || '', authors: Array.isArray(paper.authors) ? paper.authors : [],
+    more_authors: Boolean(paper.more_authors), year: paper.year || '', has_pdf: Boolean(paper.has_pdf), revision: paper.revision,
+  })) : [];
+  return {kind: p.kind === 'title' ? 'title' : 'same_title', reason: p.reason || '', title: p.title || '', suggestion: p.suggestion || '',
+          alternatives: Array.isArray(p.alternatives) ? p.alternatives : [], papers, changed: Boolean(p.changed)};
+}
+
+/**
+ * Applies PaperDesk's answer ({status, paper} or {status: 'pending', pending}) to an importing/queued/pending task;
+ * `deleted` when that paper is gone since.
+ */
 export function settle(task, result, now = Date.now()) {
-  if (result.status === 'deleted') return move(task, 'deleted', {paper: null, reconcile: false, retryable: false}, now);
-  if (result.status !== 'imported' && result.status !== 'existing') throw new Error('unexpected result ' + result.status);
+  if (result.status === 'deleted') return move(task, 'deleted', {paper: null, pending: null, reconcile: false, retryable: false}, now);
+  if (result.status === 'pending') {
+    // Waiting for the user; the request has reached PaperDesk, so nothing is sent again (no reconcile needed).
+    return move(task, 'pending', {pending: pendingOf(result), reconcile: false, error: ''}, now);
+  }
+  if (!OUTCOMES.has(result.status)) throw new Error('unexpected result ' + result.status);
   const paper = result.paper ? {id: result.paper.id, short_id: result.paper.short_id, title: result.paper.title} : null;
-  return move(task, result.status, {paper, reconcile: false, retryable: false}, now);
+  return move(task, result.status, {paper, pending: null, error: '', reconcile: false, retryable: false}, now);
+}
+
+export const canResolve = task => task.status === 'pending';
+
+/**
+ * Applies PaperDesk's answer to the user's choice on a pending task: an outcome, still pending (with `changed` when
+ * the library changed since the choice was shown), `discarded` (kept the existing paper, or cancelled the title), or
+ * `unknown` (PaperDesk no longer holds the file: fetch it again under the same request).
+ */
+export function resolved(task, result, action, now = Date.now()) {
+  if (!canResolve(task)) return task;
+  if (result.status === 'discarded') {
+    return action === 'keep' && task.pending?.kind === 'same_title'
+      ? move(task, 'kept', {pending: null, error: '', retryable: false}, now)
+      : move(task, 'cancelled', {pending: null, error: '', reason: 'cancelled'}, now);
+  }
+  if (result.status === 'unknown') return move(task, 'queued', {pending: null, error: '', reason: 'restaged', notBefore: 0}, now);
+  return settle(task, result, now);
 }
 
 export function badge(tasks) {
   const active = tasks.filter(task => ACTIVE.has(task.status)).length;
   const failed = tasks.filter(task => task.status === 'failed' && !task.seen).length;
+  const waiting = tasks.filter(task => task.status === 'pending').length;
+  // Waiting for the user comes first: it only moves on when the user opens the popup and decides.
+  if (waiting) return {text: '?', color: '#b7791f', count: waiting};
   if (active) return {text: String(Math.min(active, 99)), color: '#3b6ea5'};
   if (failed) return {text: '!', color: '#b3412f'};
   return {text: '', color: '#3b6ea5'};

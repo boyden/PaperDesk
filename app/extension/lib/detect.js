@@ -171,7 +171,8 @@ export function readDeclaredPdfLinks() {
   return {
     url: location.href,
     contentType: document.contentType || '',
-    title: values('meta[name="citation_title" i]')[0] || '',
+    // The article's structured title only (never document.title, the tab title): Highwire, Dublin Core, Open Graph.
+    title: values('meta[name="citation_title" i]')[0] || values('meta[name="dc.title" i]')[0] || values('meta[property="og:title" i]')[0] || '',
     citation: values('meta[name="citation_pdf_url" i]'),
     alternates: values('link[rel~="alternate" i][type="application/pdf" i]'),
   };

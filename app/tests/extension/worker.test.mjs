@@ -17,6 +17,10 @@ const site = {
   'https://denied.example/x.pdf': '%PDF-1.4\nnot allowed\n',
   'https://allowed.example/article/9.pdf': '%PDF-1.4\npage link\n',
   'https://allowed.example/self.pdf': '%PDF-1.4\nself declared\n',
+  'https://allowed.example/same-1.pdf': '%PDF-1.4\nsame title one\n',
+  'https://allowed.example/same-2.pdf': '%PDF-1.4\nsame title two\n',
+  'https://allowed.example/same-3.pdf': '%PDF-1.4\nsame title three\n',
+  'https://allowed.example/article/77.pdf': '%PDF-1.4\nsame title page\n',
 };
 
 function event() {
@@ -45,6 +49,12 @@ function fakeChrome(storage) {
 
 const paperdesk = {
   offline: false, dropNextResponse: false, revoked: false, papers: new Map(), ledger: new Map(), deleted: new Set(), submits: [], sources: [], fetched: [],
+  // Same-title check (PD-EXT-001): a PDF whose text says "same title" is held as pending until the user decides.
+  held: new Map(), titles: [], resolves: [], revision: 'r1',
+  pendingBody(id, changed = false) {
+    return {request_id: id, status: 'pending', pending: {kind: 'same_title', reason: '', title: 'Same Title', suggestion: 'Same Title', alternatives: [], changed,
+      papers: [{id: 'p-same', short_id: 'samesa', title: 'Same Title', authors: ['A. Author'], more_authors: false, year: '2020', has_pdf: true, revision: this.revision}]}};
+  },
   reply(status, body) { return new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}}); },
   // Like PaperDesk: the ledger outlives a deleted paper and then answers `deleted` for that request.
   deletePaper(id) {
@@ -64,14 +74,34 @@ const paperdesk = {
     if (path === 'connection') return this.reply(200, {connection_id: 'c1', name: 'x'});
     if (path === 'imports/lookup') {
       const body = JSON.parse(options.body);
-      const found = this.outcome(this.ledger.get(body.request_id)) || (this.deleted.has(body.paper_id) ? {request_id: body.request_id, status: 'deleted', paper: {id: body.paper_id}} : null);
+      const found = this.outcome(this.ledger.get(body.request_id)) || (this.held.has(body.request_id) ? this.pendingBody(body.request_id) : null)
+        || (this.deleted.has(body.paper_id) ? {request_id: body.request_id, status: 'deleted', paper: {id: body.paper_id}} : null);
       return this.reply(200, found ? {...found, replayed: true} : {status: 'unknown'});
+    }
+    if (path === 'imports/resolve') {
+      const body = JSON.parse(options.body);
+      this.resolves.push(body);
+      if (this.ledger.has(body.request_id)) return this.reply(200, {...this.ledger.get(body.request_id), replayed: true});
+      if (!this.held.has(body.request_id)) return this.reply(200, {request_id: body.request_id, status: body.action === 'keep' ? 'discarded' : 'unknown', replayed: true});
+      if (body.action === 'keep') { this.held.delete(body.request_id); return this.reply(200, {request_id: body.request_id, status: 'discarded', replayed: false}); }
+      if (body.action === 'replace' && body.paper_id === 'p-same' && body.revision === this.revision) {
+        this.held.delete(body.request_id);
+        this.ledger.set(body.request_id, {request_id: body.request_id, status: 'replaced', paper: {id: 'p-same', short_id: 'samesa', title: 'Same Title'}});
+        return this.reply(200, {...this.ledger.get(body.request_id), replayed: false});
+      }
+      return this.reply(200, {...this.pendingBody(body.request_id, true), replayed: false});
     }
     if (path === 'imports') {
       const id = options.body.get('request_id');
       const raw = new Uint8Array(await options.body.get('file').arrayBuffer());
       this.submits.push(id);
       this.sources.push(options.body.get('article_url'));
+      this.titles.push(options.body.get('page_title'));
+      if (new TextDecoder().decode(raw).includes('same title') && !this.ledger.has(id)) {
+        this.held.set(id, true);
+        if (this.dropNextResponse) { this.dropNextResponse = false; throw new TypeError('connection reset'); }
+        return this.reply(200, {...this.pendingBody(id), replayed: false});
+      }
       if (options.body.has('source_url')) throw new Error('the PDF address must never be sent');
       if (!this.ledger.has(id)) {
         const digest = createHash('sha256').update(raw).digest('hex');
@@ -353,6 +383,69 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     await startWorker();
     await until(() => task('https://allowed.example/gone.pdf')?.status === 'deleted', 'reconciled as deleted');
     assert.equal(paperdesk.submits.includes(id), false);
+  });
+
+  await t.test('a same-title PDF waits as pending with a badge, survives restarts and is settled by the user (r15)', async () => {
+    const ONE = 'https://allowed.example/same-1.pdf', TWO = 'https://allowed.example/same-2.pdf', THREE = 'https://allowed.example/same-3.pdf';
+    const created = chrome.created.length;
+    pdfLoaded(ONE);
+    await until(() => task(ONE)?.status === 'pending', 'pending');
+    assert.equal(task(ONE).pending.kind, 'same_title');
+    assert.equal(task(ONE).pending.papers[0].revision, 'r1');
+    assert.equal(chrome.created.length, created, 'auto import never opens a tab');
+    assert.match(chrome.action.title, /1 waiting for your decision/);
+    assert.equal(paperdesk.titles.at(-1), null, 'an opened PDF has no page title');
+    // The pending task and PaperDesk's staged file both outlive a worker (browser) restart; the bytes are not resent.
+    const submits = paperdesk.submits.length;
+    await startWorker();
+    await send({type: 'verify', ids: [task(ONE).id]});
+    assert.equal(task(ONE).status, 'pending');
+    assert.equal(paperdesk.submits.length, submits);
+    // A stale choice (the target changed in PaperDesk) is shown again, never applied.
+    paperdesk.revision = 'r2';
+    assert.equal((await send({type: 'resolve', id: task(ONE).id, action: 'replace', paperId: 'p-same', revision: 'r1'})).status, 'pending');
+    assert.equal(task(ONE).pending.changed, true);
+    assert.equal(task(ONE).pending.papers[0].revision, 'r2');
+    // Offline: the choice is not sent and the task stays pending with the reason.
+    paperdesk.offline = true;
+    assert.equal((await send({type: 'resolve', id: task(ONE).id, action: 'replace', paperId: 'p-same', revision: 'r2'})).error, 'offline');
+    assert.equal(task(ONE).status, 'pending');
+    assert.equal(task(ONE).error, 'offline');
+    paperdesk.offline = false;
+    assert.deepEqual(await send({type: 'resolve', id: task(ONE).id, action: 'replace', paperId: 'p-same', revision: 'r2'}), {ok: true, status: 'replaced'});
+    assert.equal(task(ONE).status, 'replaced');
+    assert.equal(task(ONE).paper.id, 'p-same');
+    assert.equal(task(ONE).error, '');
+    // A second click on a settled task sends nothing.
+    const resolves = paperdesk.resolves.length;
+    assert.equal((await send({type: 'resolve', id: task(ONE).id, action: 'replace', paperId: 'p-same', revision: 'r2'})).error, 'gone');
+    assert.equal(paperdesk.resolves.length, resolves);
+    // Keep existing: nothing is imported and the task ends as "not imported".
+    pdfLoaded(TWO);
+    await until(() => task(TWO)?.status === 'pending', 'second pending');
+    await send({type: 'resolve', id: task(TWO).id, action: 'keep'});
+    assert.equal(task(TWO).status, 'kept');
+    assert.equal(chrome.action.title.includes('waiting'), false);
+    // PaperDesk no longer holds the file (expired staging): the task fetches it again under the same request.
+    pdfLoaded(THREE);
+    await until(() => task(THREE)?.status === 'pending', 'third pending');
+    const third = task(THREE).id;
+    paperdesk.held.delete(third);
+    await send({type: 'verify', ids: [third]});
+    await until(() => task(THREE)?.status === 'pending' && paperdesk.submits.filter(id => id === third).length === 2, 'fetched again');
+    // "检查此页" sends the checked page's structured title with the import.
+    chrome.scripting.pages[21] = {url: 'https://allowed.example/article/77', contentType: 'text/html', title: 'Same Title', citation: ['/article/77.pdf'], alternates: []};
+    await send({type: 'checkTab', tabId: 21, url: 'https://allowed.example/article/77'});
+    // A lost response to that upload is reconciled as pending, never sent twice.
+    paperdesk.dropNextResponse = true;
+    await send({type: 'start', id: task('https://allowed.example/article/77.pdf').id});
+    await until(() => task('https://allowed.example/article/77.pdf')?.reason === 'no_receipt', 'lost pending response');
+    const page = task('https://allowed.example/article/77.pdf');
+    storage.tasks = storage.tasks.map(t => t.id === page.id ? {...t, notBefore: 0} : t);
+    await startWorker();
+    await until(() => task('https://allowed.example/article/77.pdf')?.status === 'pending', 'reconciled as pending');
+    assert.equal(paperdesk.submits.filter(id => id === page.id).length, 1);
+    assert.equal(paperdesk.titles.at(-1), 'Same Title');
   });
 
   await t.test('messages from other senders are ignored', () => {

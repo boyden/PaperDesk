@@ -30,6 +30,7 @@ from backend.translation import service as translation_service
 
 MAX_BYTES = 80 * 1024 * 1024
 MAX_PAGES = 1500
+MAX_TITLE_TEXT = 600
 
 
 def read_pdf(raw, name):
@@ -48,25 +49,53 @@ def read_pdf(raw, name):
         meta = doc.metadata or {}
         doi = re.search(r'10\.\d{4,9}/[^\s<>"\]]+', full[:18000])
         year = re.search(r'\b(19\d{2}|20\d{2})\b', texts[0])
-        title = meta.get('title', '').strip()
+        meta_title = title = (meta.get('title') or '').strip()
+        blocks = doc[0].get_text('dict')['blocks']
         if not title or title.lower().endswith(('.docx', '.pdf')):
-            candidates = [(s.get('size', 0), s['text']) for b in doc[0].get_text('dict')['blocks'] if 'lines' in b for line in b['lines'] for s in line['spans'] if len(s['text'].strip()) > 8]
-            title = max(candidates, default=(0, Path(name).stem))[1]
-        return {'pages': len(doc), 'texts': texts, 'full': full, 'title': title, 'author': (meta.get('author') or '').strip(),
-                'year': year.group(0) if year else '', 'doi': doi.group(0).rstrip('.,;') if doi else ''}
+            candidates = [(s.get('size', 0), s['text']) for b in blocks if 'lines' in b for line in b['lines'] for s in line['spans'] if len(s['text'].strip()) > 8]
+            title = max(candidates, default=(0, ''))[1]
+        return {'pages': len(doc), 'texts': texts, 'full': full, 'title': title or Path(name).stem, 'author': (meta.get('author') or '').strip(),
+                'year': year.group(0) if year else '', 'doi': doi.group(0).rstrip('.,;') if doi else '',
+                # Title evidence for the extension's same-title check (comparison only, PD-EXT-001); never the file name.
+                'title_evidence': [t for t in (meta_title, _heading(blocks), title) if t]}
     finally:
         doc.close()
+
+
+def _heading(blocks):
+    """The first page's heading: the first run of consecutive lines set in its largest font, joined (a title over
+    several lines), or ''."""
+    lines = []
+    for block in blocks:
+        for line in block.get('lines', []):
+            text = ''.join(span['text'] for span in line['spans']).strip()
+            if text:
+                lines.append((max(span.get('size', 0) for span in line['spans']), text))
+    sizes = [size for size, text in lines if len(text) >= 2]
+    if not sizes:
+        return ''
+    top, run = max(sizes) - 0.5, []
+    for size, text in lines:
+        if size >= top:
+            run.append(text)
+            if len(run) == 6:
+                break
+        elif run:
+            break
+    return ' '.join(run)[:MAX_TITLE_TEXT]
 
 
 def _paper_result(c, pid):
     return library_folders.memberships(c, [unpack(c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone())])[0]
 
 
-def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, source=None):
+def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, source=None, parsed=None, title=None):
     """Import one PDF. Returns {'paper', 'duplicate'}; same bytes return the existing record (never a second copy).
 
     attach_to binds the PDF to an existing record without one. When the same bytes already belong to another
-    record, that record is returned as the duplicate and the attach target and folders stay unchanged."""
+    record, that record is returned as the duplicate and the attach target and folders stay unchanged.
+    `parsed` is this file's `read_pdf` result when the caller already read it; `title` (a title the user confirmed in
+    the extension) replaces the extracted title of a new paper."""
     if len(raw) > MAX_BYTES:
         raise TooLarge('单个 PDF 最大 80 MB')
     folders = list(folders)
@@ -76,7 +105,8 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
             library_folders.validate(c, folders)
         known = c.execute('SELECT 1 FROM papers WHERE sha256=?', (digest,)).fetchone()
     # Parse outside the write lock; a known duplicate needs no parsing.
-    parsed = None if known else read_pdf(raw, name)
+    if parsed is None and not known:
+        parsed = read_pdf(raw, name)
     if attach_to and not known:
         if ctx.paper(attach_to)['filename']:
             raise Conflict('此文献已有关联 PDF')
@@ -110,7 +140,7 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
                     c.execute('UPDATE papers SET filename=?,sha256=?,pages=?,fulltext=?,updated=? WHERE id=?', (filename, digest, parsed['pages'], parsed['full'], now, pid))
                 else:
                     records.insert_paper(c, records.new_paper_row({
-                        'id': pid, 'title': parsed['title'][:600], 'authors': [parsed['author']], 'year': parsed['year'], 'doi': parsed['doi'],
+                        'id': pid, 'title': (title or parsed['title'])[:600], 'authors': [parsed['author']], 'year': parsed['year'], 'doi': parsed['doi'],
                         'filename': filename, 'sha256': digest, 'pages': parsed['pages'], 'created': now, 'updated': now,
                         'fulltext': parsed['full'], 'demo': int(demo)}, 'source'))
                 c.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid, fid) for fid in folders])
@@ -173,7 +203,7 @@ def _hold_previous(target, held):
         _write_synced(held, target.read_bytes())
 
 
-def replace_pdf(ctx, pid, raw, name):
+def replace_pdf(ctx, pid, raw, name, record=None, parsed=None):
     """Replace the PDF of a paper that already has one (PD-REF-003). Returns {'paper', 'replaced', ...}.
 
     The paper keeps its ID, metadata, folders, tags, attachments and notes. Validation is the import's (signature,
@@ -188,7 +218,10 @@ def replace_pdf(ctx, pid, raw, name):
     file, retire its figure regions and reset its reading position to an unknown page 1; move the new file over the
     old one (atomic rename); commit; then remove the held old file. A failure before the commit moves the held file
     back, rolls back and removes the temporary files; a crash in between is settled at the next start by
-    `recover_replacements`."""
+    `recover_replacements`.
+
+    A caller that keeps its own ledger (the extension) passes `record(c, result)`, run in the same transaction before
+    the commit, and `parsed`, this file's `read_pdf` result when it already read it."""
     if len(raw) > MAX_BYTES:
         raise TooLarge('单个 PDF 最大 80 MB')
     digest = hashlib.sha256(raw).hexdigest()
@@ -200,7 +233,8 @@ def replace_pdf(ctx, pid, raw, name):
             return {'paper': _paper_result(c, pid), 'replaced': False, 'same_file': True}
     with ctx.connect() as c:
         _other_paper(c, digest, pid)
-    parsed = read_pdf(raw, name)
+    if parsed is None:
+        parsed = read_pdf(raw, name)
     with ctx.lock:
         c = ctx.connect()
         temp = held = target = None
@@ -235,6 +269,8 @@ def replace_pdf(ctx, pid, raw, name):
             reading_service.store_position(c, pid, current['status'], 1, 0, 0, current.get('last_read_at') or 0, 0, 'pdf_replaced')
             result = {'paper': _paper_result(c, pid), 'replaced': True, 'same_file': False,
                       'old_file_notes': len(marked), 'retired_figure_regions': len(regions)}
+            if record is not None:
+                record(c, result)
             os.replace(temp, target)
             moved = True
             _sync_directory(ctx.files)

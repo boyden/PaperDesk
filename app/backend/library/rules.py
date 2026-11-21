@@ -17,11 +17,20 @@ kept once with their first spelling; a paper holds at most 30 distinct tags. Ove
 never truncated. Case-only duplicates already stored by older versions are never merged or dropped by a save: the bulk
 add keeps the stored list verbatim, and a single-paper save that would collapse them is refused.
 
+Paper titles for the extension's same-title check (PD-EXT-001 同标题冲突). Comparison only: stored titles are never
+rewritten. `title_key` trims, collapses whitespace, applies Unicode NFKC and ignores case; two titles are the same only
+when their whole keys are equal (no partial words, file names or fuzzy similarity). `comparison_titles` decides which
+titles of an incoming PDF are trusted: the article page's structured title (citation_title, DC.title, og:title read by
+the extension; never the tab title, URL or file name) and the PDF's own metadata title and first-page heading. Page
+boilerplate such as "Author Information", file-name-like text, URLs and DOIs are not titles. Without any trusted
+title, or when the page's title disagrees with every title in the PDF, the user must confirm the title first.
+
 Short IDs: persistent six-letter public IDs; internal paper/annotation IDs never change. Assigning one reads and
 writes the database and is in library/records.py.
 """
 import json
 import re
+import unicodedata
 
 # ---------------------------------------------------------------- paper tags
 
@@ -195,6 +204,84 @@ def encode_terms(items):
 def term_values(value):
     """Items of a paper row whether it was unpacked (list) or read raw (stored JSON / NULL)."""
     return list(value) if isinstance(value, list) else decode_terms(value)
+
+
+# ---------------------------------------------------------------- paper titles (comparison only)
+
+MAX_TITLE = 600
+# Words a page or PDF shows in a title's place that are not a paper's title (compared as title keys).
+NOT_TITLES = frozenset({
+    'author information', 'authors', 'author', 'abstract', 'article', 'articles', 'full text', 'full article', 'pdf',
+    'download pdf', 'view pdf', 'download', 'untitled', 'untitled document', 'title', 'document', 'manuscript',
+    'sign in', 'log in', 'login', 'access denied', 'page not found', 'not found', 'error', 'just a moment...',
+    'supplementary information', 'supplementary material', 'supplementary data', 'references', 'contents',
+    'table of contents', 'cookies', 'home', 'research article', 'original article', 'review', 'letter',
+})
+FILE_LIKE = re.compile(r'\.(pdf|docx?|tex|dvi|ps|rtf|txt|html?)$')
+TITLE_SEPARATORS = re.compile(r'\s+[|\u2013\u2014-]\s+')
+
+
+def title_key(value):
+    """Comparison form of a title: NFKC, whitespace collapsed and trimmed, case folded; '' for no text."""
+    if not isinstance(value, str):
+        return ''
+    return re.sub(r'\s+', ' ', unicodedata.normalize('NFKC', value)).strip().casefold()
+
+
+def usable_title(value, filename=''):
+    """True when the text can stand for a paper's title: not empty boilerplate, a file name, a URL or a DOI."""
+    key = title_key(value)
+    if not 6 <= len(key) <= MAX_TITLE or sum(ch.isalpha() for ch in key) < 3 or key in NOT_TITLES:
+        return False
+    if FILE_LIKE.search(key) or key.startswith(('http://', 'https://', 'www.', 'doi:', 'microsoft word')):
+        return False
+    if re.fullmatch(r'10\.\d{4,9}/\S+', key):
+        return False
+    stem = title_key(re.sub(r'\.[A-Za-z0-9]{1,5}$', '', filename or ''))
+    return not stem or key != stem
+
+
+def page_title(value):
+    """The page's structured title without a leading or trailing boilerplate segment ("Title | Author Information")."""
+    text = re.sub(r'\s+', ' ', unicodedata.normalize('NFKC', value if isinstance(value, str) else '')).strip()[:MAX_TITLE * 2]
+    while True:
+        parts = TITLE_SEPARATORS.split(text)
+        if len(parts) < 2:
+            return text
+        if title_key(parts[-1]) in NOT_TITLES:
+            text = text[:[m.start() for m in TITLE_SEPARATORS.finditer(text)][-1]].strip()
+        elif title_key(parts[0]) in NOT_TITLES:
+            text = text[TITLE_SEPARATORS.search(text).end():].strip()
+        else:
+            return text
+
+
+def _agree(a, b):
+    """Two trusted titles describe the same paper: equal keys, or one contains the other (a heading cut short)."""
+    a, b = title_key(a), title_key(b)
+    return a == b or (min(len(a), len(b)) >= 8 and (a in b or b in a))
+
+
+def comparison_titles(page, pdf_titles, filename=''):
+    """{'titles': [...], 'reason': ''} with the trusted titles to compare, or {'titles': [], 'reason': 'no_title' |
+    'mismatch', 'suggestion', 'alternatives'} when the user must confirm the title first."""
+    page = page_title(page)
+    page = page if usable_title(page, filename) else ''
+    found, keys = [], set()
+    for title in pdf_titles:
+        title = re.sub(r'\s+', ' ', title if isinstance(title, str) else '').strip()
+        if usable_title(title, filename) and title_key(title) not in keys:
+            keys.add(title_key(title))
+            found.append(title[:MAX_TITLE])
+    if not page and not found:
+        return {'titles': [], 'reason': 'no_title', 'suggestion': '', 'alternatives': []}
+    if page and found:
+        agreeing = [title for title in found if _agree(page, title)]
+        if not agreeing:
+            return {'titles': [], 'reason': 'mismatch', 'suggestion': page, 'alternatives': found}
+        found = agreeing
+    titles = ([page] if page else []) + [title for title in found if title_key(title) != title_key(page)]
+    return {'titles': titles, 'reason': '', 'suggestion': titles[0], 'alternatives': titles[1:]}
 
 
 # ---------------------------------------------------------------- short IDs
