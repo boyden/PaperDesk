@@ -105,6 +105,7 @@ scripts/
   3. 配套的修正脚本已删除。报告只供人工核对；需要修正时，经阅读器正常保存位置，或另立经授权的操作，不恢复旧的修正脚本。
 
   它的文档字符串须写明这一用途：与 ReadPaper 导入配套，用于导入后的复核。
+- **改名（2026-11-20 用户提出、架构师决定）**：`review_reading_positions.py` 改为 **`check_positions.py`**。原名太长，“review”也容易被理解成会修改数据；“check”表明只检查，所在目录 `maintenance/` 已说明是数据维护，不必再重复 “reading”。实施交接见 [HOF-20261120-014](../engineering/2026-11-20-019-app-layout-handoff.md#hof-20261120-014-r1)，完成前现行文件名仍是旧名。
 
 ### E5｜同名目录在 README 中说明
 

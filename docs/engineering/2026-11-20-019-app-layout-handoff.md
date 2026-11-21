@@ -5,7 +5,7 @@
 - 任务来源与目标：用户要求“对 app 那个 folder 做一下 tree，看看他们的结构合理吗”，随后要求“写决定和交接”。
 - 本次范围及关联：[08 · ADR：`app/` 目录、前端分组、测试与脚本的组织](../architecture/08-app-layout.md)；后端规则 [07 · ADR](../architecture/07-backend-architecture-style.md)；前端现状 [02 第 2 节](../architecture/02-module-boundaries.md#2-前端业务模块)；前序 [文件结构计划](../architecture/04-review-and-roadmap.md#file-structure-plan)（ENG-20261117-018）。
 - 唯一技术决定：08 页。本记录不复制决定正文。
-- 通信入口：固定 `docs/COMMUNICATION.md`；交接为 [HOF-20261120-012 / r1](#hof-20261120-012-r1)，通知编号 MSG-20261120-ARC-007。
+- 通信入口：固定 `docs/COMMUNICATION.md`；交接为 [HOF-20261120-012 / r1](#hof-20261120-012-r1)，通知编号 MSG-20261120-ARC-007。后续改名交接为 [HOF-20261120-014 / r1](#hof-20261120-014-r1)（MSG-20261120-ARC-009）。
 - 工作状态：**已关闭（2026-11-20 22:45）**。开发按 ENG-20261120-020 实施，架构师核对 7 条完成判据后关闭，见 [关闭记录](#hof-20261120-012-closure)；独立 QA 未做。
 - 版本身份：核对时 HEAD `9469f4a`，`app/` 下无未提交改动。
 
@@ -39,6 +39,41 @@
 
 - 交接已关闭（关闭通知 MSG-20261120-ARC-008 已登记，未发送）。
 - 哪些脚本对应的一次性处理已经完成，需要开发按工作记录逐个确认；无法确认的列出来交给架构师或用户决定，不要猜。
+
+<a id="hof-20261120-014-r1"></a>
+## HOF-20261120-014 / r1：维护脚本 `review_reading_positions.py` 改名为 `check_positions.py`
+
+- 发出时间及时区：2026-11-20 22:48，America/New_York。
+- 发出角色／工作记录：架构师 / ENG-20261120-019（本文件）。
+- 接收角色／目标聊天：开发工程师（“开发工程师角色”会话）。
+- 交接类型：其他明确动作（改文件名与引用，不改行为）。
+- 关联：[08 · ADR](../architecture/08-app-layout.md) E4（保留决定与改名决定）；HOF-20261120-012 关闭记录中的小后续。无 PD 变更。
+- 本次授权：用户在架构师聊天中认为该文件名不好（“太长了”），并选择“写交接给开发”。不含外发或正式数据授权。
+- 当前修订／变更摘要：r1。
+
+### 请接收方做什么
+
+1. 把 `app/scripts/maintenance/review_reading_positions.py` 改名为 `app/scripts/maintenance/check_positions.py`，删除旧文件名，不留转发文件。
+2. 在它的文档字符串开头写明用途：与 ReadPaper 导入配套，用于导入后只读检查全库阅读位置的来源证据；只出报告，不修改数据。同时更新其中的示例命令。
+3. 同批更新引用：
+   - `app/tests/backend/test_reading_position_api.py` 中的脚本路径；
+   - `app/backend/reading/service.py` 中 `impact_review` 的文档字符串；
+   - 现行文档：[03 页](../architecture/03-data-and-flows.md)、[05 页](../architecture/05-protocol-and-git.md)、`app/README.md`（若列出脚本）、使用手册（若提及）。
+4. 历史工作记录（ENG-20261119-002、ENG-20261120-020、本文件 HOF-012 部分）和 08 页第 1 节背景里的旧名是当时的事实，不改。08 页 E4 的落地结果由架构师在关闭时更新。
+
+### 必须保持不变
+
+脚本的参数、只读行为、输出报告格式；`impact_review` 的名称和行为；测试断言。
+
+### 期望回执与结果
+
+- 请回复：接受 / 退回并列缺项。
+- 完成判据：
+  1. `app/` 下 `review_reading_positions` 0 处，`check_positions.py` 存在且文档字符串写明用途；
+  2. 03、05 页等现行文档中的脚本链接指向新路径，无失效链接；
+  3. 相关测试与 `test_architecture_sql.py` 通过，`run_qa.py full` PASS。
+- 通知状态及证据：MSG-20261120-ARC-009，未发送，仅共享文件落盘。
+- 回执、结果与关闭：待填写。
 
 <a id="hof-20261120-012-closure"></a>
 ## HOF-20261120-012 关闭记录（MSG-20261120-ARC-008）
