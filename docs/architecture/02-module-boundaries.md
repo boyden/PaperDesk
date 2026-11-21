@@ -28,11 +28,13 @@ SQLite 连接由 `AppContext.connect()` 建立，启用外键；共享 `LOCK` �
 
 ## 2. 前端业务模块
 
-文件位于 [app/web/src/](../../app/web/src/) 下按功能分组（ENG-20261117-018 S3）：`app/` 应用装配与设置，`library/` 文献库，`notes/` 笔记，`translation/` 查词/翻译/历史，`reader/` 阅读页面与阅读工具，`shared/` 通用 UI/API/i18n，`viewer/` PDF.js 阅读器层；[main.jsx](../../app/web/src/main.jsx) 只挂载 `AppShell`。依赖方向：`app`→其余各组；`reader`→`library`/`notes`/`translation`/`viewer`/`shared`；`library`、`notes`、`translation`→`shared`（`translation` 另用 viewer 坐标适配）；`shared` 不依赖上层。
+文件位于 [app/web/src/](../../app/web/src/) 下按功能分组（ENG-20261117-018 S3）：`app/` 应用外壳、路由与全局样式，`settings/` 设置页，`library/` 文献库，`notes/` 笔记，`translation/` 查词/翻译/历史，`reader/` 阅读页面与阅读工具，`shared/` 通用 UI/API/i18n，`viewer/` PDF.js 阅读器层；[main.jsx](../../app/web/src/main.jsx) 只挂载 `AppShell`。依赖方向：`app`→其余各组；`reader`→`library`/`notes`/`translation`/`viewer`/`shared`；`library`、`notes`、`translation`→`shared`（`translation` 另用 viewer 坐标适配）；`shared` 不依赖上层。
 
 | 模块组 | 文件入口 | 当前职责与状态归属 |
 |---|---|---|
-| 应用与页面 | [app/AppShell.jsx](../../app/web/src/app/AppShell.jsx)、[app/SettingsPanel.jsx](../../app/web/src/settings/SettingsPanel.jsx)、[reader/ReaderPage.jsx](../../app/web/src/reader/ReaderPage.jsx)、`library/EditPaper.jsx`、`library/Discover.jsx` | `AppShell` 编排路由、文献库数据加载、导入与弹窗；`ReaderPage` 持有阅读页业务状态；设置、文献编辑、发现各在自己的文件 |
+| 应用与页面 | [app/AppShell.jsx](../../app/web/src/app/AppShell.jsx)、[settings/SettingsPanel.jsx](../../app/web/src/settings/SettingsPanel.jsx)、[reader/ReaderPage.jsx](../../app/web/src/reader/ReaderPage.jsx)、`library/EditPaper.jsx`、`library/Discover.jsx` | `AppShell` 编排路由、文献库数据加载、导入与弹窗；`ReaderPage` 持有阅读页业务状态；设置、文献编辑、发现各在自己的文件 |
+| 设置 | `settings/` 下 `SettingsPanel.jsx`、`ModelSettings.jsx`（含 DeepSeek 等服务选择）、`TranslationSettings.jsx`、`McpSettings.jsx`、`ExtensionSettings.jsx`、`DataSettings.jsx`、`LanguageSettings.jsx`、`SettingsAdvanced.jsx`、`settingsPagesModel.js` | 七个子页与稳定地址、草稿保护；设置页只依赖 `shared/`，迁移报告由 `AppShell` 注入（ADR-08 E1/E2） |
+| 附件与迁移报告 | `notes/AttachmentManager.jsx`、`attachmentModel.js`；`library/ReadPaperMigrationReport.jsx`、`migrationReportModel.js` | 附件归笔记，迁移报告归文献库；`AppShell` 把它们注入到不能直接引用的页面（文献库菜单、设置的数据管理页） |
 | 文献库与文件夹 | `library/` 下 `PaperTable.jsx`、`libraryList.js`、`FolderTree.jsx`、`LibraryTools.jsx`、`LibrarySidebarResizer.jsx`、`LibraryActions.jsx`、`ReadingStatusMenu.jsx` | 排序分页、选择、归属、整理与侧栏；全库数据主要由 AppShell 保存。维护动作收入导入/更多菜单，行内状态独立修改；普通论文链接在新标签打开，不与勾选/编辑动作混用 |
 | 笔记与资料 | `notes/` 下 `NotesPanel.jsx`、`NotesReview.jsx`、`NoteEditor.jsx`、`noteEditorModel.js`、`noteReviewModel.js`；`reader/ReaderTools.jsx`（资料、阅读统计、深读） | 当前论文和全库复用笔记分类语义；同一保存 ID 的共享编辑器，笔记/标注筛选不改原 kind；本篇笔记面板已从 ReaderTools 移到 `notes/NotesPanel.jsx` |
 | 笔记操作头 | `notes/` 下 `NoteControls.jsx`、`noteControlsModel.js`、`note-controls.css` | 本篇/全库共用单行分类与去重数量、分组菜单、条件徽标和浮层筛选；菜单几何与键盘索引在纯模型，浮层经portal覆盖内容、不参与列表排版 |
@@ -45,6 +47,8 @@ SQLite 连接由 `AppContext.connect()` 建立，启用外键；共享 `LOCK` �
 | 图表与引文 | `reader/` 下 `FigureCatalog.jsx`、`FigureViewer.jsx`、`figureWindowGeometry.js`、`ReferenceCards.jsx`；`shared/referenceLinks.js` | 目录、校正、浮窗、定位及引文卡片 |
 | 阅读控制 | `reader/` 下 `ReaderNavigation.jsx`、`ReadingControls.jsx` | 目录/缩略图/搜索入口、布局与工具控制 |
 | 通用 UI | `shared/` 下 `ui.jsx`、`i18n.js`、`locales/en.json` | fetch 封装、Modal/Markdown、界面语言及翻译字典 |
+
+依赖方向按 [08 · ADR](08-app-layout.md) E2：`main` → `app` → 各功能（`reader` 可用 `library`、`notes`、`translation`、`viewer`）→ `shared`；`library`、`notes`、`settings`、`translation` 互不引用（`translation` 只可用 `viewer/CoordinateAdapter.js`），`shared` 不引用任何功能目录。由 `app/tests/web/architecture.test.mjs` 检查全部相对 import 并纳入全量 QA（ENG-20261120-020）。
 
 当前不是集中式全局状态库：页面状态使用 React state/ref，界面语言使用小型外部订阅存储，部分布局/语言/外观偏好保存在浏览器 localStorage。服务端数据是持久事实，前端维护多个本地视图与编辑草稿。修改时应区分草稿、服务端副本和工具临时状态。
 
