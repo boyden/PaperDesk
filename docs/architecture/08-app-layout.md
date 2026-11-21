@@ -1,0 +1,114 @@
+# 08 · ADR：`app/` 目录、前端分组、测试与脚本的组织
+
+- **编号**：ADR-08（本目录按页编号）
+- **日期**：2026-11-20，America/New_York
+- **状态**：已接受，**尚未实施**。用户要求架构师检查 `app/` 的目录结构，随后要求“写决定和交接”。实施交接见 [HOF-20261120-012](../engineering/2026-11-20-019-app-layout-handoff.md#hof-20261120-012-r1)。
+- **维护角色**：本聊天的架构师。实施由开发工程师按交接执行，独立 QA 另行验证。
+- **关系**：后端的组织方式由 [07 · ADR](07-backend-architecture-style.md) 规定，本页不重复，只把同样的原则（按功能分组、依赖单向、文件按依赖类型拆分、规则有自动检查）用到前端、测试和脚本。
+
+## 1. 背景
+
+2026-11-20 在 HEAD `9469f4a` 上只读检查 `app/`。后端已按 ADR-07 落地并有自动检查；其余部分的问题如下：
+
+| 观察 | 依据 |
+|---|---|
+| `web/src/app/` 按 [02 页](02-module-boundaries.md#2-前端业务模块)本应只做应用装配，实际 18 个文件中有 9 个是设置页（`DataSettings`、`ModelSettings`、`McpSettings`、`SettingsPanel` 等及其 CSS），还有 ReadPaper 迁移报告和 `reader.css`。后端有 `settings` 领域，前端没有对应目录 | 目录列表 |
+| 前端有两处反向依赖：`library/usePaperMenu.jsx` import `reader/AttachmentManager`；`translation/TranslationSettings.jsx` import `app/SettingsAdvanced` | import 统计 |
+| 前端依赖方向只写在 02 页，没有自动检查 | — |
+| `shared/` 中 `takeaway.js` 只被 `library` 使用；`settingsEditModel`、`settingsPagesModel` 属于设置 | import 统计 |
+| `tests/` 平铺 150 个文件：63 个 Python、86 个前端与扩展测试，另有 `fixtures/`、`helpers/`。部分文件按项目过程命名，看不出测试对象，如 `test_pm_delivery.py`、`test_workflows.py`、`test_basic_reliability_api.py` | 目录列表 |
+| `scripts/` 混放三类：构建（`build_brand_assets.py`、`copy-pdfjs-assets.mjs`）、QA（`run_qa.py`、`qa_network_guard.py`）、数据维护或一次性处理（`correct_reading_positions.py`、`review_reading_positions.py`、`upgrade_translation_history.py`、`migrate_readpaper_annotations.py`、`import_readpaper.py`，以及绑定某次交接的数据计划 `reading_position_plans/hof-20261118-005.json`） | 目录列表 |
+| 脚本不受 ADR-07 检查约束：`correct_reading_positions.py` 直接写 `papers` 的阅读位置列，绕过了 D10 规定的 `reading` 唯一写入口 | [ENG-016 阶段 C](../engineering/2026-11-20-016-adr07-implementation.md#stage-c) 记录 |
+| 两组同名目录分工正确但容易混淆：`app/mcp/`（Node 写的 MCP 客户端适配器，独立 npm 包）与 `backend/integrations/mcp/`（服务端接入）；`app/extension/`（浏览器扩展）与 `backend/integrations/extension/` | 目录列表 |
+
+以下部分**合理，保持不变**：顶层按运行单元划分（`backend/`、`web/`、`extension/`、`mcp/`）；运行数据与生成物（`data/`、`dist/`、`.venv/`、`node_modules/`）不进 Git；根目录启动脚本是指向 `app/` 的符号链接；`app/qa/` 只放测试用例与运行模板（[文件结构计划 S1](04-review-and-roadmap.md#file-structure-plan) 的既有决定）；前端 CSS 与组件同目录；前端 `reader/` 与后端 `reading/` 名称不同，但对应关系明确，不改名。
+
+## 2. 决定
+
+### E1｜前端按功能分组，`app/` 只做装配
+
+`web/src/` 的目录及职责：
+
+| 目录 | 放什么 |
+|---|---|
+| `main.jsx` | 挂载 `AppShell` |
+| `app/` | 应用外壳、路由（`usePaperRoute`、`routeMetadata`）、全局样式 `style.css`。不放任何具体功能 |
+| `settings/` | **新建**。全部设置页及其样式和模型（`SettingsPanel`、`SettingsAdvanced`、`DataSettings`、`ExtensionSettings`、`LanguageSettings`、`McpSettings`、`ModelSettings`、`settingsEditModel`、`settingsPagesModel` 等） |
+| `library/` | 文献库、文件夹、导入；ReadPaper 迁移报告（`ReadPaperMigrationReport`、`migrationReportModel`、`migration-report.css`）移入这里 |
+| `notes/` | 笔记、标注与**附件**。`AttachmentManager`、`attachmentModel`、`attachment-manager.css` 从 `reader/` 移入，和后端 `notes` 领域拥有 `attachments` 表一致 |
+| `translation/` | 查词、翻译、请求审核、翻译历史 |
+| `reader/` | 阅读页面及阅读工具（对应后端 `reading` 与 `analysis` 的界面）；`reader.css` 从 `app/` 移入 |
+| `viewer/` | PDF.js 阅读器各层，保持不变 |
+| `shared/` | 被两个以上功能目录使用的通用 UI、API、i18n 和模型。只被一个功能使用的模块移回该功能（`takeaway.js` → `library/`） |
+
+### E2｜前端依赖只能单向
+
+```text
+main → app → settings、reader、library、notes、translation、shared
+reader → library、notes、translation、viewer、shared
+library、notes、translation、settings → shared
+translation → viewer（仅坐标适配）
+viewer → shared
+shared → （不依赖任何功能目录）
+```
+
+- 同层功能目录（`library`、`notes`、`translation`、`settings`）之间不互相 import；需要共用的放 `shared/`，需要组合的在 `reader/` 或 `app/` 中组合。
+- 现有两处反向依赖按 E1 移动文件后消除：附件组件进 `notes/` 后，`library` → `notes` 仍属同层互相 import，须改为由上层组合或把共用部分放入 `shared/`；`translation` 对 `SettingsAdvanced` 的依赖，若它是通用折叠组件则移入 `shared/`，若属于设置则由 `settings/` 组合翻译设置页。具体做法由开发决定，结果须满足上图。
+- **检查**：新增一个前端源码检查测试，扫描 `web/src` 中所有相对 import，按上图的允许表判定，违反即全量 QA 失败。不引入新的 npm 依赖。
+
+### E3｜测试目录按被测对象分组
+
+```text
+tests/
+├── backend/        Python 测试；conftest.py 放这里
+├── web/            前端测试（.test.mjs）
+├── extension/      浏览器扩展测试
+├── fixtures/       共用测试数据（保持）
+└── helpers/        共用测试工具（保持）
+```
+
+- `mcp/tests/` 属于独立 npm 包，保持原位。
+- `backend/` 下是否再按领域分子目录由开发按数量决定；超过约 20 个文件的领域建议分。
+- 按项目过程命名的测试文件改为按被测行为或领域命名；改名时同批更新文档中的引用。
+- `run_qa.py` 的 Python 和 Node 测试发现路径同批更新。迁移前后测试发现清单必须**逐项一致**（只有改名的文件，且改名有对照表），不能只比较数量。
+- `conftest.py` 中防止误用正式库的保护（未设置 `PAPERDESK_DATA` 时使用临时目录，指向 `app/data` 时拒绝运行）必须继续覆盖全部 Python 测试。
+
+### E4｜脚本按用途分组，维护工具受领域规则约束
+
+```text
+scripts/
+├── build/          构建用：品牌资源、复制 PDF.js 资源
+├── qa/             QA 运行与网络防护
+└── maintenance/    仍需保留的数据维护工具
+```
+
+- **一次性处理已完成的，删除**，历史靠 Git 追溯（AGENTS.md“迭代方式”）。绑定某次交接的数据计划（如 `reading_position_plans/hof-20261118-005.json`）属于工作证据，移到本机 `archive/` 的对应工作档案，不留在源码树。
+- **仍需保留的维护工具**（例如用户手册 [backup-and-migration.md](../manual/backup-and-migration.md) 中列为协助者入口的 `import_readpaper.py`、`migrate_readpaper_annotations.py`）放入 `maintenance/`，每个文件的文档字符串写明用途、默认只读还是需 `--apply`、对应的手册或记录。
+- 维护工具视同入口适配器，遵守 ADR-07 的 D10、D11：业务表的写入只能调用所有者领域的公开函数，不得直接写业务表。`correct_reading_positions.py` 若保留，须改为调用 `reading` 的阅读位置写入函数；若对应的修正已完成，则按上一条删除。
+- **检查**：把 `scripts/` 纳入 ADR-07 的源码检查（写入所有权、公开模块）；`package.json`、`run_qa.py` 等对脚本路径的引用同批更新。
+
+### E5｜同名目录在 README 中说明
+
+在 `app/README.md` 写一段目录说明：`app/extension/`、`app/mcp/` 是客户端（浏览器扩展、MCP stdio 适配器），`backend/integrations/extension|mcp/` 是服务端接入；以及前端 `reader/` 对应后端 `reading`、`analysis`。不改目录名。
+
+### E6｜明确不做
+
+| 不做 | 原因 |
+|---|---|
+| 前端引入状态管理库或改框架 | 与目录组织无关（04 第 5 节） |
+| 把 `web/src` 改为按技术类型分（components/、models/、styles/） | 与 E1 按功能分组相反，改一个功能要跨多个目录 |
+| 移动 `app/qa/`、改 `reader`/`mcp`/`extension` 目录名 | 收益小，E5 的说明即可 |
+| 改任何界面行为、样式或接口 | 本决定只改文件位置和检查 |
+
+## 3. 后果
+
+**收益**：前端目录与后端领域对应，找文件不需要猜；依赖方向和脚本写入规则有自动检查；测试按对象分组，新增功能时知道测试放哪里；源码树不再留一次性脚本和交接数据。
+
+**代价**：一次性移动较多文件（前端约 20 个、测试 150 个、脚本 10 个），需要同批更新 import、测试发现路径、文档链接；`git log --follow` 才能看到文件历史。
+
+**迁移**：见交接 [HOF-20261120-012](../engineering/2026-11-20-019-app-layout-handoff.md#hof-20261120-012-r1)。所有移动遵循 [05 · 单一当前协议](05-protocol-and-git.md)：同批更新全部引用并删除旧路径，不留转发文件或别名。
+
+## 4. 维护
+
+- 新增前端文件时按 E1 归入功能目录；新增目录须更新 E2 的允许表和检查。
+- 本决定变化时直接修改本页并更新日期和状态。实施完成后由架构师核对并把状态改为“已实施”。

@@ -1,0 +1,113 @@
+# ENG-20261120-019：`app/` 目录结构复核、ADR-08 与开发交接
+
+- 日期与时区：2026-11-20，America/New_York。
+- 维护人／角色：本聊天架构师。本记录只含目录结构复核、架构决定和交接，不实施代码；统计是架构师自查，不是独立 QA。
+- 任务来源与目标：用户要求“对 app 那个 folder 做一下 tree，看看他们的结构合理吗”，随后要求“写决定和交接”。
+- 本次范围及关联：[08 · ADR：`app/` 目录、前端分组、测试与脚本的组织](../architecture/08-app-layout.md)；后端规则 [07 · ADR](../architecture/07-backend-architecture-style.md)；前端现状 [02 第 2 节](../architecture/02-module-boundaries.md#2-前端业务模块)；前序 [文件结构计划](../architecture/04-review-and-roadmap.md#file-structure-plan)（ENG-20261117-018）。
+- 唯一技术决定：08 页。本记录不复制决定正文。
+- 通信入口：固定 `docs/COMMUNICATION.md`；交接为 [HOF-20261120-012 / r1](#hof-20261120-012-r1)，通知编号 MSG-20261120-ARC-007。
+- 工作状态：ADR-08 与交接已落盘，**未发送**，待接收，未实施。
+- 版本身份：核对时 HEAD `9469f4a`，`app/` 下无未提交改动。
+
+## 实际实施
+
+| 本人改动与原因 | 文件或入口 | 数据是否已应用／行为结果 |
+|---|---|---|
+| 新建 ADR-08：前端分组与依赖方向、测试与脚本的组织、同名目录说明 | [08-app-layout.md](../architecture/08-app-layout.md)；架构索引加一行 | 仅文档 |
+| 本记录与交接正文；登记交接队列、通信记录及工程索引 | 本文件、[角色通信入口](../COMMUNICATION.md#当前交接队列)、[工程索引](README.md) | 仅文档 |
+
+未修改 `app/` 下任何源码、依赖、构建或配置。
+
+## 验证与证据
+
+| 日期／命令或操作 | 实际结果 |
+|---|---|
+| 2026-11-20 `git ls-files` 按目录统计 `app/` | backend 63、web 191、tests 150（63 个 `.py`、86 个 `.mjs`、1 个 PDF 样例）、mcp 21、extension 18、scripts 10、licenses 12、qa 2 |
+| 2026-11-20 扫描 `web/src` 全部相对 import，按顶层目录统计跨目录依赖 | 反向依赖 2 处：`library/usePaperMenu.jsx` → `reader/AttachmentManager`；`translation/TranslationSettings.jsx` → `app/SettingsAdvanced`。其余方向符合 02 页 |
+| 2026-11-20 统计 `shared/` 各模块的使用方 | `takeaway.js` 只被 `library` 使用；`settingsEditModel`、`settingsPagesModel` 被 `app`（设置页）和 `translation` 使用；其余被两个以上功能使用 |
+| 2026-11-20 在文档中检索各脚本 | `import_readpaper.py`、`migrate_readpaper_annotations.py` 在用户手册中列为协助者入口；`correct_reading_positions.py` 直接写阅读位置列（ENG-016 阶段 C 已记录）；`reading_position_plans/hof-20261118-005.json` 绑定 HOF-20261118-005 |
+| `git check-ignore` 及根目录检查 | 运行数据与缓存都被忽略；根目录 `start/stop-paperdesk.command` 是指向 `app/` 的符号链接 |
+
+均为源码静态检查，未运行测试或服务。
+
+## 数据、备份与恢复
+
+不涉及正式数据、数据库或外发。
+
+## 限制与下一步
+
+- 交接未发送。发送需用户明确同意；开发也可以从角色通信入口队列自行接收。
+- 哪些脚本对应的一次性处理已经完成，需要开发按工作记录逐个确认；无法确认的列出来交给架构师或用户决定，不要猜。
+
+<a id="hof-20261120-012-r1"></a>
+## HOF-20261120-012 / r1：按 ADR-08 整理 `app/` 目录（前端、测试、脚本）
+
+- 发出时间及时区：2026-11-20 19:15，America/New_York。
+- 发出角色／工作记录：架构师 / ENG-20261120-019（本文件）。
+- 接收角色／目标聊天：开发工程师（“开发工程师角色”会话）。
+- 交接类型：其他明确动作（按架构决定移动文件和补检查，不改行为）。
+- 关联：[08 · ADR](../architecture/08-app-layout.md) E1–E5；[07 · ADR](../architecture/07-backend-architecture-style.md) D10、D11；无 PD 变更。
+- 本次授权：用户在架构师聊天中要求“写决定和交接”。不含外发、正式数据修改授权；部署按开发既有本机维护授权执行。
+- 当前修订／变更摘要：r1。
+
+### 请接收方做什么（按阶段顺序，可分阶段提交）
+
+**阶段 1｜前端分组（E1）**
+- 新建 `web/src/settings/`，把 `app/` 中的设置页、设置样式及 `shared/` 中的 `settingsEditModel`、`settingsPagesModel` 移入。
+- `ReadPaperMigrationReport.jsx`、`migrationReportModel.js`、`migration-report.css` 移到 `library/`。
+- `AttachmentManager.jsx`、`attachmentModel.js`、`attachment-manager.css` 从 `reader/` 移到 `notes/`。
+- `reader.css` 从 `app/` 移到 `reader/`；`takeaway.js` 从 `shared/` 移到 `library/`。
+- 移动后 `app/` 只剩 `AppShell`、路由与 `style.css`。同批更新全部 import、CSS import、测试中的源码路径，删除旧路径。
+
+**阶段 2｜前端依赖方向与检查（E2）**
+- 消除不符合 E2 允许表的依赖，包括阶段 1 后出现的同层依赖（例如 `library` 使用附件组件，`translation` 使用 `SettingsAdvanced`）。做法由你决定：放入 `shared/`、由上层组合，或调整组件归属。
+- 新增前端源码检查测试（如 `tests/web/architecture.test.mjs`），按 E2 的允许表检查 `web/src` 中所有相对 import，纳入全量 QA；用一处故意违规验证它会失败。
+
+**阶段 3｜测试目录（E3）**
+- 按 E3 建立 `tests/backend/`、`tests/web/`、`tests/extension/`，保留 `fixtures/`、`helpers/`；`mcp/tests/` 不动。
+- 按过程命名的测试文件改为按被测对象命名，并附改名对照表。
+- 更新 `run_qa.py` 的测试发现路径。
+- 保存迁移前后的测试发现清单，逐项对照（除对照表中的改名外完全一致）；确认 `conftest.py` 的正式库保护覆盖全部 Python 测试。
+
+**阶段 4｜脚本（E4）**
+- 按 E4 分到 `scripts/build/`、`scripts/qa/`、`scripts/maintenance/`。
+- 对每个数据维护或一次性脚本，查对应工作记录，判断是否仍需要：已完成的删除；`reading_position_plans/` 移到 `archive/` 的对应工作档案；无法判断的在工程记录列出并请架构师或用户决定。
+- 保留的维护工具不得直接写业务表，改为调用所有者领域的公开函数（`correct_reading_positions.py` 若保留，须经 `reading` 的阅读位置写入函数）。
+- 把 `scripts/` 纳入 `test_architecture_sql.py` 的写入所有权和公开模块检查。
+- 同批更新 `package.json`、`run_qa.py`、用户手册与架构文档中对脚本路径的引用。
+
+**阶段 5｜说明与文档（E5）**
+- 在 `app/README.md` 写目录说明：`app/extension`、`app/mcp` 是客户端，`backend/integrations/*` 是服务端接入；前端 `reader/` 对应后端 `reading`、`analysis`。
+- 按最终结构更新 [02 页第 2 节](../architecture/02-module-boundaries.md#2-前端业务模块)的前端模块表。
+
+### 必须保持不变
+
+- 界面行为、样式效果、构建产物的功能、全部 HTTP 接口与 MCP 工具。
+- 测试的断言内容：只移动和改名，不删除、不放宽断言；因路径变化必须修改的源码定位断言改到新的唯一路径。
+- 维护工具的输入输出与默认只读行为（改为调用领域函数后，写入结果须与原来一致）。
+
+### 输入、依据与候选
+
+- 需求依据：无 PD 变更。
+- 源码身份：HEAD `9469f4a`；开始时以实际 HEAD 为基线，记录前端构建产物文件清单、测试发现清单和路由清单。
+- 复现与数据：不适用（重构）；维护工具的验证只用临时库或副本，不用正式库。
+- 已完成与证据：见本记录“验证与证据”。
+- 未完成与限制：一次性脚本是否已完成未逐个核实。
+- 本次明确排除：ADR-08 E6 所列事项；前端行为与样式改动；后端结构（已由 ADR-07 完成）。
+
+### 期望回执与结果
+
+- 请回复：接受 / 退回并列缺项 / 受阻并列所需输入。
+- 接收方工作记录：接收后补链接。
+- 完成判据（全部满足才算完成）：
+  1. `web/src/app/` 只含应用外壳、路由与全局样式；`web/src/settings/` 存在并包含全部设置页；附件组件在 `notes/`，迁移报告在 `library/`，`reader.css` 在 `reader/`，`takeaway.js` 在 `library/`。
+  2. 前端架构检查测试在全量 QA 中执行并通过，且用故意违规验证过会失败；`web/src` 中没有不符合 E2 的 import。
+  3. `tests/` 按 E3 分组；迁移前后测试发现清单逐项对照一致（改名有对照表）；正式库保护覆盖全部 Python 测试。
+  4. `scripts/` 按 E4 分组；源码树中没有已完成的一次性脚本和交接数据；每个保留的维护工具有用途说明，且不直接写业务表；`test_architecture_sql.py` 覆盖 `scripts/`。
+  5. `app/README.md` 有目录说明；02 页前端表已更新。
+  6. 前端构建成功；路由与 MCP 工具清单与基线一致；`run_qa.py full` PASS，保留报告路径。
+  7. 文档中指向被移动文件的链接全部更新，无失效链接。
+- 通知状态及证据：MSG-20261120-ARC-007，未发送，仅共享文件落盘。
+- 回执链接与时间：待接收方填写。
+- 结果链接与剩余项：待接收方填写。
+- 关闭依据与时间：架构师按完成判据核对后补，并把 08 页状态改为“已实施”；关闭交接不代表独立 QA 通过。
