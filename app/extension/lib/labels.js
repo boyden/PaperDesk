@@ -1,6 +1,6 @@
 // Visible status and reason text for one task (PD-EXT-002: each state and actionable reason is shown).
 import {t} from './i18n.js';
-import {hostOf, IN_LIBRARY} from './tasks.js';
+import {ACTIVE, hostOf, IN_LIBRARY, sameFile} from './tasks.js';
 
 export const STATUS_LABEL = {
   discovered: '待保存', queued: '等待中', fetching: '导入中', importing: '导入中',
@@ -39,7 +39,11 @@ export const REASONS = {
 const unconfirmed = task => IN_LIBRARY.has(task.status) && task.presence === 'unknown';
 
 export function statusText(task) {
-  return t(unconfirmed(task) ? UNCONFIRMED : STATUS_LABEL[task.status] || task.status);
+  if (unconfirmed(task)) return t(UNCONFIRMED);
+  // An update check (PD-EXT-001 r25): running, or settled with the library copy's exact bytes.
+  if (task.update && ACTIVE.has(task.status)) return t('正在检查更新');
+  if (sameFile(task)) return t('文件相同');
+  return t(STATUS_LABEL[task.status] || task.status);
 }
 
 /** Reason shown under a task; PaperDesk's own rejection message is shown as PaperDesk wrote it. */
@@ -47,6 +51,7 @@ export function reasonText(task) {
   if (task.status === 'kept') return t('保留了文献库中的原文献，此 PDF 未导入。');
   if (task.status === 'deleted') return t('论文已从文献库删除，可重新导入；旧笔记和文件夹不会恢复。');
   if (unconfirmed(task)) return t('暂时无法确认论文是否仍在文献库，可重试。');
+  if (task.updateNote === 'kept' && IN_LIBRARY.has(task.status)) return t('已保留文献库中的版本，未替换。');
   if (!task.reason || task.reason === 'cancelled') return '';
   // A folder chosen before saving was deleted in PaperDesk meanwhile: nothing was imported and the choice is kept (r18).
   if (task.reason === 'rejected' && task.detail === FOLDER_GONE) return t('所选文件夹已在PaperDesk中删除，未导入；请重新选择文件夹后重试。');
@@ -77,6 +82,14 @@ export function pendingText(task) {
               : '未能可靠识别论文标题，请填写论文实际标题后检查；确认前不会导入。')};
   }
   const papers = p.papers || [];
+  if (p.update) {
+    // An update check: only the row's own paper is offered; it is never imported as a new paper.
+    if (!papers.length) return {heading: t('文献库中的这篇文献已不存在'), detail: t('检查更新不会新增文献，可关闭此项。'), changed: '', error, titleNote: ''};
+    return {heading: t('网站上的 PDF 与库中版本不同'), detail: papers[0].has_pdf ? t('替换后旧 PDF 不保留，旧笔记位置可能无法定位。') : t('这篇文献还没有 PDF，可把此 PDF 添加给它。'),
+            changed: p.changed ? t('文献库中的同标题文献已变化，请重新确认。') : '', error,
+            titleNote: p.titleMatch === 'differs' ? t('PDF 标题与库中文献标题不同，请确认是同一篇后再替换。')
+              : p.titleMatch === 'unknown' ? t('未能识别 PDF 的标题，请确认是同一篇后再替换。') : ''};
+  }
   return {
     heading: papers.length ? t('已存在同标题文献') : t('同标题文献已不在文献库'),
     detail: !papers.length ? t('可作为新文献导入，或不导入。')

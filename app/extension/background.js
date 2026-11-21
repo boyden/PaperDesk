@@ -308,7 +308,7 @@ async function runTask(task) {
   try {
     // The checked page's structured title helps PaperDesk find a paper with the same title (PD-EXT-001); a PDF opened
     // directly or downloaded has none and PaperDesk reads the PDF's own title.
-    const result = await api.submit(task.id, fetched.bytes, filename, pageUrl(task), task.source === 'page' ? task.title || '' : '', task.folders || [], task.source === 'page' ? task.venue || '' : '');
+    const result = await api.submit(task.id, fetched.bytes, filename, pageUrl(task), task.source === 'page' ? task.title || '' : '', task.update ? [] : task.folders || [], task.source === 'page' ? task.venue || '' : '', task.update?.of || '');
     await mutate(current => { current.tasks = T.replace(current.tasks, T.settle(findTask(task.id), result)); });
     return true;
   } catch (error) {
@@ -434,6 +434,17 @@ const handlers = {
     pump();
     return {ok: true};
   },
+  // "检查更新" on a row in the library (PD-EXT-001 r25): a new request fetches the same URL's current PDF again and asks
+  // PaperDesk to compare it with that row's paper. A second click finds no checkable task under the old id: one check.
+  async checkUpdate({id}) {
+    const added = await mutate(current => {
+      const result = T.checkUpdate(current.tasks, id, {newId: crypto.randomUUID()});
+      current.tasks = result.tasks;
+      return result.added;
+    });
+    if (added) pump();
+    return {ok: Boolean(added), id: added?.id || ''};
+  },
   // Retry keeps the folders chosen before (a failed save keeps the user's choice); `folderIds` replaces them.
   async retry({id, folderIds}) {
     await mutate(current => {
@@ -443,11 +454,12 @@ const handlers = {
     pump();
     return {ok: true};
   },
+  // ✕: cancels an unsaved or running task; an update check that has not settled gives its "已在文献库" row back.
   async cancel({id}) {
     const cancelled = await mutate(current => {
       const task = current.tasks.find(item => item.id === id);
       if (!task || !T.canCancel(task)) return false;
-      current.tasks = T.replace(current.tasks, T.move(task, 'cancelled', {reason: 'cancelled'}));
+      current.tasks = current.tasks.map(item => item === task ? T.cancel(task) : item);
       return true;
     });
     if (cancelled) controllers.get(id)?.abort();
@@ -475,7 +487,8 @@ const handlers = {
     }
     await mutate(current => {
       const now = current.tasks.find(item => item.id === id);
-      if (now) current.tasks = T.replace(current.tasks, T.resolved(now, result, action));
+      // By identity: "不替换" on an update check gives back the row it replaced, under that row's own id.
+      if (now) current.tasks = current.tasks.map(item => item === now ? T.resolved(now, result, action) : item);
     });
     if (result.status === 'unknown') pump();
     return {ok: true, status: result.status};

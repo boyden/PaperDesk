@@ -39,6 +39,7 @@ const ICONS = {
   folder: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   folderPlus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10.5v5M9.5 13h5"/></svg>',
   pdf: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
+  refresh: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg>',
   back: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
 };
 
@@ -431,8 +432,13 @@ function actionButtons(task, rv) {
     }}, t('允许 {0} 并重试', target?.host)),
     // A failed save keeps the folders chosen before; the user may change them first.
     retry: () => el('button', {disabled: busy, onclick: () => act({type: 'retry', id: task.id, folderIds: selectedFor(task)})}, t('重试')),
+    // "检查更新" (PD-EXT-001 r25): fetch this URL's current PDF again and compare it with the paper; nothing is replaced
+    // without the user's choice. While a check runs this row is the check itself, so a second one cannot start.
+    update: () => el('button', {type: 'button', class: 'icon update', title: t('检查更新'), 'aria-label': t('检查更新') + ' · ' + M.displayName(task),
+      disabled: busy, onclick: () => act({type: 'checkUpdate', id: task.id})}, icon('refresh')),
   };
-  const dismiss = rv.dismiss && el('button', {type: 'button', class: 'icon dismiss', title: t(rv.dismiss === 'ignore' ? '忽略' : '取消导入'), 'aria-label': t(rv.dismiss === 'ignore' ? '忽略' : '取消导入') + ' · ' + M.displayName(task),
+  const DISMISS = {ignore: '忽略', cancel: '取消导入', stopCheck: '取消检查'};
+  const dismiss = rv.dismiss && el('button', {type: 'button', class: 'icon dismiss', title: t(DISMISS[rv.dismiss]), 'aria-label': t(DISMISS[rv.dismiss]) + ' · ' + M.displayName(task),
     disabled: busy, onclick: () => act({type: 'cancel', id: task.id})}, '✕');
   return [...rv.actions.filter(name => name !== 'retry' || !target).map(name => buttons[name]()), dismiss].filter(Boolean);
 }
@@ -451,11 +457,17 @@ function taskReason(task) {
   return reasonText(task);
 }
 
-/** The small line under the name: the state (none while waiting for "保存") and where the PDF came from. */
+/**
+ * The one small line under the name (r24): the state (none while waiting for "保存") and the site the PDF came from;
+ * how it was found (opened, downloaded, page link) and the address are on hover. Nothing at all: no line.
+ */
 function subLine(task) {
-  const where = [task.host, t(SOURCE_LABEL[task.source] || '')].filter(Boolean).join(' · ');
-  const status = task.status !== 'discovered' && el('span', {class: 'state ' + task.status + (M.unconfirmed(task) ? ' unconfirmed' : ''), title: task.status === 'importing' ? t('已提交，无法撤回') : null}, statusText(task));
-  return el('div', {class: 'sub', title: task.url}, status, status && where && ' · ', where);
+  const where = task.host || '';
+  const status = task.status !== 'discovered' && el('span', {class: 'state ' + task.status + (M.unconfirmed(task) ? ' unconfirmed' : '') + (M.sameFile(task) ? ' same' : ''),
+    title: task.status === 'importing' ? t('已提交，无法撤回') : null}, statusText(task));
+  if (!status && !where) return null;
+  const how = t(SOURCE_LABEL[task.source] || '');
+  return el('div', {class: 'sub', title: [how, task.url].filter(Boolean).join(' · ')}, status, status && where && ' · ', where);
 }
 
 /**
@@ -469,6 +481,7 @@ function pendingBlock(task) {
   const box = el('div', {class: 'pending-box', role: 'group', 'aria-label': text.heading},
     el('strong', {class: 'pending-head'}, text.heading),
     el('p', {class: 'fine'}, text.detail),
+    text.titleNote && el('p', {class: 'reason'}, text.titleNote),
     text.changed && el('p', {class: 'reason', role: 'alert'}, text.changed),
     text.error && el('p', {class: 'reason bad', role: 'alert'}, text.error));
   if (p.kind === 'title') {
@@ -484,7 +497,9 @@ function pendingBlock(task) {
     return box;
   }
   if (p.papers.length) {
-    box.append(el('p', {class: 'cand-title', title: p.title}, p.title));
+    // An update check names the PDF's title only when it is not the paper's own (the paper is listed below).
+    if (!p.update) box.append(el('p', {class: 'cand-title', title: p.title}, p.title));
+    else if (p.titleMatch === 'differs' && p.title) box.append(el('p', {class: 'fine cand-name', title: p.title}, t('PDF 标题') + '：' + p.title));
     if (p.papers.length > 1) box.append(el('p', {class: 'fine'}, t('替换后旧 PDF 不保留，旧笔记位置可能无法定位。')));
     box.append(el('ul', {class: 'cands'}, p.papers.map(paper => el('li', {class: 'cand'},
       el('label', {class: 'cand-line'},
@@ -589,7 +604,9 @@ function homeBar() {
  * each task once. No heading and no empty card; with nothing at all, one short line.
  */
 function taskList(tasks, {more = 0} = {}) {
-  if (!tasks.length) return el('p', {class: 'empty'}, t('打开或下载PDF后，可在这里选择保存到文献库'));
+  // r26: only the extension's own list is empty, never "the library is empty"; check, connection and permission
+  // states keep their own messages.
+  if (!tasks.length) return el('p', {class: 'empty'}, t('暂无最近的 PDF'));
   const clear = clearButton();
   return el('section', {class: 'card list'}, el('ul', {class: 'tasks'}, tasks.map(taskRow)),
     (clear || more > 0) && el('div', {class: 'foot'}, clear || el('span'),

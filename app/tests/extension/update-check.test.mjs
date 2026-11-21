@@ -1,0 +1,130 @@
+// "检查更新" on a row in the library (PD-EXT-001 同一网址再次检查更新, HOF-20261119-001 r25), the popup's empty state
+// (PD-EXT-002 r26) and the row language (r24): which rows offer the check, the fresh request it starts, its outcome
+// labels, that it never starts twice, keep/cancel giving the row back, and every Chinese UI string having English.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {cancel, canCheckUpdate, checkUpdate, createTask, move, resolved, save, settle} from '../../extension/lib/tasks.js';
+import {folderMode, pendingChoices, rowView, taskActions} from '../../extension/lib/popup-model.js';
+import {pendingText, reasonText, statusText} from '../../extension/lib/labels.js';
+import {t} from '../../extension/lib/i18n.js';
+
+const URL_A = 'https://www.cell.com/cancer-cell/pdf/S1535-6108(26)00471-X.pdf';
+const PAGE = 'https://www.cell.com/cancer-cell/fulltext/S1535-6108(26)00471-X';
+const inLibrary = (status = 'existing', extra = {}) => {
+  let task = createTask({url: URL_A, source: 'page', filename: 'PIIS153561082600471X.pdf', title: 'A Cell Paper', venue: 'Cancer Cell', pageUrl: PAGE}, {id: 'req-old-0001', now: 1});
+  task = move(save(task, ['f1'], 2), 'fetching', {}, 3);
+  task = move(task, 'importing', {}, 4);
+  return {...settle(task, {status, paper: {id: 'p1', short_id: 'abcdef', title: 'A Cell Paper'}}, 5), ...extra};
+};
+const pendingResult = (titleMatch = 'same', papers = [{id: 'p1', short_id: 'abcdef', title: 'A Cell Paper', has_pdf: true, revision: 'r'}]) =>
+  ({status: 'pending', pending: {kind: 'same_title', title: 'A Cell Paper', papers, update_of: 'p1', title_match: titleMatch}});
+
+test('only a confirmed library row with a web URL offers "检查更新"', () => {
+  for (const status of ['imported', 'existing', 'replaced', 'attached']) {
+    assert.equal(canCheckUpdate(inLibrary(status)), true, status);
+    assert.ok(taskActions(inLibrary(status)).includes('update'));
+  }
+  assert.equal(canCheckUpdate(inLibrary('existing', {presence: 'unknown'})), false, 'not while presence cannot be confirmed');
+  assert.equal(canCheckUpdate(inLibrary('existing', {paper: null})), false, 'no paper id');
+  assert.equal(canCheckUpdate(inLibrary('existing', {url: 'blob:https://x/1'})), false, 'not a fetchable URL');
+  assert.equal(canCheckUpdate(createTask({url: URL_A, source: 'response'}, {id: 'req-new-0001'})), false, 'a candidate saves, it does not check');
+  assert.deepEqual(taskActions(inLibrary('existing', {presence: 'unknown'})), ['verify']);
+});
+
+test('the check is a fresh request for the same URL, page, title and venue, without folders; a second start does nothing', () => {
+  const old = inLibrary();
+  const {tasks, added} = checkUpdate([old], old.id, {newId: 'req-chk-0001', now: 10});
+  assert.notEqual(added.id, old.id);
+  assert.deepEqual([added.id, added.status, added.url, added.pageUrl, added.title, added.venue, added.source, added.folders],
+    ['req-chk-0001', 'queued', URL_A, PAGE, 'A Cell Paper', 'Cancer Cell', 'page', []]);
+  assert.equal(added.update.of, 'p1');
+  assert.equal(added.update.previous.id, old.id, 'the row it replaced is kept for keep/cancel');
+  assert.deepEqual(tasks.map(task => task.id), ['req-chk-0001'], 'one row: the check takes the row’s place');
+  assert.equal(added.reconcile, false);
+  // Repeated clicks: the old id is no longer listed, the running check cannot be checked again.
+  assert.equal(checkUpdate(tasks, old.id, {newId: 'req-chk-0002'}).added, null);
+  assert.equal(checkUpdate(tasks, added.id, {newId: 'req-chk-0003'}).added, null);
+  assert.equal(canCheckUpdate(added), false);
+  assert.equal(statusText(added), t('正在检查更新'));
+  assert.deepEqual([rowView(added).actions, rowView(added).dismiss, folderMode(added)], [[], 'stopCheck', null], 'no folder change, ✕ = cancel check');
+});
+
+test('identical bytes settle as "文件相同" on that paper and the row can be checked again', () => {
+  const {added} = checkUpdate([inLibrary()], 'req-old-0001', {newId: 'req-chk-0001'});
+  const done = settle(move(move(added, 'fetching'), 'importing'), {status: 'existing', paper: {id: 'p1', short_id: 'abcdef', title: 'A Cell Paper'}});
+  assert.equal(statusText(done), t('文件相同'));
+  assert.deepEqual(done.update, {of: 'p1'}, 'the replaced row is no longer needed');
+  assert.equal(canCheckUpdate(done), true);
+  assert.equal(folderMode(done), 'add');
+  // The same bytes belonging to another paper are "已在文献库" for that paper, never "文件相同".
+  const other = settle(move(move(added, 'fetching'), 'importing'), {status: 'existing', paper: {id: 'p9', short_id: 'zzzzzz', title: 'Other'}});
+  assert.equal(statusText(other), t('已在文献库'));
+});
+
+test('changed bytes ask Replace / Keep for that paper; keep and cancel give the row back; a vanished paper leaves keep only', () => {
+  const old = inLibrary();
+  const {added} = checkUpdate([old], old.id, {newId: 'req-chk-0001'});
+  const importing = move(move(added, 'fetching'), 'importing');
+  const waiting = settle(importing, pendingResult());
+  assert.equal(waiting.status, 'pending');
+  assert.deepEqual(pendingChoices(waiting), {target: waiting.pending.papers[0], actions: ['replace', 'keep']});
+  assert.equal(pendingText(waiting).titleNote, '');
+  // Title differs or unreadable: still that paper, with the note.
+  const differs = settle(importing, pendingResult('differs'));
+  assert.equal(pendingText(differs).titleNote, t('PDF 标题与库中文献标题不同，请确认是同一篇后再替换。'));
+  assert.deepEqual(pendingChoices(differs).actions, ['replace', 'keep']);
+  assert.equal(pendingText(settle(importing, pendingResult('unknown'))).titleNote, t('未能识别 PDF 的标题，请确认是同一篇后再替换。'));
+  // The paper was deleted meanwhile: never "import as new".
+  const gone = settle(importing, pendingResult('same', []));
+  assert.deepEqual(pendingChoices(gone).actions, ['keep']);
+  // Keep: the old row with its id, status and folders' paper, plus a note.
+  const kept = resolved(waiting, {status: 'discarded'}, 'keep');
+  assert.deepEqual([kept.id, kept.status, kept.paper.id, kept.updateNote], [old.id, 'existing', 'p1', 'kept']);
+  assert.equal(reasonText(kept), t('已保留文献库中的版本，未替换。'));
+  assert.equal(canCheckUpdate(kept), true);
+  // Replace confirmed by the user: replaced, on that paper.
+  const replaced = resolved(waiting, {status: 'replaced', paper: {id: 'p1', short_id: 'abcdef', title: 'A Cell Paper'}}, 'replace');
+  assert.deepEqual([replaced.status, replaced.paper.id, replaced.update], ['replaced', 'p1', {of: 'p1'}]);
+  // Cancel while queued/fetching, or ✕ on a failed check: the row comes back; retry keeps it a check.
+  assert.equal(cancel(added).id, old.id);
+  assert.equal(cancel(move(added, 'fetching')).status, 'existing');
+  const failed = move(move(added, 'fetching'), 'failed', {reason: 'forbidden', detail: '403'});
+  assert.deepEqual([rowView(failed).actions, rowView(failed).dismiss, folderMode(failed)], [['retry'], 'stopCheck', null]);
+  assert.equal(cancel(failed).id, old.id);
+  const again = save(failed, []);
+  assert.deepEqual([again.status, again.update.of, again.folders], ['queued', 'p1', []]);
+  // An ordinary candidate's ✕ still just cancels.
+  assert.equal(cancel(createTask({url: URL_A, source: 'response'}, {id: 'req-new-0001'})).status, 'cancelled');
+});
+
+test('popup: the check is a compact icon with its accessible name; one short empty line; worker sends update_of without folders', () => {
+  const src = readFileSync(new URL('../../extension/popup.js', import.meta.url), 'utf8');
+  const worker = readFileSync(new URL('../../extension/background.js', import.meta.url), 'utf8');
+  const client = readFileSync(new URL('../../extension/lib/paperdesk.js', import.meta.url), 'utf8');
+  assert.match(src, /update: \(\) => el\('button', \{type: 'button', class: 'icon update', title: t\('检查更新'\), 'aria-label': t\('检查更新'\)[^\n]*\n[^\n]*act\(\{type: 'checkUpdate', id: task\.id\}\)/);
+  assert.match(src, /t\('暂无最近的 PDF'\)/);
+  assert.doesNotMatch(src, /打开或下载PDF后，可在这里选择保存到文献库/, 'the long empty sentence is gone (r26)');
+  assert.match(worker, /task\.update \? \[\] : task\.folders \|\| \[\][^\n]*task\.update\?\.of \|\| ''/);
+  assert.match(client, /form\.append\('update_of', updateOf\)/);
+  // r24: a fixed 320 px body (no viewport-relative cap that can collapse the rows) and short buttons that never shrink.
+  const css = readFileSync(new URL('../../extension/popup.css', import.meta.url), 'utf8');
+  assert.match(css, /\nbody\{margin:0;width:320px;min-height/);
+  assert.doesNotMatch(css, /\nbody\{[^}]*max-width:100%/);
+  assert.match(css, /\.task-head>\.acts\{flex:0 0 auto;/);
+});
+
+test('every Chinese UI string the popup, labels and worker use has an English text (r24: "Save" in English)', () => {
+  const files = ['popup.js', 'lib/labels.js', 'lib/popup-model.js', 'background.js', 'lib/sites.js', 'lib/folder-picker.js'];
+  const src = files.map(file => readFileSync(new URL('../../extension/' + file, import.meta.url), 'utf8')).join('\n');
+  const i18n = readFileSync(new URL('../../extension/lib/i18n.js', import.meta.url), 'utf8');
+  const keys = new Set([...i18n.matchAll(/'([^']+)':\s*'/g)].map(match => match[1]));
+  const used = new Set([...src.matchAll(/t\('([^']+)'/g)].map(match => match[1]));
+  for (const match of src.matchAll(/:\s*'([^'\x00-\x7f][^']*)'/g)) used.add(match[1]);
+  const missing = [...used].filter(text => /[一-鿿]/.test(text) && !keys.has(text));
+  assert.deepEqual(missing, []);
+  assert.match(i18n, /'保存': 'Save'/);
+  assert.match(i18n, /'暂无最近的 PDF': 'No recent PDFs'/);
+  assert.match(i18n, /'检查更新': 'Check for update'/);
+  assert.match(i18n, /'文件相同': 'Same file'/);
+});

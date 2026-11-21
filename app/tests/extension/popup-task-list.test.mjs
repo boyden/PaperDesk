@@ -45,7 +45,7 @@ test('the row changes in place: save + folder + ignore, then cancel, then no can
   task = move(task, 'importing', {}, 4);
   assert.deepEqual([rowView(task).dismiss, rowView(task).progress, rowView(task).actions], [null, true, []], 'already sent: no cancel offered');
   task = settle(task, {status: 'imported', paper: {id: 'p1', short_id: 'abcdef', title: 'A Paper'}}, 5);
-  assert.deepEqual(rowView(task), {id: 't1', folder: 'add', actions: [], dismiss: null, progress: false, pending: false, opens: true});
+  assert.deepEqual(rowView(task), {id: 't1', folder: 'add', actions: ['update'], dismiss: null, progress: false, pending: false, opens: true}, 'in the library: folder and "检查更新" (r25)');
   assert.equal(statusText(task), t('成功'));
 });
 
@@ -101,10 +101,11 @@ test('popup source: one list, no empty Recent tasks card, short save with its fu
   assert.doesNotMatch(src, /function (resultsCard|recentCard|resultRow|candidateRow|pickerNode|choiceNode)\b/, 'no second list or in-row picker');
   assert.doesNotMatch(src, /t\('最近任务'\)/, 'no Recent tasks heading or empty card');
   const list = src.slice(src.indexOf('function taskList('), src.indexOf('function connectCard('));
-  assert.match(list, /if \(!tasks\.length\) return el\('p', \{class: 'empty'\}/, 'nothing at all: one short line');
+  assert.match(list, /if \(!tasks\.length\) return el\('p', \{class: 'empty'\}, t\('暂无最近的 PDF'\)\)/, 'nothing at all: one short line (r26)');
   assert.match(src, /M\.homeList\(view\.tasks, check\.urls\)/);
   assert.match(src, /'aria-label': t\('保存到文献库'\)[^)]*\)[^\n]*t\('保存'\)/);
-  assert.match(src, /class: 'icon dismiss'[^\n]*'aria-label': t\(rv\.dismiss === 'ignore' \? '忽略' : '取消导入'\)/);
+  assert.match(src, /const DISMISS = \{ignore: '忽略', cancel: '取消导入', stopCheck: '取消检查'\}/);
+  assert.match(src, /class: 'icon dismiss'[^\n]*'aria-label': t\(DISMISS\[rv\.dismiss\]\)/);
   assert.doesNotMatch(src, /t\('未选文件夹，将保存到未分类'\)/, 'no constant 未分类 explanation on the row');
   assert.match(i18n, /'保存': 'Save'/);
   assert.match(i18n, /'取消导入': 'Cancel import'/);

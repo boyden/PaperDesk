@@ -22,6 +22,7 @@ const site = {
   'https://allowed.example/same-2.pdf': '%PDF-1.4\nsame title two\n',
   'https://allowed.example/same-3.pdf': '%PDF-1.4\nsame title three\n',
   'https://allowed.example/article/77.pdf': '%PDF-1.4\nsame title page\n',
+  'https://allowed.example/update.pdf': '%PDF-1.4\nupdate version one\n',
 };
 
 function event() {
@@ -69,7 +70,7 @@ const paperdesk = {
   offline: false, dropNextResponse: false, revoked: false, papers: new Map(), ledger: new Map(), deleted: new Set(), submits: [], sources: [], folderChoices: [], fetched: [], referers: [],
   folderTree: [{id: 'f1', name: 'Reading', parent_id: null}, {id: 'f2', name: 'Methods', parent_id: 'f1'}], foldersFail: false,
   // Same-title check (PD-EXT-001): a PDF whose text says "same title" is held as pending until the user decides.
-  held: new Map(), titles: [], resolves: [], revision: 'r1',
+  held: new Map(), titles: [], resolves: [], revision: 'r1', updates: [],
   pendingBody(id, changed = false) {
     return {request_id: id, status: 'pending', pending: {kind: 'same_title', reason: '', title: 'Same Title', suggestion: 'Same Title', alternatives: [], changed,
       papers: [{id: 'p-same', short_id: 'samesa', title: 'Same Title', authors: ['A. Author'], more_authors: false, year: '2020', has_pdf: true, revision: this.revision}]}};
@@ -104,6 +105,13 @@ const paperdesk = {
       if (this.ledger.has(body.request_id)) return this.reply(200, {...this.ledger.get(body.request_id), replayed: true});
       if (!this.held.has(body.request_id)) return this.reply(200, {request_id: body.request_id, status: body.action === 'keep' ? 'discarded' : 'unknown', replayed: true});
       if (body.action === 'keep') { this.held.delete(body.request_id); return this.reply(200, {request_id: body.request_id, status: 'discarded', replayed: false}); }
+      const target = this.held.get(body.request_id);
+      if (typeof target === 'object' && body.action === 'replace' && body.paper_id === target.paper.id) {
+        this.held.delete(body.request_id);
+        this.papers.set(target.digest, target.paper);
+        this.ledger.set(body.request_id, {request_id: body.request_id, status: 'replaced', paper: target.paper});
+        return this.reply(200, {...this.ledger.get(body.request_id), replayed: false});
+      }
       if (body.action === 'replace' && body.paper_id === 'p-same' && body.revision === this.revision) {
         this.held.delete(body.request_id);
         this.ledger.set(body.request_id, {request_id: body.request_id, status: 'replaced', paper: {id: 'p-same', short_id: 'samesa', title: 'Same Title'}});
@@ -119,6 +127,16 @@ const paperdesk = {
       this.folderChoices.push(options.body.get('folder_ids'));
       if (options.body.has('article_url')) throw new Error('the retired article_url field must not be sent');
       this.titles.push(options.body.get('page_title'));
+      this.updates.push(options.body.get('update_of'));
+      // An update check (r25): identical bytes answer existing; changed bytes wait for Replace / Keep on that paper.
+      const updateOf = options.body.get('update_of');
+      const digestOf = createHash('sha256').update(raw).digest('hex');
+      if (updateOf && !this.papers.has(digestOf) && !this.ledger.has(id)) {
+        const paper = [...this.papers.values()].find(item => item.id === updateOf);
+        this.held.set(id, {digest: digestOf, paper});
+        return this.reply(200, {request_id: id, status: 'pending', replayed: false, pending: {kind: 'same_title', reason: '', title: paper.title, suggestion: paper.title,
+          alternatives: [], changed: false, update_of: updateOf, title_match: 'same', papers: [{id: paper.id, short_id: paper.short_id, title: paper.title, authors: [], year: '', has_pdf: true, revision: 'u1'}]}});
+      }
       if (new TextDecoder().decode(raw).includes('same title') && !this.ledger.has(id)) {
         this.held.set(id, true);
         if (this.dropNextResponse) { this.dropNextResponse = false; throw new TypeError('connection reset'); }
@@ -522,6 +540,47 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     await until(() => task('https://allowed.example/article/77.pdf')?.status === 'pending', 'reconciled as pending');
     assert.equal(paperdesk.submits.filter(id => id === page.id).length, 1);
     assert.equal(paperdesk.titles.at(-1), 'Same Title');
+  });
+
+  await t.test('check for update (r25): reopening a URL refetches nothing; an explicit check sends a new request naming the paper', async () => {
+    const URL_U = 'https://allowed.example/update.pdf';
+    pdfLoaded(URL_U);
+    await save(URL_U);
+    await until(() => task(URL_U)?.status === 'imported', 'first import');
+    const first = task(URL_U), paperId = first.paper.id, fetched = paperdesk.fetched.length;
+    // The cause behind "In library without Replace": the same URL opened again reuses its listed task and fetches nothing.
+    pdfLoaded(URL_U);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(task(URL_U).id, first.id);
+    assert.equal(paperdesk.fetched.length, fetched);
+    // Same bytes: a new request id, the same URL and page, no folders, update_of = the paper; "文件相同".
+    const started = await send({type: 'checkUpdate', id: first.id});
+    assert.equal(started.ok, true);
+    assert.notEqual(started.id, first.id);
+    assert.deepEqual(await send({type: 'checkUpdate', id: first.id}), {ok: false, id: ''}, 'a second click starts nothing');
+    await until(() => task(URL_U)?.status === 'existing', 'same file');
+    assert.equal(paperdesk.submits.at(-1), started.id);
+    assert.equal(paperdesk.submits.filter(id => id === started.id).length, 1);
+    assert.deepEqual([paperdesk.updates.at(-1), paperdesk.folderChoices.at(-1), paperdesk.sources.at(-1)], [paperId, null, URL_U]);
+    assert.deepEqual(task(URL_U).update, {of: paperId});
+    // Changed bytes: Replace / Keep for that paper; keep gives the row back unchanged and replaces nothing.
+    site[URL_U] = '%PDF-1.4\nupdate version two\n';
+    const sameRow = task(URL_U).id;
+    await send({type: 'checkUpdate', id: sameRow});
+    await until(() => task(URL_U)?.status === 'pending', 'changed bytes pending');
+    assert.equal(task(URL_U).pending.update, true);
+    assert.deepEqual(task(URL_U).pending.papers.map(p => p.id), [paperId]);
+    await send({type: 'resolve', id: task(URL_U).id, action: 'keep'});
+    assert.equal(task(URL_U).id, sameRow);
+    assert.equal(task(URL_U).status, 'existing');
+    assert.equal(task(URL_U).updateNote, 'kept');
+    // Checked again and replaced only on the user's choice.
+    await send({type: 'checkUpdate', id: sameRow});
+    await until(() => task(URL_U)?.status === 'pending', 'pending again');
+    assert.equal(task(URL_U).status, 'pending', 'nothing is replaced before the choice');
+    assert.deepEqual(await send({type: 'resolve', id: task(URL_U).id, action: 'replace', paperId, revision: 'u1'}), {ok: true, status: 'replaced'});
+    assert.equal(task(URL_U).paper.id, paperId);
+    assert.deepEqual(task(URL_U).update, {of: paperId});
   });
 
   await t.test('a connection stored with the retired auto-import switch loses it at the next start; tasks stay', async () => {

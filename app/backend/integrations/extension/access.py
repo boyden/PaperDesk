@@ -21,6 +21,14 @@ becomes the current source of the PDF this request writes, in that same transact
 library.service). Never the downloaded file's address, a referrer or a DOI; a missing, non-http(s) or over-long value
 records nothing and never fails the import.
 
+Update check (PD-EXT-001 同一网址再次检查更新, HOF-20261119-001 r25): the user's "检查更新" on a row already in the library
+fetches that URL's current PDF again and uploads it under a new `request_id` with `update_of`, the id of the paper that
+row reported. Only a paper this extension install imported (a ledger row of any of its connections, `_owners`) that
+still exists may be named; anything else is 404 and nothing is read or written. `folder_ids` cannot be combined with it
+(an update check never changes folders). The library judges it (`pending_imports.submit(update_of=...)`): identical
+bytes answer "existing" for that paper; different bytes wait for Replace / Keep on that paper only, with `title_match`,
+and never create a paper. A replace records `page_url` as the new current source like any replace.
+
 Connections: re-pairing the same extension (its chrome-extension origin) retires its older connection, and the
 extension keeps its task list. A recorded outcome is therefore read for any connection of the same origin
 (`_owners`), so after "更换连接" earlier imports still answer lookups and folder reads instead of 404 (the folder
@@ -371,10 +379,25 @@ class ExtensionAccess:
             raise HTTPException(400, '请选择要加入的文件夹')
         return list(dict.fromkeys(ids))
 
-    def submit(self, request, request_id, upload, page_url='', page_title='', folder_ids='', page_venue=''):
+    def _update_target(self, owners, update_of):
+        """The paper an update check names: '' for none; otherwise one this install imported that still exists, else 404."""
+        if update_of in ('', None):
+            return None
+        if not isinstance(update_of, str) or len(update_of) > 128:
+            raise HTTPException(400, '扩展参数不正确')
+        with self.ctx.connect() as db:
+            imported = db.execute('SELECT 1 FROM extension_imports WHERE paper_id=? AND connection_id IN (%s) LIMIT 1' % ','.join('?' * len(owners)),
+                                  [update_of, *owners]).fetchone()
+            if not imported or not library_records.exists(db, update_of):
+                raise HTTPException(404, pending_imports.UPDATE_GONE)
+        return update_of
+
+    def submit(self, request, request_id, upload, page_url='', page_title='', folder_ids='', page_venue='', update_of=''):
         c = self.authenticate(request)
         request_id = self._request_id(request_id)
         folders = self._folder_ids(folder_ids)
+        if update_of and folders:
+            raise HTTPException(400, '检查更新不改变文件夹')
         with self.ctx.connect() as db:
             found = self._outcome(db, self._owners(c), request_id)
         if not found:
@@ -385,6 +408,7 @@ class ExtensionAccess:
             # deleted since, the answer is `deleted`: never the old paper as a success and never a re-import under the
             # same request_id.
             return dict(found, replayed=True)
+        target = self._update_target(self._owners(c), update_of)
         raw = upload.file.read(paper_import.MAX_BYTES + 1)
         name = Path(upload.filename or '').name[:200] or 'document.pdf'
         outcome = {}
@@ -398,7 +422,7 @@ class ExtensionAccess:
             venue = page_venue if isinstance(page_venue, str) and len(page_venue) <= 1000 else ''
             result = pending_imports.submit(self.ctx, raw, name, c['id'], request_id, page_title if isinstance(page_title, str) else '',
                                             ('web', url) if url else None, folders=folders, record=self._recorder(c['id'], request_id, outcome),
-                                            page_venue=venue)
+                                            page_venue=venue, update_of=target)
         except DomainError as error:
             self._note(c['id'], error=error.message)
             raise

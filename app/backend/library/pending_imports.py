@@ -32,6 +32,13 @@ Venue (PD-LIB-003, HOF-20261121-003): the extension may send the article page's 
 kept with the decision only when the page's title is this PDF's trusted title (`rules.page_venue_matches`), and every
 write (import, attach, replace) passes it to `pdf_import`, which combines it with the PDF's own venue by one rule.
 
+Update check (PD-EXT-001 同一网址再次检查更新, HOF-20261119-001 r25): the extension may name the paper an upload is a
+newer copy of (`update_of`, a paper id the caller has already checked it may name). Identical bytes stay "existing" as
+for every upload. Different bytes never create a paper: they always wait as kind `same_title` with that one paper as the
+only candidate, whatever the PDF's title says; `title_match` tells the user whether the PDF's trusted title is that
+paper's title (`same`), another one (`differs`) or could not be read (`unknown`). Replace / attach / keep work as above
+under the same re-check; `import` is refused, and a target deleted meanwhile leaves only keep.
+
 `record(c, status, paper)`, when a caller keeps its own ledger (the extension), runs inside the library write's
 transaction. `source` becomes the current source of the PDF written in that transaction (imported, attached or
 replaced, PD-EXT-001 来源记录); `existing` (identical bytes), keep and failures leave the paper's source unchanged.
@@ -48,7 +55,7 @@ from backend.library import folders as library_folders
 from backend.library import pdf_import
 from backend.library import records
 from backend.library import rules
-from backend.shared.errors import Conflict, InvalidInput, TooLarge
+from backend.shared.errors import Conflict, InvalidInput, NotFound, TooLarge
 
 STAGING_DIR = 'import-staging'
 OLD_STAGING_DIR = 'extension-staging'  # the r15 extension-only staging, adopted once by `recover`
@@ -60,6 +67,8 @@ KEY = re.compile(r'[A-Za-z0-9._:-]{8,128}')
 OUTCOMES = ('imported', 'existing', 'replaced', 'attached')
 ACTIONS = ('check', 'replace', 'attach', 'import', 'keep')
 TOO_MANY_PENDING = '待处理的导入过多，请先处理已有的待处理导入'
+UPDATE_GONE = '找不到要检查更新的文献，可能已在PaperDesk中删除；未写入任何内容'
+UPDATE_NO_IMPORT = '检查更新不会新增文献，请选择替换或不替换'
 BAD_KEY = 'request_id 需为8至128个字母、数字或 ._:- 字符'
 
 
@@ -150,10 +159,19 @@ def discard(ctx, owner, key):
             pass
 
 
+def _candidates(c, meta):
+    """The papers a waiting upload may replace, read fresh: the update check's own paper, or every same-title paper."""
+    if meta.get('update_of'):
+        target = records.candidate(c, meta['update_of'])
+        return [target] if target else []
+    return records.same_title(c, meta['titles']) if meta['kind'] == 'same_title' else []
+
+
 def view(c, meta, changed=False):
     """A waiting upload as the user sees it; same-title candidates are read fresh from the library."""
-    papers = records.same_title(c, meta['titles']) if meta['kind'] == 'same_title' else []
-    return {'kind': meta['kind'], 'reason': meta['reason'], 'title': meta['titles'][0] if meta['titles'] else meta['suggestion'],
+    papers = _candidates(c, meta)
+    update = {'update_of': meta['update_of'], 'title_match': meta['title_match']} if meta.get('update_of') else {}
+    return {**update, 'kind': meta['kind'], 'reason': meta['reason'], 'title': meta['titles'][0] if meta['titles'] else meta['suggestion'],
             'suggestion': meta['suggestion'], 'alternatives': meta['alternatives'], 'filename': meta['filename'], 'changed': changed,
             'papers': [{'id': p['id'], 'short_id': p['short_id'], 'title': p['title'], 'authors': p['authors'][:3],
                         'more_authors': len(p['authors']) > 3, 'year': p['year'], 'has_pdf': p['has_pdf'], 'revision': revision(p)}
@@ -261,9 +279,10 @@ def _attach(ctx, raw, name, meta, pid, record):
     return {'status': 'existing' if result['duplicate'] else 'attached', 'paper': result['paper']}
 
 
-def submit(ctx, raw, name, owner, key, page_title='', source=None, folders=(), record=None, limit=None, page_venue=''):
+def submit(ctx, raw, name, owner, key, page_title='', source=None, folders=(), record=None, limit=None, page_venue='', update_of=None):
     """Judge one uploaded PDF: {'status': 'imported'|'existing', 'paper'} or {'status': 'pending', 'pending': view}.
-    A key that is already waiting answers its pending state again (`replayed`) without reading the new bytes."""
+    A key that is already waiting answers its pending state again (`replayed`) without reading the new bytes.
+    `update_of` (an existing paper's id) makes it an update check: see the module docstring; never a new paper."""
     if len(raw) > pdf_import.MAX_BYTES:
         raise TooLarge('单个 PDF 最大 80 MB')
     replay = pending(ctx, owner, key)
@@ -276,11 +295,16 @@ def submit(ctx, raw, name, owner, key, page_title='', source=None, folders=(), r
     with ctx.connect() as c:
         if folders:
             library_folders.validate(c, folders)
+        target = records.candidate(c, update_of) if update_of else None
+        if update_of and target is None:
+            raise NotFound(UPDATE_GONE)
         known = records.with_pdf(c, digest)
     if known:
         return _import(ctx, raw, name, meta, record)
     parsed = pdf_import.read_pdf(raw, name)  # validation: readable, unencrypted, page limit
     judged = rules.comparison_titles(page_title, parsed['title_evidence'], name)
+    if update_of:
+        return _hold_update(ctx, raw, name, meta, record, judged, target, page_title, page_venue, limit)
     meta.update(titles=judged['titles'], reason=judged['reason'], suggestion=judged['suggestion'],
                 alternatives=judged['alternatives'], kind='title' if judged['reason'] else 'same_title',
                 page_venue=rules.clean_venue(page_venue) if rules.page_venue_matches(page_title, judged, name) else '')
@@ -292,6 +316,23 @@ def submit(ctx, raw, name, owner, key, page_title='', source=None, folders=(), r
             if not held:
                 return _import(ctx, raw, name, meta, record, parsed=parsed)
     _stage(ctx, raw, meta, limit or MAX_PENDING)
+    with ctx.connect() as c:
+        return {'status': 'pending', 'pending': view(c, meta)}
+
+
+def _hold_update(ctx, raw, name, meta, record, judged, target, page_title, page_venue, limit):
+    """Different bytes for an update check: always wait for the user's choice on `target`, never a new paper."""
+    titles = judged['titles'] or [title for title in [judged['suggestion'], *judged['alternatives']] if title]
+    keys = {rules.title_key(title) for title in titles} - {''}
+    match = 'same' if rules.title_key(target['title']) in keys else 'unknown' if not keys else 'differs'
+    meta.update(titles=titles, reason='', suggestion=titles[0] if titles else '', alternatives=titles[1:], kind='same_title',
+                update_of=target['id'], title_match=match,
+                page_venue=rules.clean_venue(page_venue) if rules.page_venue_matches(page_title, judged, name) else '')
+    with ctx.lock:
+        with ctx.connect() as c:
+            if records.with_pdf(c, meta['sha256']):  # the same bytes reached the library meanwhile
+                return _import(ctx, raw, name, meta, record)
+        _stage(ctx, raw, meta, limit or MAX_PENDING)
     with ctx.connect() as c:
         return {'status': 'pending', 'pending': view(c, meta)}
 
@@ -344,7 +385,9 @@ def _settle(ctx, staged, action, paper_id, revision_seen, title, record):
             return _import(ctx, raw, name, staged, record, title=title)
         if staged['kind'] != 'same_title':
             raise Conflict('请先确认论文标题')
-        matches = records.same_title(c, staged['titles'])
+        if action == 'import' and staged.get('update_of'):
+            raise Conflict(UPDATE_NO_IMPORT)
+        matches = _candidates(c, staged)
         if action == 'import':
             if matches:
                 return {'status': 'pending', 'pending': view(c, staged, changed=True)}

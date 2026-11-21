@@ -223,9 +223,18 @@ def same_title(c, titles):
     if not keys:
         return []
     rows = c.execute('SELECT id,short_id,title,authors,year,filename,sha256 FROM papers ORDER BY created, id')
-    return [{'id': row['id'], 'short_id': row['short_id'], 'title': row['title'], 'year': row['year'] or '',
-             'authors': library_rules.decode_authors(row['authors']), 'has_pdf': bool(row['filename']), 'sha256': row['sha256'] or ''}
-            for row in rows if library_rules.title_key(row['title']) in keys]
+    return [_candidate(row) for row in rows if library_rules.title_key(row['title']) in keys]
+
+
+def candidate(c, pid):
+    """One paper in the shape of a `same_title` candidate (the target of an update check, PD-EXT-001), or None."""
+    row = c.execute('SELECT id,short_id,title,authors,year,filename,sha256 FROM papers WHERE id=?', (pid,)).fetchone()
+    return _candidate(row) if row else None
+
+
+def _candidate(row):
+    return {'id': row['id'], 'short_id': row['short_id'], 'title': row['title'], 'year': row['year'] or '',
+            'authors': library_rules.decode_authors(row['authors']), 'has_pdf': bool(row['filename']), 'sha256': row['sha256'] or ''}
 
 
 def touch(c, pid, now):

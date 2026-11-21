@@ -58,7 +58,6 @@ const EN = {
   '已选 {0} 个文件夹': '{0} folder(s) chosen', '未选：保存到未分类': 'None chosen: saves to Unfiled',
   '将保存到：{0}': 'Saves to: {0}', '将保存到 {0} 个文件夹': 'Saves to {0} folder(s)',
   '所选文件夹已在PaperDesk中删除，未导入；请重新选择文件夹后重试。': 'A chosen folder was deleted in PaperDesk; nothing was imported. Choose folders again and retry.',
-  '打开或下载PDF后，可在这里选择保存到文献库': 'PDFs you open or download appear here for you to save to your library',
   '连接后，打开或下载的PDF会列在这里，由你决定是否保存到文献库。': 'Once connected, PDFs you open or download are listed here and you decide whether to save them to your library.',
   '打开或下载的PDF先列在扩展里；点“保存到文献库”并可选文件夹后才导入，忽略则不导入。': 'PDFs you open or download are listed in the extension first. They are imported only when you click “Save to library” (optionally choosing folders); ignoring one imports nothing.',
   // reasons
@@ -100,6 +99,16 @@ const EN = {
   '等': 'et al.', '论文标题': 'Paper title', '检查': 'Check', '候选标题': 'Suggested titles', '无 PDF': 'No PDF',
   '在文献库打开': 'Open in library', '打开': 'Open', '替换 PDF': 'Replace PDF', '添加 PDF': 'Add PDF', '请选择一篇文献': 'Choose a paper first',
   '作为新文献导入': 'Import as new paper', '不替换': 'Keep existing', '不导入': 'Don’t import',
+  // update check of a paper in the library (PD-EXT-001 r25) and the empty list (PD-EXT-002 r26)
+  '检查更新': 'Check for update', '正在检查更新': 'Checking for update', '文件相同': 'Same file', '取消检查': 'Cancel check',
+  '已保留文献库中的版本，未替换。': 'Kept the library copy; nothing was replaced.',
+  '网站上的 PDF 与库中版本不同': 'The PDF on the site differs from the library copy',
+  '文献库中的这篇文献已不存在': 'This paper is no longer in your library',
+  '检查更新不会新增文献，可关闭此项。': 'Checking for an update never adds a paper; you can close this item.',
+  'PDF 标题与库中文献标题不同，请确认是同一篇后再替换。': 'The PDF’s title differs from the paper’s title in your library. Make sure it is the same paper before replacing.',
+  '未能识别 PDF 的标题，请确认是同一篇后再替换。': 'The PDF’s title could not be read. Make sure it is the same paper before replacing.',
+  'PDF 标题': 'PDF title',
+  '暂无最近的 PDF': 'No recent PDFs',
 };
 
 const english = !String(globalThis.chrome?.i18n?.getUILanguage?.() || globalThis.navigator?.language || 'zh').toLowerCase().startsWith('zh');

@@ -21,6 +21,15 @@
 // A past success never proves the paper is still in the library: imported/existing tasks are asked again, and
 // `presence: 'unknown'` marks one PaperDesk could not confirm (offline, no answer); only PaperDesk's `deleted` answer
 // makes it `deleted`. Importing again replaces it with a new task, i.e. a new request_id (HOF-20261119-001 r14).
+//
+// Update check (PD-EXT-001 同一网址再次检查更新, HOF-20261119-001 r25): a task in the library may be checked for a newer
+// PDF at the same URL. `checkUpdate` puts a new task (new request_id, same URL, page, title and venue, no folders) in its
+// place with `update: {of: <paper id>, previous: <the task it replaced>}`; it is fetched and submitted with `update_of`.
+// Identical bytes settle `existing` for that paper ("文件相同"); changed bytes wait as `pending` with that paper only, and
+// nothing is replaced before the user's choice. Keep, or cancelling the check (also from a failed check), puts the
+// previous task back unchanged (with `updateNote: 'kept'` after keep), so the row is "已在文献库" again and can be
+// checked again. A settled check keeps only `update.of`. Listing the same URL again never refetches by itself
+// (`addCandidate`): only this explicit action does.
 
 export const STATUSES = ['discovered', 'queued', 'fetching', 'importing', 'pending', 'imported', 'existing', 'replaced', 'attached', 'kept', 'failed', 'cancelled', 'deleted'];
 export const ACTIVE = new Set(['queued', 'fetching', 'importing']);
@@ -52,10 +61,17 @@ export function canMove(from, to) {
   return (MOVES[from] || []).includes(to);
 }
 
-export const canCancel = task => ['discovered', 'queued', 'fetching'].includes(task.status);
+export const canCancel = task => ['discovered', 'queued', 'fetching'].includes(task.status) || (task.status === 'failed' && Boolean(task.update?.previous));
 export const canRetry = task => ['failed', 'cancelled'].includes(task.status) && task.retryable !== false;
 export const canStart = task => task.status === 'discovered';
 export const canReimport = task => task.status === 'deleted';
+
+/** A task in the library whose URL can be fetched again for a newer PDF (and no check of it is running). */
+export const canCheckUpdate = task => IN_LIBRARY.has(task.status) && Boolean(task.paper?.id) && task.presence !== 'unknown'
+  && /^https?:\/\//i.test(task.url || '') && !task.update?.previous;
+
+/** The settled check found the library copy has exactly these bytes. */
+export const sameFile = task => task.status === 'existing' && Boolean(task.update?.of) && task.paper?.id === task.update.of;
 
 /** Returns a new task in state `to`; throws on a move the state machine does not allow. */
 export function move(task, to, fields = {}, now = Date.now()) {
@@ -125,6 +141,30 @@ export function reimport(tasks, id, {newId, now = Date.now()} = {}) {
 }
 
 /**
+ * The user's "检查更新" on a task in the library: a new task (new request_id) takes its place, queued at once, naming the
+ * paper to compare with. The old task is kept inside it and comes back on keep or cancel. Nothing for a task that
+ * cannot be checked (or is already being checked: its id is no longer listed), so a second click starts nothing.
+ */
+export function checkUpdate(tasks, id, {newId, now = Date.now()} = {}) {
+  const old = tasks.find(task => task.id === id);
+  if (!old || !canCheckUpdate(old) || !newId) return {tasks, added: null};
+  const {update, updateNote, ...previous} = old;
+  const added = {...createTask(old, {id: newId, now}), status: 'queued', paper: old.paper, update: {of: old.paper.id, previous}};
+  return {tasks: tasks.map(task => task === old ? added : task), added};
+}
+
+/** The task an unfinished update check replaced, back as it was (`note` 'kept' after "不替换"). */
+function restore(task, note = '', now = Date.now()) {
+  return {...task.update.previous, updateNote: note, updated: now};
+}
+
+/** The user's ✕: an unsaved or running task is cancelled; an update check that has not settled gives its row back. */
+export function cancel(task, now = Date.now()) {
+  if (!canCancel(task)) return task;
+  return task.update?.previous ? restore(task, '', now) : move(task, 'cancelled', {reason: 'cancelled'}, now);
+}
+
+/**
  * Applies PaperDesk's current answer to an imported/existing task: still there (confirmed, fresh title), deleted
  * (moves to `deleted`), or anything else and no answer (`presence: 'unknown'`; never taken as deleted).
  */
@@ -164,7 +204,8 @@ function pendingOf(result) {
     more_authors: Boolean(paper.more_authors), year: paper.year || '', has_pdf: Boolean(paper.has_pdf), revision: paper.revision,
   })) : [];
   return {kind: p.kind === 'title' ? 'title' : 'same_title', reason: p.reason || '', title: p.title || '', suggestion: p.suggestion || '',
-          alternatives: Array.isArray(p.alternatives) ? p.alternatives : [], papers, changed: Boolean(p.changed)};
+          alternatives: Array.isArray(p.alternatives) ? p.alternatives : [], papers, changed: Boolean(p.changed),
+          update: Boolean(p.update_of), titleMatch: ['same', 'differs', 'unknown'].includes(p.title_match) ? p.title_match : ''};
 }
 
 /**
@@ -172,14 +213,16 @@ function pendingOf(result) {
  * `deleted` when that paper is gone since.
  */
 export function settle(task, result, now = Date.now()) {
-  if (result.status === 'deleted') return move(task, 'deleted', {paper: null, pending: null, reconcile: false, retryable: false}, now);
+  if (result.status === 'deleted') return move(task, 'deleted', {paper: null, pending: null, reconcile: false, retryable: false, ...(task.update ? {update: {of: task.update.of}} : {})}, now);
   if (result.status === 'pending') {
     // Waiting for the user; the request has reached PaperDesk, so nothing is sent again (no reconcile needed).
     return move(task, 'pending', {pending: pendingOf(result), reconcile: false, error: ''}, now);
   }
   if (!OUTCOMES.has(result.status)) throw new Error('unexpected result ' + result.status);
   const paper = result.paper ? {id: result.paper.id, short_id: result.paper.short_id, title: result.paper.title} : null;
-  return move(task, result.status, {paper, pending: null, error: '', reconcile: false, retryable: false}, now);
+  // A settled update check no longer needs the row it replaced; it keeps which paper it was compared with.
+  const update = task.update ? {update: {of: task.update.of}} : {};
+  return move(task, result.status, {paper, pending: null, error: '', reconcile: false, retryable: false, ...update}, now);
 }
 
 export const canResolve = task => task.status === 'pending';
@@ -192,6 +235,8 @@ export const canResolve = task => task.status === 'pending';
 export function resolved(task, result, action, now = Date.now()) {
   if (!canResolve(task)) return task;
   if (result.status === 'discarded') {
+    // "不替换" on an update check: the library copy stays, and so does its row.
+    if (task.update?.previous) return restore(task, action === 'keep' ? 'kept' : '', now);
     return action === 'keep' && task.pending?.kind === 'same_title'
       ? move(task, 'kept', {pending: null, error: '', retryable: false}, now)
       : move(task, 'cancelled', {pending: null, error: '', reason: 'cancelled'}, now);

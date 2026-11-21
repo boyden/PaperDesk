@@ -48,8 +48,8 @@ def router(ctx):
 
     @api.post('/api/extension/v1/imports')
     def submit(request: Request, request_id: str = Form(...), file: UploadFile = File(...), page_url: str = Form(''),
-               page_title: str = Form(''), folder_ids: str = Form(''), page_venue: str = Form('')):
-        return access.submit(request, request_id, file, page_url, page_title, folder_ids, page_venue)
+               page_title: str = Form(''), folder_ids: str = Form(''), page_venue: str = Form(''), update_of: str = Form('')):
+        return access.submit(request, request_id, file, page_url, page_title, folder_ids, page_venue, update_of)
 
     @api.post('/api/extension/v1/imports/resolve')
     def resolve(request: Request, body: dict):

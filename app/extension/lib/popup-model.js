@@ -1,6 +1,7 @@
 // What the popup shows, decided without touching the DOM (PD-EXT-002). popup.js only draws these results.
-import {ACTIVE, canCancel, canReimport, canResolve, canRetry, canStart, FINAL, hostOf, IN_LIBRARY} from './tasks.js';
+import {ACTIVE, canCancel, canCheckUpdate, canReimport, canResolve, canRetry, canStart, FINAL, hostOf, IN_LIBRARY} from './tasks.js';
 import {isOwnUrl, isRestrictedUrl, isWebUrl, ownOrigins, sitePattern} from './detect.js';
+export {sameFile} from './tasks.js';
 
 export const HOME_TASKS = 3;
 
@@ -155,6 +156,8 @@ export function taskActions(task) {
   if (canStart(task)) actions.push('start');
   if (canReimport(task)) actions.push('reimport');
   if (unconfirmed(task)) actions.push('verify');
+  // "检查更新" (PD-EXT-001 r25): a compact icon button on a row in the library whose URL can be fetched again.
+  if (canCheckUpdate(task)) actions.push('update');
   if (task.status === 'failed' && task.reason === 'no_permission') actions.push('allow');
   if (canRetry(task)) actions.push('retry');
   if (canCancel(task)) actions.push('cancel');
@@ -167,13 +170,14 @@ export function taskActions(task) {
  */
 export function folderMode(task) {
   if (canAddFolders(task)) return 'add';
+  if (task.update) return null;  // an unsettled update check never changes folders
   return canStart(task) || canRetry(task) ? 'choose' : null;
 }
 
 /**
  * One compact row (r23), whatever the state: the name and status on the left, on the right the folder button, the
- * state's buttons (short "保存", "重试", "重新导入", …) and at most one ✕: "忽略" for an unsaved candidate, "取消" for an
- * import that can still be stopped. A progress bar only while fetching or importing; a pending decision opens below.
+ * state's buttons (short "保存", "重试", "重新导入", the "检查更新" icon, …) and at most one ✕: "忽略" for an unsaved
+ * candidate, "取消" for an import that can still be stopped, "取消检查" for an update check (its row comes back). A progress bar only while fetching or importing; a pending decision opens below.
  */
 export function rowView(task) {
   const actions = taskActions(task);
@@ -181,7 +185,7 @@ export function rowView(task) {
     id: task.id,
     folder: folderMode(task),
     actions: actions.filter(name => name !== 'cancel'),
-    dismiss: actions.includes('cancel') ? (task.status === 'discovered' ? 'ignore' : 'cancel') : null,
+    dismiss: actions.includes('cancel') ? (task.update ? 'stopCheck' : task.status === 'discovered' ? 'ignore' : 'cancel') : null,
     progress: ['fetching', 'importing'].includes(task.status),
     pending: pendingChoices(task).actions.length > 0,
     opens: opensPaper(task),
@@ -248,6 +252,8 @@ export function pendingChoices(task, chosen = '') {
   const p = task.pending;
   if (!p || !canResolve(task)) return {target: null, actions: []};
   if (p.kind === 'title') return {target: null, actions: ['check', 'cancel']};
+  // An update check offers its own paper only and never "import as new"; with that paper gone only keep is left.
+  if (p.update && !p.papers.length) return {target: null, actions: ['keep']};
   if (!p.papers.length) return {target: null, actions: ['import', 'keep']};
   const target = p.papers.length === 1 ? p.papers[0] : p.papers.find(paper => paper.id === chosen) || null;
   return {target, actions: [target ? (target.has_pdf ? 'replace' : 'attach') : 'choose', 'keep']};
