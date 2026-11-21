@@ -91,3 +91,15 @@
 
 - 2026-11-20；开发工程师（Claude 开发聊天）接收 HOF-20261119-003 r4–r5（PD-GEN-009）。分类名改为“AI 连接 / AI connections”（标题不带 MCP）、“数据管理 / Data management”；改动 `settingsPagesModel.js`、`McpSettings.jsx`（标题与区域名）、`DataSettings.jsx`、`locales/en.json`（替换旧键，不留旧名）、`tests/settings-pages.test.mjs`，以及使用手册中的入口名（USAGE、backup-and-migration、mcp、reading、troubleshooting）。分类顺序、地址 `section=mcp/data`、连接、权限与数据不变；说明文字中的 MCP 保留。
 - 验证：前端 654 项通过；构建部署 8421 `index-Cn18qmoj.js`（共享工作区构建）。浏览器与独立 QA 未做。无数据操作。
+
+<a id="receipt-r6"></a>
+## r6 接收与结果（MSG-20261121-ENG-003）
+
+- 2026-11-21；开发工程师（Claude 开发聊天）接收 HOF-20261119-003 r6（PD-GEN-009 文案与信息密度）。
+- 已随 [ENG-20261121-002](2026-11-21-002-simplicity-and-keyboard.md) 完成：三个表单按钮统一为“保存 / Save”并去掉勾号图标；已撤销的 AI 连接收入折叠历史、不显示按钮；词典使用说明和本地模型安装步骤改为按需展开；浏览器扩展页首缩为一句并在未连接时给出下一步。
+- 本次补齐：
+  - AI 模型：配置完整时不再显示“保存后，AI 提问和模型翻译使用此服务。”（`modelNextStep` 返回空，不渲染）；缺地址、缺密钥、Ollama 和将清除密钥时的提示保留。
+  - AI 模型密钥：已保存时输入框提示由“已保存密钥；留空保留现有密钥”改为“留空保留现有密钥”，“已保存 API 密钥”只在状态行出现一次。
+  - 翻译：配置完整时的提示改为“整页和全文翻译会先展示发送预览。”，去掉重复的“保存后使用此服务”，保留发送前预览这一确认规则。
+  - 英文文案同步替换，旧键删除。
+- 验证：全量 QA `20261121-012934-406562-full` PASS；构建部署 8421 `index-f-fh2f5f.js`。浏览器、窄窗、英文界面与独立 QA 未做。无数据操作。

@@ -31,13 +31,13 @@ export function modelAdvanced(s){
   if(context!==DEFAULT_CONTEXT)custom.push([tr('上下文上限（字符）'),s.context_chars]);
   return {attention:!url||!Number.isFinite(context)||context<4000||context>200000,custom};
 }
-/** The one next step shown under the model. */
+/** The one next step shown under the model; empty when nothing needs doing (PD-GEN-009). */
 export function modelNextStep(s){
   if(!String(s.base_url||'').trim())return tr('下一步：在“高级”中填写模型服务的 API 地址。');
   if(s.provider==='ollama')return tr('下一步：确认 Ollama 已运行并已下载此模型，见下方“第一次使用本地 AI？”。');
   if(!s.has_key&&!String(s.api_key||'').trim())return tr('下一步：填写 API 密钥后保存。');
   if(s.clear_key)return tr('保存后将清除此服务已保存的密钥。');
-  return tr('保存后，AI 提问和模型翻译使用此服务。');
+  return '';
 }
 
 export function ModelSettings({notify,onRegisterDraft,initial=null}){
@@ -64,11 +64,11 @@ export function ModelSettings({notify,onRegisterDraft,initial=null}){
         <label className="field">{tr("模型名称")}<input required value={s.model} list={service.models?'model-service-models':undefined} onChange={e=>set('model',e.target.value)}/></label>
         {service.models&&<datalist id="model-service-models">{service.models.map(name=><option key={name} value={name}/>)}</datalist>}
         {modelKeyShown(s)&&<>
-          <label className="field">{tr("API 密钥")}<input type="password" autoComplete="off" value={s.api_key||''} onChange={e=>set('api_key',e.target.value)} placeholder={s.has_key?tr("已保存密钥；留空保留现有密钥"):s.provider==='ollama'?tr("本地 Ollama 通常不需要密钥"):tr("粘贴 API 密钥")}/></label>
+          <label className="field">{tr("API 密钥")}<input type="password" autoComplete="off" value={s.api_key||''} onChange={e=>set('api_key',e.target.value)} placeholder={s.has_key?tr("留空保留现有密钥"):s.provider==='ollama'?tr("本地 Ollama 通常不需要密钥"):tr("粘贴 API 密钥")}/></label>
           <p className="settings-key-state" data-configured={s.has_key?'true':'false'}>{keyState}</p>
           {s.has_key&&<label className="checkbox"><input type="checkbox" checked={s.clear_key||false} onChange={e=>set('clear_key',e.target.checked)}/>{tr(" 清除已保存的密钥")}</label>}
         </>}
-        <p className="settings-next">{modelNextStep(s)}</p>
+        {modelNextStep(s)&&<p className="settings-next">{modelNextStep(s)}</p>}
         <SettingsAdvanced open={advancedOpen} attention={advanced.attention} custom={advanced.custom} onToggle={setAdvancedOpen}>
           <label className="field">{tr("API 地址")}<input required value={s.base_url} readOnly={!!service.fixed_url} onChange={e=>set('base_url',e.target.value)} placeholder={tr("https://你的模型服务/v1")}/></label>
           <label className="field">{tr("上下文上限（字符）")}<input type="number" min="4000" max="200000" value={s.context_chars} onChange={e=>set('context_chars',Number(e.target.value))}/></label>

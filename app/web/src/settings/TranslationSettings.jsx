@@ -27,7 +27,7 @@ export function translationNextStep(config){
   if(config.translation_provider==='model')return tr('使用“AI 模型”页配置的服务翻译；在该页更换服务或模型。');
   if(!String(config.translation_url||'').trim())return tr('下一步：在“高级”中填写翻译接口地址。');
   if(engine.required_key&&!config.has_translation_key&&!String(config.translation_key||'').trim())return tr('下一步：填写此服务的凭据后保存。');
-  return tr('保存后，新的选区翻译使用此服务；整页和全文翻译会先展示发送预览。');
+  return tr('整页和全文翻译会先展示发送预览。');
 }
 export function TranslationSettings({ notify, onRegisterDraft, initial=null }) {
   const translationBaseline=useRef(initial),latest=useRef({dirty:false,save:async()=>true});

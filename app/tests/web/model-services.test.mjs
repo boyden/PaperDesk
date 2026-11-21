@@ -72,7 +72,7 @@ test('configured and not-configured states; clearing is offered only for a saved
   assert.match(missing,/下一步：填写 API 密钥后保存。/);
   const configured=render({provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-chat',has_key:true});
   assert.match(configured,/data-configured="true">已保存 API 密钥/);
-  assert.match(configured,/placeholder="已保存密钥；留空保留现有密钥"/);
+  assert.match(configured,/placeholder="留空保留现有密钥"/);
   assert.ok(configured.includes('清除已保存的密钥'));
   assert.match(modelNextStep({provider:'deepseek',base_url:'https://api.deepseek.com',has_key:true,clear_key:true}),/清除/);
 });
