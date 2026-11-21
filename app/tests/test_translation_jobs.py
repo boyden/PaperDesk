@@ -4,7 +4,6 @@ import threading
 from unittest.mock import patch
 
 import pytest
-from fastapi import HTTPException
 from test_workflows import client, connect, ctx
 from test_reader_details import paper, clean_added_records
 from backend.translation import jobs as jobs

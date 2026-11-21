@@ -19,7 +19,7 @@ from backend.integrations.mcp.reads import READ_TOOLS
 from backend.integrations.mcp.readers import READER_TOOLS
 from backend.integrations.mcp.tasks import IMPORT_TOOLS, TASK_TOOLS, TRANSLATION_TOOLS, normalize_roots, translation_allowed
 from backend.integrations.mcp.writes import OPERATION_TOOLS, WRITE_TOOLS
-from backend.shared.errors import InvalidInput, Unavailable
+from backend.shared.errors import Unavailable
 
 TOOLS = READ_TOOLS + READER_TOOLS + OPERATION_TOOLS + WRITE_TOOLS + TASK_TOOLS
 SHARED_TASK_TOOLS = tuple(tool for tool in TASK_TOOLS if tool not in IMPORT_TOOLS + TRANSLATION_TOOLS)  # export, cancel_operation
@@ -442,9 +442,7 @@ def build(ctx, save_settings):
             return library_service.paper_export(ctx, paper_ids[0], paper_kinds[kind])
         if kind == 'bilingual_pdf':
             return note_exports.bilingual_export(ctx, paper_ids[0], batch)
-        if kind == 'table_csv':
-            return ctx.figures.table_csv_export(paper_ids[0], figure_id)
-        raise InvalidInput('Unsupported export kind')
+        return ctx.figures.table_csv_export(paper_ids[0], figure_id)  # table_csv: TaskTools._validate_export admits no other kind
 
     access.tasks = writes.tasks = TaskTools(connect=ctx.connect, lock=ctx.lock,
                                             ingest=lambda raw, name, folders, attach_to, record: paper_import.ingest(ctx, raw, name, folders, attach_to, record=record),

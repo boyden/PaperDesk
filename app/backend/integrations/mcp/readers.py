@@ -14,7 +14,7 @@ import threading
 import time
 import uuid
 import webbrowser
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
 

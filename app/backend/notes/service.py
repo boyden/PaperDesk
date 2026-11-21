@@ -415,7 +415,8 @@ def add_attachment(ctx, pid, filename, content):
     """Store one uploaded file (already size-checked) with the paper."""
     aid = uuid.uuid4().hex
     name = (filename or 'attachment').replace('\\', '/').split('/')[-1][:200]
-    with ctx.connect() as c:
+    with ctx.lock, ctx.connect() as c:
+        c.execute('BEGIN IMMEDIATE')
         c.execute('INSERT INTO attachments VALUES(?,?,?,?,?,?)', (aid, pid, name, len(content), content, time.time()))
     return {'id': aid}
 
@@ -447,7 +448,8 @@ def rename_attachment(ctx, aid, body):
 
 
 def delete_attachment(ctx, aid):
-    with ctx.connect() as c:
+    with ctx.lock, ctx.connect() as c:
+        c.execute('BEGIN IMMEDIATE')
         c.execute('DELETE FROM attachments WHERE id=?', (aid,))
     return {'ok': True}
 

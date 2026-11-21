@@ -112,7 +112,8 @@ def add_reading_seconds(ctx, pid, body):
     seconds = body.get('seconds', 0)
     if type(seconds) not in (int, float) or not math.isfinite(seconds) or not 0 <= seconds <= 30:
         raise InvalidInput('阅读时间无效')
-    with ctx.connect() as c:
+    with ctx.lock, ctx.connect() as c:
+        c.execute('BEGIN IMMEDIATE')
         c.execute('INSERT INTO reading_activity VALUES(?,?,?) ON CONFLICT(paper_id,day) DO UPDATE SET seconds=seconds+excluded.seconds', (pid, time.strftime('%Y-%m-%d'), seconds))
     return {'ok': True}
 

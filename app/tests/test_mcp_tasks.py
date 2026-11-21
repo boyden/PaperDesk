@@ -297,6 +297,9 @@ def test_export_artifacts_match_the_web_exports_and_belong_to_one_connection(mcp
 
 def test_export_kind_rules_and_large_artifacts_in_parts(mcp, monkeypatch):
     second = mcp.client.post('/api/metadata', json={'title': 'Second', 'doi': '10.1/x'}).json()['paper']
+    unknown = failed(mcp.call('export', {'request_id': 'export-bogus-1', 'kind': 'bogus', 'paper_ids': [mcp.pid]}), 'VALIDATION_ERROR')
+    assert unknown['details'] == {'field': 'kind'} and unknown['message'] == 'kind must be one of ' + ', '.join(mcp_tasks.EXPORT_KINDS) + '.'
+    assert mcp.count('mcp_tasks') == 0
     failed(mcp.call('export', {'request_id': 'export-ris-1', 'kind': 'ris', 'paper_ids': [mcp.pid]}), 'UNSUPPORTED_CAPABILITY')
     failed(mcp.call('export', {'request_id': 'export-two-1', 'kind': 'notes_html', 'paper_ids': [mcp.pid, second['id']]}), 'LIMIT_EXCEEDED')
     failed(mcp.call('export', {'request_id': 'export-batch-1', 'kind': 'notes_html', 'paper_ids': [mcp.pid], 'batch': 'x'}), 'VALIDATION_ERROR')

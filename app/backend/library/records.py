@@ -123,12 +123,16 @@ def migrate_term_columns(c):
 
 
 def create_from_metadata(ctx, body):
-    """Manual creation from title/authors/year/journal/DOI; an existing DOI returns that paper as the duplicate."""
+    """Manual creation from title/authors/year/journal/DOI; an existing DOI returns that paper as the duplicate.
+
+    The DOI check and the insert run in one locked BEGIN IMMEDIATE transaction, so two concurrent adds of the
+    same DOI create one paper."""
     doi = str(body.get('doi', '')).strip()
     title = str(body.get('title', '')).strip()
     if not title:
         raise InvalidInput('标题不能为空')
-    with ctx.connect() as c:
+    with ctx.lock, ctx.connect() as c:
+        c.execute('BEGIN IMMEDIATE')
         if doi:
             row = c.execute('SELECT * FROM papers WHERE lower(doi)=lower(?)', (doi,)).fetchone()
             if row:

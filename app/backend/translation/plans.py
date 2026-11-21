@@ -63,6 +63,17 @@ def selection_translation_input(body, p):
     return sent, number, raw.strip(), source_segments, sent_pages or [{'page': number, 'text': sent}]
 
 
+def document_page(body, p, full=False):
+    """The requested page of a page translation (an int within the paper), else 翻译页码无效; model and engine paths alike.
+
+    A full translation covers every page and only records this page as its source page, so page 1 stays valid
+    there even for a paper without extracted pages."""
+    number = body.get('page', 1)
+    if type(number) is not int or not 1 <= number <= (max(p['pages'], 1) if full else p['pages']):
+        raise InvalidInput('翻译页码无效')
+    return number
+
+
 def validate_preview_protocol(body):
     obsolete = {'automatic_selection', 'direct_selection', 'require_approval'} & body.keys()
     if obsolete:
@@ -168,10 +179,7 @@ def model_selection_plan(pid, p, settings, text, number, pages=None, source_fing
 def model_document_plan(ctx, pid, p, settings, mode, body, source_fingerprint=None):
     """One reviewed snapshot listing every request of a model page/full translation."""
     if mode == 'translate_page':
-        number = body.get('page', 1)
-        if type(number) is not int or not 1 <= number <= p['pages']:
-            raise InvalidInput('翻译页码无效')
-        source_pages = [number]
+        source_pages = [document_page(body, p)]
     else:
         source_pages = list(range(1, p['pages'] + 1))
     with ctx.connect() as c:
@@ -261,7 +269,7 @@ def translation_plan(ctx, body, target=None):
             raise InvalidInput('选区翻译只处理选中的文字')
         _, page_number, selection, selected, pages = selection_translation_input(body, p)
     else:
-        page_number = int(body.get('page', 1))
+        page_number = document_page(body, p, full=body.get('mode') == 'translate_full')
     if dictionary_request:
         # A dictionary click sends only the selected word/phrase. Selection
         # geometry stays in the local task snapshot; unrelated accumulated
@@ -361,7 +369,13 @@ def assistant_preview(ctx, body):
     elif selection:
         selected = reading_rules.segments(body.get('segments', []), p)
         context = '\n\n'.join('[第 %d 页选区]\n%s' % (v['page'], v['quote']) for v in selected) if selected else '[选中内容]\n' + selection
-        page_numbers = list(dict.fromkeys(v['page'] for v in selected)) if selected else [body.get('page', 1)]
+        if selected:
+            page_numbers = list(dict.fromkeys(v['page'] for v in selected))
+        else:
+            number = body.get('page', 1)
+            if type(number) is not int or not 1 <= number <= p['pages']:
+                raise InvalidInput('选区来源页码无效')
+            page_numbers = [number]
     else:
         context = '\n'.join('[第 %d 页]\n%s' % (r['page'], r['text']) for r in pages)
         page_numbers = [r['page'] for r in pages]
