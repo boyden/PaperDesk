@@ -2,7 +2,7 @@
 // (table and cards). The caller says which paper was hit, in which folder scope ('' when the list has no explicit
 // folder) and how to find that paper's title again for focus. The menu acts on that one paper only; it never reads
 // or changes the list's multi-selection. Moves commit at once, copies only add, failures and 409s keep data
-// (folderMoves.js).
+// (folderMoves.js). The attachment manager (notes) is passed in by the caller: library does not import notes (ADR-08 E2).
 import React,{useEffect,useRef,useState} from 'react';
 import {tr} from '../shared/i18n';
 import {copyPaperLink,paperPath} from '../shared/paperRoutes';
@@ -12,7 +12,6 @@ import {useFolderMove,usePaperCopy} from './folderMoves.js';
 import {PaperDeleteDialog} from './PaperDeleteDialog';
 import {api,Modal} from '../shared/ui';
 import {choosePdfFile,replacePdf,replacePdfMessage} from './replacePdf.js';
-import {AttachmentManager} from '../reader/AttachmentManager';
 
 // Shift+F10 or the ContextMenu key on a focused title (or row).
 export const isMenuKey=event=>event.key==='ContextMenu'||event.key==='F10'&&!!event.shiftKey;
@@ -50,7 +49,7 @@ export function paperMenuRowProps(paperMenu,paper,scope=''){
   };
 }
 
-export function usePaperMenu({folders,papers,reload,notify,onOpen,findTarget,moving}){
+export function usePaperMenu({folders,papers,reload,notify,onOpen,findTarget,moving,AttachmentManager}){
   const [menu,setMenu]=useState(null),[renaming,setRenaming]=useState(null),[attachments,setAttachments]=useState(null),[deleting,setDeleting]=useState(null),attachmentGuard=useRef(null);
   const ownMove=useFolderMove({folders,papers,reload,notify}),copying=usePaperCopy({folders,reload,notify}),mover=moving||ownMove;
   const byId=new Map(papers.map(paper=>[paper.id,paper]));

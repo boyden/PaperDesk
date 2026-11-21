@@ -59,7 +59,7 @@ test('import-results UI never switches scope automatically and every new string 
 });
 
 test('settings collapse follows the settings area width, not the window (PD-GEN-009)',()=>{
-  const css=readFileSync(new URL('../web/src/app/settings-pages.css',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../web/src/settings/settings-pages.css',import.meta.url),'utf8');
   assert.match(css,/\.settings-frame\{container:settings\/inline-size\}/);
   assert.match(css,/@container settings \(max-width:640px\)\{\.settings-workspace\{display:block/);
   assert.match(css,/grid-template-columns:200px minmax\(0,1fr\)/);

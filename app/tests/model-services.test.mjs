@@ -11,7 +11,7 @@ import {settingsEditSubmission} from '../web/src/shared/settingsEditModel.js';
 const require=createRequire(new URL('../package.json',import.meta.url));
 const store={};
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=String(v);}}});
-const entry=`export {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,MODEL_FIELDS} from './app/ModelSettings.jsx';`;
+const entry=`export {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,MODEL_FIELDS} from './settings/ModelSettings.jsx';`;
 const built=await build({stdin:{contents:entry,resolveDir:fileURLToPath(new URL('../web/src/',import.meta.url)),loader:'js'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty','.jsx':'jsx'},jsx:'transform',logLevel:'silent'});
 const mod={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(require,mod,mod.exports);
 const {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,MODEL_FIELDS}=mod.exports;

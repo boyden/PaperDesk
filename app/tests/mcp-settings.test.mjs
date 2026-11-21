@@ -9,7 +9,7 @@ const require=createRequire(new URL('../package.json',import.meta.url));
 const storageDescriptor=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem(){return null;},setItem(){assert.fail('MCP settings must not persist secrets');}}});
 test.after(()=>{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;});
-const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/app/McpSettings.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
+const built=await build({entryPoints:[fileURLToPath(new URL('../web/src/settings/McpSettings.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 const load=(react=React)=>{const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?react:require(name),module,module.exports);return module.exports;};
 const {default:McpSettings,createMcpAdminClient,copyMcpConfiguration,importRootsFromText,MCP_READ_TOOLS,MCP_READER_TOOLS,MCP_WRITE_TOOLS,MCP_TASK_TOOLS,MCP_IMPORT_TOOLS,MCP_TRANSLATION_TOOLS}=load();
 const response=(body,status=200)=>({ok:status<400,status,json:async()=>body});

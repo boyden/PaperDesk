@@ -6,7 +6,7 @@ import {Check,Sparkles,LoaderCircle,ShieldCheck} from 'lucide-react';
 import {tr} from '../shared/i18n';
 import {settingsEditSubmission} from '../shared/settingsEditModel';
 import {api,json} from '../shared/ui';
-import {draftDirty} from '../shared/settingsPagesModel';
+import {draftDirty} from './settingsPagesModel';
 import {SettingsAdvanced} from './SettingsAdvanced';
 
 export const MODEL_FIELDS=['provider','base_url','model','context_chars'];

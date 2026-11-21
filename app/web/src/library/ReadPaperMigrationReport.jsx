@@ -4,12 +4,12 @@ import {tr} from '../shared/i18n';
 import {api,json,Empty} from '../shared/ui';
 import {migrationSources,migrationNotes} from './migrationReportModel';
 import {paperPath} from '../shared/paperRoutes';
-import {NoteEditor} from '../notes/NoteEditor.jsx';
 import './migration-report.css';
 const stateLabels={recorded:'台账已记录',not_recorded:'尚无转换台账',report_unreadable:'转换台账无法读取',source_unreadable:'原始载荷无法解析',present:'可查看原生笔记',unconfirmed_identity:'原条目身份未确认',not_present:'原生记录不存在',not_converted:'尚未转换'};
 const count=value=>value===null||value===undefined?tr('未确认'):value;
 const categories=[['retained','原记录已保留','retained_annotations'],['viewable','已转换可查看','viewable_annotations'],['anchored','有来源坐标','anchored_annotations'],['pending','待核对','pending_annotations'],['unsupported','不支持','unsupported_annotations'],['absent_native','原生记录不存在','absent_native_annotations']];
-export function ReadPaperMigrationReport({notify,onRegisterLeaveGuard}){
+// NoteEditor (notes) is passed in by the app shell: library does not import notes (ADR-08 E2).
+export function ReadPaperMigrationReport({notify,onRegisterLeaveGuard,NoteEditor}){
   const [report,setReport]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[filter,setFilter]=useState('all'),[page,setPage]=useState(1),[source,setSource]=useState(null),[detailError,setDetailError]=useState(''),[selected,setSelected]=useState(''),[note,setNote]=useState(null);
   const pending=useRef(false),generation=useRef(0),editorGuard=useRef(null);
   useLayoutEffect(()=>{onRegisterLeaveGuard?.(action=>editorGuard.current?editorGuard.current(action):action());return()=>onRegisterLeaveGuard?.(null);},[onRegisterLeaveGuard]);

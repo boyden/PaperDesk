@@ -7,7 +7,7 @@ import './reader-info.css';
 import {paperEditSnapshot,paperEditForm,paperEditPatch,planPaperEdit,resolvePaperEdit,paperEditSubmission,PAPER_EDIT_LABELS} from '../shared/paperEditModel';
 import {PaperConflictChoices} from '../shared/PaperConflictChoices';
 import {TakeawayField} from '../shared/TakeawayField';
-import {AttachmentManager} from './AttachmentManager';
+import {AttachmentManager} from '../notes/AttachmentManager';
 import {FolderMemberships} from '../library/FolderTree';
 import {tr} from '../shared/i18n';
 import React,{useEffect,useRef,useState} from 'react';

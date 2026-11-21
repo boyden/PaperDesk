@@ -68,7 +68,7 @@ test('hint geometry flips below a top anchor and clamps at viewport edges and vi
   assert.equal(actionHintPosition({left:10,top:0,width:32,bottom:32},{left:0,top:0,width:320,height:180},{width:100,height:30}).top,40);
 });
 test('toolbar CSS never hides or recolors generic hint wrappers through old span selectors',async()=>{
-  for(const file of ['app/style.css','app/reader.css','reader/reader-navigation-controls.css']){
+  for(const file of ['app/style.css','reader/reader.css','reader/reader-navigation-controls.css']){
     const css=await readFile(new URL('../web/src/'+file,import.meta.url),'utf8');
     assert.doesNotMatch(css,/\.selection-(?:context-)?toolbar\s*>\s*span\b/);
   }

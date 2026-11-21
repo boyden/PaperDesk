@@ -6,13 +6,13 @@ import {GeneralSettings} from './LanguageSettings.jsx';
 import {tr,getLanguage} from '../shared/i18n';
 import McpSettings from './McpSettings';
 import ExtensionSettings from './ExtensionSettings';
-import {TranslationSettings,DictionarySettings} from '../translation/TranslationSettings';
+import {TranslationSettings,DictionarySettings} from './TranslationSettings';
 import {ModelSettings} from './ModelSettings';
 import {DataSettings} from './DataSettings';
-import {SETTINGS_CATEGORIES,settingsPath,readSettingsLocation,categoryChangeDecision,categoryTitle} from '../shared/settingsPagesModel';
+import {SETTINGS_CATEGORIES,settingsPath,readSettingsLocation,categoryChangeDecision,categoryTitle} from './settingsPagesModel';
 import './settings-pages.css';
 
-export function SettingsPanel({notify,reload,onRegisterLeaveGuard}){
+export function SettingsPanel({notify,reload,onRegisterLeaveGuard,MigrationReport}){
   const [category,setCategory]=useState(()=>readSettingsLocation(window.location)?.category||'general');
   const [pending,setPending]=useState(null),[saving,setSaving]=useState(false);
   const drafts=useRef(new Map()),childGuard=useRef(null),categoryRef=useRef(category),confirmRef=useRef(null);
@@ -64,7 +64,7 @@ export function SettingsPanel({notify,reload,onRegisterLeaveGuard}){
     dictionary:<DictionarySettings notify={notify} onRegisterDraft={registerDraft}/>,
     mcp:<McpSettings notify={notify}/>,
     extension:<ExtensionSettings/>,
-    data:<DataSettings notify={notify} reload={reload} onRegisterLeaveGuard={registerChildGuard}/>,
+    data:<DataSettings notify={notify} reload={reload} onRegisterLeaveGuard={registerChildGuard} MigrationReport={MigrationReport}/>,
   }[category];
   return <div className="settings-frame"><div className="settings-workspace">
     <nav className="settings-nav" aria-label={tr('设置分类')}>

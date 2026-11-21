@@ -6,6 +6,7 @@ import {readColumnPreference,writeColumnPreference} from '../library/InlineEdit.
 import {readColumnWidths,writeColumnWidths} from '../library/columnWidthModel.js';
 import {routeMetadata} from './routeMetadata';
 import {tr,useLanguage} from '../shared/i18n';
+import {AttachmentManager} from '../notes/AttachmentManager';
 import {FolderTree} from '../library/FolderTree';
 import {usePaperMenu} from '../library/usePaperMenu.jsx';
 import {PaperDeleteDialog} from '../library/PaperDeleteDialog';
@@ -17,7 +18,9 @@ import {libraryEmptyState,paperMatchesLibrary} from '../library/libraryEmptyStat
 import {LibraryActions} from '../library/LibraryActions';
 import {ImportReport} from '../library/ImportReport';
 import {createImportReport,hasPdf,importCounts,importedPaperIds,prepareRetry,runImport} from '../library/importBatch.js';
-import {SettingsPanel} from './SettingsPanel';
+import {NoteEditor} from '../notes/NoteEditor.jsx';
+import {ReadPaperMigrationReport} from '../library/ReadPaperMigrationReport';
+import {SettingsPanel} from '../settings/SettingsPanel';
 import {MetadataRepair} from '../library/MetadataRepair';
 import {NotesReview} from '../notes/NotesReview';
 import {EditPaper} from '../library/EditPaper';
@@ -27,14 +30,18 @@ import React,{useState,useEffect,useRef,useCallback} from 'react';
 import {Search,Plus,Upload,Folder,ArrowUpRight,X,LayoutGrid,List,LoaderCircle,ArrowLeft,ShieldCheck,CheckCircle2} from 'lucide-react';
 import 'katex/dist/katex.min.css';
 import './style.css';
-import './reader.css';
+import '../reader/reader.css';
 import '../library/library-sidebar.css';
 import {ReaderPage} from '../reader/ReaderPage';
 import {canonicalPaperPath,copyPaperLink} from '../shared/paperRoutes';
 import {usePaperRoute} from './usePaperRoute';
-import {readSettingsLocation} from '../shared/settingsPagesModel';
+import {readSettingsLocation} from '../settings/settingsPagesModel';
 import {statusNames,api,json,Modal,Empty} from '../shared/ui';
 import {BulkToolbar,FolderEditor} from '../library/LibraryTools';
+// ADR-08 E2: library, notes and settings do not import each other, so the shell composes them: the paper menu gets
+// the attachment manager (notes), and the data settings page gets the ReadPaper migration report (library) with
+// the note editor (notes).
+function MigrationReport(props){return <ReadPaperMigrationReport {...props} NoteEditor={NoteEditor}/>;}
 export function AppShell() {
   const language=useLanguage();
   const {route,openPaper:openPaperRoute,openLibrary} = usePaperRoute();
@@ -193,7 +200,7 @@ export function AppShell() {
   const currentFolder = lib.folders.find(f => view === 'folder:' + f.id);
   // Main-list paper menu (PD-FLD-008 r27): same menu as the sidebar; 从此文件夹移出 only inside an explicit folder.
   const listMenuScope=currentFolder?.id||'';
-  const listPaperMenu=usePaperMenu({folders:lib.folders,papers:lib.papers,reload,notify,
+  const listPaperMenu=usePaperMenu({folders:lib.folders,papers:lib.papers,reload,notify,AttachmentManager,
     findTarget:(scope,id)=>document.querySelector('.main-workspace [data-paper-menu-title="'+id+'"]')});
   const saveFields=(p,values,{keepMine}={})=>saveInlineFields({paper:p,values,load:loadPaper,save:update,keepMine});
   const title = currentFolder?.name || ({ unfiled: tr('未分类文献'), library: tr("我的文献库"), recent: tr("继续阅读"), imported: tr('本次导入结果'), insights: tr('文献分析'), notes: tr("全部笔记"), discover: tr("发现文献"), settings: tr("工作台设置") }[view]);
@@ -208,7 +215,7 @@ export function AppShell() {
       <LibraryNavigation view={view} onNavigate={navigate} active={route.kind==='library'}/>
       <section ref={folderPane} id="library-folders-sidebar" className="library-folder-panel" inert={libraryDrawer&&!mobileNav} aria-hidden={libraryDrawer&&!mobileNav}>
         <div className="library-folder-header"><h2>{tr("文献文件夹")}</h2><button className="icon-btn" aria-label={tr("新建文件夹")} title={tr("新建文件夹")} onClick={()=>{setFolderName('');setFolderParent(currentFolder?.id||'');setFolderModal(true);}}><Plus size={15}/></button></div>
-        <FolderTree folders={lib.folders} papers={lib.papers} order={lib.sidebar_order} onSaveFields={(p,values,{keepMine}={})=>saveInlineFields({paper:p,values,load:loadPaper,save:update,keepMine})} view={view} selected={selected} onNavigate={navigate} onPaperOpen={()=>closeFolderDrawer(libraryDrawer&&mobileNav)} onFolderDeleted={id=>{if(view==='folder:'+id)navigate('library');}} reload={reload} notify={notify} onImportFiles={(files,folderId)=>importFiles(files,'',folderId)} emptyAction={!lib.folders.length?<button type="button" className="library-folder-empty" onClick={()=>{setFolderName('');setFolderParent('');setFolderModal(true);}}>{tr("＋ 创建第一个文件夹")}</button>:null}/>
+        <FolderTree folders={lib.folders} papers={lib.papers} AttachmentManager={AttachmentManager} order={lib.sidebar_order} onSaveFields={(p,values,{keepMine}={})=>saveInlineFields({paper:p,values,load:loadPaper,save:update,keepMine})} view={view} selected={selected} onNavigate={navigate} onPaperOpen={()=>closeFolderDrawer(libraryDrawer&&mobileNav)} onFolderDeleted={id=>{if(view==='folder:'+id)navigate('library');}} reload={reload} notify={notify} onImportFiles={(files,folderId)=>importFiles(files,'',folderId)} emptyAction={!lib.folders.length?<button type="button" className="library-folder-empty" onClick={()=>{setFolderName('');setFolderParent('');setFolderModal(true);}}>{tr("＋ 创建第一个文件夹")}</button>:null}/>
       </section>
     </aside>
     <main inert={route.kind!=='library'} aria-hidden={route.kind!=='library'} className="main-workspace"><div className="topbar"><button ref={folderDrawerTrigger} type="button" className="icon-btn library-folder-toggle" aria-label={tr(mobileNav?'收起文件夹目录':'展开文件夹目录')} aria-controls="library-folders-sidebar" aria-expanded={libraryDrawer&&mobileNav} onClick={()=>setMobileNav(value=>!value)}><Folder size={20}/></button>{currentFolder ? <FolderBreadcrumb folders={lib.folders} current={currentFolder} onNavigate={navigate}/> : <h1 className="workspace-title">{title}</h1>}<div className="topbar-right"><span className="local-badge"><span className="status-dot" />{tr(" 本地运行")}</span></div></div>
@@ -219,7 +226,7 @@ export function AppShell() {
         <BulkToolbar layout={layout} selected={selected} setSelected={setSelected} rows={rows} pageRows={paged.items} folders={lib.folders} reload={reload} notify={notify}/>
         {!loaded ? <div className="loading"><LoaderCircle className="spin" />{tr(" 正在打开文献库")}</div> : rows.length ? <>{layout === 'list' ? <PaperTable notify={notify} onStatus={(p,status)=>update(p,{status})} metricRows={rows} rows={paged.items} selected={selected} setSelected={setSelected} sort={sort} dir={sortDir} onSort={sortByColumn} onEdit={setEdit} onTag={setTagFilter} onImportance={(p, importance) => update(p, { importance }).catch(e => notify(e.message))} onSaveFields={saveFields} onTagChange={(p,change)=>saveTagChange({paper:p,...change,load:loadPaper,save:update})} onLatest={()=>reload().catch(e=>notify(e.message))} paperMenu={listPaperMenu} menuScope={listMenuScope} allTags={libraryTags} columnPreference={columnPreference} columnWidths={columnWidths} onColumnWidths={saveColumnWidths} onColumnPreference={value=>{setColumnPreference(value);try{writeColumnPreference(window.localStorage,value);}catch{}}}/> : <div className="paper-cards">{paged.items.map(p => <PaperCard key={p.id} paper={p} selected={selected.includes(p.id)} selection={selected} notify={notify} onSelect={(paper,checked)=>setSelected(current=>checked?[...new Set([...current,paper.id])]:current.filter(id=>id!==paper.id))} onStatus={(paper,status)=>update(paper,{status})} onEdit={setEdit} paperMenu={listPaperMenu} menuScope={listMenuScope} onSaveFields={saveFields} onLatest={()=>reload().catch(e=>notify(e.message))}/>)}</div>}{listPaperMenu.element}<Pagination total={rows.length} page={paged.page} pages={paged.pages} from={paged.from} to={paged.to} size={pageSize} onPage={n => { setPage(n); window.scrollTo({ top: 0 }); }} onSize={setPageSize}/></> : <div className="library-empty"><Empty title={emptyKind==='library'?tr('从一篇论文，开始你的研究空间'):emptyKind==='recent'?tr('还没有阅读记录'):tr('没有找到匹配的文献')} text={emptyKind==='library'?tr('把 PDF 拖到这里，或批量导入文件。正文、图表和笔记，从此放在一起。'):emptyKind==='recent'?(importedIds.length?tr('刚导入的文献还没有打开过，所以不在这里；导入已完成，可在导入结果或全部文献中找到。'):tr('从已有文献中打开一篇，之后可在这里继续阅读。')):[title,query,tagFilter,status!=='all'?statusNames[status]:''].filter(Boolean).join(' · ')}><div className="empty-actions">{emptyKind==='library'?<><button className="btn primary" onClick={()=>{setAttach('');input.current.click();}}><Upload size={16}/>{tr('导入 PDF')}</button><button className="btn" onClick={async()=>{try{setBusy(tr('正在创建示例…'));await api('/demo',json({}));await reload();}catch(e){notify(e.message);}finally{setBusy('');}}}>{tr('体验示例文献')}<ArrowUpRight size={15}/></button></>:emptyKind==='recent'?<>{importedIds.length>0&&<button className="btn primary" onClick={()=>navigate('imported')}>{tr('查看导入结果')}</button>}<button className={'btn'+(importedIds.length?'':' primary')} onClick={()=>navigate('library')}>{tr('查看全部文献')}</button></>:<button className="btn primary" onClick={clearLibraryFilters}>{tr('清除筛选')}</button>}</div></Empty></div>}
         <div className="library-footer"><span>{rows.length}{tr(" 篇文献 ")}<i>·</i>{tr(" 数据已保存在本机")}</span><span><ShieldCheck size={13} />{tr(" 私有文献库")}</span></div>
-      </> : view === 'insights' ? <LibraryInsights lib={lib} reload={reload} onOpenPaper={p=>openPaperRoute(p)} onEdit={setEdit} onBack={()=>navigate('library')}/> : view === 'notes' ? <NotesReview lib={lib} notify={notify} onNotesChanged={reload} onRegisterLeaveGuard={registerWorkspaceGuard}/> : view === 'discover' ? <Discover reload={reload} notify={notify} /> : <SettingsPanel notify={notify} reload={reload} onRegisterLeaveGuard={registerWorkspaceGuard}/>}
+      </> : view === 'insights' ? <LibraryInsights lib={lib} reload={reload} onOpenPaper={p=>openPaperRoute(p)} onEdit={setEdit} onBack={()=>navigate('library')}/> : view === 'notes' ? <NotesReview lib={lib} notify={notify} onNotesChanged={reload} onRegisterLeaveGuard={registerWorkspaceGuard}/> : view === 'discover' ? <Discover reload={reload} notify={notify} /> : <SettingsPanel notify={notify} reload={reload} onRegisterLeaveGuard={registerWorkspaceGuard} MigrationReport={MigrationReport}/>}
       </div>
     </main>
     {route.kind !== 'library' && routeReady === route && reader?.filename && <ReaderPage key={reader.id} initial={reader} folders={lib.folders} onClose={openLibrary} notify={notify} onUpdate={update} onPdfReplaced={async paper=>{const refreshed=await reload().catch(()=>null);openPaperRoute(refreshed?.papers.find(item=>item.id===paper.id)||paper.id);}} />}

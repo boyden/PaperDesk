@@ -3,9 +3,9 @@ import {settingsEditSubmission} from '../shared/settingsEditModel';
 import React,{useState,useEffect,useLayoutEffect,useRef,useId} from 'react';
 import {BookOpen,Check,Languages,LoaderCircle} from 'lucide-react';
 import {api,json} from '../shared/ui';
-import {draftDirty,categoryTitle} from '../shared/settingsPagesModel';
+import {draftDirty,categoryTitle} from './settingsPagesModel';
 import {getLanguage} from '../shared/i18n';
-import {SettingsAdvanced} from '../app/SettingsAdvanced';
+import {SettingsAdvanced} from './SettingsAdvanced';
 // PD-GEN-009: Translation and Dictionary are separate pages with separate forms. Each sends only its own
 // fields with the values it displayed (expected_fields), so saving one never overwrites the other.
 const TRANSLATION_FIELDS=['translation_provider','translation_url','selection_action','translation_target'];

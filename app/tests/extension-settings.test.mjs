@@ -9,7 +9,7 @@ import {build} from 'esbuild';
 const require = createRequire(new URL('../package.json', import.meta.url));
 const extensionDir = new URL('../extension/', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('manifest.json', extensionDir), 'utf8'));
-const built = await build({entryPoints: [fileURLToPath(new URL('../web/src/app/ExtensionSettings.jsx', import.meta.url))], bundle: true, write: false, format: 'cjs', platform: 'node', packages: 'external', loader: {'.css': 'empty'}, logLevel: 'silent'});
+const built = await build({entryPoints: [fileURLToPath(new URL('../web/src/settings/ExtensionSettings.jsx', import.meta.url))], bundle: true, write: false, format: 'cjs', platform: 'node', packages: 'external', loader: {'.css': 'empty'}, logLevel: 'silent'});
 const module = {exports: {}};
 Function('require', 'module', 'exports', built.outputFiles[0].text)(name => name === 'react' ? React : require(name), module, module.exports);
 const {createExtensionAdminClient, PERMISSION_PURPOSES, extensionId} = module.exports;
@@ -70,7 +70,7 @@ test('server error text is shown only when known; other details never reach the 
 });
 
 test('install steps describe the current site grant: one "允许常用站点" step plus "添加当前站点"', () => {
-  const page = readFileSync(new URL('../web/src/app/ExtensionSettings.jsx', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../web/src/settings/ExtensionSettings.jsx', import.meta.url), 'utf8');
   const popup = readFileSync(new URL('popup.js', extensionDir), 'utf8');
   for (const label of ['允许常用站点', '添加当前站点']) {
     assert.ok(page.includes('“' + label + '”'), 'settings names ' + label);

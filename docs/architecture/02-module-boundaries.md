@@ -32,7 +32,7 @@ SQLite 连接由 `AppContext.connect()` 建立，启用外键；共享 `LOCK` �
 
 | 模块组 | 文件入口 | 当前职责与状态归属 |
 |---|---|---|
-| 应用与页面 | [app/AppShell.jsx](../../app/web/src/app/AppShell.jsx)、[app/SettingsPanel.jsx](../../app/web/src/app/SettingsPanel.jsx)、[reader/ReaderPage.jsx](../../app/web/src/reader/ReaderPage.jsx)、`library/EditPaper.jsx`、`library/Discover.jsx` | `AppShell` 编排路由、文献库数据加载、导入与弹窗；`ReaderPage` 持有阅读页业务状态；设置、文献编辑、发现各在自己的文件 |
+| 应用与页面 | [app/AppShell.jsx](../../app/web/src/app/AppShell.jsx)、[app/SettingsPanel.jsx](../../app/web/src/settings/SettingsPanel.jsx)、[reader/ReaderPage.jsx](../../app/web/src/reader/ReaderPage.jsx)、`library/EditPaper.jsx`、`library/Discover.jsx` | `AppShell` 编排路由、文献库数据加载、导入与弹窗；`ReaderPage` 持有阅读页业务状态；设置、文献编辑、发现各在自己的文件 |
 | 文献库与文件夹 | `library/` 下 `PaperTable.jsx`、`libraryList.js`、`FolderTree.jsx`、`LibraryTools.jsx`、`LibrarySidebarResizer.jsx`、`LibraryActions.jsx`、`ReadingStatusMenu.jsx` | 排序分页、选择、归属、整理与侧栏；全库数据主要由 AppShell 保存。维护动作收入导入/更多菜单，行内状态独立修改；普通论文链接在新标签打开，不与勾选/编辑动作混用 |
 | 笔记与资料 | `notes/` 下 `NotesPanel.jsx`、`NotesReview.jsx`、`NoteEditor.jsx`、`noteEditorModel.js`、`noteReviewModel.js`；`reader/ReaderTools.jsx`（资料、阅读统计、深读） | 当前论文和全库复用笔记分类语义；同一保存 ID 的共享编辑器，笔记/标注筛选不改原 kind；本篇笔记面板已从 ReaderTools 移到 `notes/NotesPanel.jsx` |
 | 笔记操作头 | `notes/` 下 `NoteControls.jsx`、`noteControlsModel.js`、`note-controls.css` | 本篇/全库共用单行分类与去重数量、分组菜单、条件徽标和浮层筛选；菜单几何与键盘索引在纯模型，浮层经portal覆盖内容、不参与列表排版 |

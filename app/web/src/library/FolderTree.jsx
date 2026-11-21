@@ -16,7 +16,7 @@ export {folderIds} from './libraryFolderActions';
 export const paperDragLabel=count=>tr`移动 ${count} 篇`;
 const folderDragLabel=name=>tr('移动文件夹 ')+name;
 
-export function FolderTree({folders,papers,order={},view,selected,onNavigate,onPaperOpen,onFolderDeleted,reload,notify,emptyAction,onImportFiles,onSaveFields}){
+export function FolderTree({folders,papers,order={},view,selected,onNavigate,onPaperOpen,onFolderDeleted,reload,notify,emptyAction,onImportFiles,onSaveFields,AttachmentManager}){
   const [expanded,setExpanded]=useState(new Set());
   const [drag,setDrag]=useState(null),[hover,setHover]=useState(null),[slot,setSlot]=useState(null),[fslot,setFslot]=useState(null),[folderMenu,setFolderMenu]=useState(null),[folderRenaming,setFolderRenaming]=useState(null),[folderDeleting,setFolderDeleting]=useState(null);
   const arranging=useRef(false);
@@ -199,7 +199,7 @@ export function FolderTree({folders,papers,order={},view,selected,onNavigate,onP
 
   // ---- PD-FLD-008: menu for one paper (shared with the main list, usePaperMenu) ----
   const rowKey=(scope,id)=>scope+'|'+id;
-  const paperMenu=usePaperMenu({folders,papers,reload,notify,onOpen:onPaperOpen,moving,
+  const paperMenu=usePaperMenu({folders,papers,reload,notify,onOpen:onPaperOpen,moving,AttachmentManager,
     findTarget:(scope,id)=>tree.current?.querySelector('[data-paper-row="'+rowKey(scope,id)+'"] .folder-paper-link')});
 
   // ---- PD-FLD-003: compact menu for one folder ----

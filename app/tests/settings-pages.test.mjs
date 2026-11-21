@@ -6,7 +6,7 @@ import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
-import {SETTINGS_CATEGORIES,settingsPath,readSettingsLocation,categoryChangeDecision,draftDirty,categoryTitle} from '../web/src/shared/settingsPagesModel.js';
+import {SETTINGS_CATEGORIES,settingsPath,readSettingsLocation,categoryChangeDecision,draftDirty,categoryTitle} from '../web/src/settings/settingsPagesModel.js';
 import {settingsEditSubmission} from '../web/src/shared/settingsEditModel.js';
 
 const at=(search,pathname='/')=>({pathname,search});
@@ -50,17 +50,19 @@ test('draft guard on a category switch: stay, go on, or ask when a form holds un
 const require=createRequire(new URL('../package.json',import.meta.url));
 const store={};
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=String(v);}}});
-const entry=`export {SettingsPanel} from './app/SettingsPanel.jsx';export {ModelSettings,modelAdvanced} from './app/ModelSettings.jsx';export {TranslationSettings,DictionarySettings,translationAdvanced} from './translation/TranslationSettings.jsx';`;
+const entry=`export {SettingsPanel} from './settings/SettingsPanel.jsx';export {ReadPaperMigrationReport} from './library/ReadPaperMigrationReport.jsx';export {NoteEditor} from './notes/NoteEditor.jsx';export {ModelSettings,modelAdvanced} from './settings/ModelSettings.jsx';export {TranslationSettings,DictionarySettings,translationAdvanced} from './settings/TranslationSettings.jsx';`;
 const built=await build({stdin:{contents:entry,resolveDir:fileURLToPath(new URL('../web/src/',import.meta.url)),loader:'js'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty','.jsx':'jsx'},jsx:'transform',logLevel:'silent'});
 const mod={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(require,mod,mod.exports);
 const {SettingsPanel,ModelSettings,TranslationSettings,DictionarySettings,modelAdvanced,translationAdvanced}=mod.exports;
+// The data page shows the ReadPaper migration report (library) composed with the note editor (notes), as AppShell does (ADR-08 E2).
+const MigrationReport=props=>React.createElement(mod.exports.ReadPaperMigrationReport,{...props,NoteEditor:mod.exports.NoteEditor});
 
 const settings={provider:'compatible',base_url:'https://x/v1',model:'m',context_chars:20000,has_key:true,settings_revision:'r',data_dir:'/d',
   translation_provider:'microsoft',translation_url:'https://t',translation_target:'zh',dictionary_provider:'microsoft',selection_action:'translate',translation_profiles:{},has_translation_key:false,
   translation_engines:{microsoft:{name:'微软翻译',url:'https://t',languages:null},model:{name:'本机模型'},deepl:{name:'DeepL',key_label:'DeepL 密钥'}}};
 function page(category){
   globalThis.window={location:at(settingsPath(category).slice(1)),addEventListener(){},removeEventListener(){}};
-  const element=category==='model'?React.createElement(ModelSettings,{initial:settings,notify(){}}):category==='translation'?React.createElement(TranslationSettings,{initial:settings,notify(){}}):category==='dictionary'?React.createElement(DictionarySettings,{initial:settings,notify(){}}):React.createElement(SettingsPanel,{notify(){},reload(){}});
+  const element=category==='model'?React.createElement(ModelSettings,{initial:settings,notify(){}}):category==='translation'?React.createElement(TranslationSettings,{initial:settings,notify(){}}):category==='dictionary'?React.createElement(DictionarySettings,{initial:settings,notify(){}}):React.createElement(SettingsPanel,{notify(){},reload(){},MigrationReport});
   const html=renderToStaticMarkup(element);
   return ['model','translation','dictionary'].includes(category)?html:html.slice(html.indexOf('class="settings-page"'));
 }
@@ -91,7 +93,7 @@ test('the model page is titled only for the model; credentials and the migration
 
 test('the panel shows the category list with the current page marked, plus the narrow-screen select', () => {
   globalThis.window={location:at('?view=settings&section=data'),addEventListener(){},removeEventListener(){}};
-  const html=renderToStaticMarkup(React.createElement(SettingsPanel,{notify(){},reload(){}}));
+  const html=renderToStaticMarkup(React.createElement(SettingsPanel,{notify(){},reload(){},MigrationReport}));
   assert.equal((html.match(/<a href="\/\?view=settings[^"]*"/g)||[]).length,7);
   assert.match(html,/<a href="\/\?view=settings&amp;section=data" aria-current="page">数据管理<\/a>/);
   assert.equal((html.match(/aria-current="page"/g)||[]).length,1);
@@ -108,7 +110,7 @@ test('each category name matches its page heading, in Chinese and English (r3: T
 });
 
 test('translation and dictionary forms each submit only their own fields', () => {
-  const src=readFileSync(new URL('../web/src/translation/TranslationSettings.jsx',import.meta.url),'utf8');
+  const src=readFileSync(new URL('../web/src/settings/TranslationSettings.jsx',import.meta.url),'utf8');
   assert.match(src,/const TRANSLATION_FIELDS=\['translation_provider','translation_url','selection_action','translation_target'\];/);
   assert.match(src,/const DICTIONARY_FIELDS=\['dictionary_provider'\];/);
   const base={...settings,dictionary_provider:'youdao_dict'};
