@@ -12,7 +12,7 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
-from api_contract_helpers import analysis, create_note, figure_items, update_settings, update_note
+from api_contract_helpers import restore_backup, analysis, create_note, figure_items, update_settings, update_note
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 TEMP = tempfile.TemporaryDirectory()
@@ -81,12 +81,12 @@ def test_complete_reading_and_backup_workflow():
     with zipfile.ZipFile(io.BytesIO(backup.content)) as z:
         assert 'settings.json' not in z.namelist()
         assert hashlib.sha256(z.read('pdfs/' + pid + '.pdf')).hexdigest() == hashlib.sha256(raw).hexdigest()
-    same_restore = client.post('/api/restore', files={'file': ('backup.zip', backup.content)})
-    assert same_restore.json() == {'imported': 0, 'skipped': 1}
+    same_restore = restore_backup(client, backup.content, 'backup.zip')
+    assert same_restore.json()['summary']['papers'] == {'new': 0, 'existing': 1, 'conflicts': 0, 'unresolved': 0}, same_restore.text
     assert client.delete(f'/api/papers/{pid}').status_code == 200
     assert client.get('/api/notes').json() == []
-    restored = client.post('/api/restore', files={'file': ('backup.zip', backup.content)})
-    assert restored.json() == {'imported': 1, 'skipped': 0}, restored.text
+    restored = restore_backup(client, backup.content, 'backup.zip')
+    assert restored.json()['summary']['papers']['new'] == 1, restored.text
     assert client.get('/api/notes').json()[0]['id'] == nid
     assert client.get(f'/api/papers/{pid}/pdf').content == raw
 
@@ -132,7 +132,7 @@ def test_remote_ai_requires_review_and_key_is_never_returned():
 
 
 def test_restore_refuses_path_traversal_and_corrupt_archive():
-    assert client.post('/api/restore', files={'file': ('bad.zip', b'bad')}).status_code == 400
+    assert restore_backup(client, b'bad', 'bad.zip').status_code == 400
     backup = client.get('/api/backup').content
     with zipfile.ZipFile(io.BytesIO(backup)) as source:
         dbbytes = source.read('library.sqlite3')
@@ -149,7 +149,7 @@ def test_restore_refuses_path_traversal_and_corrupt_archive():
     with zipfile.ZipFile(buffer, 'w') as z:
         for name, contents in allfiles.items():
             z.writestr(name, contents)
-    assert client.post('/api/restore', files={'file': ('bad.zip', buffer.getvalue())}).status_code == 400
+    assert restore_backup(client, buffer.getvalue(), 'bad.zip').status_code == 400
 
 
 def test_metadata_only_record_can_attach_pdf():

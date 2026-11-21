@@ -415,13 +415,16 @@ BACKUP_TABLES = ('chats', 'translations', 'translation_batches', 'translation_jo
 
 
 def merge_backup_rows(c, table, cols, rows):
-    """Insert the backup rows (dicts) of one translation table, columns `cols`, in order; a row already present is kept.
-    A job or unit that was running in the backup arrives paused (pending), as after a restart (jobs.migrate)."""
+    """Insert the backup rows (dicts) of one translation table, columns `cols`, in order; a row already present is kept;
+    returns {'new', 'existing'} row counts. A job or unit that was running in the backup arrives paused (pending), as after a restart (jobs.migrate)."""
     if table not in BACKUP_TABLES:
         raise RuntimeError('not a translation backup table: ' + table)
+    counts = {'new': 0, 'existing': 0}
     for d in rows:
         if table == 'translation_jobs' and d.get('status') in {'running', 'pausing'}:
             d['status'] = 'paused'
         if table == 'translation_job_units' and d.get('status') == 'running':
             d['status'] = 'pending'
-        c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols])
+        added = c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols]).rowcount
+        counts['new' if added else 'existing'] += 1
+    return counts

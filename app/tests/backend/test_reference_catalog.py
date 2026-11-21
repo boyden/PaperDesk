@@ -115,3 +115,35 @@ def test_real_author_initials_and_short_surname_do_not_swallow_article_title(tex
 
 def test_journal_volume_pages_are_not_reported_as_an_article_title():
     assert _metadata('[1] Smith, J. et al. Nature Medicine, 30(3):863–874, March 2024.')['title']==''
+
+
+def test_bare_numbered_lancet_list_in_two_then_three_columns():
+    """Lancet / Vancouver style (QA B02): "1 Locker GY, …" without a period or bracket, hanging indent, continuation
+    lines that start with a volume number, and a following page set in three columns with the label as its own
+    line. Only the next number in sequence starts an entry."""
+    doc=fitz.open();page=doc.new_page(width=595,height=800)
+    for i in range(20):line(page,80+i*12,'Body text of the article that precedes the list of references.',37,8)
+    line(page,228,'References',344,8)
+    y=245
+    for n in range(1,9):
+        line(page,y,f'{n} Author{n} GY, Hamilton S, et al. Test article number {n} on',344,7)
+        line(page,y+8,'colorectal cancer outcomes. J Clin Oncol 2006;',359,7)
+        line(page,y+16,f'{20+n}: 5313–27.',359,7)
+        line(page,y+24,'2 vols, second printing.' if n==1 else 'Additional wrapped line of the entry.',359,7)
+        y+=34
+    page=doc.new_page(width=595,height=800)
+    for column,x in enumerate((37,230,420)):
+        y=129
+        for k in range(3):
+            n=9+column*3+k
+            line(page,y,str(n),x,7)
+            line(page,y,f'Writer{n} B, Bindea G, et al. Three column article {n}.',x+14,7)
+            line(page,y+8,'Sci Transl Med 2014; 6: 228ra37.',x+14,7)
+            y+=20
+    items=parse(doc)['items'];doc.close()
+    assert [v['label'] for v in items]==[str(n) for n in range(1,18)]
+    assert items[0]['text'].startswith('1 Author1 GY') and '2 vols' in items[0]['text'] and 'Author2' not in items[0]['text']
+    assert items[0]['author_key']=='author1' and items[0]['year']=='2006'
+    assert items[0]['title']=='Test article number 1 on colorectal cancer outcomes'
+    assert 'Three column article 9.' in items[8]['text'] and 'article 12' not in items[8]['text']
+    assert items[11]['page']==2 and items[11]['rect'][0]>.35

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {changeSelectionWindow,fitSelectionWindow,readSelectionWindowSize,writeSelectionWindowSize} from '../../web/src/translation/selectionWindow.js';
+import {changeSelectionWindow,defaultSelectionWidth,fitSelectionWindow,readSelectionWindowSize,writeSelectionWindowSize} from '../../web/src/translation/selectionWindow.js';
 const bounds={left:100,top:80,right:1100,bottom:780},base={left:400,top:200,width:360,height:300};
 test('eight resize directions hold their opposite edges and stop before inversion',()=>{
   for(const edge of ['n','ne','e','se','s','sw','w','nw']){
@@ -37,4 +37,14 @@ test('size preferences persist and reset; malformed or forbidden storage does no
   for(const value of ['bad','{"width":-1,"height":200}','{"width":500,"height":"300"}']){data=value;assert.equal(readSelectionWindowSize(storage),null);}
   const forbidden={getItem(){throw Error('blocked');},setItem(){throw Error('blocked');}};
   assert.equal(readSelectionWindowSize(forbidden),null);assert.doesNotThrow(()=>writeSelectionWindowSize({width:500,height:300},forbidden));
+});
+
+test('default card widths: dictionary 320, selection translation 360; a saved manual size still wins (PD-STC-004/006)',async()=>{
+  assert.equal(defaultSelectionWidth(true),320);
+  assert.equal(defaultSelectionWidth(false),360);
+  const {readFileSync}=await import('node:fs');
+  const source=readFileSync(new URL('../../web/src/translation/SelectionTranslation.jsx',import.meta.url),'utf8');
+  assert.match(source,/model\.size\|\|model\.manual\|\|\{width:defaultSelectionWidth\(dictionary\)/);
+  const css=readFileSync(new URL('../../web/src/translation/selection-translation.css',import.meta.url),'utf8');
+  assert.match(css,/\.selection-translation-card\.dictionary-card\{width:320px\}/);
 });

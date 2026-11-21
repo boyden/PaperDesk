@@ -577,11 +577,113 @@ def mark_old_file_anchors(c, pid, sha):
 
 # Notes tables whose backup rows are merged after the papers; existing rows win.
 BACKUP_TABLES = ('notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'attachments')
+# Tag of a conflict copy: the backup's version of a note or attachment whose id exists here with other content (PD-DAT-004/005).
+CONFLICT_TAG = 'restore-conflict'
+# What a note says: two versions of one note id differ when any of these differ (created/updated/sort order do not count).
+NOTE_CONTENT = ('paper_id', 'page', 'kind', 'content', 'quote', 'rects', 'color', 'tags', 'segments', 'geometry', 'anchor_sha')
+
+
+def _conflict_id(source_id, digest):
+    """The id of a backup version's conflict copy, the same on every restore of that version, so a repeat adds nothing."""
+    return hashlib.sha256(('restore-conflict\0' + source_id + '\0' + digest).encode()).hexdigest()[:32]
+
+
+def _deleted_here(c, pid, cache):
+    """Note ids of paper `pid` that a not-undone step of its local history deleted (PD-DAT-004: not brought back)."""
+    if pid not in cache:
+        deleted = set()
+        for h in c.execute('SELECT before_json,after_json FROM note_history WHERE paper_id=? AND undone=0', (pid,)):
+            try:
+                before, after = json.loads(h['before_json'] or '[]'), json.loads(h['after_json'] or '[]')
+                deleted |= {n['id'] for n in before} - {n['id'] for n in after}
+            except (ValueError, TypeError, KeyError):
+                continue
+        cache[pid] = deleted
+    return cache[pid]
+
+
+def _insert(c, table, cols, d):
+    return c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols]).rowcount
+
+
+def _merge_notes(c, cols, rows):
+    """Notes by source identity (PD-DAT-004): a note id missing here is added; the same id with the same content is
+    already here; the same id with other content keeps the local note and adds the backup's version as a conflict
+    copy (CONFLICT_TAG); a note this library deleted (its history says so) is listed and not restored."""
+    result = {'new': 0, 'existing': 0, 'conflicts': [], 'deleted': [], 'added': [], 'papers': set()}
+    compared = [k for k in NOTE_CONTENT if k in cols]
+    deleted_cache = {}
+    for d in rows:
+        local = c.execute('SELECT * FROM notes WHERE id=?', (d['id'],)).fetchone()
+        if local is None:
+            if d['id'] in _deleted_here(c, d['paper_id'], deleted_cache):
+                result['deleted'].append({'note_id': d['id'], 'paper_id': d['paper_id'], 'page': d.get('page')})
+                continue
+            _insert(c, 'notes', cols, d)
+            result['new'] += 1
+            result['added'].append(d['id'])
+            result['papers'].add(d['paper_id'])
+            continue
+        if all(local[k] == d[k] for k in compared):
+            result['existing'] += 1
+            continue
+        digest = hashlib.sha256(json.dumps([d[k] for k in compared], ensure_ascii=False, default=str).encode()).hexdigest()
+        copy = {**d, 'id': _conflict_id(d['id'], digest)}
+        if 'tags' in cols:
+            try:
+                previous = json.loads(d['tags'] or '[]')
+            except (ValueError, TypeError):
+                previous = []
+            copy['tags'] = json.dumps(list(previous) + ([CONFLICT_TAG] if CONFLICT_TAG not in previous else []), ensure_ascii=False)
+        if _insert(c, 'notes', cols, copy):
+            result['added'].append(copy['id'])
+            result['papers'].add(d['paper_id'])
+            result['conflicts'].append({'note_id': d['id'], 'copy_id': copy['id'], 'paper_id': d['paper_id'], 'page': d.get('page')})
+        else:
+            result['existing'] += 1  # this version's copy was kept by an earlier restore
+    return result
+
+
+def _merge_attachments(c, cols, rows):
+    """Attachments by owning paper and content hash (PD-DAT-005): the same bytes on the same paper are already here;
+    an id here with other bytes keeps both, the backup's under a conflict-copy id."""
+    result = {'new': 0, 'existing': 0, 'conflicts': []}
+    for d in rows:
+        digest = hashlib.sha256(d.get('content') or b'').hexdigest()
+        same = [r for r in c.execute('SELECT id,content FROM attachments WHERE paper_id=?', (d['paper_id'],))
+                if hashlib.sha256(r['content'] or b'').hexdigest() == digest]
+        if same:
+            result['existing'] += 1
+            continue
+        if c.execute('SELECT 1 FROM attachments WHERE id=?', (d['id'],)).fetchone():
+            copy = {**d, 'id': _conflict_id(d['id'], digest)}
+            if _insert(c, 'attachments', cols, copy):
+                result['conflicts'].append({'attachment_id': d['id'], 'copy_id': copy['id'], 'paper_id': d['paper_id'], 'name': d.get('name')})
+            else:
+                result['existing'] += 1
+            continue
+        _insert(c, 'attachments', cols, d)
+        result['new'] += 1
+    return result
 
 
 def merge_backup_rows(c, table, cols, rows):
-    """Insert the backup rows (dicts) of one notes table, columns `cols`, in order; a row already present is kept."""
+    """Merge the backup rows (dicts) of one notes table, columns `cols`, in order; nothing here is overwritten.
+
+    Returns {'new', 'existing'} counts; notes add 'conflicts', 'deleted', 'added' (note ids written) and 'papers'
+    (paper ids whose notes changed), attachments add 'conflicts'. Receipts and task-note links are kept by key."""
     if table not in BACKUP_TABLES:
         raise RuntimeError('not a notes backup table: ' + table)
+    if table == 'notes':
+        return _merge_notes(c, cols, rows)
+    if table == 'attachments':
+        return _merge_attachments(c, cols, rows)
+    counts = {'new': 0, 'existing': 0}
     for d in rows:
-        c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols])
+        counts['new' if _insert(c, table, cols, d) else 'existing'] += 1
+    return counts
+
+
+def reset_history(c, paper_ids):
+    """Clear the undo/redo history of papers whose notes a restore changed, in the restore's transaction (PD-DAT-006)."""
+    c.executemany('DELETE FROM note_history WHERE paper_id=?', [(pid,) for pid in sorted(paper_ids)])

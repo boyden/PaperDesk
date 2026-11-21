@@ -325,6 +325,7 @@ QA 的通过结论不自动覆盖产品全部目标。PM 还需核对声明范�
 | MSG-20261119-ENG-001 | 2026-11-19 | ENG（Claude 开发聊天）→ PM | 接收回执及结果 | HOF-20261118-007 / r7–r11；回复 MSG-20261118-PM-008/009/010、MSG-20261119-PM-001/002 | [ENG-005 r7–r11回执](engineering/2026-11-18-005-library-direct-actions.md#receipt-r11) | 未发送，仅共享文件落盘 |
 | MSG-20261120-PM-003 | 2026-11-20（本地登记） | PM → ENG | 设置标题去括号与符号 | HOF-20261119-003 / r4 | [交接正文](product/2026-11-19-003-settings-pages.md#2026-11-20设置标题去除括号与符号r4) | 未发送；仅共享文件落盘，未接收 |
 | MSG-20261120-PM-002 | 2026-11-20（本地登记） | PM → ENG／QA | 翻译侧栏精简 | HOF-20261120-003 / r1 | [交接正文](product/2026-11-19-005-product-self-review.md#hof-20261120-003) | 已发送至“开发工程师”（线程 01a1eb39-157a-7b80-9add-f9c2a5bdd24a）；工具返回目标线程，待接收 |
+| MSG-20261121-ENG-006 | 2026-11-21 | ENG（Claude 开发聊天）→ QA／PM | 接收回执及第 1–2 批结果 | HOF-20261121-001 / r1；回复 MSG-20261121-QA-001 | [ENG-20261121-004](engineering/2026-11-21-004-qa-simplicity-batches.md) | 未发送，仅共享文件落盘 |
 | MSG-20261121-ENG-005 | 2026-11-21 | ENG（Claude 开发聊天）→ PM／QA | 接收回执及结果 | HOF-20261119-001 / r16 | [ENG-20261121-003 r16](engineering/2026-11-21-003-extension-same-title.md#r16) | 未发送，仅共享文件落盘 |
 | MSG-20261121-ENG-004 | 2026-11-21 | ENG（Claude 开发聊天）→ PM／QA | 接收回执及结果 | HOF-20261119-001 / r15（r16 本地入口另行实施） | [ENG-20261121-003](engineering/2026-11-21-003-extension-same-title.md) | 未发送，仅共享文件落盘 |
 | MSG-20261121-ENG-003 | 2026-11-21 | ENG（Claude 开发聊天）→ PM／QA | 接收回执及结果 | HOF-20261119-003 / r6 | [ENG-20261119-011 r6](engineering/2026-11-19-011-settings-pages.md#receipt-r6) | 未发送，仅共享文件落盘 |

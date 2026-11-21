@@ -25,6 +25,12 @@ the extension; never the tab title, URL or file name) and the PDF's own metadata
 boilerplate such as "Author Information", file-name-like text, URLs and DOIs are not titles. Without any trusted
 title, or when the page's title disagrees with every title in the PDF, the user must confirm the title first.
 
+PDF title and year guesses at import (PD-LIB-001). An arXiv identifier stamp ("arXiv:1904.02113v1 [cs.CV] 3 Apr
+2019", usually rotated in the left margin of a preprint's first page) is never a title: `arxiv_stamp` rejects it for the
+import's title guess, the first-page heading and `usable_title` alike. `pdf_year` never takes the year from an arXiv
+identifier: a stamp's own date year first, else the identifier's YYMM (1904 -> 2019), else the first 19xx/20xx on
+the first page with arXiv identifiers removed.
+
 Short IDs: persistent six-letter public IDs; internal paper/annotation IDs never change. Assigning one reads and
 writes the database and is in library/records.py.
 """
@@ -221,6 +227,31 @@ FILE_LIKE = re.compile(r'\.(pdf|docx?|tex|dvi|ps|rtf|txt|html?)$')
 TITLE_SEPARATORS = re.compile(r'\s+[|\u2013\u2014-]\s+')
 
 
+ARXIV_ID = re.compile(r'arXiv:\s*(\d{2})(\d{2})\.\d{4,5}(?:v\d+)?', re.I)
+YEAR = re.compile(r'\b(19\d{2}|20\d{2})\b')
+
+
+def arxiv_stamp(value):
+    """True when the text is an arXiv identifier stamp ("arXiv:1904.02113v1 [cs.CV] 3 Apr 2019"), not a title."""
+    return isinstance(value, str) and ARXIV_ID.match(unicodedata.normalize('NFKC', value).strip()) is not None
+
+
+def pdf_year(page_text, lines=()):
+    """Publication year guess ('' when none) from a PDF's first page: its text and its separate lines (rotated
+    margin text included, which the page text may garble). Never an arXiv identifier's digits."""
+    for line in lines:
+        line = unicodedata.normalize('NFKC', line if isinstance(line, str) else '').strip()
+        stamp = ARXIV_ID.match(line)
+        if stamp:
+            date = YEAR.search(line[stamp.end():])
+            if date:
+                return date.group(0)
+            if 1 <= int(stamp.group(2)) <= 12:
+                return str(2000 + int(stamp.group(1)))
+    year = YEAR.search(ARXIV_ID.sub(' ', page_text if isinstance(page_text, str) else ''))
+    return year.group(0) if year else ''
+
+
 def title_key(value):
     """Comparison form of a title: NFKC, whitespace collapsed and trimmed, case folded; '' for no text."""
     if not isinstance(value, str):
@@ -229,9 +260,10 @@ def title_key(value):
 
 
 def usable_title(value, filename=''):
-    """True when the text can stand for a paper's title: not empty boilerplate, a file name, a URL or a DOI."""
+    """True when the text can stand for a paper's title: not empty boilerplate, a file name, a URL, a DOI or an arXiv
+    stamp."""
     key = title_key(value)
-    if not 6 <= len(key) <= MAX_TITLE or sum(ch.isalpha() for ch in key) < 3 or key in NOT_TITLES:
+    if not 6 <= len(key) <= MAX_TITLE or sum(ch.isalpha() for ch in key) < 3 or key in NOT_TITLES or arxiv_stamp(key):
         return False
     if FILE_LIKE.search(key) or key.startswith(('http://', 'https://', 'www.', 'doi:', 'microsoft word')):
         return False

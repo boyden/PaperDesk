@@ -12,7 +12,7 @@ import uuid
 import zipfile
 
 import pytest
-from api_contract_helpers import update_note
+from api_contract_helpers import restore_backup, update_note
 from test_core_api import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
@@ -165,6 +165,6 @@ def test_restore_keeps_archive_bomb_budgets(paper, case):
     else:
         infos.append(infos[0])
     with patch('zipfile.ZipFile.infolist', return_value=infos):
-        result = client.post('/api/restore', files={'file': ('bad.zip', backup, 'application/zip')})
+        result = restore_backup(client, backup, 'bad.zip')
     assert result.status_code == 400
     assert client.get('/api/papers/' + paper['id']).status_code == 200

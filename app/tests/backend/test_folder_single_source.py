@@ -8,6 +8,7 @@ from backend.storage import schema_upgrades as schema_upgrades
 from test_core_api import client
 from test_reader_details import paper, clean_added_records  # noqa: F401  (fixtures)
 import pymupdf
+from api_contract_helpers import restore_backup
 
 
 def old_library(path):
@@ -76,7 +77,7 @@ def test_old_backup_with_single_folder_and_text_authors_converts_on_restore(pape
                     c.execute('DELETE FROM paper_folders WHERE paper_id=?', (paper['id'],))
                     c.commit(); c.close(); data = path.read_bytes()
             new.writestr(item, data)
-    assert client.post('/api/restore', files={'file': ('old.zip', target.getvalue())}).status_code == 200
+    assert restore_backup(client, target.getvalue(), 'old.zip').status_code == 200
     restored = client.get('/api/papers/' + paper['id']).json()
     listed = next(p for p in client.get('/api/library').json()['papers'] if p['id'] == paper['id'])
     assert listed['folder_ids'] == [folder] and restored['authors'] == ['Old, A.', 'Old B']

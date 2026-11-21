@@ -8,7 +8,7 @@ import {TakeawayPreview} from '../shared/TakeawayField';
 import {PaperTags} from './PaperTags';
 import {InlineField,MetricsEditor,TagManager,ColumnMenu,visibleColumns} from './InlineEdit.jsx';
 import {beginPaperDrag} from './folderDragModel.js';
-import {paperMenuRowProps} from './usePaperMenu.jsx';
+import {paperMenuRowProps,openPaperMenuFromButton} from './usePaperMenu.jsx';
 import {AuthorCell} from './AuthorList.jsx';
 import {TakeawayEditor} from './TakeawayEditor.jsx';
 import {COLUMN_MIN,COLUMN_MAX,COLUMN_DEFAULT,FIXED_COLUMNS,RESIZABLE_COLUMNS,frozenWidths,resizeColumn,resetColumn,tableWidth,keyboardWidth} from './columnWidthModel.js';
@@ -131,7 +131,7 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
       <td className="pt-importance"><ImportanceStars value={p.importance||0} onChange={v=>onImportance(p,v)}/></td>
       <td className="pt-state"><ReadingStatusMenu compact showProgress paper={p} onChange={onStatus?status=>onStatus(p,status):undefined} notify={notify}/></td>
       <td className="pt-date" title={tr`添加 ${formatDate(p.created)} · 更新 ${formatDate(p.updated)}`+' · '+tr('系统记录，只读')}>{formatDate(p[dateKey])}</td>
-      <td className="pt-actions"><button type="button" className="icon-btn" aria-label={tr("编辑文献信息")} title={tr("编辑文献信息")} onClick={()=>onEdit(p)}><MoreHorizontal size={17}/></button></td>
+      <td className="pt-actions"><button type="button" className="icon-btn" aria-label={tr('更多操作')+'：'+p.title} title={tr('更多操作')} aria-haspopup={paperMenu?'menu':undefined} aria-expanded={paperMenu?paperMenu.isOpen(p.id,menuScope):undefined} onClick={event=>paperMenu?openPaperMenuFromButton(paperMenu,event,p,menuScope):onEdit?.(p)}><MoreHorizontal size={17}/></button></td>
     </tr>;})}</tbody>
   </table></div>;
 }

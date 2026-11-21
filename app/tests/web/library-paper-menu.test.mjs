@@ -93,7 +93,7 @@ test('table and card titles are marked as menu titles, keep their new-tab link, 
 test('the shared menu never touches the multi-selection; the sidebar and the list use the same hook',()=>{
   const hook=read('library/usePaperMenu.jsx');
   assert.doesNotMatch(hook,/setSelected|selected/);
-  assert.match(read('library/FolderTree.jsx'),/usePaperMenu\(\{folders,papers,reload,notify,onOpen:onPaperOpen,moving,/);
+  assert.match(read('library/FolderTree.jsx'),/usePaperMenu\(\{folders,papers,reload,notify,onOpen:onPaperOpen,onEdit:onEditPaper,moving,/);
   assert.doesNotMatch(read('library/FolderTree.jsx'),/<PaperContextMenu/,'mounted only through the hook');
   assert.match(read('app/AppShell.jsx'),/usePaperMenu\(\{folders:lib\.folders,papers:lib\.papers,reload,notify,/);
   // The edit form's 删除 uses the same delete dialog as the menu (HOF-20261120-011).
@@ -120,4 +120,29 @@ test('从此文件夹移出 drops only that membership with the memberships it r
   const broken=harness({status:500,message:'disk full'});
   await removePaperFromFolder({paper:{id:'p',folder_ids:['a']},folderId:'a',folders,reload:broken.reload,notify:broken.notify,request:broken.request});
   assert.equal(broken.reloads,0);assert.equal(broken.notes[0],'disk full');
+});
+
+// QA-20261121-001 A02 (PD-LIB-005 "更多只打开操作菜单"): the row/card More button opens the same paper menu as a right-click,
+// just under itself; the menu leads with 编辑信息… for the full form. 在新标签页打开 and 重命名 stay (PD-FLD-008 lists them).
+test('the More button on a row or card opens the paper menu, which leads with 编辑信息…',async()=>{
+  assert.deepEqual(actionItems(paperMenuItems({canEdit:true})).map(item=>item.id),['edit','open','copy','rename','attachments','move','addTo','delete']);
+  assert.equal(paperMenuItems({canEdit:true})[0].label,'编辑信息…');
+  const {openPaperMenuFromButton}=await component('library/usePaperMenu.jsx');
+  const opened=[],button={getBoundingClientRect:()=>({left:40,bottom:100})};
+  let stopped=0;
+  openPaperMenuFromButton({open:(...args)=>opened.push(args)},{preventDefault(){stopped++;},stopPropagation(){stopped++;},currentTarget:button},{id:'p1'},'f1');
+  assert.deepEqual(opened,[[{id:'p1'},'f1',{x:40,y:102},button]]);
+  assert.equal(stopped,2,'the click never reaches the row or opens the paper');
+  const paper={id:'p1',short_id:'abcdef',title:'Synthetic paper',authors:[],folder_ids:[],filename:'x.pdf'};
+  const idle={isRenaming:()=>false,isOpen:()=>false};
+  for(const html of [renderToStaticMarkup(React.createElement(PaperTable,{rows:[paper],selected:[],setSelected(){},onSort(){},onEdit(){},onImportance(){},onTag(){},paperMenu:idle})),renderToStaticMarkup(React.createElement(PaperCard,{paper,selected:false,selection:[],onSelect(){},onEdit(){},paperMenu:idle}))]){
+    assert.match(html,/aria-label="更多操作：Synthetic paper" title="更多操作" aria-haspopup="menu" aria-expanded="false"/);
+    assert.doesNotMatch(html,/编辑文献信息/);
+  }
+  for(const file of ['library/PaperTable.jsx','library/PaperCard.jsx'])assert.match(read(file),/onClick=\{event=>paperMenu\?openPaperMenuFromButton\(paperMenu,event,p,menuScope\):onEdit\?\.\(p\)\}/);
+  const hook=read('library/usePaperMenu.jsx');
+  assert.match(hook,/if\(action==='edit'\)onEdit\?\.\(paper\);/);
+  assert.match(hook,/canEdit=\{!!onEdit\}/);
+  assert.match(read('app/AppShell.jsx'),/usePaperMenu\(\{[^)]*onEdit:setEdit,/);
+  assert.match(read('app/AppShell.jsx'),/<FolderTree [^>]*onEditPaper=\{setEdit\}/);
 });

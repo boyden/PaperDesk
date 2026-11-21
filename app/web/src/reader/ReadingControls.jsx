@@ -1,10 +1,12 @@
 import {tr} from '../shared/i18n';
 import React,{useEffect,useState} from 'react';
-import {ChevronUp,ChevronDown,Minus,Plus,ArrowLeft,ArrowRight,Hand,MousePointer2,Maximize} from 'lucide-react';
+import {ChevronUp,ChevronDown,Minus,Plus,ArrowLeft,ArrowRight,Hand,Maximize} from 'lucide-react';
 import './reader-navigation-controls.css';
 import {validatePageInput} from './readingControlModel';
 
-export function ReadingControls({page,pages,zoom,onPage,onZoom,onPan,onFit,panMode,onPanMode,onActualSize,minZoom=40,maxZoom=400}){
+// panRange {left,right}: whether the page can still move that way; both false while it is not wider than the view (PD-RDR-009).
+// The hand button always shows the hand: its pressed state, not a different icon, says it is on (QA A14).
+export function ReadingControls({page,pages,zoom,onPage,onZoom,onPan,onFit,panMode,onPanMode,onActualSize,panRange={left:false,right:false},minZoom=40,maxZoom=400}){
   const [pageText,setPageText]=useState(String(page)),[zoomText,setZoomText]=useState(String(Math.round(zoom))),[pageError,setPageError]=useState('');
   useEffect(()=>setPageText(String(page)),[page]);useEffect(()=>setZoomText(String(Math.round(zoom))),[zoom]);
   function commitPage(){const result=validatePageInput(pageText,pages);setPageError(result.error);setPageText(String(result.page??page));if(!result.error&&result.page!==page)onPage(result.page);}
@@ -15,6 +17,6 @@ export function ReadingControls({page,pages,zoom,onPage,onZoom,onPan,onFit,panMo
     <span className="reading-control-divider"/>
     <div className="reading-control-group"><button aria-label={tr("缩小 PDF 页面")} title={tr("缩小页面")} disabled={zoom<=minZoom} onClick={()=>onZoom(Math.max(minZoom,Math.round(zoom)-10))}><Minus size={17}/></button><label className="reading-zoom-value"><input aria-label={tr("PDF 缩放百分比")} inputMode="numeric" value={zoomText} onChange={e=>setZoomText(e.target.value)} onBlur={commitZoom} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}if(e.key==='Escape'){e.preventDefault();setZoomText(String(Math.round(zoom)));}}}/><span>%</span></label><button aria-label={tr("放大 PDF 页面")} title={tr("放大页面")} disabled={zoom>=maxZoom} onClick={()=>onZoom(Math.min(maxZoom,Math.round(zoom)+10))}><Plus size={17}/></button><button className="reading-fit-button" aria-label={tr("PDF 适合宽度")} title={tr("适合宽度")} onClick={onFit}><Maximize size={15}/><span>{tr("适宽")}</span></button>{onActualSize&&<button title={tr("实际尺寸")} aria-label={tr("PDF 实际尺寸")} onClick={onActualSize}>1:1</button>}</div>
     <span className="reading-control-divider"/>
-    <div className="reading-control-group"><button aria-label={tr("向左平移 PDF")} title={tr("向左平移")} onClick={()=>onPan(-240)}><ArrowLeft size={17}/></button><button aria-label={tr("向右平移 PDF")} title={tr("向右平移")} onClick={()=>onPan(240)}><ArrowRight size={17}/></button><button className={panMode?'is-active':''} aria-label={panMode?tr("切换为文字选择"):tr("切换为手型拖动")} aria-pressed={!!panMode} title={panMode?tr("手型拖动已开启，点击切换选文"):tr("手型拖动页面")} onClick={()=>onPanMode(!panMode)}>{panMode?<Hand size={17}/>:<MousePointer2 size={17}/>}</button></div>
+    <div className="reading-control-group"><button aria-label={tr("向左平移 PDF")} title={tr("向左平移")} disabled={!panRange.left} onClick={()=>onPan(-240)}><ArrowLeft size={17}/></button><button aria-label={tr("向右平移 PDF")} title={tr("向右平移")} disabled={!panRange.right} onClick={()=>onPan(240)}><ArrowRight size={17}/></button><button className={panMode?'is-active':''} aria-label={panMode?tr("切换为文字选择"):tr("切换为手型拖动")} aria-pressed={!!panMode} title={panMode?tr("手型拖动已开启，点击切换选文"):tr("手型拖动页面")} onClick={()=>onPanMode(!panMode)}><Hand size={17}/></button></div>
   </div>;
 }

@@ -63,3 +63,8 @@
 @container resume (max-width:15em){.toolbar-resume-full{display:none}.toolbar-resume-short{display:inline}}
 @container resume (max-width:8em){.toolbar-resume-short{display:none}.toolbar-resume .toolbar-resume-action svg{display:block}.toolbar-resume .toolbar-resume-action{padding:0;width:24px}}
 .reader-dark .toolbar-resume{color:#d9e2ef}.reader-dark .toolbar-resume-note{color:#a9b8cf}.reader-dark .toolbar-resume .toolbar-resume-action{background:#263248;border-color:#405069;color:#d9e2ef}.reader-dark .toolbar-resume .toolbar-resume-close{color:#c0d0e6}
+/* Right-panel tabs show an icon and a short name (QA A11); a long translated name is cut with an ellipsis, the hint keeps it whole. */
+.reader-side>.reader-tabs>.action-hint-anchor{min-width:0}
+.reader-side>.reader-tabs button{width:100%;min-width:0;padding:0 4px;gap:3px;font-size:12px;line-height:1}
+.reader-side>.reader-tabs button svg{flex:none;width:14px;height:14px}
+.reader-side>.reader-tabs .reader-tab-text{min-width:0;overflow:hidden;text-overflow:ellipsis}

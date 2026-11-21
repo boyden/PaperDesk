@@ -55,3 +55,12 @@ export function createFigureSaveSession(write,refresh){
     return pending;
   }};
 }
+
+// Figure-panel filter chips (QA A16): a category with no figure is not offered, and the row is shown only when there is a
+// real choice (both images and tables). A filter whose category has become empty falls back to 全部.
+export function figureFilters(figures,filter='all'){
+  const tables=figures.filter(f=>f.kind==='table').length,counts={all:figures.length,image:figures.length-tables,table:tables};
+  const active=filter!=='all'&&counts[filter]?filter:'all';
+  const chips=counts.image&&counts.table?[['all','全部',counts.all],['image','图片',counts.image],['table','表格',counts.table]]:[];
+  return {active,chips,visible:active==='all'?figures:figures.filter(f=>f.kind===active)};
+}

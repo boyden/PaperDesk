@@ -9,6 +9,7 @@ from test_core_api import client, connect
 from backend import app as module
 from backend.integrations.readpaper.annotations import convert_sources
 from backend.library.readpaper_sources import stable
+from api_contract_helpers import restore_backup
 
 
 def native_fixture():
@@ -71,7 +72,7 @@ def test_existing_reader_position_is_not_overwritten_and_ledger_survives_restore
         assert current['status']=='done' and current['read_offset']==.4
         archive=client.get('/api/backup').content
         client.delete('/api/papers/'+p['id'])
-        assert client.post('/api/restore',files={'file':('backup.zip',archive,'application/zip')}).status_code==200
+        assert restore_backup(client, archive, 'backup.zip').status_code==200
         with connect() as c:
             assert c.execute('SELECT 1 FROM readpaper_migrations WHERE source_id=?',(sid,)).fetchone()
             before=c.execute('SELECT COUNT(*) FROM notes WHERE paper_id=?',(p['id'],)).fetchone()[0]

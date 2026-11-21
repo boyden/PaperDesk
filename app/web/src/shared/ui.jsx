@@ -55,5 +55,7 @@ export function Modal({ title, children, onClose, wide = false }) {
   return typeof document==='undefined'?body:createPortal(body,document.body);
 }
 export function Empty({ icon: C = BookOpen, title, text, children }) { return <div className="empty"><div className="empty-icon"><C size={30} strokeWidth={1.2} /></div><h3>{title}</h3><p>{text}</p>{children}</div>; }
+// Side-panel empty state (QA A17): one grey line and its next step(s), sized for a 280–480 px panel.
+export function SideEmpty({ text, children }) { return <div className="side-empty" role="status"><p>{text}</p>{children&&<div className="side-empty-actions">{children}</div>}</div>; }
 
 export const cropURL = (id,page,r)=>`/api/papers/${id}/crop?page=${page}&x=${r[0]}&y=${r[1]}&w=${r[2]}&h=${r[3]}`;

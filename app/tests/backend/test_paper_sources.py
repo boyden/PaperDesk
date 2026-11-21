@@ -19,6 +19,7 @@ from backend.library import service as library_service
 from backend.reading import routes as reading
 from backend.settings import routes as settings
 from test_browser_extension import APP, EXT, ext, pair, pdf
+from api_contract_helpers import restore_backup
 
 
 def make_client(data):
@@ -119,10 +120,10 @@ def test_backup_restore_carries_sources_and_delete_cascades(server, tmp_path):
     backup = server.get('/api/backup')
     assert backup.status_code == 200
     with make_client(tmp_path / 'restored') as other:
-        response = other.post('/api/restore', files={'file': ('backup.zip', backup.content, 'application/zip')})
-        assert response.status_code == 200 and response.json()['imported'] == 1
+        response = restore_backup(other, backup.content, 'backup.zip')
+        assert response.status_code == 200 and response.json()['summary']['papers']['new'] == 1
         assert sources(other, pid) == expected
-        assert other.post('/api/restore', files={'file': ('backup.zip', backup.content, 'application/zip')}).json()['imported'] == 0
+        assert restore_backup(other, backup.content, 'backup.zip').json()['summary']['papers']['new'] == 0
         assert sources(other, pid) == expected
     assert server.delete('/api/papers/' + pid).status_code == 200
     with server.ctx.connect() as c:

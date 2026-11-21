@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from backend.context import AppContext
 from backend.library import pdf_import, records
 from backend.translation import service as translation_service
+from api_contract_helpers import restore_backup
 
 APP = Path(__file__).resolve().parents[2]
 
@@ -287,7 +288,7 @@ def test_backup_zip_carries_existing_replaced_pdfs_and_restore_never_overwrites(
     assert entry + '/previous.pdf' in names and entry + '/anchors.json' in names
     other_ctx, other = open_app(tmp_path / 'restored')
     with other:
-        restored = other.post('/api/restore', files={'file': ('backup.zip', archive.content, 'application/zip')})
+        restored = restore_backup(other, archive.content, 'backup.zip')
         assert restored.status_code == 200, restored.text
         target = other_ctx.data / entry
         assert (target / 'previous.pdf').read_bytes() == old
@@ -295,7 +296,7 @@ def test_backup_zip_carries_existing_replaced_pdfs_and_restore_never_overwrites(
         assert notes(other, pid)[ids['free_summary']]['old_file_anchor'] is False
         # A second restore keeps what is already there.
         (target / 'anchors.json').write_text('{"local": true}')
-        assert other.post('/api/restore', files={'file': ('backup.zip', archive.content, 'application/zip')}).status_code == 200
+        assert restore_backup(other, archive.content, 'backup.zip').status_code == 200
         assert json.loads((target / 'anchors.json').read_text()) == {'local': True}
 
 

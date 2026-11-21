@@ -4,7 +4,7 @@ import sqlite3
 from unittest.mock import patch
 
 import pytest
-from api_contract_helpers import create_note
+from api_contract_helpers import restore_backup, create_note
 from test_core_api import client
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
@@ -71,7 +71,7 @@ def test_backup_restore_preserves_addresses_and_never_overwrites_a_local_collisi
         if conflict:
             with patch.object(library_records,'short_id_candidate',return_value=paper['short_id']):
                 local=client.post('/api/metadata',json={'title':'Already owns this short address'}).json()['paper']
-        response=client.post('/api/restore',files={'file':('backup.zip',backup)})
+        response=restore_backup(client, backup, 'backup.zip')
         assert response.status_code == 200,response.text
         papers={p['id']:p for p in client.get('/api/library').json()['papers']}
         restored=papers[paper['id']]
@@ -83,6 +83,6 @@ def test_backup_restore_preserves_addresses_and_never_overwrites_a_local_collisi
             assert restored['short_id'] == paper['short_id']
         notes=client.get('/api/notes?paper_id='+paper['id']).json()
         assert any(n['id']==note['id'] and n['paper_id']==paper['id'] for n in notes)
-        same=client.post('/api/restore',files={'file':('backup.zip',backup)})
-        assert same.status_code == 200 and same.json()['imported']==0
+        same=restore_backup(client, backup, 'backup.zip')
+        assert same.status_code == 200 and same.json()['summary']['papers']['new']==0
         assert next(p for p in client.get('/api/library').json()['papers'] if p['id']==paper['id'])['short_id']==restored['short_id']

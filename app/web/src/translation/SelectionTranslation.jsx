@@ -2,7 +2,7 @@ import {tr} from '../shared/i18n';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Check,Copy,Languages,BookOpen,LoaderCircle,NotebookPen,Pencil,RefreshCw,X,Maximize2,Minimize2,RotateCcw,PanelRight,MoreHorizontal,MapPin} from 'lucide-react';
-import {changeSelectionWindow,fitSelectionWindow,windowArea,readSelectionWindowSize,writeSelectionWindowSize} from './selectionWindow';
+import {changeSelectionWindow,defaultSelectionWidth,fitSelectionWindow,windowArea,readSelectionWindowSize,writeSelectionWindowSize} from './selectionWindow';
 import {createDictionarySession} from './dictionarySession';
 import {DictionaryMenu} from './DictionaryMenu.jsx';
 import {ActionHint} from '../shared/ActionHint.jsx';
@@ -113,7 +113,7 @@ export function SelectionTranslation({paperId,paperTitle,selection,mode='transla
       const manualBounds={left:Math.max(view?.offsetLeft||0,work.left),top:Math.max(view?.offsetTop||0,work.top),right:Math.min((view?.offsetLeft||0)+(view?.width||window.innerWidth),work.right),bottom:Math.min((view?.offsetTop||0)+(view?.height||window.innerHeight),controls?.top||work.bottom,work.bottom)};
       boundsRef.current=manualBounds;
       const naturalHeight=Math.min(480,Math.max(180,(node.current.querySelector('header')?.offsetHeight||0)+(node.current.querySelector('.selection-translation-content')?.scrollHeight||0)+(node.current.querySelector('footer')?.offsetHeight||0)+2));
-      const model=geometry.current,size=model.size||model.manual||{width:360,height:naturalHeight};
+      const model=geometry.current,size=model.size||model.manual||{width:defaultSelectionWidth(dictionary),height:naturalHeight};
       let next;
       if(presentation==='panel')next={position:'relative',left:0,top:0,width:'100%',height:'auto',maxHeight:'none'};
       else if(model.maximized){const b=windowArea(manualBounds);next={left:b.left,top:b.top,width:b.right-b.left,height:b.bottom-b.top};}
@@ -128,7 +128,7 @@ export function SelectionTranslation({paperId,paperTitle,selection,mode='transla
     for(const segment of snapshot.segments){const page=scroller.querySelector(`.page[data-page-number="${Number(segment.page)}"]`);if(page)observer.observe(page);}
     scroller.addEventListener('scroll',schedule,{passive:true});scroller.addEventListener('pointerdown',schedule);window.addEventListener('mouseup',schedule);window.addEventListener('resize',schedule);window.visualViewport?.addEventListener('resize',schedule);window.visualViewport?.addEventListener('scroll',schedule);update();
     return()=>{cancelAnimationFrame(frame);observer.disconnect();scroller.removeEventListener('scroll',schedule);scroller.removeEventListener('pointerdown',schedule);window.removeEventListener('mouseup',schedule);window.removeEventListener('resize',schedule);window.visualViewport?.removeEventListener('resize',schedule);window.visualViewport?.removeEventListener('scroll',schedule);};
-  },[snapshot,containerRef,windowModel,presentation,panelTarget,hidden,state.content,state.status,editing,leavePending,sourceOpen]);
+  },[snapshot,containerRef,windowModel,presentation,panelTarget,hidden,state.content,state.status,editing,leavePending,sourceOpen,dictionary]);
   function changeWindow(base,edge,dx,dy){
     if(!boundsRef.current)return;
     const rect=changeSelectionWindow(base,edge,dx,dy,boundsRef.current);

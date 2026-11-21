@@ -57,8 +57,12 @@ BACKUP_TABLES = ('figure_regions',)
 
 
 def merge_backup_rows(c, table, cols, rows):
-    """Insert the backup rows (dicts) of one analysis table, columns `cols`, in order; a row already present is kept."""
+    """Insert the backup rows (dicts) of one analysis table, columns `cols`, in order; a row already present is kept.
+    Returns {'new', 'existing'}: how many rows were added and how many were already present."""
     if table not in BACKUP_TABLES:
         raise RuntimeError('not an analysis backup table: ' + table)
+    counts = {'new': 0, 'existing': 0}
     for d in rows:
-        c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols])
+        added = c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols]).rowcount
+        counts['new' if added else 'existing'] += 1
+    return counts

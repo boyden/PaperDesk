@@ -50,7 +50,15 @@ export function paperMenuRowProps(paperMenu,paper,scope=''){
   };
 }
 
-export function usePaperMenu({folders,papers,reload,notify,onOpen,findTarget,moving,AttachmentManager}){
+// The More (⋯) button on a table row or card opens this same menu just under itself (PD-LIB-005, QA A02).
+export function openPaperMenuFromButton(paperMenu,event,paper,scope=''){
+  event.preventDefault();event.stopPropagation();
+  const box=event.currentTarget.getBoundingClientRect();
+  paperMenu.open(paper,scope,{x:box.left,y:box.bottom+2},event.currentTarget);
+}
+
+// onEdit(paper) opens the full details form; when given, the menu leads with 编辑信息….
+export function usePaperMenu({folders,papers,reload,notify,onOpen,onEdit,findTarget,moving,AttachmentManager}){
   const [menu,setMenu]=useState(null),[renaming,setRenaming]=useState(null),[attachments,setAttachments]=useState(null),[deleting,setDeleting]=useState(null),attachmentGuard=useRef(null);
   const ownMove=useFolderMove({folders,papers,reload,notify}),adding=usePaperAdd({folders,reload,notify}),mover=moving||ownMove;
   const byId=new Map(papers.map(paper=>[paper.id,paper]));
@@ -71,7 +79,8 @@ export function usePaperMenu({folders,papers,reload,notify,onOpen,findTarget,mov
     setMenu(null);
     if(!paper){notify(tr('这篇文献已不存在，列表已刷新'));reload().catch(()=>{});return;}
     const scope=current.scope,opener=current.opener;
-    if(action==='open'){const link=document.createElement('a');link.href=paperPath(paper);link.target='_blank';link.rel='noopener noreferrer';document.body.appendChild(link);link.click();link.remove();onOpen?.(paper);focus(scope,paper.id,opener);}
+    if(action==='edit')onEdit?.(paper);
+    else if(action==='open'){const link=document.createElement('a');link.href=paperPath(paper);link.target='_blank';link.rel='noopener noreferrer';document.body.appendChild(link);link.click();link.remove();onOpen?.(paper);focus(scope,paper.id,opener);}
     else if(action==='copy'){copyPaperLink(paper).then(()=>notify(tr('文献链接已复制'))).catch(()=>notify(tr('复制失败，可从新标签页的地址栏复制链接')));focus(scope,paper.id,opener);}
     else if(action==='rename')setRenaming({id:paper.id,scope});
     // 附件…: the same attachment list as the reader's 资料 panel, for this paper (PD-REF-004).
@@ -107,7 +116,7 @@ export function usePaperMenu({folders,papers,reload,notify,onOpen,findTarget,mov
     // In-place title editing started from 重命名; finishRename returns focus to the title.
     isRenaming:(id,scope='')=>renaming?.id===id&&renaming.scope===scope,
     finishRename(scope,id){setRenaming(null);focus(scope,id);},
-    element:<>{paper&&<PaperContextMenu paper={paper} folders={folders} anchor={menu.anchor} onClose={close} onAction={run} onCreateFolder={createFromMenu}/>}
+    element:<>{paper&&<PaperContextMenu paper={paper} folders={folders} anchor={menu.anchor} canEdit={!!onEdit} onClose={close} onAction={run} onCreateFolder={createFromMenu}/>}
       {attachments&&<Modal title={tr('附件')+' · '+attachments.title} onClose={closeAttachments}><AttachmentManager paperId={attachments.id} notify={notify} leaveGuardRef={attachmentGuard}/><footer><button type="button" className="btn" onClick={closeAttachments}>{tr('完成')}</button></footer></Modal>}
       {deletePaper&&<PaperDeleteDialog paper={deletePaper} scopeId={deleting.scope} folders={folders} reload={reload} notify={notify} onClose={closeDelete}/>}</>,
   };

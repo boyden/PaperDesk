@@ -3,6 +3,7 @@ import uuid
 
 from test_core_api import client, connect
 from test_reader_details import clean_added_records  # noqa: F401  (autouse cleanup)
+from api_contract_helpers import restore_backup
 
 
 def make(name, parent=None):
@@ -116,5 +117,5 @@ def test_backup_and_restore_keep_parents_and_sibling_order():
     assert arrange(b, None, None).status_code == 200
     expected = (kids(root), kids(None), tree()[b]['parent_id'])
     archive = client.get('/api/backup').content
-    assert client.post('/api/restore', files={'file': ('backup.zip', archive)}).status_code == 200
+    assert restore_backup(client, archive, 'backup.zip').status_code == 200
     assert (kids(root), kids(None), tree()[b]['parent_id']) == expected

@@ -160,7 +160,7 @@ export function vocabularyKeyAction(event){
 
 // All-notes cards (PD-NTE-004, HOF-20261120-015) open as a short summary; a long note gets 展开全文 to read the rest.
 // Long means more body text or lines, or a longer quote, than a collapsed card shows. Nothing is cut from the data.
-export const NOTE_SUMMARY_LIMITS={content:240,lines:5,quote:160};
+export const NOTE_SUMMARY_LIMITS={content:240,lines:3,quote:160};
 export function noteIsLong(note,limits=NOTE_SUMMARY_LIMITS){
   const content=String(note?.content||'').trim(),quote=String(note?.quote||'').trim();
   return content.length>limits.content||content.split(/\r?\n/).length>limits.lines||quote.length>limits.quote;

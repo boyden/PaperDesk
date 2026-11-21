@@ -9,7 +9,7 @@ import {ReadingStatusMenu} from './ReadingStatusMenu.jsx';
 import {TakeawayPreview} from '../shared/TakeawayField';
 import {beginPaperDrag} from './folderDragModel.js';
 import {InlineField} from './InlineEdit.jsx';
-import {paperMenuRowProps} from './usePaperMenu.jsx';
+import {paperMenuRowProps,openPaperMenuFromButton} from './usePaperMenu.jsx';
 import './paper-card.css';
 
 export function PaperCard({paper:p,selected,onSelect,onStatus,onEdit,notify,selection,paperMenu,menuScope='',onSaveFields,onLatest}){
@@ -35,7 +35,7 @@ export function PaperCard({paper:p,selected,onSelect,onStatus,onEdit,notify,sele
       {p.importance>0&&<span className="importance-stars" aria-label={tr`重要度 ${p.importance} 星`}>{'★'.repeat(p.importance)}</span>}
       {!p.filename&&<span className="paper-card-flag"><FileText size={11}/>{tr('仅元数据')}</span>}
       {p.note_count>0&&<span className="paper-card-flag" title={tr`${p.note_count} 条笔记`}><NotebookPen size={11}/>{p.note_count}</span>}
-      <button type="button" className="icon-btn paper-card-more" aria-label={tr('编辑文献信息')} title={tr('编辑文献信息')} onClick={()=>onEdit(p)}><MoreHorizontal size={17}/></button>
+      <button type="button" className="icon-btn paper-card-more" aria-label={tr('更多操作')+'：'+p.title} title={tr('更多操作')} aria-haspopup={paperMenu?'menu':undefined} aria-expanded={paperMenu?paperMenu.isOpen(p.id,menuScope):undefined} onClick={event=>paperMenu?openPaperMenuFromButton(paperMenu,event,p,menuScope):onEdit?.(p)}><MoreHorizontal size={17}/></button>
     </footer>
   </article>;
 }

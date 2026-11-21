@@ -9,6 +9,7 @@ import zipfile
 from backend.context import AppContext
 from test_core_api import client
 from test_reader_details import paper, clean_added_records  # noqa: F401  (fixtures)
+from api_contract_helpers import restore_backup
 
 
 def patch(pid, **values):
@@ -64,7 +65,7 @@ def test_exports_and_backup_round_trip_keep_the_lists(paper):
     assert [l[6:] for l in ris if l.startswith('AD  - ')] == ['Univ X', 'Hospital Y']
     backup = client.get('/api/backup').content
     client.delete('/api/papers/' + paper['id'])
-    assert client.post('/api/restore', files={'file': ('backup.zip', backup)}).status_code == 200
+    assert restore_backup(client, backup, 'backup.zip').status_code == 200
     restored = client.get('/api/papers/' + paper['id']).json()
     assert restored['keywords'] == ['MRI', 'Segmentation'] and restored['affiliations'] == ['Univ X', 'Hospital Y']
 
@@ -86,7 +87,7 @@ def test_old_backup_without_the_columns_restores_with_empty_lists(paper):
                     c.commit(); c.close()
                     data = path.read_bytes()
             new.writestr(item, data)
-    assert client.post('/api/restore', files={'file': ('old.zip', target.getvalue())}).status_code == 200
+    assert restore_backup(client, target.getvalue(), 'old.zip').status_code == 200
     restored = client.get('/api/papers/' + paper['id']).json()
     assert restored['keywords'] == [] and restored['affiliations'] == [] and restored['title'] == paper['title']
 

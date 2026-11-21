@@ -18,7 +18,7 @@ test('替换 PDF is offered only for a paper that has a PDF',()=>{
   assert.equal(canReplacePdf({filename:'a.pdf'}),true);
   assert.equal(canReplacePdf({filename:''}),false);
   assert.equal(canReplacePdf(null),false);
-  assert.match(read('library/PaperContextMenu.jsx'),/paperMenuItems\(\{hasPdf:!!paper\.filename\}\)/);
+  assert.match(read('library/PaperContextMenu.jsx'),/paperMenuItems\(\{hasPdf:!!paper\.filename,canEdit\}\)/);
   // The reader's 资料 panel shows the button only with a PDF and a handler; it is disabled while uploading.
   const tools=read('reader/ReaderTools.jsx');
   assert.match(tools,/\{onReplacePdf&&canReplacePdf\(viewPaper\)&&<div className="reader-info-file"><button type="button" className="btn small" disabled=\{replacingPdf\}/);

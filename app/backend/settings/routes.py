@@ -29,12 +29,28 @@ def router(ctx):
         archive, cleanup = settings.backup(ctx)
         return FileResponse(archive, media_type='application/zip', filename='paperdesk-backup.zip', background=BackgroundTask(cleanup))
 
-    @api.post('/api/restore')
-    async def restore(file: UploadFile = File(...)):
-        # Merge into the library. Existing records are never overwritten.
+    @api.post('/api/restore/previews')
+    def restore_preview(file: UploadFile = File(...)):
+        # Check and preview only; nothing in the library changes until apply (PD-DAT-002).
         if file.size is not None and file.size > 16 * 1024 ** 3:
             raise HTTPException(413, 'Backup ZIP exceeds 16 GB')
-        await file.seek(0)
-        return settings.restore(ctx, file.file)
+        file.file.seek(0)
+        return settings.restore_preview(ctx, file.file, file.filename)
+
+    @api.get('/api/restore/previews/{preview_id}')
+    def restore_read(preview_id: str):
+        return settings.restore_read(ctx, preview_id)
+
+    @api.post('/api/restore/previews/{preview_id}/apply')
+    def restore_apply(preview_id: str):
+        return settings.restore_apply(ctx, preview_id)
+
+    @api.delete('/api/restore/previews/{preview_id}')
+    def restore_cancel(preview_id: str):
+        return settings.restore_cancel(ctx, preview_id)
+
+    @api.get('/api/restore/reports')
+    def restore_reports():
+        return settings.restore_reports(ctx)
 
     return api

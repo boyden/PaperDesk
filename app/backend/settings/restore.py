@@ -1,17 +1,38 @@
-"""Merge a PaperDesk backup ZIP into the library. Existing records and files are never overwritten.
+"""Restore a PaperDesk backup ZIP in two steps: check and preview, then apply (PD-DAT-002/004/005/006).
 
-New papers go through the library's one new-paper write (records.new_paper_row with the legacy author rule, then
-records.insert_paper); every other column of a restored paper is copied as stored in the backup.
+Preview (`preview`): the uploaded ZIP is staged as `restore-staging/<id>/backup.zip` and checked (format, version,
+paths, size, every PDF's hash, the database's tables); then the whole merge runs in one write transaction that is
+rolled back, so the preview counts are exactly what apply would do and nothing in the library changes. A preview
+waits for apply or cancel for PREVIEW_SECONDS; a new preview replaces an older one (one restore at a time).
 
-Settings writes no other domain's table itself (ADR-07 D10): each table's rows go to its owner's `merge_backup_rows`
-(listed in the owner's BACKUP_TABLES) inside this one restore transaction, in the order of TABLES below.
+Apply (`apply`) holds the write lock from start to end, so every other write waits (the maintenance state of
+PD-DAT-002, enforced on the server). It checks free space, writes a restore point (`restore-points/`, a SQLite
+snapshot of the current library; the newest POINTS_KEPT are kept), runs the merge again and compares it with the
+preview (a changed library returns a refreshed preview instead of applying), extracts the files to the staging
+directory and commits; only then are the new PDFs and replaced-PDF backups moved into place. A failure before the
+commit rolls the transaction back and removes the staged files; a failure while moving puts the library back from the
+restore point and removes the files already moved. A process stopped mid-apply is settled by `recover` at the next
+start, before the app serves requests: finished when the commit happened, discarded when it did not.
+Every apply, successful or not, saves a report in `restore-reports/` (the newest REPORTS_KEPT are kept).
+
+Merge rules: papers match by PDF hash; a paper without PDF by the same id (also kept without PDF here) or the same
+DOI with no PDF on either side; the same id with another PDF only when that PDF is one this library replaced
+(`replaced-pdfs/`); anything else with a taken id is listed as unresolved and not merged (PD-DAT-003). A matched
+paper keeps every local field (PD-DAT-005; differences are listed). Its other rows merge through their owners'
+`merge_backup_rows` (ADR-07 D10; settings itself writes no table) with the paper id mapped to the local paper: notes
+by source identity with conflict copies (PD-DAT-004, notes.service), attachments by content hash, other rows by key.
 """
 import hashlib
 import json
+import os
 import re
 import shutil
 import sqlite3
 import tempfile
+import time
+import uuid
+import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from backend.analysis import service as analysis_service
@@ -19,11 +40,35 @@ from backend.library import records as library_records
 from backend.library import service as library_service
 from backend.notes import service as notes_service
 from backend.reading import service as reading_service
+from backend.shared.errors import Conflict, DomainError, InvalidInput, NotFound, OperationFailed
 from backend.translation import service as translation_service
+
+FORMAT_VERSION = 1
+STAGING_DIR = 'restore-staging'
+POINTS_DIR = 'restore-points'
+REPORTS_DIR = 'restore-reports'
+PREVIEW_SECONDS = 24 * 3600
+POINTS_KEPT = 5
+REPORTS_KEPT = 50
+# Room kept free beyond the files and restore point an apply writes.
+SPACE_MARGIN = 64 * 1024 ** 2
+PREVIEW_ID = re.compile(r'[a-f0-9]{32}')
 
 # Backups of replaced PDFs (library.pdf_import.replace_pdf): replaced-pdfs/<paper id>/<folder>/previous.pdf|anchors.json.
 REPLACED_DIR = 'replaced-pdfs'
-REPLACED_ENTRY = re.compile(r'replaced-pdfs/[a-f0-9]{32}/[A-Za-z0-9_-]{1,80}/(?:previous\.pdf|anchors\.json)')
+REPLACED_ENTRY = re.compile(r'replaced-pdfs/([a-f0-9]{32})/[A-Za-z0-9_-]{1,80}/(?:previous\.pdf|anchors\.json)')
+
+# Paper-owned and library tables merged after the papers, in this order; OWNERS maps each to its owner module.
+TABLES = ('folders', 'folder_order', 'paper_folders', 'sidebar_order', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'chats', 'translations', 'translation_batches', 'attachments', 'reading_activity', 'translation_jobs', 'translation_job_units', 'figure_regions', 'paper_sources')
+OWNERS = {table: owner for owner in (library_service, notes_service, translation_service, reading_service, analysis_service)
+          for table in owner.BACKUP_TABLES}
+# Rows without a paper: merged whatever the papers.
+LIBRARY_WIDE = ('folders', 'folder_order')
+# Local paper fields a matched paper keeps; a different backup value is listed, never written (PD-DAT-005).
+PAPER_FIELDS = ('title', 'authors', 'year', 'journal', 'doi', 'abstract', 'tags', 'importance', 'remarks', 'takeaway', 'keywords', 'affiliations')
+# Summary groups of the preview and report, and the tables counted in each.
+GROUPS = {'folders': ('folders',), 'chats': ('chats',), 'translations': ('translations',), 'figures': ('figure_regions',),
+          'reading': ('reading_activity',)}
 
 
 def replaced_entry(name):
@@ -31,101 +76,561 @@ def replaced_entry(name):
     return bool(REPLACED_ENTRY.fullmatch(name))
 
 
-def merge_replaced(ctx, z):
-    """Write the backup's replaced-PDF files that this data directory does not have yet; returns how many."""
-    written = 0
-    for info in z.infolist():
-        if info.is_dir() or not replaced_entry(info.filename):
-            continue
-        target = ctx.data / info.filename
-        if target.exists():
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with z.open(info) as incoming, open(target, 'xb') as out:
-                shutil.copyfileobj(incoming, out, length=1024 * 1024)
-        except FileExistsError:
-            continue
-        except BaseException:
-            target.unlink(missing_ok=True)
-            raise
-        written += 1
-    return written
+# ---------------------------------------------------------------- checking the package
+
+def _bad(message):
+    return InvalidInput(message)
 
 
-# Paper-owned and library tables merged after the papers, in this order; OWNERS maps each to its owner's merge.
-TABLES = ('folders', 'folder_order', 'paper_folders', 'sidebar_order', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'chats', 'translations', 'translation_batches', 'attachments', 'reading_activity', 'translation_jobs', 'translation_job_units', 'figure_regions', 'paper_sources')
-OWNERS = {table: owner.merge_backup_rows for owner in (library_service, notes_service, translation_service, reading_service, analysis_service)
-          for table in owner.BACKUP_TABLES}
-
-
-def merge(ctx, z):
-    """Merge the open backup ZipFile z; returns {'imported', 'skipped'}.
-
-    Raises ValueError, KeyError, zipfile.BadZipFile or sqlite3.Error for an invalid or damaged backup."""
+def _check_archive(z):
+    """Entry budget, safe names, manifest and format version; returns the manifest."""
     entries = z.infolist()
-    # SQLite contains all legal attachment bytes and can itself exceed
-    # 512 MiB. Keep the archive/expanded/entry-count budgets, exempting
-    # only the one required database member from the per-resource cap.
+    # SQLite contains all legal attachment bytes and can itself exceed 512 MiB. Keep the archive/expanded/entry-count
+    # budgets, exempting only the one required database member from the per-resource cap.
     if (len(entries) > 50000 or len({i.filename for i in entries}) != len(entries)
             or sum(i.file_size for i in entries) > 20 * 1024 ** 3
             or any(i.file_size > 512 * 1024 ** 2 and i.filename != 'library.sqlite3' for i in entries)):
-        raise ValueError('backup too large')
-    manifest = json.loads(z.read('manifest.json'))
-    if manifest.get('app') != 'PaperDesk' or manifest.get('version') != 1:
-        raise ValueError('unsupported backup')
-    with tempfile.TemporaryDirectory() as temp:
-        source = Path(temp) / 'library.sqlite3'
-        with z.open('library.sqlite3') as incoming, source.open('wb') as target:
+        raise _bad('备份包过大、条目过多或有重复条目，未做任何修改')
+    for i in entries:
+        name = i.filename
+        if name.startswith(('/', '\\')) or '\\' in name or re.match(r'[A-Za-z]:', name) or '..' in name.split('/'):
+            raise _bad('备份包含不安全的文件路径，已拒绝，未做任何修改')
+    try:
+        manifest = json.loads(z.read('manifest.json'))
+    except (KeyError, ValueError):
+        raise _bad('不是 PaperDesk 备份：缺少有效的 manifest.json')
+    if not isinstance(manifest, dict) or manifest.get('app') != 'PaperDesk':
+        raise _bad('不是 PaperDesk 备份：缺少有效的 manifest.json')
+    version = manifest.get('version')
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        raise _bad('备份格式版本无效，未做任何修改')
+    if version > FORMAT_VERSION:
+        raise _bad('备份格式版本高于当前 PaperDesk 支持的版本，请先升级 PaperDesk')
+    if 'library.sqlite3' not in z.namelist():
+        raise _bad('备份缺少文献数据库，未做任何修改')
+    return manifest
+
+
+def _member_sha(z, name):
+    digest = hashlib.sha256()
+    with z.open(name) as incoming:
+        for block in iter(lambda: incoming.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+@contextmanager
+def _source(z):
+    """The package's database opened read-only, its table names and papers, every PDF checked against its hash."""
+    with tempfile.TemporaryDirectory(prefix='paperdesk-restore-') as temp:
+        path = Path(temp) / 'library.sqlite3'
+        with z.open('library.sqlite3') as incoming, path.open('wb') as target:
             shutil.copyfileobj(incoming, target, length=1024 * 1024)
-        old = sqlite3.connect('file:' + str(source) + '?mode=ro', uri=True)
-        old.row_factory = sqlite3.Row
-        old.execute('PRAGMA trusted_schema=OFF')
-        tables = {r[0] for r in old.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if not {'papers', 'folders', 'notes', 'page_text', 'chats'}.issubset(tables):
-            raise ValueError('invalid schema')
-        papers = [dict(r) for r in old.execute('SELECT * FROM papers')]
-        for p in papers:
-            if not re.fullmatch(r'[a-f0-9]{32}', p['id']):
-                raise ValueError('invalid paper id')
-            if p['filename'] and p['filename'] != p['id'] + '.pdf':
-                raise ValueError('invalid filename')
-            if p['filename']:
-                content = z.read('pdfs/' + p['filename'])
-                if hashlib.sha256(content).hexdigest() != p['sha256']:
-                    raise ValueError('PDF checksum mismatch')
-        imported = 0
-        legacy_folders = []
-        with ctx.lock, ctx.connect() as c:
-            accepted = set()
-            if 'paper_short_ids' in tables:
-                library_service.restore_reservations(c, old.execute('SELECT short_id,paper_id FROM paper_short_ids'))
+        try:
+            old = sqlite3.connect('file:' + str(path) + '?mode=ro', uri=True)
+        except sqlite3.Error:
+            raise _bad('备份中的文献数据库无法读取，未做任何修改')
+        try:
+            old.row_factory = sqlite3.Row
+            old.execute('PRAGMA trusted_schema=OFF')
+            try:
+                tables = {r[0] for r in old.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                papers = [dict(r) for r in old.execute('SELECT * FROM papers')] if 'papers' in tables else []
+            except sqlite3.Error:
+                raise _bad('备份中的文献数据库已损坏，未做任何修改')
+            if not {'papers', 'folders', 'notes', 'page_text', 'chats'}.issubset(tables):
+                raise _bad('备份中的文献数据库缺少必需的表，未做任何修改')
+            names = set(z.namelist())
             for p in papers:
-                exists = c.execute('SELECT id FROM papers WHERE id=? OR (sha256 IS NOT NULL AND sha256=?)', (p['id'], p['sha256'])).fetchone()
-                if exists:
-                    continue
-                cols = [r[1] for r in c.execute('PRAGMA table_info(papers)') if r[1] in p and r[1] != 'short_id']
-                # Old packages stored authors as one string: converted once here (PD-DAT-009), never kept as text.
-                row = library_records.new_paper_row({k: p[k] for k in cols}, 'legacy')
-                # Old packages kept a single folder in papers.folder_id: it becomes a membership once folders exist.
-                if p.get('folder_id'):
-                    legacy_folders.append((p['id'], p['folder_id']))
-                library_records.insert_paper(c, row, p.get('short_id'))
-                if p['filename']:
-                    (ctx.files / p['filename']).write_bytes(z.read('pdfs/' + p['filename']))
-                accepted.add(p['id'])
-                imported += 1
-            for table in TABLES:
-                if table not in tables:
-                    continue
-                old_cols = {r[1] for r in old.execute('PRAGMA table_info(' + table + ')')}
-                cols = [r[1] for r in c.execute('PRAGMA table_info(' + table + ')') if r[1] in old_cols]
-                rows = (dict(row) for row in old.execute('SELECT * FROM ' + table))
-                if table not in ('folders', 'folder_order'):
-                    rows = (d for d in rows if d['paper_id'] in accepted)
-                OWNERS[table](c, table, cols, rows)
-            library_service.restore_legacy_memberships(c, legacy_folders)
-        old.close()
+                if not isinstance(p.get('id'), str) or not re.fullmatch(r'[a-f0-9]{32}', p['id']):
+                    raise _bad('备份中的文献编号无效，未做任何修改')
+                if p.get('filename'):
+                    if p['filename'] != p['id'] + '.pdf':
+                        raise _bad('备份中的 PDF 文件名不安全，已拒绝，未做任何修改')
+                    if 'pdfs/' + p['filename'] not in names:
+                        raise _bad('备份缺少文献的 PDF 文件，未做任何修改')
+                    if _member_sha(z, 'pdfs/' + p['filename']) != p.get('sha256'):
+                        raise _bad('备份中的 PDF 校验不符，备份可能已损坏，未做任何修改')
+            yield old, tables, papers
+        finally:
+            old.close()
+
+
+# ---------------------------------------------------------------- the merge (preview and apply share it)
+
+def _doi(value):
+    value = (value or '').strip().lower()
+    for prefix in ('https://doi.org/', 'http://doi.org/', 'https://dx.doi.org/', 'doi:'):
+        if value.startswith(prefix):
+            value = value[len(prefix):]
+    return value.strip()
+
+
+def _replaced_hashes(ctx, pid):
+    folder = ctx.data / REPLACED_DIR / pid
+    found = set()
+    for path in folder.glob('*/previous.pdf') if folder.is_dir() else ():
+        digest = hashlib.sha256()
+        with path.open('rb') as f:
+            for block in iter(lambda: f.read(1024 * 1024), b''):
+                digest.update(block)
+        found.add(digest.hexdigest())
+    return found
+
+
+def _match(ctx, c, papers):
+    """Each backup paper's outcome: ('new'|'existing'|'unresolved', local id or None, reason code)."""
+    local = {r['id']: dict(r) for r in c.execute('SELECT id,sha256,doi,filename FROM papers')}
+    by_sha = {r['sha256']: r['id'] for r in local.values() if r['sha256']}
+    by_doi = {}
+    for r in local.values():
+        if not r['sha256'] and _doi(r['doi']):
+            by_doi.setdefault(_doi(r['doi']), r['id'])
+    outcome = {}
+    for p in papers:
+        sha, pid = p.get('sha256'), p['id']
+        here = local.get(pid)
+        if sha and sha in by_sha:
+            outcome[pid] = ('existing', by_sha[sha], 'pdf')
+        elif here and not sha and not here['sha256']:
+            outcome[pid] = ('existing', pid, 'id')
+        elif not sha and _doi(p.get('doi')) in by_doi:
+            outcome[pid] = ('existing', by_doi[_doi(p['doi'])], 'doi')
+        elif here and (not sha or sha in _replaced_hashes(ctx, pid)):
+            # This library attached or replaced the PDF after the backup: the same paper.
+            outcome[pid] = ('existing', pid, 'replaced' if sha else 'id')
+        elif here:
+            outcome[pid] = ('unresolved', None, 'id_taken')
+        elif p.get('filename') and (ctx.files / p['filename']).exists() and _file_sha(ctx.files / p['filename']) != sha:
+            outcome[pid] = ('unresolved', None, 'file_taken')
+        else:
+            outcome[pid] = ('new', pid, 'new')
+    return outcome
+
+
+def _file_sha(path):
+    digest = hashlib.sha256()
+    with path.open('rb') as f:
+        for block in iter(lambda: f.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _field_differences(c, p, local_id):
+    here = dict(c.execute('SELECT * FROM papers WHERE id=?', (local_id,)).fetchone())
+    theirs = dict(p)
+    if 'authors' in theirs:
+        theirs['authors'] = library_records.new_paper_row({'authors': theirs['authors']}, 'legacy')['authors']
+    return [f for f in PAPER_FIELDS if f in here and f in theirs and (here[f] or '') != (theirs[f] or '') and (theirs[f] or '') not in ('', '[]')]
+
+
+def _merge(ctx, c, z, old, tables, papers):
+    """Every database write of a restore, in the caller's open transaction `c`; returns the result (summary, items,
+    conflicts, the files to place and what recovery checks to tell whether the commit happened). Writes no file."""
+    outcome = _match(ctx, c, papers)
+    mapping = {pid: local for pid, (status, local, _) in outcome.items() if status != 'unresolved'}
+    items, legacy_folders, files, new_papers = [], [], [], []
+    if 'paper_short_ids' in tables:
+        library_service.restore_reservations(c, old.execute('SELECT short_id,paper_id FROM paper_short_ids'))
+    cols = [r[1] for r in c.execute('PRAGMA table_info(papers)')]
+    for p in papers:
+        status, local, reason = outcome[p['id']]
+        item = {'backup_id': p['id'], 'local_id': local, 'title': p.get('title') or '', 'status': status, 'reason': reason,
+                'fields': [], 'notes': {'new': 0, 'existing': 0, 'conflicts': 0, 'deleted': 0}}
+        items.append(item)
+        if status == 'existing':
+            item['fields'] = _field_differences(c, p, local)
+        if status != 'new':
+            continue
+        # Old packages stored authors as one string: converted once here (PD-DAT-009), never kept as text.
+        row = library_records.new_paper_row({k: p[k] for k in cols if k in p and k != 'short_id'}, 'legacy')
+        # Old packages kept a single folder in papers.folder_id: it becomes a membership once folders exist.
+        if p.get('folder_id'):
+            legacy_folders.append((p['id'], p['folder_id']))
+        library_records.insert_paper(c, row, p.get('short_id'))
+        new_papers.append(p['id'])
+        target = ctx.files / p['filename'] if p.get('filename') else None
+        if target is not None and not target.exists():
+            files.append({'member': 'pdfs/' + p['filename'], 'target': 'pdfs/' + p['filename'], 'size': z.getinfo('pdfs/' + p['filename']).file_size})
+    by_backup = {item['backup_id']: item for item in items}
+    counts = {table: {'new': 0, 'existing': 0} for table in TABLES}
+    note_result = {'conflicts': [], 'deleted': [], 'added': [], 'papers': set()}
+    attachment_conflicts = []
+    for table in TABLES:
+        if table not in tables:
+            continue
+        old_cols = {r[1] for r in old.execute('PRAGMA table_info(' + table + ')')}
+        table_cols = [r[1] for r in c.execute('PRAGMA table_info(' + table + ')') if r[1] in old_cols]
+        rows = (dict(row) for row in old.execute('SELECT * FROM ' + table))
+        if table not in LIBRARY_WIDE:
+            rows = ({**d, 'paper_id': mapping[d['paper_id']]} for d in rows if d.get('paper_id') in mapping)
+        result = OWNERS[table].merge_backup_rows(c, table, table_cols, rows)
+        counts[table] = {'new': result['new'], 'existing': result['existing']}
+        if table == 'notes':
+            note_result = result
+        elif table == 'attachments':
+            attachment_conflicts = result['conflicts']
+    library_service.restore_legacy_memberships(c, legacy_folders)
+    # Per-paper note counts, by the local paper id the notes were merged into.
+    by_local = {}
+    for item in items:
+        if item['local_id']:
+            by_local.setdefault(item['local_id'], item)
+    old_notes = {}
+    for r in old.execute('SELECT id,paper_id FROM notes'):
+        old_notes[r['id']] = r['paper_id']
+    added = set(note_result['added'])
+    conflicted = {x['note_id'] for x in note_result['conflicts']}
+    deleted = {x['note_id'] for x in note_result['deleted']}
+    for nid, pid in old_notes.items():
+        item = by_backup.get(pid)
+        if item is None or item['status'] == 'unresolved':
+            continue
+        key = 'conflicts' if nid in conflicted else 'deleted' if nid in deleted else 'new' if nid in added else 'existing'
+        item['notes'][key] += 1
+    for item in items:
+        if item['status'] == 'unresolved':
+            item['notes']['skipped'] = sum(1 for pid in old_notes.values() if pid == item['backup_id'])
+    # Undo/redo history of the existing papers whose notes change is reset with the merge (PD-DAT-006).
+    history = sorted(pid for pid in note_result['papers'] if pid not in new_papers)
+    notes_service.reset_history(c, history)
+    # Replaced-PDF backups of papers kept under the same id here, written only where this library has none.
+    same_id = {pid for pid, (status, local, _) in outcome.items() if status != 'unresolved' and local == pid}
+    for info in z.infolist():
+        m = REPLACED_ENTRY.fullmatch(info.filename)
+        if not info.is_dir() and m and m.group(1) in same_id and not (ctx.data / info.filename).exists():
+            files.append({'member': info.filename, 'target': info.filename, 'size': info.file_size})
+    summary = {
+        'papers': {'new': sum(i['status'] == 'new' for i in items), 'existing': sum(i['status'] == 'existing' for i in items),
+                   'conflicts': sum(bool(i['fields']) for i in items), 'unresolved': sum(i['status'] == 'unresolved' for i in items)},
+        'notes': {'new': counts['notes']['new'],
+                  'existing': counts['notes']['existing'], 'conflicts': len(note_result['conflicts']), 'deleted': len(note_result['deleted'])},
+        'attachments': {'new': counts['attachments']['new'], 'existing': counts['attachments']['existing'], 'conflicts': len(attachment_conflicts)},
+        'pdfs': {'new': sum(1 for f in files if f['target'].startswith('pdfs/')), 'bytes': sum(f['size'] for f in files)},
+        'replaced_files': sum(1 for f in files if f['target'].startswith(REPLACED_DIR + '/')),
+        'history_reset': len(history),
+    }
+    for group, group_tables in GROUPS.items():
+        summary[group] = {'new': sum(counts[t]['new'] for t in group_tables), 'existing': sum(counts[t]['existing'] for t in group_tables)}
+    return {'summary': summary, 'items': items, 'note_conflicts': note_result['conflicts'], 'deleted_notes': note_result['deleted'],
+            'attachment_conflicts': attachment_conflicts, 'history_reset': history, 'files': files,
+            'committed_marks': {'papers': new_papers, 'notes': sorted(added)}}
+
+
+def _view(result):
+    """The part of a merge result the user confirms: what apply must still find before it commits."""
+    return {k: result[k] for k in ('summary', 'items', 'note_conflicts', 'deleted_notes', 'attachment_conflicts', 'history_reset')}
+
+
+# ---------------------------------------------------------------- staging
+
+def _staging(ctx):
+    return ctx.data / STAGING_DIR
+
+
+def _dir(ctx, preview_id):
+    if not isinstance(preview_id, str) or not PREVIEW_ID.fullmatch(preview_id):
+        raise NotFound('恢复预览不存在或已过期，请重新选择备份')
+    return _staging(ctx) / preview_id
+
+
+def _write_json(path, value):
+    temporary = path.with_name(path.name + '.tmp')
+    try:
+        temporary.write_text(json.dumps(value, ensure_ascii=False))
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _load_preview(ctx, preview_id):
+    folder = _dir(ctx, preview_id)
+    try:
+        meta = json.loads((folder / 'preview.json').read_text())
+        if (folder / 'backup.zip').stat().st_size != meta['size'] or meta['created'] < time.time() - PREVIEW_SECONDS:
+            raise ValueError('stale')
+    except (OSError, ValueError, KeyError, TypeError):
+        if folder.is_dir() and not (folder / 'apply.json').exists():
+            shutil.rmtree(folder, ignore_errors=True)
+        raise NotFound('恢复预览不存在或已过期，请重新选择备份')
+    return meta
+
+
+def _discard(folder):
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def _space(ctx, summary):
+    """Free space against what an apply writes: the new files and the restore point (about the database's size)."""
+    needed = summary['pdfs']['bytes'] + (ctx.db.stat().st_size if ctx.db.exists() else 0) + SPACE_MARGIN
+    free = shutil.disk_usage(ctx.data).free
+    return {'needed': needed, 'free': free, 'enough': free >= needed}
+
+
+def _preview_view(meta):
+    return {k: meta[k] for k in ('id', 'name', 'size', 'created', 'expires', 'backup_created', 'space')} | meta['preview']
+
+
+def preview(ctx, upload, name):
+    """Stage and check an uploaded backup, then dry-run the merge; returns the preview. Changes nothing in the library."""
+    preview_id = uuid.uuid4().hex
+    folder = _staging(ctx) / preview_id
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        archive = folder / 'backup.zip'
+        digest, size = hashlib.sha256(), 0
+        with archive.open('wb') as out:
+            for block in iter(lambda: upload.read(1024 * 1024), b''):
+                digest.update(block)
+                size += len(block)
+                out.write(block)
+        try:
+            z = zipfile.ZipFile(archive)
+        except (zipfile.BadZipFile, OSError):
+            raise _bad('不是有效的 ZIP 文件，未做任何修改')
+        with z:
+            manifest = _check_archive(z)
+            with _source(z) as (old, tables, papers):
+                with ctx.lock:
+                    c = ctx.connect()
+                    try:
+                        c.execute('BEGIN IMMEDIATE')
+                        result = _merge(ctx, c, z, old, tables, papers)
+                    except (sqlite3.Error, KeyError, ValueError, TypeError) as error:
+                        raise _bad('备份中的数据无法合并（' + type(error).__name__ + '），未做任何修改')
+                    finally:
+                        c.rollback()
+                        c.close()
+                    now = time.time()
+                    meta = {'id': preview_id, 'name': str(name or 'backup.zip')[:200], 'size': size, 'sha256': digest.hexdigest(),
+                            'created': now, 'expires': now + PREVIEW_SECONDS, 'backup_created': manifest.get('created'),
+                            'space': _space(ctx, result['summary']), 'preview': _view(result)}
+                    _write_json(folder / 'preview.json', meta)
+                    # One restore at a time: an older preview is replaced by this one.
+                    for other in _staging(ctx).iterdir():
+                        if other.is_dir() and other.name != preview_id and not (other / 'apply.json').exists():
+                            _discard(other)
+        return _preview_view(meta)
+    except BaseException:
+        _discard(folder)
+        raise
+
+
+def read(ctx, preview_id):
+    """A waiting preview as it stands (refreshed by an apply that found the library changed)."""
     with ctx.lock:
-        merge_replaced(ctx, z)
-    return {'imported': imported, 'skipped': len(papers) - imported}
+        return _preview_view(_load_preview(ctx, preview_id))
+
+
+def cancel(ctx, preview_id):
+    """Cancel a preview: its staged ZIP is removed; the library was never changed."""
+    folder = _dir(ctx, preview_id)
+    with ctx.lock:
+        if not folder.is_dir() or (folder / 'apply.json').exists():
+            raise NotFound('恢复预览不存在或已过期，请重新选择备份')
+        _discard(folder)
+    return {'ok': True}
+
+
+# ---------------------------------------------------------------- applying
+
+def _restore_point(ctx, preview_id):
+    """A SQLite snapshot of the current library (notes history included) before the restore; keeps the newest POINTS_KEPT."""
+    folder = ctx.data / POINTS_DIR
+    folder.mkdir(exist_ok=True)
+    target = folder / f'before-restore-{time.strftime("%Y%m%d-%H%M%S")}-{preview_id[:8]}.sqlite3'
+    try:
+        with ctx.connect() as source:
+            dest = sqlite3.connect(target)
+            try:
+                source.backup(dest)
+                if dest.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                    raise sqlite3.DatabaseError('integrity_check')
+            finally:
+                dest.close()
+    except (OSError, sqlite3.Error) as error:
+        target.unlink(missing_ok=True)
+        raise OperationFailed('恢复点未能生成，恢复没有开始，文献库未修改（' + type(error).__name__ + '）')
+    for old in sorted(folder.glob('before-restore-*.sqlite3'), key=lambda p: p.stat().st_mtime, reverse=True)[POINTS_KEPT:]:
+        old.unlink(missing_ok=True)
+    return target
+
+
+def _return_to(ctx, point):
+    """Put the library back to the restore point (after a failure that followed the commit)."""
+    source = sqlite3.connect(point)
+    try:
+        with ctx.connect() as dest:
+            source.backup(dest)
+    finally:
+        source.close()
+
+
+def _extract(z, files, folder):
+    """Copy the files to place out of the ZIP into the staging directory; replaced PDFs are re-checked by size."""
+    staged = folder / 'files'
+    for f in files:
+        target = staged / f['target']
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with z.open(f['member']) as incoming, target.open('wb') as out:
+            shutil.copyfileobj(incoming, out, length=1024 * 1024)
+        if target.stat().st_size != f['size']:
+            raise OSError('incomplete file')
+
+
+def _place_file(source, target):
+    """Move one staged file into the library; a separate function so tests can make it fail."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(source, target)
+
+
+def _place(ctx, folder, files, placed):
+    """Move every staged file to its place, appending each target moved to `placed`. Never overwrites a file."""
+    for f in files:
+        source, target = folder / 'files' / f['target'], ctx.data / f['target']
+        if target.exists():
+            if not source.exists():
+                continue  # moved before an interruption
+            raise FileExistsError(f['target'])
+        _place_file(source, target)
+        placed.append(target)
+
+
+def _report(ctx, meta, status, point=None, result=None, error=None, placed=(), note=None):
+    folder = ctx.data / REPORTS_DIR
+    folder.mkdir(exist_ok=True)
+    now = time.time()
+    report = {'id': meta['id'], 'status': status, 'created': now,
+              'source': {'name': meta.get('name'), 'sha256': meta.get('sha256'), 'size': meta.get('size'), 'backup_created': meta.get('backup_created')},
+              'restore_point': str(point) if point else None, 'error': error, 'note': note,
+              'files': sorted(str(Path(p).relative_to(ctx.data)) for p in placed)}
+    report.update(_view(result) if result else meta.get('preview', {}))
+    _write_json(folder / f'{time.strftime("%Y%m%d-%H%M%S", time.localtime(now))}-{int(now * 1e6) % 1000000:06d}-{meta["id"]}.json', report)
+    for old in sorted(folder.glob('*.json'), reverse=True)[REPORTS_KEPT:]:
+        old.unlink(missing_ok=True)
+    return report
+
+
+def apply(ctx, preview_id):
+    """Apply a confirmed preview (see the module docstring); returns the saved report."""
+    folder = _dir(ctx, preview_id)
+    with ctx.lock:
+        meta = _load_preview(ctx, preview_id)
+        point = result = None
+        try:
+            if not _space(ctx, meta['preview']['summary'])['enough']:
+                raise InvalidInput('磁盘空间不足，恢复没有开始，文献库未修改')
+            with zipfile.ZipFile(folder / 'backup.zip') as z:
+                manifest = _check_archive(z)
+                with _source(z) as (old, tables, papers):
+                    point = _restore_point(ctx, preview_id)
+                    c = ctx.connect()
+                    try:
+                        c.execute('BEGIN IMMEDIATE')
+                        result = _merge(ctx, c, z, old, tables, papers)
+                        if _view(result) != meta['preview']:
+                            c.rollback()
+                            point.unlink(missing_ok=True)
+                            point = None
+                            meta.update(preview=_view(result), space=_space(ctx, result['summary']), backup_created=manifest.get('created'))
+                            _write_json(folder / 'preview.json', meta)
+                            raise Conflict('文献库在预览后已变化，预览已更新；请重新核对后再应用')
+                        _extract(z, result['files'], folder)
+                        _write_json(folder / 'apply.json', {'files': result['files'], 'marks': result['committed_marks'],
+                                                            'point': str(point), 'meta': meta, 'view': _view(result)})
+                        c.commit()
+                    except BaseException:
+                        c.rollback()
+                        (folder / 'apply.json').unlink(missing_ok=True)
+                        shutil.rmtree(folder / 'files', ignore_errors=True)
+                        raise
+                    finally:
+                        c.close()
+        except (Conflict, NotFound):
+            raise
+        except DomainError as error:
+            _report(ctx, meta, 'failed', point, result, error.message)
+            raise
+        except Exception as error:
+            message = '恢复失败，文献库未修改（' + type(error).__name__ + '）'
+            _report(ctx, meta, 'failed', point, result, message)
+            raise OperationFailed(message)
+        placed = []
+        try:
+            _place(ctx, folder, result['files'], placed)
+        except Exception as error:
+            for target in placed:
+                target.unlink(missing_ok=True)
+            message = '恢复的文件未能写入，已回到恢复前的文献库（' + type(error).__name__ + '）'
+            try:
+                _return_to(ctx, point)
+            except (OSError, sqlite3.Error):
+                message = '恢复的文件未能写入，回到恢复前状态也失败；请用恢复点手动恢复（' + type(error).__name__ + '）'
+            _report(ctx, meta, 'failed', point, result, message)
+            _discard(folder)
+            raise OperationFailed(message)
+        report = _report(ctx, meta, 'completed', point, result, placed=placed)
+        _discard(folder)
+        return report
+
+
+def reports(ctx, limit=10):
+    """The newest saved restore reports, newest first."""
+    folder = ctx.data / REPORTS_DIR
+    found = []
+    for path in sorted(folder.glob('*.json'), reverse=True)[:limit] if folder.is_dir() else ():
+        try:
+            found.append(json.loads(path.read_text()))
+        except (OSError, ValueError):
+            continue
+    return {'folder': str(folder), 'points': str(ctx.data / POINTS_DIR), 'reports': found}
+
+
+# ---------------------------------------------------------------- start-up
+
+def recover(ctx):
+    """At start, before requests: finish an apply that committed (move its staged files), discard one that did not,
+    and remove broken, half-written or expired previews. Returns {'kept', 'removed', 'finished', 'discarded'}."""
+    folder = _staging(ctx)
+    counts = {'kept': 0, 'removed': 0, 'finished': 0, 'discarded': 0}
+    if not folder.is_dir():
+        return counts
+    for path in sorted(folder.iterdir()):
+        if not path.is_dir() or not PREVIEW_ID.fullmatch(path.name):
+            if path.is_dir():
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                path.unlink(missing_ok=True)
+            counts['removed'] += 1
+            continue
+        journal = path / 'apply.json'
+        if journal.exists():
+            try:
+                state = json.loads(journal.read_text())
+                marks = state['marks']
+                with ctx.connect() as c:
+                    if marks['papers'] or marks['notes']:
+                        committed = bool(any(c.execute('SELECT 1 FROM papers WHERE id=?', (pid,)).fetchone() for pid in marks['papers'])
+                                         or any(c.execute('SELECT 1 FROM notes WHERE id=?', (nid,)).fetchone() for nid in marks['notes']))
+                    else:
+                        committed = True
+                meta = {**state['meta'], 'preview': state['view']}
+                if committed:
+                    placed = []
+                    _place(ctx, path, state['files'], placed)
+                    _report(ctx, meta, 'completed', state['point'], placed=placed, note='恢复在中断后于启动时完成')
+                    counts['finished'] += 1
+                else:
+                    _report(ctx, meta, 'failed', state['point'], None, '恢复被中断，尚未提交，文献库未修改')
+                    counts['discarded'] += 1
+            except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+                counts['discarded'] += 1
+            shutil.rmtree(path, ignore_errors=True)
+            continue
+        try:
+            _load_preview(ctx, path.name)
+            counts['kept'] += 1
+        except NotFound:
+            shutil.rmtree(path, ignore_errors=True)
+            counts['removed'] += 1
+    return counts

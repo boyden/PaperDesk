@@ -7,6 +7,7 @@ import pytest
 from test_core_api import client, connect, ctx
 from test_reader_details import paper, clean_added_records
 from backend.translation import jobs as jobs
+from api_contract_helpers import restore_backup
 
 
 @pytest.fixture(autouse=True)
@@ -114,7 +115,7 @@ def test_backup_restore_retains_completed_units_and_pauses_snapshot(paper):
     backup = client.get('/api/backup')
     assert backup.status_code == 200
     client.delete('/api/papers/' + paper['id'])
-    result = client.post('/api/restore', files={'file': ('jobs-backup.zip', backup.content)})
+    result = restore_backup(client, backup.content, 'jobs-backup.zip')
     assert result.status_code == 200, result.text
     current = jobs.get_job(ctx, job['id'])
     assert current['status'] == 'paused' and current['completed'] == 1

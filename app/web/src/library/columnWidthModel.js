@@ -1,9 +1,9 @@
-// Library table column widths (PD-LIB-006). Pure functions; the component owns pointer and storage I/O.
+// Library table column widths (PD-LIB-006). Status 88 px and actions 40 px leave the width to the title (QA A01). Pure functions; the component owns pointer and storage I/O.
 export const RESIZABLE_COLUMNS=['title','tags','authors','year','journal','quartile','impact','importance','status','date'];
-export const COLUMN_MIN={title:280,tags:120,authors:160,year:88,journal:160,quartile:88,impact:88,importance:128,status:120,date:128};
+export const COLUMN_MIN={title:280,tags:120,authors:160,year:88,journal:160,quartile:88,impact:88,importance:128,status:88,date:128};
 // Default widths of the adaptive layout; the title takes what is left (never below its minimum).
-export const COLUMN_DEFAULT={tags:120,authors:160,year:88,journal:160,quartile:88,impact:88,importance:128,status:120,date:128};
-export const FIXED_COLUMNS={check:34,actions:78};
+export const COLUMN_DEFAULT={tags:120,authors:160,year:88,journal:160,quartile:88,impact:88,importance:128,status:88,date:128};
+export const FIXED_COLUMNS={check:34,actions:40};
 export const COLUMN_MAX=1600, KEY_STEP=8, KEY_STEP_FAST=32;
 export const WIDTH_STORAGE_KEY='paperdesk.library.columnWidths';
 

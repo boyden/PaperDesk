@@ -10,7 +10,7 @@ import httpx
 import pymupdf
 import pytest
 
-from api_contract_helpers import create_note, update_settings
+from api_contract_helpers import restore_backup, create_note, update_settings
 from test_core_api import client, connect
 from test_reader_details import paper, clean_added_records
 from backend import app as backend
@@ -159,7 +159,7 @@ def test_truncated_translation_history_stays_partial_after_backup_restore(paper,
     archive = client.get('/api/backup')
     assert archive.status_code == 200
     assert client.delete('/api/papers/' + paper['id']).status_code == 200
-    restored = client.post('/api/restore', files={'file': ('partial-history.zip', archive.content, 'application/zip')})
+    restored = restore_backup(client, archive.content, 'partial-history.zip')
     assert restored.status_code == 200, restored.text
     rows = client.get(f"/api/papers/{paper['id']}/translations").json()
     assert len(rows) == 1 and bool(rows[0]['partial']) is True

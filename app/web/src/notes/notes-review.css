@@ -1,6 +1,25 @@
-/* All-notes cards (PD-NTE-004, HOF-20261120-015): a long note shows a short summary until 展开全文. */
-.note-summary.collapsed{max-height:9.5em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}
-.note-summary.collapsed blockquote{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+/* All-notes cards (PD-NTE-004, HOF-20261120-015, QA A03): 12 px padding; line 1 "type · paper · page" with the edit and
+   delete icons shown on hover or keyboard focus (always on touch); the body shows at most three lines until 展开全文. */
+.review-note-card{padding:12px;display:flex;flex-direction:column;gap:4px}
+.review-note-head{display:flex;align-items:center;gap:6px;min-width:0;min-height:24px;font-size:12px;color:#64748b}
+.review-note-kind{flex:none;padding:1px 6px;border-radius:4px;background:#edeeef;font-size:11px}
+.review-note-paper{flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#475569;text-decoration:none}
+a.review-note-paper:hover,a.review-note-paper:focus-visible{color:var(--brand);text-decoration:underline}
+.review-note-head>a:not(.review-note-paper),.review-note-head>span:not([class]):not([aria-hidden]){flex:none;display:inline-flex;align-items:center;gap:2px;white-space:nowrap;color:#64748b}
+.review-note-actions{flex:none;display:flex;gap:2px;margin-left:auto;opacity:0;transition:opacity .12s}
+.review-note-card:hover .review-note-actions,.review-note-card:focus-within .review-note-actions{opacity:1}
+@media (hover:none){.review-note-actions{opacity:1}}
+.review-note-actions .icon-btn{width:24px;height:24px;min-width:24px;padding:0;color:#64748b}
+.review-note-actions .icon-btn:hover{color:#2563eb;background:#eef2ff}
+.review-note-actions .icon-btn:focus-visible{outline:2px solid var(--brand-focus);outline-offset:-2px}
+.review-note-card blockquote{margin:0;padding:4px 0 4px 10px;line-height:1.6}
+.review-note-card .markdown{line-height:1.7}
+.review-note-card .markdown>:last-child{margin-bottom:0}
+.review-note-card .note-summary{display:flex;flex-direction:column;gap:4px}
+.review-note-card .fineprint,.review-note-card .note-summary-toggle{margin:0}
+.note-summary.collapsed blockquote,.note-summary.collapsed .markdown{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.note-summary.collapsed .markdown{max-height:calc(3 * 1.7em)}
+.note-summary.collapsed img{max-height:120px;object-fit:contain;object-position:left top}
 .note-summary-toggle{align-self:flex-start;margin:4px 0;padding:2px 0;font-size:12px;color:var(--accent);background:none}
 .note-summary-toggle:hover{text-decoration:underline}
 .note-summary-toggle:focus-visible{outline:2px solid var(--brand-focus);outline-offset:2px;border-radius:3px}

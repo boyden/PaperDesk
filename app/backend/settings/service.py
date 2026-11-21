@@ -190,7 +190,7 @@ def backup(ctx):
                 z.writestr('manifest.json', json.dumps({'app': 'PaperDesk', 'version': 1, 'created': time.time()}))
                 for p in ctx.files.glob('*.pdf'):
                     z.write(p, 'pdfs/' + p.name)
-                # Old PDFs and their anchors kept by PDF replacement (PD-REF-003), restored by restore_library.merge.
+                # Old PDFs and their anchors kept by PDF replacement (PD-REF-003), restored by restore_library.apply.
                 replaced = ctx.data / restore_library.REPLACED_DIR
                 for p in sorted(replaced.rglob('*')) if replaced.is_dir() else []:
                     if p.is_file() and restore_library.replaced_entry(p.relative_to(ctx.data).as_posix()):
@@ -201,16 +201,33 @@ def backup(ctx):
         raise
 
 
-def restore(ctx, upload):
-    """Merge an uploaded backup ZIP (a file object with a real descriptor) into the library; existing records are
-    never overwritten. Returns {'imported', 'skipped'}."""
-    try:
-        # fileno() publicly rolls a SpooledTemporaryFile onto disk. A duplicate
-        # descriptor supplies seekable() on Python 3.9 without closing the upload.
-        with os.fdopen(os.dup(upload.fileno()), 'rb') as uploaded, zipfile.ZipFile(uploaded) as z:
-            return restore_library.merge(ctx, z)
-    except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error):
-        raise InvalidInput('备份包无效或已损坏，请使用 PaperDesk 导出的完整备份')
+def restore_preview(ctx, upload, name):
+    """Stage and check an uploaded backup ZIP (a readable file object) and preview the merge; changes nothing in the
+    library (PD-DAT-002). Returns the preview with its id for restore_apply or restore_cancel."""
+    return restore_library.preview(ctx, upload, name)
+
+
+def restore_read(ctx, preview_id):
+    return restore_library.read(ctx, preview_id)
+
+
+def restore_apply(ctx, preview_id):
+    """Apply a previewed restore: restore point, one transaction, files placed after the commit; returns the report."""
+    return restore_library.apply(ctx, preview_id)
+
+
+def restore_cancel(ctx, preview_id):
+    return restore_library.cancel(ctx, preview_id)
+
+
+def restore_reports(ctx):
+    """The newest saved restore reports and where reports and restore points are kept (PD-DAT-006)."""
+    return restore_library.reports(ctx)
+
+
+def recover_restores(ctx):
+    """At start: finish or discard an interrupted apply and remove stale restore previews."""
+    return restore_library.recover(ctx)
 
 
 # The settings-page admin session (see the module docstring).

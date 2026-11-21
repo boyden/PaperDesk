@@ -9,12 +9,15 @@ import pymupdf as fitz
 from backend.reading.pdf import normalized_rect
 
 HEADING = re.compile(r'^(?:\d+[.\s]+)?(?:references|bibliography|参考文献)\s*$', re.I)
-STOP = re.compile(r'^(?:[A-Z][.\s]+)?(?:appendix|appendices|acknowledg(?:e)?ments|author contributions|competing interests|additional information|supplementary information|data availability|code availability|publisher[’\']s note|open access|参考文献附录)\b', re.I)
+STOP = re.compile(r'^(?:[A-Z][.\s]+)?(?:appendix|appendices|acknowledg(?:e)?ments|author contributions|competing interests|additional information|supplementary information|supplementary materials?|data availability|code availability|publisher[’\']s note|open access|参考文献附录)\b', re.I)
 NUMBER = re.compile(r'^\s*(?:\[(\d{1,3})\]|(\d{1,3})[.)](?=\s|$))\s*')
+# A bare leading number ("1 Locker GY, …", Lancet / Vancouver lists): an entry start only as the next number in
+# sequence and not indented under the current entry, so a wrapped line that begins with a number stays in its entry.
+BARE_NUMBER = re.compile(r'^\s*(\d{1,3})\s+(?=\S)')
 YEAR = re.compile(r'\b(?:19|20)\d{2}[a-z]?\b')
 DOI = re.compile(r'\b10\.\d{4,9}/[^\s<>"\]]+', re.I)
 # Bump when parsed entries change for the same PDF; old cache entries then stop matching.
-ALGORITHM = 'references-1'
+ALGORITHM = 'references-2'
 ARXIV = re.compile(r'(?:arxiv\s*:\s*|arxiv\.org/(?:abs|pdf)/|10\.48550/arxiv\.)(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?)', re.I)
 
 
@@ -78,13 +81,11 @@ def _page_lines(page, number):
             if re.fullmatch(r'\d{1,4}',text) and rect.y0>height*.9:continue
             lines.append({'text':text,'rect':rect,'block':bi,'page':number})
     width=page.rect.width if page.rotation in (0,180) else page.rect.height
-    left=[v for v in lines if v['rect'].x1<=width*.5+8]
-    right=[v for v in lines if v['rect'].x0>=width*.5-8]
-    crossing=[v for v in lines if v['rect'].x0<width*.4 and v['rect'].x1>width*.6]
-    columns=2 if len(left)>=6 and len(right)>=6 and len(crossing)<min(len(left),len(right))*.25 else 1
+    starts=_columns(lines,width)
     ordered=[]
-    for column in range(columns):
-        subset=[v for v in lines if columns==1 or (v['rect'].x0>=width*.5-8)==bool(column)]
+    for column,start in enumerate(starts):
+        end=starts[column+1] if column+1<len(starts) else float('inf')
+        subset=[v for v in lines if start<=v['rect'].x0<end]
         subset.sort(key=lambda v:(v['rect'].y0,v['rect'].x0))
         bands=[]
         for line in subset:
@@ -100,6 +101,32 @@ def _page_lines(page, number):
             rows.append(merged)
         ordered.extend(rows)
     return ordered
+
+
+def _columns(lines, width):
+    """Left edges of the page's text columns (two, three or more; [-inf] for one): vertical gutters that no line of
+    ordinary width crosses. A strip narrower than 15% of the page (a column of entry labels) or holding fewer than
+    six lines (a stray note) joins its neighbour; columns that many lines span are read as one."""
+    narrow=[v['rect'] for v in lines if v['rect'].width<=width*.55]
+    segments=[]
+    for rect in sorted(narrow,key=lambda r:r.x0):
+        if segments and rect.x0<=segments[-1]['x1']+3:
+            segments[-1]['x1']=max(segments[-1]['x1'],rect.x1);segments[-1]['count']+=1
+        else:segments.append({'x0':rect.x0,'x1':rect.x1,'count':1})
+    merged=[]
+    for segment in segments:
+        if merged and (merged[-1]['x1']-merged[-1]['x0']<width*.15 or merged[-1]['count']<6):
+            merged[-1]['x1']=segment['x1'];merged[-1]['count']+=segment['count']
+        else:merged.append(dict(segment))
+    if len(merged)>1 and (merged[-1]['x1']-merged[-1]['x0']<width*.15 or merged[-1]['count']<6):
+        last=merged.pop();merged[-1]['x1']=last['x1'];merged[-1]['count']+=last['count']
+    if len(merged)<2:
+        return [float('-inf')]
+    gutters=[(a['x1'],b['x0']) for a,b in zip(merged,merged[1:])]
+    crossing=sum(1 for v in lines if any(v['rect'].x0<g0 and v['rect'].x1>g1 for g0,g1 in gutters))
+    if crossing>=min(v['count'] for v in merged)*.25:
+        return [float('-inf')]
+    return [float('-inf')]+[g1-1 for _,g1 in gutters]
 
 
 def _uri_links(page):
@@ -127,7 +154,9 @@ def _metadata(text):
     year_match=re.search(r'\(((?:19|20)\d{2}[a-z]?)\)',body)
     without_ids=re.sub(r'https?://\S+|10\.\d{4,9}/\S+|arXiv\s*:\s*\S+','',body,flags=re.I)
     years=YEAR.findall(without_ids)
-    year=year_match.group(1) if year_match else (years[-1] if years else '')
+    # Vancouver / Lancet: "Science 2006; 313: 1960–64" (the page range is not the year).
+    vancouver=re.search(r'\b((?:19|20)\d{2}[a-z]?)\s*;\s*\d',without_ids)
+    year=year_match.group(1) if year_match else vancouver.group(1) if vancouver else (years[-1] if years else '')
     # APA puts the year after the author list.
     apa=re.search(r'\(((?:19|20)\d{2}[a-z]?)\)\.\s*',body)
     if apa and apa.start()<300 and (author_end is None or apa.start()<author_end):author_end=apa.end()
@@ -140,6 +169,8 @@ def _metadata(text):
     first=re.split(r',|\s+and\s+|\s*&\s*|\s+et\s+al\.?',authors,maxsplit=1)[0].strip()
     surname=first.split()[-1].strip('.;') if first else ''
     if first and len(first.split())==1:surname=first
+    # Vancouver / Lancet "Locker GY": surname first, then initials.
+    elif re.fullmatch(r'[^\W\d_][\w\-’\']+(?: [^\W\d_][\w\-’\']+)* [A-Z]{1,3}',first):surname=first.rsplit(' ',1)[0].split()[-1]
     return {'title':title,'authors':authors[:1200],'year':year,'author_key':plain_key(surname),'author_label':surname}
 
 
@@ -169,13 +200,19 @@ def _author_start(text):
     return bool(re.match(r'^[A-Z][\w\-’\']+,\s+',text) and re.search(r'\((?:19|20)\d{2}[a-z]?\)',text))
 
 
+def _hanging(line, entry):
+    """True when the line sits indented under a line of the current entry (a hanging-indent continuation)."""
+    x=line['rect'].x0
+    return any(v['page']==line['page'] and x-40<v['rect'].x0<x-3 for v in entry)
+
+
 def parse(doc, progress=lambda done, total: None):
     """Analysis-process task: bibliography entries of one open PDF, without library matches."""
     pages=[];uri_pages=[];total=len(doc)
     for i,page in enumerate(doc):
         pages.append(_page_lines(page,i+1));uri_pages.append(_uri_links(page))
         progress(i+1,total)
-    started=False;current=[];entries=[];style=None;stopped=False
+    started=False;current=[];entries=[];style=None;stopped=False;last=0
     def finish():
         nonlocal current
         if current:
@@ -189,10 +226,15 @@ def parse(doc, progress=lambda done, total: None):
             if len(text)<120 and STOP.match(text):
                 finish();stopped=True;break
             number=NUMBER.match(text)
+            if not number and style in (None,'numbered'):
+                bare=BARE_NUMBER.match(text)
+                number=bare if bare and int(bare.group(1))==last+1 and not _hanging(line,current) else None
             author_start=_author_start(text)
             if number or author_start:
                 if style is None:style='numbered' if number else 'author_year'
-                if (style=='numbered' and number) or (style=='author_year' and author_start):finish()
+                if (style=='numbered' and number) or (style=='author_year' and author_start):
+                    finish()
+                    if number:last=int(next(g for g in number.groups() if g))
             if current or number or author_start:
                 current.append(line)
         if stopped:break
@@ -201,9 +243,10 @@ def parse(doc, progress=lambda done, total: None):
     for lines in entries[:600]:
         text=join_lines(lines)
         if len(text)<18:continue
-        number=NUMBER.match(text)
-        label=(number.group(1) or number.group(2)) if number else ''
-        meta=_metadata(text)
+        number=NUMBER.match(text) or (BARE_NUMBER.match(text) if style=='numbered' else None)
+        label=next(g for g in number.groups() if g) if number else ''
+        body=text[number.end():].strip() if number else text
+        meta=_metadata(body)
         if not label:label=(meta['author_label']+' '+meta['year']).strip() or '未编号引用'
         if label in seen and number:
             continue
@@ -222,7 +265,7 @@ def parse(doc, progress=lambda done, total: None):
               'doi':doi,'arxiv':arxiv,'links':links,'url':links[0]['url'] if links else '',
               'positions':positions,'page':positions[0]['page'],'rect':positions[0]['rect'],
               'verified_online':False}
-        item['search_url']='https://scholar.google.com/scholar?q='+quote(meta['title'] or NUMBER.sub('',text)[:250])
+        item['search_url']='https://scholar.google.com/scholar?q='+quote(meta['title'] or body[:250])
         items.append(item)
     return {'items':items,'method':'按 PDF 原文与链接整理；可打开已给出的 DOI、arXiv 或原始链接。' if items else '未识别到参考文献条目，可在原文中查找 References。',
             'style':style or 'unknown','offline':True}

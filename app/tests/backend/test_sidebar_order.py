@@ -5,6 +5,7 @@ import uuid
 import pymupdf
 from test_core_api import client, connect
 from test_reader_details import clean_added_records  # noqa: F401  (autouse cleanup)
+from api_contract_helpers import restore_backup
 
 
 def add_paper(title):
@@ -177,7 +178,7 @@ def test_backup_and_restore_round_trip_keeps_the_order():
     client.delete('/api/folders/' + f)
     for pid in (a, b, c3):
         client.delete('/api/papers/' + pid)
-    assert client.post('/api/restore', files={'file': ('backup.zip', archive)}).status_code == 200
+    assert restore_backup(client, archive, 'backup.zip').status_code == 200
     assert order(f) == expected == [a, c3, b]
 
 

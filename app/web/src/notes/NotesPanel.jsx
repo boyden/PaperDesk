@@ -11,8 +11,8 @@ import {isOldFileAnchor,OLD_FILE_REASON} from './noteAnchorModel.js';
 import './reader-note.css';
 import {tr} from '../shared/i18n';
 import React,{useEffect,useRef,useState} from 'react';
-import {Pencil,ArrowUpRight,Maximize2,NotebookPen,Move} from 'lucide-react';
-import {api,json,Markdown,Empty,kindNames,cropURL} from '../shared/ui';
+import {Pencil,ArrowUpRight,Maximize2,Move} from 'lucide-react';
+import {api,json,Markdown,SideEmpty,kindNames,cropURL} from '../shared/ui';
 import {markColors} from '../shared/annotationColors.js';
 export function NotesPanel({pid,notes,page,pages=1,compose,onLocate,onFigure,notify,reload,activeId,filter,setFilter,conditions:panelConditions=NOTE_PANEL_CONDITIONS,setConditions,reveal}){
   const {tag,color,source}=panelConditions,setCondition=key=>value=>setConditions(current=>({...current,[key]:value})),setTag=setCondition('tag'),setColor=setCondition('color'),setSource=setCondition('source');
@@ -50,7 +50,7 @@ export function NotesPanel({pid,notes,page,pages=1,compose,onLocate,onFigure,not
 
 // One message and one useful next step per empty case (PD-NTE-004); clearing filters never changes the category.
 function NotesEmpty({state,group,onClear,onCategory,onCreate}){
-  if(state.kind==='filtered')return <Empty icon={NotebookPen} title={tr('没有符合筛选的笔记')} text={tr('清除标签、颜色或来源条件后，显示本分类的全部内容。')}><button className="btn small" onClick={onClear}>{tr('清除筛选')}</button></Empty>;
-  if(state.kind==='category')return <Empty icon={NotebookPen} title={group==='marks'?tr('暂无此类标注'):tr('暂无此类笔记')} text={tr('本篇的其他分类有内容。')}><button className="btn small" onClick={()=>onCategory(state.target)}>{tr`查看${tr(noteCategory(state.target).label)}`}</button></Empty>;
-  return <Empty icon={NotebookPen} title={group==='marks'?tr('暂无标注'):tr('暂无笔记')} text={group==='marks'?tr('在 PDF 上高亮、绘图或添加文字后会显示在这里。'):tr('选中原文保存摘录，或新建一条自己的笔记。')}><button className="btn small" onClick={onCreate}>{tr('新建笔记')}</button></Empty>;
+  if(state.kind==='filtered')return <SideEmpty text={tr('没有符合筛选的笔记')}><button className="btn small" onClick={onClear}>{tr('清除筛选')}</button></SideEmpty>;
+  if(state.kind==='category')return <SideEmpty text={group==='marks'?tr('暂无此类标注'):tr('暂无此类笔记')}><button className="btn small" onClick={()=>onCategory(state.target)}>{tr`查看${tr(noteCategory(state.target).label)}`}</button></SideEmpty>;
+  return <SideEmpty text={group==='marks'?tr('在 PDF 上高亮、绘图或添加文字后会显示在这里。'):tr('选中原文保存摘录，或新建一条自己的笔记。')}><button className="btn small" onClick={onCreate}>{tr('新建笔记')}</button></SideEmpty>;
 }

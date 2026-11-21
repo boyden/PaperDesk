@@ -23,6 +23,7 @@ from backend.shared.errors import Conflict, InvalidInput, NotFound, OperationFai
 from backend.analysis import service as analysis_service
 from backend.library import folders as library_folders
 from backend.library import records
+from backend.library import rules as library_rules
 from backend.library import service as library_service
 from backend.library.records import unpack
 from backend.notes import service as notes_service
@@ -49,28 +50,33 @@ def read_pdf(raw, name):
         full = '\n'.join(texts)
         meta = doc.metadata or {}
         doi = re.search(r'10\.\d{4,9}/[^\s<>"\]]+', full[:18000])
-        year = re.search(r'\b(19\d{2}|20\d{2})\b', texts[0])
         meta_title = title = (meta.get('title') or '').strip()
         blocks = doc[0].get_text('dict')['blocks']
+        lines = [line for b in blocks for line in b.get('lines', [])]
+        year = library_rules.pdf_year(texts[0], [''.join(span['text'] for span in line['spans']) for line in lines])
+        heading = _heading(blocks)
         if not title or title.lower().endswith(('.docx', '.pdf')):
-            candidates = [(s.get('size', 0), s['text']) for b in blocks if 'lines' in b for line in b['lines'] for s in line['spans'] if len(s['text'].strip()) > 8]
+            # The largest span; the whole heading run when it holds that span (a title set over two lines).
+            candidates = [(s.get('size', 0), s['text']) for line in lines for s in line['spans'] if len(s['text'].strip()) > 8 and not library_rules.arxiv_stamp(s['text'])]
             title = max(candidates, default=(0, ''))[1]
+            if title.strip() and title.strip() in heading and library_rules.usable_title(heading):
+                title = heading
         return {'pages': len(doc), 'texts': texts, 'full': full, 'title': title or Path(name).stem, 'author': (meta.get('author') or '').strip(),
-                'year': year.group(0) if year else '', 'doi': doi.group(0).rstrip('.,;') if doi else '',
+                'year': year, 'doi': doi.group(0).rstrip('.,;') if doi else '',
                 # Title evidence for the same-title check of pending_imports (comparison only); never the file name.
-                'title_evidence': [t for t in (meta_title, _heading(blocks), title) if t]}
+                'title_evidence': [t for t in (meta_title, heading, title) if t]}
     finally:
         doc.close()
 
 
 def _heading(blocks):
     """The first page's heading: the first run of consecutive lines set in its largest font, joined (a title over
-    several lines), or ''."""
+    several lines), or ''. An arXiv margin stamp is not part of it."""
     lines = []
     for block in blocks:
         for line in block.get('lines', []):
             text = ''.join(span['text'] for span in line['spans']).strip()
-            if text:
+            if text and not library_rules.arxiv_stamp(text):
                 lines.append((max(span.get('size', 0) for span in line['spans']), text))
     sizes = [size for size, text in lines if len(text) >= 2]
     if not sizes:

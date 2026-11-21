@@ -11,7 +11,7 @@ from pathlib import Path
 import pymupdf as fitz
 import pytest
 from test_core_api import client, connect, ctx
-from api_contract_helpers import figure_items
+from api_contract_helpers import restore_backup, figure_items
 
 
 @pytest.fixture
@@ -149,7 +149,7 @@ def test_manual_table_uses_selected_grid_and_backup_contains_corrections(figure_
     client.delete(f'/api/papers/{pid}')
     with connect() as c:
         assert c.execute('SELECT count(*) FROM figure_regions WHERE paper_id=?',(pid,)).fetchone()[0]==0
-    restore=client.post('/api/restore',files={'file':('backup.zip',archive,'application/zip')})
+    restore=restore_backup(client, archive, 'backup.zip')
     assert restore.status_code==200,restore.text
     assert next(f for f in figures(figure_paper) if f['id']==fid)['caption']=='Verified table'
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {COLUMN_MIN,RESIZABLE_COLUMNS,clampWidth,readColumnWidths,writeColumnWidths,defaultTitleWidth,frozenWidths,resizeColumn,resetColumn,tableWidth,keyboardWidth,WIDTH_STORAGE_KEY} from '../../web/src/library/columnWidthModel.js';
 
 test('minimum widths follow PD-LIB-006 and stop instead of reversing or hiding', () => {
-  assert.deepEqual(COLUMN_MIN,{title:280,tags:120,authors:160,year:88,journal:160,quartile:88,impact:88,importance:128,status:120,date:128});
+  assert.deepEqual(COLUMN_MIN,{title:280,tags:120,authors:160,year:88,journal:160,quartile:88,impact:88,importance:128,status:88,date:128});
   assert.equal(clampWidth('year',20),88);assert.equal(clampWidth('year',-500),88);assert.equal(clampWidth('authors',203.6),204);
   assert.equal(clampWidth('title',99999),1600);assert.equal(clampWidth('date',NaN),128);
 });
@@ -28,12 +28,12 @@ test('first manual change freezes measured visible widths; later changes touch o
   for(const id of visible.filter(id=>id!=='authors'))assert.equal(next[id],frozen[id]);
   assert.equal(next.authors,240);
   assert.equal(resizeColumn(frozen,'year',10).year,88);
-  assert.equal(tableWidth(next,visible),512+130+240+90+140+34+78);
+  assert.equal(tableWidth(next,visible),512+130+240+90+140+34+40);
 });
 
 test('single-column reset uses the adaptive default for the current width and keeps other columns', () => {
   const visible=['title','tags','authors','year','journal','importance','date'];
-  assert.equal(defaultTitleWidth(1400,visible),1400-(120+160+88+160+128+128+34+78));
+  assert.equal(defaultTitleWidth(1400,visible),1400-(120+160+88+160+128+128+34+40));
   assert.equal(defaultTitleWidth(600,visible),280,'title never below its minimum');
   const widths={title:700,authors:300,year:150};
   assert.deepEqual(resetColumn(widths,'year',1400,visible),{title:700,authors:300,year:88});

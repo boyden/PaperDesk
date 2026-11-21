@@ -19,6 +19,7 @@ from backend.context import AppContext
 from backend.integrations.readpaper.importer import merge_export
 from backend.library.readpaper_sources import stable
 from backend.library import records
+from api_contract_helpers import restore_backup
 
 APP = Path(__file__).resolve().parents[2]
 COLUMNS = ('title', 'authors', 'year', 'journal', 'doi', 'abstract', 'tags', 'remarks', 'importance', 'read_position_known', 'read_position_evidence')
@@ -81,8 +82,8 @@ def test_manual_readpaper_and_restore_store_the_same_values_as_before(tmp_path):
                 new.writestr(item, data)
     fresh = AppContext(APP, tmp_path / 'restored')
     with TestClient(create_app(fresh)) as client:
-        result = client.post('/api/restore', files={'file': ('old.zip', target.getvalue())})
-        assert result.json() == {'imported': 3, 'skipped': 0}
+        result = restore_backup(client, target.getvalue(), 'old.zip')
+        assert result.json()['summary']['papers']['new'] == 3, result.text
     assert stored(fresh, restored_id) == dict(title='  Restored  ', authors='["Old, A.", "Old B"]', year='19999', journal='', doi='',
         abstract='', tags='["x"]', remarks='', importance=7, read_position_known=None, read_position_evidence='')
     assert stored(fresh, made.json()['paper']['id']) == stored(ctx, made.json()['paper']['id'])

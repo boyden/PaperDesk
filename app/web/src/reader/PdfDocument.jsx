@@ -5,6 +5,7 @@ import {OverlayManager} from '../viewer/OverlayManager';
 import {SelectionAdapter} from '../viewer/SelectionAdapter';
 import {ReaderBridge} from '../viewer/ReaderBridge';
 import {installReferenceLinks} from '../viewer/InternalLinks';
+import {panAvailability} from './readingControlModel';
 export {Drawing} from '../viewer/OverlayManager';
 
 /** Compatibility boundary: existing reader business props never enter PDF.js. */
@@ -36,6 +37,16 @@ export const PdfDocument=forwardRef(function PdfDocument(props,ref){
       onReferences:(items,anchor)=>{controller.readingActivity('navigate');latest.current.onLink?.({type:'reference-items',items,anchor});}});
     return()=>{removeReferenceLinks();instance.destroy();selectionAdapter.destroy();if(bridge.current===instance)bridge.current=null;if(adapter.current===selectionAdapter)adapter.current=null;};
   },[controller]);
+  // Whether the page can still move left/right (PD-RDR-009); re-checked on scroll, on view resize and when zoom changes the page width.
+  useEffect(()=>{
+    if(!controller)return;
+    const root=controller.container;let last='';
+    const report=()=>{const state=panAvailability(root),key=state.left+'|'+state.right;if(key!==last){last=key;latest.current.onPanRange?.(state);}};
+    report();root.addEventListener('scroll',report,{passive:true});
+    const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(report);
+    observer?.observe(root);if(root.firstElementChild)observer?.observe(root.firstElementChild);
+    return()=>{root.removeEventListener('scroll',report);observer?.disconnect();};
+  },[controller,ready]);
   useEffect(()=>{adapter.current?.setOptions({references,disabled:Boolean(cropMode||drawTool||panMode)});},[controller,references,cropMode,drawTool,panMode]);
   useEffect(()=>{const timer=setTimeout(()=>bridge.current?.search(search),250);return()=>clearTimeout(timer);},[controller,ready,search]);
   useEffect(()=>{controller?.container.classList.toggle('selection-retained',Boolean(selection));},[controller,selection]);

@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pymupdf
 import pytest
-from api_contract_helpers import create_note, update_settings, update_note
+from api_contract_helpers import restore_backup, create_note, update_settings, update_note
 from test_core_api import client, connect
 
 @pytest.fixture(autouse=True)
@@ -145,7 +145,7 @@ def test_backup_restore_includes_attachments_translations_and_new_columns(paper)
     with connect() as c:c.execute('INSERT INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)',(uuid.uuid4().hex,pid,3,'source','译文','test','batch',1))
     backup=client.get('/api/backup').content
     client.delete('/api/papers/'+pid)
-    r=client.post('/api/restore',files={'file':('backup.zip',backup,'application/zip')});assert r.status_code==200,r.text
+    r=restore_backup(client, backup, 'backup.zip');assert r.status_code==200,r.text
     assert notes(pid)[0]['segments'][0]['page']==3
     assert client.get('/api/attachments/'+aid).content==b'local supplemental text'
     assert 'attachment;' in client.get('/api/attachments/'+aid).headers['content-disposition']
@@ -165,7 +165,7 @@ def test_older_backups_restore_with_schema_defaults(paper):
             with zipfile.ZipFile(out,'w') as z:
                 for item in source.infolist():z.writestr(item.filename,path.read_bytes() if item.filename=='library.sqlite3' else source.read(item.filename))
         client.delete('/api/papers/'+pid)
-        r=client.post('/api/restore',files={'file':('old.zip',out.getvalue(),'application/zip')})
+        r=restore_backup(client, out.getvalue(), 'old.zip')
     assert r.status_code==200,r.text
     assert next(p for p in client.get('/api/library').json()['papers'] if p['id']==pid)['read_offset']==0
 

@@ -5,7 +5,7 @@ import zipfile
 
 import pymupdf
 import pytest
-from api_contract_helpers import create_note
+from api_contract_helpers import restore_backup, create_note
 from test_core_api import client, connect
 from backend import app as module
 from backend.integrations.readpaper.importer import merge_export
@@ -101,7 +101,7 @@ def test_new_folder_memberships_and_source_archive_survive_backup_restore(tmp_pa
         backup=client.get('/api/backup');assert backup.status_code==200
         assert client.delete('/api/papers/'+pid).status_code==200
         for key in ['child','parent','second']:client.delete('/api/folders/'+stable('folder',key))
-        restored=client.post('/api/restore',files={'file':('backup.zip',backup.content,'application/zip')})
+        restored=restore_backup(client, backup.content, 'backup.zip')
         assert restored.status_code==200,restored.text
         paper=next(p for p in client.get('/api/library').json()['papers'] if p['id']==pid)
         assert set(paper['folder_ids'])=={stable('folder',x) for x in ['parent','child','second']}

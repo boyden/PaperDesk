@@ -48,7 +48,22 @@ test('uncertain table extraction keeps its crop and exposes no copy or CSV actio
 });
 test('an empty catalog shows no placeholder card and keeps the add entry',()=>{
   const html=render(FigureCatalog,{...base,figures:[]});
-  assert.doesNotMatch(html,/catalog-card/);assert.match(html,/暂无此类图表/);assert.match(html,/添加/);assert.match(html,/全部 <small>0<\/small>/);
+  assert.doesNotMatch(html,/catalog-card/);assert.match(html,/添加/);
+  // QA A16/A17: no always-on explanation, no zero-count chips, one grey line and one button.
+  assert.match(html,/<div class="side-empty" role="status"><p>尚未识别出图表<\/p><div class="side-empty-actions"><button class="btn small">[^]*框选图表<\/button>/);
+  assert.doesNotMatch(html,/catalog-filters|side-description|empty-icon|点击图表放大查看/);
+});
+test('figure filter chips skip empty categories and show only when there is a real choice (QA A16)',async()=>{
+  const {figureFilters}=await import('../../web/src/reader/figureEditing.js');
+  const image={id:'i',kind:'image'},table={id:'t',kind:'table'};
+  assert.deepEqual(figureFilters([image,image]).chips,[],'one category: no filter row');
+  assert.deepEqual(figureFilters([table]).chips,[]);
+  assert.deepEqual(figureFilters([image,table]).chips,[['all','全部',2],['image','图片',1],['table','表格',1]]);
+  const stale=figureFilters([image],'table');
+  assert.equal(stale.active,'all','a filter whose category emptied falls back to all');assert.deepEqual(stale.visible,[image]);
+  assert.deepEqual(figureFilters([image,table],'table').visible,[table]);
+  assert.doesNotMatch(render(FigureCatalog,base),/catalog-filters/,'a single table: no chips');
+  assert.match(render(FigureCatalog,{...base,figures:[figure,{...figure,id:'img',kind:'image',caption:'Figure 1. Synthetic'}]}),/class="catalog-filters"[^]*图片 <small>1<\/small>[^]*表格 <small>1<\/small>/);
 });
 test('one editor exposes number, caption, kind, same-page redraw and accessible precision inputs',()=>{
   const html=render(FigureRegionEditor,{pid:'synthetic-paper',figure:{...figure,startReframe:true},onClose:noop,onSaved:noop});

@@ -12,6 +12,7 @@ from test_reader_details import paper, clean_added_records
 from test_model_preview_and_write_limits import services, model_response
 from backend.translation.transports import ENGINES
 from backend.storage import schema as storage_schema
+from api_contract_helpers import restore_backup
 
 
 def execute_selection(paper, services, *, selected='Selected evidence only.', finish='stop'):
@@ -113,7 +114,7 @@ def test_deleted_task_note_is_a_tombstone_including_after_backup_restore(paper, 
     archive = client.get('/api/backup')
     assert archive.status_code == 200
     assert client.delete('/api/papers/' + paper['id']).status_code == 200
-    restored = client.post('/api/restore', files={'file': ('task-note.zip', archive.content, 'application/zip')})
+    restored = restore_backup(client, archive.content, 'task-note.zip')
     assert restored.status_code == 200, restored.text
     assert client.post('/api/notes', json=body).status_code == 409
     assert client.get('/api/notes', params={'paper_id': paper['id']}).json() == []

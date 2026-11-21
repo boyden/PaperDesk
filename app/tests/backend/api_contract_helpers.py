@@ -73,3 +73,12 @@ def analysis(client, pid, kind, timeout=60):
 
 def figure_items(client, pid):
     return analysis(client, pid, 'figures')['items']
+
+
+def restore_backup(client, content, name='backup.zip'):
+    """Restore a backup ZIP the current two-step way (preview, then apply); returns the apply response, or the
+    preview response when the preview was refused. Tests of the preview itself call the client directly."""
+    preview = client.post('/api/restore/previews', files={'file': (name, content, 'application/zip')})
+    if preview.status_code != 200:
+        return preview
+    return client.post('/api/restore/previews/' + preview.json()['id'] + '/apply')

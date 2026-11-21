@@ -7,6 +7,7 @@ import pymupdf
 import pytest
 from test_core_api import client, connect
 from test_reader_details import paper, clean_added_records
+from api_contract_helpers import restore_backup
 
 
 def note(paper, **values):
@@ -38,7 +39,7 @@ def test_rename_retains_attachment_identity_bytes_ownership_and_added_time(paper
     assert hashlib.sha256(downloaded.content).digest() == hashlib.sha256(content).digest()
     backup = client.get('/api/backup').content
     client.delete('/api/papers/' + paper['id'])
-    assert client.post('/api/restore', files={'file': ('backup.zip', backup)}).status_code == 200
+    assert restore_backup(client, backup, 'backup.zip').status_code == 200
     assert client.get('/api/papers/' + paper['id'] + '/attachments').json()[0]['name'] == '新名称.bin'
     assert client.get('/api/attachments/' + aid).content == content
 

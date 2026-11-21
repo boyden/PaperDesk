@@ -20,6 +20,8 @@ export function changeSelectionWindow(rect,edge,dx,dy,bounds){
   if(edge.includes('s'))bottom=clamp(bottom+dy,top+minHeight,b.bottom);
   return {left,top,width:right-left,height:bottom-top};
 }
+// Width of a card without a saved manual size (PD-STC-004/006): dictionary 320 CSS px, selection translation 360.
+export function defaultSelectionWidth(dictionary){return dictionary?320:360;}
 const sizeKey='paperdesk.selection.windowSize';
 export function readSelectionWindowSize(storage){
   try{const value=JSON.parse((storage||globalThis.localStorage)?.getItem(sizeKey));if(Number.isFinite(value?.width)&&value.width>=280&&Number.isFinite(value?.height)&&value.height>=180)return {width:value.width,height:value.height};}catch{}
