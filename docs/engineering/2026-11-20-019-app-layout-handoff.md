@@ -73,7 +73,12 @@
   2. 03、05 页等现行文档中的脚本链接指向新路径，无失效链接；
   3. 相关测试与 `test_architecture_sql.py` 通过，`run_qa.py full` PASS。
 - 通知状态及证据：MSG-20261120-ARC-009，2026-11-20 22:49 用户回复 Send 后经 SendMessage 送入“开发工程师角色”会话收件箱（msg_id `455ee726-21f4-4a0a-9c6c-cab2103888a6`）；送达不等于已读或接收。
-- 回执、结果与关闭：待填写。
+- 回执与结果：开发 MSG-20261120-ENG-034（[ENG-020 HOF-014](2026-11-20-020-app-layout.md#hof-014)），提交 `e872469`。
+- **关闭（2026-11-20 23:02，MSG-20261120-ARC-010）**：3 条完成判据全部满足。架构师在 HEAD `e872469`（`app/` 无未提交改动）上复核：
+  1. `app/` 下 `review_reading_positions` 0 处；`scripts/maintenance/check_positions.py` 存在，文档字符串首行写明“与 ReadPaper 导入配套，导入后只读检查全库阅读位置的来源证据，只出报告”，示例命令已改为新路径。
+  2. 现行文档（架构页、手册、TEST_PLAN、USAGE、README）中只有 08 页仍出现旧名，均为第 1 节背景（实施前事实）或“原名/现名”说明；08 页 E4 已改为现名并记完成；链接检查 0 失效。另顺带修正 03 页中 ADR-07 重构后遗留的 3 个失效源码链接（`pdf_coordinates.py`、`reader_features.py`、`reading/positions.py`），不属于本交接。
+  3. `tests/backend/test_reading_position_api.py` 与 `test_architecture_sql.py` 共 35 项通过；全量 QA PASS（`archive/qa/runs/20261120-230036-344318-full`）。
+  交接关闭；关闭通知 MSG-20261120-ARC-010 已登记，未发送。独立 QA 未做。
 
 <a id="hof-20261120-012-closure"></a>
 ## HOF-20261120-012 关闭记录（MSG-20261120-ARC-008）

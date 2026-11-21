@@ -98,14 +98,14 @@ scripts/
 - **仍需保留的维护工具**（例如用户手册 [backup-and-migration.md](../manual/backup-and-migration.md) 中列为协助者入口的 `import_readpaper.py`、`migrate_readpaper_annotations.py`）放入 `maintenance/`，每个文件的文档字符串写明用途、默认只读还是需 `--apply`、对应的手册或记录。
 - 维护工具视同入口适配器，遵守 ADR-07 的 D10、D11：业务表的写入只能调用所有者领域的公开函数，不得直接写业务表。`correct_reading_positions.py` 若保留，须改为调用 `reading` 的阅读位置写入函数；若对应的修正已完成，则按上一条删除。
 - **检查**：把 `scripts/` 纳入 ADR-07 的源码检查（写入所有权、公开模块）；`package.json`、`run_qa.py` 等对脚本路径的引用同批更新。
-- **落地结果**：`build/` 有 `build_brand_assets.py`、`copy-pdfjs-assets.mjs`；`qa/` 有 `run_qa.py`、`qa_network_guard.py`；`maintenance/` 有 `import_readpaper.py`、`migrate_readpaper_annotations.py`、`review_reading_positions.py`。`correct_reading_positions.py`、`upgrade_translation_history.py` 已删除（对应处理已在正式库完成）；`reading_position_plans/` 已移到 `archive/engineering/ENG-20261119-002/plan/`。脚本不拥有任何表、不写 SQL、只 import 公开模块，由 `test_architecture_sql.py` 检查。
-- **`review_reading_positions.py` 的去留（2026-11-20 架构师决定）：保留在 `maintenance/`。** 理由：
+- **落地结果**：`build/` 有 `build_brand_assets.py`、`copy-pdfjs-assets.mjs`；`qa/` 有 `run_qa.py`、`qa_network_guard.py`；`maintenance/` 有 `import_readpaper.py`、`migrate_readpaper_annotations.py`、`check_positions.py`（原名 `review_reading_positions.py`，见下文改名）。`correct_reading_positions.py`、`upgrade_translation_history.py` 已删除（对应处理已在正式库完成）；`reading_position_plans/` 已移到 `archive/engineering/ENG-20261119-002/plan/`。脚本不拥有任何表、不写 SQL、只 import 公开模块，由 `test_architecture_sql.py` 检查。
+- **`review_reading_positions.py`（现名 `check_positions.py`）的去留（2026-11-20 架构师决定）：保留在 `maintenance/`。** 理由：
   1. 它不是一次性处理。它对整个库做阅读位置可信度的只读复核，ReadPaper 导入工具（`import_readpaper.py`、`migrate_readpaper_annotations.py`）仍保留，以后再导入旧库时需要它检查导入的位置。
   2. 它严格只读（`mode=ro`，没有应用模式），只调用公开的 `reading.service.impact_review`，不违反 D10、D11；已有测试覆盖。
   3. 配套的修正脚本已删除。报告只供人工核对；需要修正时，经阅读器正常保存位置，或另立经授权的操作，不恢复旧的修正脚本。
 
   它的文档字符串须写明这一用途：与 ReadPaper 导入配套，用于导入后的复核。
-- **改名（2026-11-20 用户提出、架构师决定）**：`review_reading_positions.py` 改为 **`check_positions.py`**。原名太长，“review”也容易被理解成会修改数据；“check”表明只检查，所在目录 `maintenance/` 已说明是数据维护，不必再重复 “reading”。实施交接见 [HOF-20261120-014](../engineering/2026-11-20-019-app-layout-handoff.md#hof-20261120-014-r1)，完成前现行文件名仍是旧名。
+- **改名（2026-11-20 用户提出、架构师决定）**：`review_reading_positions.py` 改为 **`check_positions.py`**。原名太长，“review”也容易被理解成会修改数据；“check”表明只检查，所在目录 `maintenance/` 已说明是数据维护，不必再重复 “reading”。已按交接 [HOF-20261120-014](../engineering/2026-11-20-019-app-layout-handoff.md#hof-20261120-014-r1) 完成（提交 `e872469`），文档字符串已写明与 ReadPaper 导入配套的用途；交接已关闭。
 
 ### E5｜同名目录在 README 中说明
 
