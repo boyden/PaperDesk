@@ -233,6 +233,16 @@ async function paperdeskFailed(task, error, uploading) {
   return true;
 }
 
+// The article page to record as the paper's source (PD-EXT-001 来源记录): only the page the user checked with
+// "检查此页" and whose declared PDF this task imports. A PDF the browser loaded directly or a download has no known
+// article page, so nothing is sent and the source stays unknown; the referrer, DOI or the PDF's own address are never
+// used in its place, and a page address equal to the PDF's address is not an article page.
+function articleUrl(task, fetched) {
+  if (task.source !== 'page' || !isWebUrl(task.pageUrl || '')) return '';
+  const pdfUrls = new Set([task.url, fetched?.finalUrl].filter(Boolean).map(normalizeUrl));
+  return pdfUrls.has(normalizeUrl(task.pageUrl)) ? '' : task.pageUrl;
+}
+
 async function runTask(task) {
   const api = client();
   try {
@@ -279,7 +289,7 @@ async function runTask(task) {
   const sending = await setTask(task.id, 'importing', {reconcile: true, filename});
   if (!sending) return true;
   try {
-    const result = await api.submit(task.id, fetched.bytes, filename, task.url);
+    const result = await api.submit(task.id, fetched.bytes, filename, articleUrl(task, fetched));
     await mutate(current => { current.tasks = T.replace(current.tasks, T.settle(findTask(task.id), result)); });
     return true;
   } catch (error) {

@@ -42,7 +42,7 @@ test('the picker sends nothing when cancelled and posts the chosen file once',as
   assert.equal(calls[0][0],'/papers/p%201/pdf');
   assert.equal(calls[0][1].method,'POST');
   assert.ok(calls[0][1].body instanceof FormData && calls[0][1].body.get('file') instanceof Blob);
-  assert.equal(replacePdfMessage(result),'已替换 PDF，旧文件已备份');
+  assert.equal(replacePdfMessage(result),'已替换 PDF，旧文件未保留');
   assert.equal(replacePdfMessage({replaced:false,same_file:true}),'所选文件与当前 PDF 相同，未替换');
 });
 

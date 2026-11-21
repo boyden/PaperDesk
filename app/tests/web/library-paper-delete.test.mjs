@@ -13,12 +13,12 @@ import {deleteChoices,deleteFolderScope,deleteImpact,deleteImpactText,joinLabels
 
 const require=createRequire(new URL('../../package.json',import.meta.url));
 async function component(file){const result=await build({entryPoints:[fileURLToPath(new URL('../../web/src/'+file,import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});const module={exports:{}};Function('require','module','exports',result.outputFiles[0].text)(require,module,module.exports);return module.exports;}
-const {PaperDeleteConfirm,loadDeleteImpact,removeFromFolderChoice,deleteFromLibraryChoice,impactSentence}=await component('library/PaperDeleteDialog.jsx');
+const {PaperDeleteConfirm,loadDeleteImpact,removeFromFolderChoice,deleteFromLibraryChoice,retryCleanupChoice,impactSentence}=await component('library/PaperDeleteDialog.jsx');
 const read=name=>readFileSync(new URL('../../web/src/'+name,import.meta.url),'utf8');
 
 const folders=[{id:'a',name:'A'},{id:'b',name:'B'}];
 const paper=(folder_ids,extra={})=>({id:'p1',title:'Synthetic paper',folder_ids,filename:'',...extra});
-const none={notes:[],translations:[],attachments:[],chats:[]};
+const none={notes:[],translations:[],attachments:[],chats:[],replaced:0};
 const render=props=>renderToStaticMarkup(React.createElement(PaperDeleteConfirm,{busy:'',error:'',onCancel(){},onRemove(){},onDelete(){},...props}));
 const buttons=html=>[...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map(match=>match[1]);
 
@@ -54,7 +54,7 @@ test('dialog buttons by context: folder has 取消 / 从此文件夹移除 / 从
 });
 
 test('impact names only the data the paper has, joined naturally; unread lists fall back to a hedged line',()=>{
-  const full={notes:[{}],translations:[{}],attachments:[{}],chats:[{}]};
+  const full={notes:[{}],translations:[{}],attachments:[{}],chats:[{}],replaced:0};
   assert.deepEqual(deleteImpact(paper([],{filename:'x.pdf',last_read_at:5}),full).kinds,['pdf','notes','translations','attachments','chats','reading']);
   assert.deepEqual(deleteImpact(paper([],{filename:'x.pdf'}),{...none,notes:[{}],translations:[{}]}).kinds,['pdf','notes','translations']);
   assert.deepEqual(deleteImpact(paper([]),{...none,attachments:[{}]}).kinds,['attachments'],'no PDF: PDF is not claimed');
@@ -73,9 +73,9 @@ test('impact names only the data the paper has, joined naturally; unread lists f
 
 test('the impact check reads the paper\'s own lists; a failed list is unknown, never zero',async()=>{
   const paths=[];
-  const lists=await loadDeleteImpact('p 1',async path=>{paths.push(path);if(path.includes('/chats'))throw new Error('down');return path.includes('attachments')?[{id:'x'}]:[];});
-  assert.deepEqual(paths,['/notes?paper_id=p%201','/papers/p%201/translations','/papers/p%201/attachments','/papers/p%201/chats']);
-  assert.deepEqual(lists,{notes:[],translations:[],attachments:[{id:'x'}],chats:null});
+  const lists=await loadDeleteImpact('p 1',async path=>{paths.push(path);if(path.includes('/chats'))throw new Error('down');return path.includes('replaced-pdfs')?{count:2}:path.includes('attachments')?[{id:'x'}]:[];});
+  assert.deepEqual(paths,['/notes?paper_id=p%201','/papers/p%201/translations','/papers/p%201/attachments','/papers/p%201/chats','/papers/p%201/replaced-pdfs']);
+  assert.deepEqual(lists,{notes:[],translations:[],attachments:[{id:'x'}],chats:null,replaced:2});
   assert.equal(deleteImpact(paper([]),lists).known,false);
 });
 
@@ -132,3 +132,34 @@ test('the paper menu is narrower (about 190px, 8px viewport margins) with compac
   assert.match(css,/\.paper-menu-item\{[^}]*min-height:28px;padding:4px 8px;[^}]*white-space:normal/);
   assert.match(css,/\.paper-menu-sub\{width:260px/,'folder tree keeps its own width');
 });
+
+// PD-LIB-013 历史替换备份删除 (HOF-20261120-016): old-PDF backups appear among the impacts only when the paper has some,
+// and a delete whose backup cleanup failed is never reported as full success; the dialog offers a retry.
+test('old PDF backups are listed only when the paper has some, and an unread count is unknown',()=>{
+  assert.equal(impactSentence(paper([],{filename:'x.pdf'}),{...none,replaced:2,notes:[{}]}),'PDF、旧 PDF 备份和笔记也将删除，无法撤销。');
+  assert.equal(impactSentence(paper([],{filename:'x.pdf'}),{...none,replaced:0}),'PDF也将删除，无法撤销。');
+  assert.deepEqual(deleteImpactText(paper([]),{...none,replaced:null}),{kind:'unknown'});
+  const html=render({paper:paper([],{filename:'x.pdf'}),folder:null,lists:{...none,replaced:1}});
+  assert.match(html,/旧 PDF 备份也将删除，无法撤销。/);
+});
+
+test('a cleanup failure after the delete keeps the dialog with the real reason and a retry; the retry removes only the backups',async()=>{
+  const calls=[],reloads=[];let fail=true;
+  const request=async(path,options={})=>{calls.push([options.method||'GET',path]);
+    if(path==='/papers/p1')return {ok:false,deleted:true,cleanup_failed:'replaced_pdfs',detail:'文献已删除，但旧 PDF 备份未能删除（PermissionError）；可重试清理'};
+    if(fail){const error=new Error('旧 PDF 备份仍未能删除（PermissionError），请检查文件权限后重试');error.status=500;throw error;}return {ok:true,removed:true};};
+  const first=await deleteFromLibraryChoice({paper:paper([]),reload:async()=>reloads.push(1),request});
+  assert.deepEqual(first,{ok:false,cleanup:true,message:'文献已删除，但旧 PDF 备份未能删除（PermissionError）；可重试清理'});
+  assert.equal(reloads.length,1,'the list drops the deleted paper');
+  const retry=await retryCleanupChoice({paper:paper([]),request});
+  assert.equal(retry.ok,false);assert.equal(retry.cleanup,true);assert.match(retry.message,/仍未能删除/);
+  fail=false;
+  assert.deepEqual(await retryCleanupChoice({paper:paper([]),request}),{ok:true,message:'文献及其旧 PDF 备份已删除'});
+  assert.deepEqual(calls,[['DELETE','/papers/p1'],['DELETE','/papers/p1/replaced-pdfs'],['DELETE','/papers/p1/replaced-pdfs']]);
+  const html=render({paper:paper([]),folder:null,lists:none,cleanup:true,error:first.message});
+  assert.deepEqual(buttons(html),['关闭','重试删除旧 PDF 备份']);
+  assert.match(html,/<p role="alert" class="paper-delete-error">文献已删除，但旧 PDF 备份未能删除（PermissionError）；可重试清理<\/p>/);
+  const source=read('library/PaperDeleteDialog.jsx');
+  assert.match(source,/if\(result\.cleanup\)setCleanup\(true\);/);
+});
+

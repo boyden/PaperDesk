@@ -13,7 +13,7 @@ from backend.translation import service as translation_service
 def unlocated(paper, original):
     batch, rid = uuid.uuid4().hex, uuid.uuid4().hex
     with connect() as c:
-        c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)',
+        c.execute('INSERT INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)',
                   (rid, paper['id'], 0, original, 'Legacy saved result', 'unknown-service', batch, time.time()))
     result = client.post('/api/notes', json={'paper_id':paper['id'], 'task_token':batch,
         'history_result_id':rid, 'kind':'summary', 'content':'initial thought'})

@@ -8,7 +8,8 @@ const output=await build({stdin:{contents:"export {apiErrorMessage} from './shar
 const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,module,module.exports);
 const {apiErrorMessage,setLanguage}=module.exports;
 const messages={
-  '文献标签最多30个，请减少后保存；原资料未修改':'A paper can have at most 30 tags. Remove some tags and save again; the original metadata was not changed.',
+  '每篇文献最多 30 个标签，本次保存后为 {0} 个；请减少后再保存，原资料未修改':'A paper can have at most 30 tags; this save would give it {0}. Remove some and save again; nothing was changed.',
+  '文件夹不存在或已删除':"The folder doesn't exist or was already deleted",
   '附件名称需为1至200个字符，不能含路径分隔符或控制字符':'The attachment name must contain 1–200 characters and cannot include path separators or control characters.',
   '附件已被其他入口改名，请保留草稿后核对最新名称':'The attachment was renamed elsewhere. Keep your draft and review its latest name.',
   '文献不存在':'The paper does not exist.',
@@ -36,7 +37,8 @@ test('exact localized errors take precedence over dynamic matching',()=>{
 });
 test('known 400, 404 and 409 paths retain the specific cause rather than a generic network label',async()=>{
   const cases=[
-    [400,'文献标签最多30个，请减少后保存；原资料未修改'],
+    [400,'每篇文献最多 30 个标签，本次保存后为 31 个；请减少后再保存，原资料未修改','A paper can have at most 30 tags; this save would give it 31. Remove some and save again; nothing was changed.'],
+    [404,'文件夹不存在或已删除'],
     [400,'附件名称需为1至200个字符，不能含路径分隔符或控制字符'],
     [404,'文献不存在'],[404,'笔记不存在'],
     [400,'请为实际修改的笔记字段提供编辑基线'],[400,'只能修改笔记正文、标签、颜色或自由笔记页码'],

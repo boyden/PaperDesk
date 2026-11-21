@@ -1,8 +1,8 @@
 // In-place paper edits (PD-LIB-004/006, PD-RDR-002). Same validation, CAS and conflict rules as the full form;
 // I/O is injected so the rules are testable without a server.
-import {planPaperEdit,paperEditSubmission,paperEditSnapshot} from '../shared/paperEditModel.js';
+import {planPaperEdit,paperEditSubmission,paperEditSnapshot,paperTagText,distinctTagCount,PAPER_TAG_LIMIT} from '../shared/paperEditModel.js';
 
-export const TAG_LIMIT=30;
+export const TAG_LIMIT=PAPER_TAG_LIMIT;
 
 // values: only the fields of this editor. keepMine re-bases on the reviewed latest version after a conflict.
 export async function saveInlineFields({paper,values,load,save,keepMine=null}){
@@ -18,11 +18,11 @@ export async function saveInlineFields({paper,values,load,save,keepMine=null}){
 export function nextTags(current,{add,remove}){
   let next=current.filter(tag=>tag!==remove);
   if(add!=null){
-    const value=String(add).trim();
+    const value=paperTagText(add);
     if(!value)throw new Error('请输入标签');
     if(!next.some(tag=>tag.toLocaleLowerCase()===value.toLocaleLowerCase()))next=[...next,value];
   }
-  if(next.length>TAG_LIMIT)throw new Error('文献标签最多 30 个，请减少后再保存');
+  if(distinctTagCount(next)>TAG_LIMIT)throw new Error('文献标签最多 30 个，请减少后再保存');
   return next;
 }
 

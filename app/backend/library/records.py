@@ -5,16 +5,16 @@ import json
 import math
 import re
 import secrets
+import shutil
 import string
 import time
 import uuid
 
 
-from backend.shared.errors import Conflict, InvalidInput, NotFound
+from backend.shared.errors import Conflict, InvalidInput, NotFound, OperationFailed
 from backend.library import folders as library_folders
 from backend.library import rules as library_rules
 from backend.library import sidebar_order
-from backend.notes import rules as note_rules
 
 
 def unpack(row):
@@ -230,15 +230,79 @@ def update_paper(ctx, pid, body):
         return update_paper_transaction(c, pid, body)
 
 
-def delete_paper(ctx, pid):
-    """Delete a paper row, its stored PDF and its analysis cache."""
+# Backups of replaced PDFs made before HOF-20261120-016 r2: <data>/replaced-pdfs/<paper id>/<folder>/. Replacing no
+# longer adds any; the ones left belong to one paper and are removed only when that paper is deleted (PD-LIB-013).
+REPLACED_DIR = 'replaced-pdfs'
+PAPER_ID = re.compile(r'[a-f0-9]{32}')
+
+
+def _replaced_folder(ctx, pid):
+    if not isinstance(pid, str) or not PAPER_ID.fullmatch(pid):
+        raise InvalidInput('文献编号无效')
+    return ctx.data / REPLACED_DIR / pid
+
+
+def replaced_backups(ctx, pid):
+    """How many old-PDF backups of the paper are stored: {'count': n} (0 when there are none)."""
     p = ctx.paper(pid)
-    with ctx.lock, ctx.connect() as c:
-        c.execute('DELETE FROM papers WHERE id=?', (pid,))
+    folder = _replaced_folder(ctx, p['id'])
+    if folder.is_symlink() or not folder.is_dir():
+        return {'count': 0}
+    return {'count': sum(1 for entry in folder.iterdir() if entry.is_dir() and not entry.is_symlink())}
+
+
+def _remove_replaced(ctx, pid):
+    """Remove only replaced-pdfs/<pid>/ (a symbolic link there is removed, never followed). Raises OSError."""
+    folder = _replaced_folder(ctx, pid)
+    if folder.is_symlink():
+        folder.unlink()
+    elif folder.exists():
+        shutil.rmtree(folder)
+    return not folder.exists()
+
+
+CLEANUP_FAILED = '文献已删除，但旧 PDF 备份未能删除（{0}）；可重试清理'
+
+
+def delete_paper(ctx, pid):
+    """Delete a paper row, then its stored PDF, its old-PDF backups and its analysis cache.
+
+    The database delete commits first. Removing replaced-pdfs/<id>/ touches only that paper's folder (never another
+    paper's, the user's original import files or exported backup archives). If it fails the answer says so instead of
+    full success: {'ok': False, 'deleted': True, 'cleanup_failed': 'replaced_pdfs', 'detail'}; the folder can then be
+    removed with `retry_replaced_cleanup`."""
+    p = ctx.paper(pid)
+    with ctx.lock:
+        with ctx.connect() as c:
+            c.execute('DELETE FROM papers WHERE id=?', (p['id'],))
         if p['filename']:
             (ctx.files / p['filename']).unlink(missing_ok=True)
+        try:
+            _remove_replaced(ctx, p['id'])
+            failure = None
+        except OSError as error:
+            failure = type(error).__name__
     if p['sha256']:
         ctx.analysis.forget(p['sha256'])
+    if failure:
+        return {'ok': False, 'deleted': True, 'cleanup_failed': 'replaced_pdfs', 'detail': CLEANUP_FAILED.format(failure)}
+    return {'ok': True}
+
+
+def retry_replaced_cleanup(ctx, pid):
+    """Remove the old-PDF backups left by a deleted paper whose cleanup failed. A paper still in the library keeps
+    them (Conflict): they go only with the paper itself."""
+    folder = _replaced_folder(ctx, pid)
+    with ctx.lock:
+        with ctx.connect() as c:
+            if c.execute('SELECT 1 FROM papers WHERE id=?', (pid,)).fetchone():
+                raise Conflict('这篇文献仍在文献库中；旧 PDF 备份只随删除文献一起删除')
+        existed = folder.exists() or folder.is_symlink()
+        try:
+            _remove_replaced(ctx, pid)
+        except OSError as error:
+            raise OperationFailed('旧 PDF 备份仍未能删除（' + type(error).__name__ + '），请检查文件权限后重试') from error
+    return {'ok': True, 'removed': existed}
 
 
 def update_paper_transaction(c, pid, body):
@@ -320,12 +384,10 @@ def update_paper_transaction(c, pid, body):
     if 'status' in values and values['status'] not in {'unread', 'reading', 'done'}:
         raise InvalidInput('阅读状态无效')
     if 'tags' in values:
-        if not isinstance(values['tags'], list) or not all(isinstance(t, str) for t in values['tags']):
-            raise InvalidInput('标签格式无效')
-        cleaned_tags = list(dict.fromkeys(t.strip() for t in values['tags'] if t.strip()))
-        if len(cleaned_tags) > 30:
-            raise InvalidInput('文献标签最多30个，请减少后保存；原资料未修改')
-        values['tags'] = json.dumps(cleaned_tags, ensure_ascii=False)
+        try:
+            values['tags'] = json.dumps(library_rules.replace_tags(json.loads(p['tags'] or '[]'), values['tags']), ensure_ascii=False)
+        except library_rules.TagError as error:
+            raise InvalidInput(str(error))
     if 'importance' in values:
         try:
             values['importance'] = max(0, min(5, int(values['importance'])))
@@ -347,7 +409,8 @@ def update_paper_transaction(c, pid, body):
 def bulk_update(c, ids, values):
     """Apply one bulk edit to every listed paper inside c; any missing paper or invalid value applies nothing.
 
-    Added tags use the note tag rule (trim, drop a leading #, case-insensitive dedupe, at most 30)."""
+    Added tags follow the paper tag rule (library.rules.add_tags). Every paper's result is checked before anything is
+    written: one paper over 30 distinct tags refuses the whole batch, with no truncation and no partial save."""
     papers = []
     for pid in ids:
         p = c.execute('SELECT id,tags FROM papers WHERE id=?', (pid,)).fetchone()
@@ -357,11 +420,23 @@ def bulk_update(c, ids, values):
     if 'status' in values and values['status'] not in {'unread', 'reading', 'done'}:
         raise InvalidInput('阅读状态无效')
     folder_ids = library_folders.validate(c, values['folder_ids']) if 'folder_ids' in values else None
-    added = note_rules.tags(values.get('add_tags', []))
+    tags, over = {}, 0
+    if 'add_tags' in values:
+        try:
+            library_rules.clean_tags(values['add_tags'])
+        except library_rules.TagError as error:
+            raise InvalidInput(str(error))
+        for p in papers:
+            try:
+                tags[p['id']] = library_rules.add_tags(json.loads(p['tags'] or '[]'), values['add_tags'])
+            except library_rules.TagError:
+                over += 1
+        if over:
+            raise InvalidInput('批量加标签未应用：%d 篇文献加入后将超过每篇 %d 个标签；请减少后再试，所有文献均未修改' % (over, library_rules.MAX_PAPER_TAGS))
     for p in papers:
         fields = {k:v for k,v in values.items() if k not in {'add_tags', 'folder_ids'}}
         if 'add_tags' in values:
-            fields['tags'] = json.dumps(note_rules.tags(json.loads(p['tags']) + added), ensure_ascii=False)
+            fields['tags'] = json.dumps(tags[p['id']], ensure_ascii=False)
         fields['updated'] = time.time()
         if folder_ids is not None:
             library_folders.replace(c, p['id'], folder_ids)

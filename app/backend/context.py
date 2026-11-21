@@ -19,6 +19,7 @@ from backend.library import rules as library_rules
 from backend.library import folders as library_folders
 from backend.integrations.mcp import writes as mcp_writes
 from backend.library import records as library_records
+from backend.library import pdf_import as paper_import
 from backend.notes import rules as note_rules
 from backend.storage import schema as storage_schema
 from backend.storage import schema_upgrades as schema_upgrades
@@ -99,6 +100,8 @@ class AppContext:
         schema_upgrades.remove_starred(self.db, self.data)
         schema_upgrades.authors_list(self.db, self.data, library_rules)
         schema_upgrades.folder_single_source(self.db, self.data)
+        # A PDF replacement interrupted by a crash: put the old file back or finish removing it (PD-REF-003).
+        paper_import.recover_replacements(self)
 
     def get_settings(self):
         defaults = {'provider': 'ollama', 'base_url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'api_key': '', 'context_chars': 24000,

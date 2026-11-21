@@ -151,3 +151,21 @@ test('translation-first layout: one compact type selector, page switch only for 
   try{const tree=partial.render();assert.ok(nodes(tree,node=>String(node.props?.className||'').startsWith('history-state')&&text(node).includes('未完成')).length);}
   finally{partial.destroy();}
 });
+
+// PD-REF-003 翻译历史与旧来源: a result of a replaced PDF keeps its old page as history, is marked 旧文件, offers no
+// location in the current file, and exports as text instead of pairing with the new file's pages.
+test('a translation result of a replaced PDF is marked old file and never located in the current PDF',()=>{
+  const located=[],notices=[],h=lifecycle(TranslationHistory,{...historyProps([row({old_file:true})]),onLocate:(...args)=>located.push(args),notify:message=>notices.push(message)});
+  try{
+    const tree=h.render();
+    assert.equal(nodes(tree,node=>node.type==='button'&&node.props['data-source-segment']).length,0,'no locate targets');
+    const locate=button(tree,'定位原文');assert.equal(locate.props.disabled,true);assert.equal(locate.props.title,'来自替换前的旧 PDF，不能在当前文件中定位');
+    assert.equal(nodes(tree,node=>node.props?.className==='note-old-file'&&text(node)==='旧文件').length,1);
+    assert.match(text(tree),/来源第 2 页/,'the old page stays visible as history');
+    assert.ok(button(tree,'导出原文与结果TXT'),'old tasks export as text');
+    assert.deepEqual(located,[]);
+    const current=lifecycle(TranslationHistory,historyProps([row()])).render();
+    assert.equal(nodes(current,node=>node.type==='button'&&node.props['data-source-segment']).length,2,'current results still locate');
+    assert.equal(nodes(current,node=>node.props?.className==='note-old-file').length,0);
+  }finally{h.destroy();}
+});

@@ -49,8 +49,15 @@ def router(ctx):
 
     @api.delete('/api/papers/{pid}')
     def delete_paper(pid: str):
-        records.delete_paper(ctx, pid)
-        return {'ok': True}
+        return records.delete_paper(ctx, pid)
+
+    @api.get('/api/papers/{pid}/replaced-pdfs')
+    def replaced_backups(pid: str):
+        return records.replaced_backups(ctx, pid)
+
+    @api.delete('/api/papers/{pid}/replaced-pdfs')
+    def retry_replaced_cleanup(pid: str):
+        return records.retry_replaced_cleanup(ctx, pid)
 
     @api.post('/api/sidebar-order')
     def arrange_sidebar(body: dict):

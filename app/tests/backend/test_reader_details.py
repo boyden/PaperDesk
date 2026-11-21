@@ -142,7 +142,7 @@ def test_backup_restore_includes_attachments_translations_and_new_columns(paper)
     pid=paper['id'];client.patch('/api/papers/'+pid,json={'remarks':'restore this','importance':5})
     create(paper,segments=[{'page':3,'quote':'saved','rects':[[.1,.2,.3,.04]]}])
     aid=client.post(f'/api/papers/{pid}/attachments',files={'file':('材料.txt','local supplemental text'.encode(),'text/plain')}).json()['id']
-    with connect() as c:c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)',(uuid.uuid4().hex,pid,3,'source','译文','test','batch',1))
+    with connect() as c:c.execute('INSERT INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)',(uuid.uuid4().hex,pid,3,'source','译文','test','batch',1))
     backup=client.get('/api/backup').content
     client.delete('/api/papers/'+pid)
     r=client.post('/api/restore',files={'file':('backup.zip',backup,'application/zip')});assert r.status_code==200,r.text

@@ -11,7 +11,8 @@ hands `pdf` (annotated PDF), `md` and `html` to the notes exports. Each returns 
 answers it as a download and MCP stores the same bytes as an artifact, so both entries produce identical content.
 Exports never change the library.
 
-Paper sources (PD-LIB-001 来源记录, PD-RDR-002): `web` with the PDF's http(s) URL, or `local` for an upload from this
+Paper sources (PD-LIB-001 来源记录, PD-EXT-001, PD-RDR-002): `web` with the http(s) URL of the article page the
+browser extension reliably knew (never the PDF's own address), or `local` for an upload from this
 computer through the web file picker or drag-and-drop. Only those two import paths record a source, inside the
 import's own transaction; MCP directory imports, ReadPaper imports and papers imported before sources were recorded
 have none, which the reader shows as unknown. Sources are only added, never guessed from DOI or metadata; one paper

@@ -13,14 +13,16 @@ export const deleteChoices=folder=>folder?['remove','delete']:['delete'];
 
 // Related data that deleting the paper also removes, in display order. Counts come from the paper's own lists;
 // null means that list could not be read.
-export const IMPACT_KINDS=[['pdf','PDF'],['notes','笔记'],['translations','译文'],['attachments','附件'],['chats','AI 对话'],['reading','阅读记录']];
+export const IMPACT_KINDS=[['pdf','PDF'],['replaced','旧 PDF 备份'],['notes','笔记'],['translations','译文'],['attachments','附件'],['chats','AI 对话'],['reading','阅读记录']];
 
 const count=rows=>Array.isArray(rows)?rows.length:null;
-// counts: {notes,translations,attachments,chats} as arrays (or null when unread). Returns {kinds,known}.
+// counts: {notes,translations,attachments,chats} as arrays (or null when unread) and replaced, the number of old-PDF
+// backups kept from replacements before they stopped being made (PD-LIB-013; null when unread). Returns {kinds,known}.
 export function deleteImpact(paper,lists={}){
-  const counts={notes:count(lists.notes),translations:count(lists.translations),attachments:count(lists.attachments),chats:count(lists.chats)};
+  const counts={notes:count(lists.notes),translations:count(lists.translations),attachments:count(lists.attachments),chats:count(lists.chats),
+    replaced:Number.isInteger(lists.replaced)?lists.replaced:null};
   const known=Object.values(counts).every(value=>value!==null);
-  const has={pdf:!!paper?.filename,reading:Number(paper?.last_read_at)>0||Number(paper?.reading_progress)>0,
+  const has={pdf:!!paper?.filename,replaced:counts.replaced>0,reading:Number(paper?.last_read_at)>0||Number(paper?.reading_progress)>0,
     notes:counts.notes>0,translations:counts.translations>0,attachments:counts.attachments>0,chats:counts.chats>0};
   return {kinds:IMPACT_KINDS.filter(([id])=>has[id]).map(([id])=>id),known};
 }

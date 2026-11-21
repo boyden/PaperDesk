@@ -2,7 +2,7 @@ import {tr} from '../shared/i18n';
 import React,{useEffect,useRef,useState} from 'react';
 import {api,json,Modal} from '../shared/ui';
 import {pageSelection,togglePageSelection} from './libraryList';
-import {folderDeleteSummary,createFolderMutation} from './libraryFolderActions';
+import {folderDeleteSummary,createFolderMutation,folderMissing,settleMissingFolder} from './libraryFolderActions';
 import {useFolderMove} from './folderMoves.js';
 import {folderPath,isDescendant} from './folderDragModel.js';
 import {siblingIds} from './sidebarOrderModel.js';
@@ -43,7 +43,7 @@ export function FolderDeleteDialog({folder,folders,papers,onDeleted,onClose,relo
     if(!operation.current)operation.current=createFolderMutation({write:()=>api('/folders/'+folder.id,{method:'DELETE'}),onWritten:()=>{setCommitted(true);onDeleted?.(folder.id);},refresh:reload});
     setBusy(true);setError('');
     try{await operation.current.run();onClose();notify(tr('文件夹已删除，论文与 PDF 均已保留'));}
-    catch(error){setError(operation.current.written?tr('文件夹已删除，但列表暂未刷新。请重试刷新。'):tr(error.message));}
+    catch(error){if(!operation.current.written&&folderMissing(error)){await settleMissingFolder({folderId:folder.id,reload,onDeleted,onClose,notify,label:tr});return;}setError(operation.current.written?tr('文件夹已删除，但列表暂未刷新。请重试刷新。'):tr(error.message));}
     finally{setBusy(false);}
   }
   function cancel(){if(!operation.current?.busy)onClose();}
@@ -74,7 +74,7 @@ export function FolderEditor({folder,folders,papers,onDeleted,onClose,reload,not
     if(!operation.current||!operation.current.written){operation.current=createFolderMutation({write:()=>api('/folders/'+folder.id,kind==='delete'?{method:'DELETE'}:json({name,parent_id:parent},'PATCH')),onWritten:()=>{setCommitted(kind);if(kind==='delete')onDeleted?.(folder.id);},refresh:reload});}
     setBusy(true);setError('');
     try{await operation.current.run();onClose();if(kind==='delete')notify(tr('文件夹已删除，论文与 PDF 均已保留'));}
-    catch(error){setError(operation.current.written?tr(kind==='delete'?'文件夹已删除，但列表暂未刷新。请重试刷新。':'文件夹已保存，但列表暂未刷新。请重试刷新。'):tr(error.message));}
+    catch(error){if(kind==='delete'&&!operation.current.written&&folderMissing(error)){await settleMissingFolder({folderId:folder.id,reload,onDeleted,onClose,notify,label:tr});return;}setError(operation.current.written?tr(kind==='delete'?'文件夹已删除，但列表暂未刷新。请重试刷新。':'文件夹已保存，但列表暂未刷新。请重试刷新。'):tr(error.message));}
     finally{setBusy(false);}
   }
   return <Modal title={tr("整理文件夹")} onClose={cancel}><form className="folder-editor" onSubmit={event=>{event.preventDefault();if(!deleting)execute('save');}}><fieldset disabled={busy||deleting||!!committed}><label className="field">{tr("名称")}<input required value={name} onChange={e=>setName(e.target.value)}/></label><label className="field">{tr("上级文件夹")}<select value={parent} onChange={e=>setParent(e.target.value)}><option value="">{tr("顶层")}</option>{folders.filter(f=>f.id!==folder.id&&!isDescendant(folders,folder.id,f.id)).map(f=><option key={f.id} value={f.id}>{folderPath(folders,f.id)}</option>)}</select></label>

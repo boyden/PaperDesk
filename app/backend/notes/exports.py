@@ -132,9 +132,11 @@ def bilingual_export(ctx, pid, batch):
     stem = 'paperdesk-%s-%s-%s%s' % (short, mode, batch_name, '-partial' if meta['partial'] else '')
     details = {'batch': batch, 'mode': mode, 'partial': meta['partial'], 'completeness_known': meta['completeness_known'],
                'source_pages': source_pages, 'skipped_pages': meta['skipped_pages'], 'missing_pages': meta['missing_pages'],
-               'results': len(rows), 'format': 'pdf' if source_pages else 'txt_without_source_pages'}
-    if not source_pages:
-        content = '%s\n%s\n%s\n未关联页码\n\n' % (p['title'], identity, label)
+               'results': len(rows), 'format': 'txt_old_file' if meta['old_file'] else 'pdf' if source_pages else 'txt_without_source_pages'}
+    if not source_pages or meta['old_file']:
+        # A task of a replaced PDF never pairs its results with pages of the current file (PD-REF-003).
+        where = ('旧文件（PDF 已替换）· 原页码 ' + '、'.join(map(str, source_pages)) if source_pages else '旧文件（PDF 已替换）') if meta['old_file'] else '未关联页码'
+        content = '%s\n%s\n%s\n%s\n\n' % (p['title'], identity, label, where)
         content += '\n\n'.join('结果 %s\n原文\n%s\n\n结果\n%s' % (r['id'], r['original'], r['translated']) for r in rows)
         return Export(stem + '.txt', 'text/plain; charset=utf-8', content.encode('utf-8'), details=details)
     snippets = mode in {'dictionary', 'translate_selection'}
@@ -363,8 +365,8 @@ def notes_document(ctx, p, kind):
             html_parts.append('<blockquote>' + html.escape(quoted) + '</blockquote>')
         if n['kind'] == 'screenshot' and n['rects'] and n.get('old_file_anchor'):
             # The region belongs to the replaced PDF; cropping the current file would show something else.
-            text += '（截图区域属于替换前的旧 PDF，旧文件保存在本机替换备份中）\n\n'
-            html_parts.append('<p class="note-tags">截图区域属于替换前的旧 PDF，旧文件保存在本机替换备份中</p>')
+            text += '（截图区域属于替换前的旧 PDF，当前文件中无法显示）\n\n'
+            html_parts.append('<p class="note-tags">截图区域属于替换前的旧 PDF，当前文件中无法显示</p>')
         elif n['kind'] == 'screenshot' and n['rects']:
             r = n['rects'][0]
             png = crop_png(ctx.pdf, pid, n['page'], *r)

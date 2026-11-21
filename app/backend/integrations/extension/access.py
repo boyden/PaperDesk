@@ -11,8 +11,11 @@ Import: the extension uploads PDF bytes it fetched with the browser's own access
 same `paper_import.ingest` as the web import (validation, 80 MB / 1500 pages, SHA-256 de-duplication, no
 folder). Each upload carries a client `request_id`; its outcome is recorded in `extension_imports` in the same
 transaction, so a retry after a lost response returns the recorded result instead of importing again. The optional
-`source_url` (the PDF's own address) is recorded as the paper's web source through library.service in that same
-transaction; a missing, non-http(s) or over-long value records nothing and never fails the import.
+`article_url` is the article page the user checked with "检查此页" before importing one of its declared PDFs; it is
+recorded as the paper's web source through library.service in that same transaction (PD-EXT-001 来源记录). The PDF's
+own address is never sent or stored: a PDF opened directly or downloaded has no known article page and its source
+stays unknown. A missing, non-http(s) or over-long value records nothing and never fails the import; the same file
+from several article pages keeps each page, and a retried request adds nothing.
 
 The ledger outlives the paper (no cascade): once the user deletes that paper, the same request_id answers `deleted`,
 never the old paper as a success and never a silent second import. Importing it again is a new request with a new
@@ -302,7 +305,7 @@ class ExtensionAccess:
                 c['last_error'] = error[:200]
             self._save(state)
 
-    def submit(self, request, request_id, upload, source_url=''):
+    def submit(self, request, request_id, upload, article_url=''):
         c = self.authenticate(request)
         request_id = self._request_id(request_id)
         with self.ctx.connect() as db:
@@ -329,7 +332,7 @@ class ExtensionAccess:
                     raise Conflict('此 request_id 已用于另一份 PDF')
                 outcome.update(stored)
 
-            url = library_service.web_url(source_url)
+            url = library_service.web_url(article_url)
             paper_import.ingest(self.ctx, raw, name, record=record, source=('web', url) if url else None)
         except DomainError as error:
             self._note(c['id'], error=error.message)

@@ -10,11 +10,11 @@ import {MULTI_VALUED,MISSING,insightScope,insightGroups,applyDrills,toggleDrill,
 import {YearChart,StatusChart,RankCard} from './InsightCharts.jsx';
 import './library-insights.css';
 
-const DIMENSION_LABELS={year:'发表年份',authors:'作者',keywords:'关键词',affiliations:'单位',journal:'期刊/来源',tags:'标签',folders:'文件夹',status:'阅读状态'};
+const DIMENSION_LABELS={year:'发表年份',authors:'作者',keywords:'关键词',affiliations:'单位',journal:'发表载体',tags:'标签',folders:'文件夹',status:'阅读状态'};
 const MISSING_LABELS={tags:'无标签',folders:'未分类'};
 const NOTES={year:'按发表年份统计，不是导入或阅读年份。',authors:'按姓名文本分组，同名不代表同一人。',
   keywords:'来自题录，与个人标签分开统计。',affiliations:'按题录填写的文本分组，不推断作者与单位的对应。',
-  journal:'按来源字段统计，会议与预印本按原记录显示。',tags:'你的个人分类，不等同题录关键词。',
+  journal:'按发表载体字段统计，会议与预印本按原记录显示。',tags:'你的个人分类，不等同题录关键词。',
   folders:'按论文的直接文件夹归属统计。',status:'你记录的状态，入库或打开不等于读完。'};
 const CARDS=['authors','journal','tags','folders','keywords','affiliations'];
 const PAGE=30;
@@ -38,10 +38,10 @@ export function LibraryInsights({lib,reload,onOpenPaper,onEdit,onBack}){
   const clearAll=()=>{setFilters({folder:'',tag:'',status:'all'});setDrills([]);};
 
   if(load!=='ready')return <section className="library-insights">{load==='loading'?<div className="loading" role="status"><LoaderCircle className="spin"/>{tr('正在读取文献库')}</div>:<Empty title={tr('暂时无法读取文献库')} text={tr('分析只读取本机资料，没有写入任何内容。')}><div className="empty-actions"><button className="btn primary" onClick={refresh}>{tr('重试')}</button></div></Empty>}</section>;
-  if(!lib.papers.length)return <section className="library-insights"><Empty title={tr('文献库还没有论文')} text={tr('导入论文后，可在这里查看年份、作者、来源等组成。')}><div className="empty-actions"><button className="btn primary" onClick={onBack}>{tr('返回文献库')}</button></div></Empty></section>;
+  if(!lib.papers.length)return <section className="library-insights"><Empty title={tr('文献库还没有论文')} text={tr('导入论文后，可在这里查看年份、作者、发表载体等组成。')}><div className="empty-actions"><button className="btn primary" onClick={onBack}>{tr('返回文献库')}</button></div></Empty></section>;
 
   const readShare=summary.total?Math.round(summary.status.done/summary.total*100):0;
-  const stats=[[tr('论文'),summary.total],[tr('发表年份'),summary.firstYear?(summary.firstYear===summary.lastYear?summary.firstYear:summary.firstYear+'–'+summary.lastYear):'—'],[tr('作者'),summary.authors],[tr('来源'),summary.sources],[tr('已读'),readShare+'%']];
+  const stats=[[tr('论文'),summary.total],[tr('发表年份'),summary.firstYear?(summary.firstYear===summary.lastYear?summary.firstYear:summary.firstYear+'–'+summary.lastYear):'—'],[tr('作者'),summary.authors],[tr('发表载体'),summary.sources],[tr('已读'),readShare+'%']];
   const shown=inView.slice(0,limit);
   return <section className="library-insights">
     <div className="insights-filters" role="group" aria-label={tr('统计范围')}>

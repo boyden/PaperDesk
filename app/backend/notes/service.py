@@ -104,6 +104,8 @@ def history_note_source(c, p, body):
     row = next((r for r in rows if r['id'] == rid), None)
     if not row:
         raise InvalidInput('结果不属于这批翻译任务')
+    # A result of a replaced PDF keeps its old page as history and its note is marked as an old-file anchor.
+    meta = {**meta, 'result_anchor_sha': row['anchor_sha'] if row['old_file'] else None}
     kind = body.get('kind')
     if kind not in {'vocabulary', 'excerpt', 'summary'}:
         raise InvalidInput('请选择单词、摘录或普通总结笔记')
@@ -157,9 +159,12 @@ def create_note(ctx, body, c=None):
         else:
             body, provenance = history_note_source(c, p, body)
     page = body.get('page', 1)
+    # A note saved from the history of a replaced PDF keeps that file's pages (PD-REF-003 翻译历史与旧来源).
+    old_anchor = provenance.get('result_anchor_sha') if historical else None
+    pages = translation_service.OLD_FILE_PAGES if old_anchor else max(1, p['pages'])
     # Page 0 means "source page unknown": only an unanchored summary may carry it; it never becomes a PDF anchor.
     unanchored = not body.get('quote') and not body.get('rects') and not body.get('segments') and not body.get('geometry')
-    if type(page) != int or not (1 <= page <= max(1, p['pages']) or page == 0 and body.get('kind') == 'summary' and (historical or unanchored)):
+    if type(page) != int or not (1 <= page <= pages or page == 0 and body.get('kind') == 'summary' and (historical or unanchored)):
         raise InvalidInput('笔记页码无效')
     kind = body.get('kind', 'excerpt')
     if kind not in KINDS:
@@ -170,10 +175,12 @@ def create_note(ctx, body, c=None):
     values = {'id': uuid.uuid4().hex, 'paper_id': p['id'], 'page': page, 'kind': kind,
               'content': note_content(body.get('content', '')), 'quote': str(body.get('quote', '')) if historical else str(body.get('quote', ''))[:40000],
               'rects': json.dumps(rects(body.get('rects', []))), 'color': color,
-              'segments': json.dumps(segments(body.get('segments', []), p)),
+              'segments': json.dumps(segments(body.get('segments', []), {**p, 'pages': pages})),
               'geometry': json.dumps(rules.geometry(body.get('geometry', {}), kind)),
               'created': time.time(), 'updated': time.time(), 'sort_order': time.time()}
     values['tags'] = json.dumps(tags(body.get('tags', [])), ensure_ascii=False)
+    if old_anchor and page:
+        values['anchor_sha'] = old_anchor
     tokens = body.get('task_tokens')
     if tokens is None and 'task_tokens' not in body:
         tokens = [body['task_token']] if 'task_token' in body else []
@@ -243,6 +250,9 @@ def store_note(c, p, values, tokens, creation_token, payload_hash, historical, p
             return {'id': note_id, 'reused': True}
         if not historical:
             provenance = completed_translation_chain(c, p, values, tokens)
+    if historical and values.get('page') and values.get('anchor_sha') != translation_service.result_anchor(c, p['id'], result_id):
+        # The PDF was replaced between reading the history result and this write: its file is no longer the one read.
+        raise Conflict(PDF_REPLACED)
     c.execute('INSERT INTO notes(' + ','.join(values) + ') VALUES(' + ','.join('?' for _ in values) + ')', list(values.values()))
     if creation_token:
         c.execute('INSERT INTO note_creation_receipts VALUES(?,?,?,?,?)',
@@ -481,8 +491,11 @@ HISTORY_VIEW = 'SELECT seq,paper_id,before_json,after_json,undone FROM note_hist
 
 
 def paper_notes(ctx, paper_id=''):
-    """NOTE_VIEW rows of one paper (or of every paper when paper_id is empty), newest first, unpacked."""
+    """NOTE_VIEW rows of one paper (or of every paper when paper_id is empty), newest first, unpacked.
+    A paper that does not exist raises NotFound; an existing paper without notes answers [] (PD-NTE-004)."""
     with ctx.connect() as c:
+        if paper_id and not c.execute('SELECT 1 FROM papers WHERE id=?', (paper_id,)).fetchone():
+            raise NotFound('文献不存在')
         rows = c.execute(NOTE_VIEW + (' WHERE n.paper_id=?' if paper_id else '') + ' ORDER BY n.created DESC', (paper_id,) if paper_id else ()).fetchall()
     return [unpack(r) | {'old_file_anchor': bool(r['old_file_anchor'])} for r in rows]
 
@@ -539,13 +552,6 @@ def _has_file_anchor(n):
                     any(json.loads(n.get(field) or empty) for field, empty in (('rects', '[]'), ('segments', '[]'), ('geometry', '{}'))))
     except (ValueError, TypeError):
         return True  # unreadable coordinates are never trusted on another file
-
-
-def file_anchors(c, pid):
-    """Page, quote and coordinates of every note of the paper that points into its current PDF, for the replacement
-    backup (id, kind, page, quote, rects, segments, geometry)."""
-    rows = c.execute('SELECT id,kind,page,quote,rects,segments,geometry,anchor_sha FROM notes WHERE paper_id=? ORDER BY page,sort_order,created', (pid,))
-    return [unpack(r) for r in rows if r['anchor_sha'] is None and _has_file_anchor(dict(r))]
 
 
 def mark_old_file_anchors(c, pid, sha):

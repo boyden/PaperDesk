@@ -1,6 +1,6 @@
 // 替换 PDF (PD-REF-003): one entry shared by the reader's 资料 panel and the paper menu. The user picks a file and it is
 // replaced at once: no second confirmation, no version choice. Cancelling the picker sends nothing. The server keeps the
-// paper, its notes and attachments, backs up the old PDF with its anchors, and refuses a reader of the old file.
+// paper, its notes and attachments, keeps no copy of the old PDF, and refuses a reader of the old file.
 
 export const canReplacePdf=paper=>Boolean(paper?.filename);
 
@@ -20,5 +20,5 @@ export function replacePdf(request,paperId,file){
 
 // What to tell the user after the server answered.
 export function replacePdfMessage(result){
-  return result?.replaced?'已替换 PDF，旧文件已备份':'所选文件与当前 PDF 相同，未替换';
+  return result?.replaced?'已替换 PDF，旧文件未保留':'所选文件与当前 PDF 相同，未替换';
 }

@@ -33,3 +33,14 @@ export function createFolderMutation({write,onWritten=()=>{},refresh}){
     return pending;
   }};
 }
+
+// PD-FLD-004: the folder was already gone (HTTP 404 from DELETE /folders/{id}). Not a network error: say so, refresh
+// the tree, let the caller drop a view of that folder, and keep every other selection. Returns true when handled.
+export const MISSING_FOLDER='文件夹不存在或已删除';
+export function folderMissing(error){return error?.status===404;}
+export async function settleMissingFolder({folderId,reload,onDeleted=()=>{},onClose=()=>{},notify=()=>{},label=text=>text}){
+  onDeleted(folderId);
+  onClose();
+  notify(label(MISSING_FOLDER));
+  try{await reload();}catch{/* the notice stays; the next refresh shows the current tree */}
+}

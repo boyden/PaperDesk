@@ -111,7 +111,7 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
       <PlainHeader className="pt-tags" label={tr('标签')} {...head('tags')}/>
       <SortHeader id="authors" label={tr('作者')} className="pt-authors" sort={sort} dir={dir} onSort={onSort} {...head('authors')}/>
       <SortHeader id="year" label={tr('年份')} className="pt-year" sort={sort} dir={dir} onSort={onSort} {...head('year')}/>
-      <PlainHeader className="pt-journal" label={tr('来源')} {...head('journal')}/>
+      <PlainHeader className="pt-journal" label={tr('发表载体')} {...head('journal')}/>
       <PlainHeader className="pt-quartile" label={tr('分区')} {...head('quartile')}/>
       <SortHeader id="impact" label="IF" className="pt-if" sort={sort} dir={dir} onSort={onSort} {...head('impact')}/>
       <SortHeader id="importance" label={tr('重要度')} className="pt-importance" sort={sort} dir={dir} onSort={onSort} {...head('importance')}/>
@@ -125,7 +125,7 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
       <td className="pt-tags"><div className="pt-tags-cell"><PaperTags tags={p.tags} onTag={onTag}/>{onTagChange&&<TagManager paper={p} allTags={allTags} onChange={change=>onTagChange(p,change)}/>}</div></td>
       <td className="pt-authors">{onSaveFields?<AuthorCell paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:<span title={(p.authors||[]).join('; ')}>{(p.authors||[]).slice(0,2).join('; ')}{(p.authors||[]).length>2?' +'+((p.authors||[]).length-2):''}</span>}</td>
       <td className="pt-year">{cell(p,'year','修改年份',{inputMode:'numeric'})}</td>
-      <td className="pt-journal" title={p.journal||''}>{p.demo?tr('示例文献'):cell(p,'journal','修改来源')}</td>
+      <td className="pt-journal" title={p.journal||''}>{p.demo?tr('示例文献'):cell(p,'journal','修改发表载体')}</td>
       <td className="pt-quartile">{onSaveFields?<MetricsEditor paper={p} field="quartile" onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:p.quartile||''}</td>
       <td className="pt-if">{onSaveFields?<MetricsEditor paper={p} field="impact_factor" onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:<span title={p.metric_year?tr`${p.metric_year} 年数据，手工记录`:''}>{p.impact_factor||''}</span>}</td>
       <td className="pt-importance"><ImportanceStars value={p.importance||0} onChange={v=>onImportance(p,v)}/></td>

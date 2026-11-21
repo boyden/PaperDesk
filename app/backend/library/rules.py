@@ -11,11 +11,83 @@ papers.affiliations, each a JSON array of strings. NULL means "never filled" and
 the user (forms, MCP update_paper) or a restored backup; nothing is inferred from title, PDF text or AI, and nothing
 is fetched online. Order is kept; surrounding whitespace is trimmed and an exact repeat within one paper is kept once.
 
+Paper tags (PD-LIB-004 文献标签统一, PD-LIB-012, PD-MCP-004): one rule for the single-paper edit, the bulk add and
+REST/MCP writes. Each tag is trimmed and loses its leading `#`; empty items are ignored; tags equal up to case are
+kept once with their first spelling; a paper holds at most 30 distinct tags. Over the limit is refused (TagError),
+never truncated. Case-only duplicates already stored by older versions are never merged or dropped by a save: the bulk
+add keeps the stored list verbatim, and a single-paper save that would collapse them is refused.
+
 Short IDs: persistent six-letter public IDs; internal paper/annotation IDs never change. Assigning one reads and
 writes the database and is in library/records.py.
 """
 import json
 import re
+
+# ---------------------------------------------------------------- paper tags
+
+MAX_PAPER_TAGS = 30
+
+
+class TagError(ValueError):
+    pass
+
+
+def _tag_items(value):
+    if not isinstance(value, list) or not all(isinstance(t, str) for t in value):
+        raise TagError('标签格式无效')
+    return [t for t in (t.strip().lstrip('#').strip() for t in value) if t]
+
+
+def clean_tags(value):
+    """Trimmed tags without a leading #, empties dropped, case-insensitive repeats kept once (first spelling)."""
+    result, seen = [], set()
+    for tag in _tag_items(value):
+        if tag.casefold() not in seen:
+            seen.add(tag.casefold())
+            result.append(tag)
+    return result
+
+
+def distinct_tag_count(tags):
+    return len({t.casefold() for t in tags})
+
+
+def _check_limit(tags):
+    count = distinct_tag_count(tags)
+    if count > MAX_PAPER_TAGS:
+        raise TagError('每篇文献最多 %d 个标签，本次保存后为 %d 个；请减少后再保存，原资料未修改' % (MAX_PAPER_TAGS, count))
+
+
+def legacy_case_duplicates(stored):
+    """Groups of stored spellings equal up to case (older data), e.g. [['ML', 'ml']]."""
+    groups = {}
+    for tag in stored:
+        groups.setdefault(tag.casefold(), [])
+        if tag not in groups[tag.casefold()]:
+            groups[tag.casefold()].append(tag)
+    return [spellings for spellings in groups.values() if len(spellings) > 1]
+
+
+def replace_tags(stored, submitted):
+    """The tag list a single-paper save stores. Refuses a list over the limit, and a list that would merge stored
+    case-only duplicates (both spellings submitted again); dropping one of them on purpose is an ordinary edit."""
+    items = _tag_items(submitted)
+    for spellings in legacy_case_duplicates(stored):
+        if sum(1 for spelling in spellings if spelling in items) > 1:
+            raise TagError('这篇文献已有仅大小写不同的旧标签（%s），保存会将它们合并；请先删除不需要的写法后再保存，原资料未修改' % ' / '.join(spellings))
+    result = clean_tags(items)
+    _check_limit(result)
+    return result
+
+
+def add_tags(stored, added):
+    """The tag list after a bulk add: the stored list unchanged (older case-only duplicates included) followed by the
+    added tags it does not already hold (case-insensitive). Refuses a result over the limit."""
+    held = {t.casefold() for t in stored}
+    result = list(stored) + [t for t in clean_tags(added) if t.casefold() not in held]
+    _check_limit(result)
+    return result
+
 
 # ---------------------------------------------------------------- authors
 

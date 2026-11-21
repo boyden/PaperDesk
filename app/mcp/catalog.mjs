@@ -143,7 +143,7 @@ const definitions = [
         right_tab: z.enum(['notes', 'figures', 'references', 'ai', 'translation', 'info']).optional()}).strict())
         .refine(value => !(value.zoom !== undefined && value.fit_width !== undefined), 'Give zoom or fit_width, not both')}).strict(),
     command, UI],
-  ['update_paper', 'Change only the given metadata fields of one paper in place, with the same field rules as the PaperDesk editor. expected_fields must contain exactly the patched fields with the values you read; a different stored value returns CONFLICT and changes nothing. Folders use set_paper_folders; reading position, progress and identity cannot be patched.' + WRITE_NOTE,
+  ['update_paper', 'Change only the given metadata fields of one paper in place, with the same field rules as the PaperDesk editor. expected_fields must contain exactly the patched fields with the values you read; a different stored value returns CONFLICT and changes nothing. Tags follow the library rule: trimmed, a leading # dropped, repeats that differ only in case kept once, at most 30 per paper (more is refused, never truncated). Folders use set_paper_folders; reading position, progress and identity cannot be patched.' + WRITE_NOTE,
     z.object({request_id: requestId, paper_id: id, patch: nonEmpty(z.object({title: z.string().optional(), authors: z.array(z.string()).optional(), year: z.string().optional(),
       journal: z.string().optional(), doi: z.string().optional(), abstract: z.string().optional(), tags: z.array(z.string()).optional(),
       status: z.enum(['unread', 'reading', 'done']).optional(), remarks: z.string().optional(), takeaway: z.string().optional(),

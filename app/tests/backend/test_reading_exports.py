@@ -49,7 +49,7 @@ def test_bilingual_pdf_reflows_long_chinese_and_keeps_source(paper):
     pid = paper['id']; batch = uuid.uuid4().hex
     long = '\n\n'.join('中文研究结果第%d段：方法与数据应根据原文核查，不能将推测作为事实。' % i * 6 for i in range(30)) + '\n\n最后校验文本。'
     with connect() as c:
-        c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)', (uuid.uuid4().hex,pid,1,'Original',long,'local-test',batch,time.time()))
+        c.execute('INSERT INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)', (uuid.uuid4().hex,pid,1,'Original',long,'local-test',batch,time.time()))
         c.execute('''INSERT INTO translation_batches(batch,paper_id,mode,source_pages,partial,completed,total,completeness_known,classification_basis)
             VALUES(?,?,?,?,?,?,?,?,?)''', (batch,pid,'translate_full',json.dumps(list(range(1,paper['pages']+1))),1,1,paper['pages'],1,'task_snapshot'))
     r = client.get('/api/papers/'+pid+'/bilingual',params={'batch':batch})
@@ -70,7 +70,7 @@ def test_bilingual_pdf_reflows_long_chinese_and_keeps_source(paper):
 def test_legacy_translation_has_no_false_page_assignment(paper):
     pid = paper['id']; batch = uuid.uuid4().hex
     with connect() as c:
-        c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)', (uuid.uuid4().hex,pid,0,'Several pages','旧多页译文','local-test',batch,time.time()))
+        c.execute('INSERT INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)', (uuid.uuid4().hex,pid,0,'Several pages','旧多页译文','local-test',batch,time.time()))
     response = client.get('/api/papers/'+pid+'/bilingual',params={'batch':batch})
     assert response.status_code == 200
     assert response.headers['content-type'].startswith('text/plain')

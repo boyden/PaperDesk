@@ -73,7 +73,24 @@ test('the list row has no progress sub-line; progress is the first, disabled ent
   assert.match(html,/aria-describedby="[^"]+"/);
   const table=readFileSync(new URL('../../web/src/library/PaperTable.jsx',import.meta.url),'utf8');
   assert.doesNotMatch(table,/reading_progress|Page \{|tr\('第 '\)/,'no progress/page line in the table row');
-  assert.match(table,/label=\{tr\('来源'\)\}/);assert.doesNotMatch(table,/期刊 \/ 来源/);
+  assert.match(table,/label=\{tr\('发表载体'\)\}/);assert.doesNotMatch(table,/期刊 \/ 来源/);
+});
+
+// HOF-20261120-016 item 2 (PD-LIB-005, PD-LIB-017): the journal/conference/preprint field is 发表载体 / Venue in the list
+// header, column picker, in-place and full editors and library insights; 来源 / Source is left for the article page.
+test('the venue field is named 发表载体 / Venue everywhere it is labelled; 来源 stays for the article-page source', () => {
+  const src=name=>readFileSync(new URL('../../web/src/'+name,import.meta.url),'utf8');
+  const en=JSON.parse(src('shared/locales/en.json'));
+  const table=src('library/PaperTable.jsx'),inline=src('library/InlineEdit.jsx'),form=src('library/EditPaper.jsx'),insights=src('library/LibraryInsights.jsx'),model=src('shared/paperEditModel.js'),reader=src('reader/ReaderTools.jsx');
+  assert.match(table,/cell\(p,'journal','修改发表载体'\)/);assert.doesNotMatch(table,/修改来源/);
+  assert.match(inline,/\['journal','发表载体'\]/);
+  assert.match(form,/field\('journal', tr\("发表载体"\)/);
+  assert.match(model,/journal:'发表载体'/);
+  assert.match(insights,/journal:'发表载体'/);assert.match(insights,/\[tr\('发表载体'\),summary\.sources\]/);assert.doesNotMatch(insights,/期刊\/来源|tr\('来源'\)|按来源字段/);
+  assert.match(reader,/sources:'来源'/,'the article-page source keeps its name');
+  for(const key of ['发表载体','修改发表载体','按发表载体字段统计，会议与预印本按原记录显示。','导入论文后，可在这里查看年份、作者、发表载体等组成。'])assert.ok(en[key]&&/venue/i.test(en[key]),key);
+  assert.equal(en['来源'],'Source');
+  for(const retired of ['期刊/来源','期刊 / 来源','修改来源','按来源字段统计，会议与预印本按原记录显示。'])assert.equal(en[retired],undefined,retired);
 });
 
 test('selection send text matches the backend rule', () => {

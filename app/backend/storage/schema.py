@@ -1,4 +1,4 @@
-"""Startup schema of the shared reader tables: additive columns of papers and notes, and the note history,
+"""Startup schema of the shared reader tables: additive columns of papers, notes and translations, and the note history,
 note creation receipts, translation history, translation task notes, attachments, reading activity and paper source
 tables (paper_sources is recorded by library.service).
 
@@ -12,10 +12,15 @@ def migrate(c):
                  'notes': {'segments': "TEXT DEFAULT '[]'", 'geometry': "TEXT DEFAULT '{}'", 'sort_order': 'REAL DEFAULT 0',
                            # SHA-256 of the PDF the note's page/quote/coordinates belong to when that PDF was replaced
                            # (PD-REF-003); NULL means the paper's current PDF.
-                           'anchor_sha': 'TEXT DEFAULT NULL'}}
+                           'anchor_sha': 'TEXT DEFAULT NULL'},
+                 # Same mark for translation history rows: the SHA-256 of the PDF the row's pages belong to once that
+                 # PDF was replaced (PD-REF-003 翻译历史与旧来源); NULL means the paper's current PDF.
+                 'translations': {'anchor_sha': 'TEXT DEFAULT NULL'}}
     additions['papers'].update(read_position_known='INTEGER DEFAULT NULL',read_position_evidence="TEXT DEFAULT ''")
     for table, fields in additions.items():
         existing = {r[1] for r in c.execute('PRAGMA table_info(' + table + ')')}
+        if not existing:
+            continue  # created below with its current columns
         for field, sql in fields.items():
             if field not in existing:
                 c.execute('ALTER TABLE ' + table + ' ADD COLUMN ' + field + ' ' + sql)
@@ -27,7 +32,7 @@ def migrate(c):
         note_id TEXT NOT NULL, payload_hash TEXT NOT NULL, created REAL NOT NULL,
         FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS translations(id TEXT PRIMARY KEY, paper_id TEXT NOT NULL, page INTEGER,
-        original TEXT, translated TEXT, provider TEXT, batch TEXT, created REAL,
+        original TEXT, translated TEXT, provider TEXT, batch TEXT, created REAL, anchor_sha TEXT DEFAULT NULL,
         FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS translation_batches(batch TEXT PRIMARY KEY, paper_id TEXT NOT NULL,
         partial INTEGER DEFAULT 0, completed INTEGER DEFAULT 1, total INTEGER DEFAULT 1,

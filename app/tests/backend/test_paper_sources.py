@@ -1,9 +1,10 @@
 """Paper sources (PD-LIB-001 来源记录, PD-RDR-002 发表信息与来源) on isolated data directories.
 
-Covers: web upload records a local upload, the extension records the PDF's http(s) URL when it sends one, duplicates
-gain sources without losing the others, invalid or missing URLs record nothing, the detail route lists web URLs before
-the local upload, backup/restore carries the rows and deleting a paper removes them. MCP imports are covered in
-test_mcp_tasks (no source recorded).
+Covers: web upload records a local upload; the extension records the article page (`article_url`) when it knew one
+(PD-EXT-001 来源记录) and nothing otherwise; the retired `source_url` field (the PDF's own address) is ignored; the same
+file from several article pages keeps each page and a retried request adds nothing; invalid or missing URLs record
+nothing; the detail route lists web URLs before the local upload; backup/restore carries the rows and deleting a paper
+removes them. MCP imports are covered in test_mcp_tasks (no source recorded).
 """
 import pytest
 from fastapi import FastAPI
@@ -45,8 +46,8 @@ def upload(client, raw, name='paper.pdf'):
     return response.json()
 
 
-def submit(client, secret, raw, request_id, source_url=None):
-    data = {'request_id': request_id} | ({'source_url': source_url} if source_url is not None else {})
+def submit(client, secret, raw, request_id, article_url=None, extra=None):
+    data = {'request_id': request_id} | ({'article_url': article_url} if article_url is not None else {}) | (extra or {})
     response = client.post('/api/extension/v1/imports', data=data, files={'file': ('p.pdf', raw, 'application/pdf')}, headers=ext(secret))
     assert response.status_code == 200, response.text
     return response.json()
@@ -63,20 +64,32 @@ def test_web_upload_records_local_once_and_extension_adds_web_urls_first(server)
     assert upload(server, raw, 'renamed.pdf')['duplicate'] is True
     assert sources(server, pid) == [{'kind': 'local', 'url': ''}]
     secret = pair(server)['secret']
-    result = submit(server, secret, raw, 'req-src-00001', 'https://example.org/paper.pdf')
+    result = submit(server, secret, raw, 'req-src-00001', 'https://example.org/article/1')
     assert result['status'] == 'existing' and result['paper']['id'] == pid
-    submit(server, secret, raw, 'req-src-00002', 'http://mirror.example.net/p.pdf?x=1')
-    assert sources(server, pid) == [{'kind': 'web', 'url': 'https://example.org/paper.pdf'},
-                                    {'kind': 'web', 'url': 'http://mirror.example.net/p.pdf?x=1'}, {'kind': 'local', 'url': ''}]
+    submit(server, secret, raw, 'req-src-00002', 'http://mirror.example.net/abs/1?x=1')
+    # A retry of the same request and a second import from the same page add nothing.
+    submit(server, secret, raw, 'req-src-00002', 'http://mirror.example.net/abs/1?x=1')
+    submit(server, secret, raw, 'req-src-00003', 'https://example.org/article/1')
+    assert sources(server, pid) == [{'kind': 'web', 'url': 'https://example.org/article/1'},
+                                    {'kind': 'web', 'url': 'http://mirror.example.net/abs/1?x=1'}, {'kind': 'local', 'url': ''}]
+
+
+def test_a_pdf_without_a_known_article_page_has_an_unknown_source(server):
+    """A directly opened or downloaded PDF sends no article_url; the retired source_url (the PDF address) is ignored."""
+    secret = pair(server)['secret']
+    result = submit(server, secret, pdf('Direct'), 'req-direct-01', extra={'source_url': 'https://example.org/direct.pdf'})
+    assert result['status'] == 'imported' and sources(server, result['paper']['id']) == []
+    with server.ctx.connect() as c:
+        assert c.execute('SELECT COUNT(*) FROM paper_sources').fetchone()[0] == 0
 
 
 def test_extension_new_paper_then_local_upload_keeps_the_web_source(server):
     raw = pdf('Web first')
     secret = pair(server)['secret']
-    pid = submit(server, secret, raw, 'req-web-00001', 'https://example.org/a.pdf')['paper']['id']
-    assert sources(server, pid) == [{'kind': 'web', 'url': 'https://example.org/a.pdf'}]
+    pid = submit(server, secret, raw, 'req-web-00001', 'https://example.org/abs/a')['paper']['id']
+    assert sources(server, pid) == [{'kind': 'web', 'url': 'https://example.org/abs/a'}]
     upload(server, raw)
-    assert sources(server, pid) == [{'kind': 'web', 'url': 'https://example.org/a.pdf'}, {'kind': 'local', 'url': ''}]
+    assert sources(server, pid) == [{'kind': 'web', 'url': 'https://example.org/abs/a'}, {'kind': 'local', 'url': ''}]
 
 
 @pytest.mark.parametrize('url', [None, '', 'javascript:alert(1)', 'file:///etc/passwd', 'ftp://example.org/a.pdf',
@@ -101,7 +114,7 @@ def test_backup_restore_carries_sources_and_delete_cascades(server, tmp_path):
     raw = pdf('Restore')
     pid = upload(server, raw)['paper']['id']
     secret = pair(server)['secret']
-    submit(server, secret, raw, 'req-rest-0001', 'https://example.org/r.pdf')
+    submit(server, secret, raw, 'req-rest-0001', 'https://example.org/article/r')
     expected = sources(server, pid)
     backup = server.get('/api/backup')
     assert backup.status_code == 200

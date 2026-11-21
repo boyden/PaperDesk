@@ -99,7 +99,7 @@ def test_history_save_is_per_result_atomic_editable_and_tombstoned(paper):
     first = saved(paper, 'translate_full', source_pages=[1,2,3])
     with connect() as c:
         second_id = uuid.uuid4().hex
-        c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)', (second_id,paper['id'],2,'different-source','第二段','microsoft',first['batch'],time.time()))
+        c.execute('INSERT INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)', (second_id,paper['id'],2,'different-source','第二段','microsoft',first['batch'],time.time()))
         c.execute('UPDATE translation_batches SET completed=2,total=2 WHERE batch=?', (first['batch'],))
     def body(rid):
         return {'paper_id':paper['id'],'task_token':first['batch'],'history_result_id':rid,'kind':'excerpt','content':'editable thought'}
@@ -124,7 +124,7 @@ def test_history_save_is_per_result_atomic_editable_and_tombstoned(paper):
 def test_unknown_invalid_page_is_preserved_unlocated_summary_only(paper, page):
     batch, rid = uuid.uuid4().hex, uuid.uuid4().hex
     with connect() as c:
-        c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)', (rid,paper['id'],page,'raw\n原文','raw\n结果','youdao_dict',batch,time.time()))
+        c.execute('INSERT INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)', (rid,paper['id'],page,'raw\n原文','raw\n结果','youdao_dict',batch,time.time()))
     row = next(r for r in rows(paper) if r['id'] == rid)
     assert row['mode'] == 'unknown' and row['page'] is None and row['raw_page'] == page
     assert not row['completeness_known'] and row['completed'] is None and row['total'] is None
@@ -207,7 +207,7 @@ def test_upgrade_copy_preserves_count_ids_bytes_ownership_and_is_one_time(paper)
         source.backup(copy); copy.row_factory = sqlite3.Row
         values = [('legacyword',1,'youdao_dict'),('legacyzero',0,'ollama'),('legacybad',999,'microsoft')]
         for token,page,provider in values:
-            copy.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)',(uuid.uuid4().hex,paper['id'],page,' e\u0301\n原文\x00 ',' 结果🧪\n',provider,token,time.time()))
+            copy.execute('INSERT INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)',(uuid.uuid4().hex,paper['id'],page,' e\u0301\n原文\x00 ',' 结果🧪\n',provider,token,time.time()))
         # Old 1/1 defaults provide no integrity evidence.
         copy.execute('INSERT INTO translation_batches(batch,paper_id) VALUES(?,?)',('legacyword',paper['id']))
         copy.commit()
@@ -263,7 +263,7 @@ def test_upgrade_uses_explicit_old_job_scope_but_never_source_pages_alone(paper)
         for token,scope in [('reliablejob','page'),('unconfirmedjob','')]:
             copy.execute('INSERT INTO translation_jobs VALUES(?,?,?,?,?,?,?,?,?,?,?)',
                          (token,paper['id'],'completed','model','http://127.0.0.1/v1/chat/completions','en','[{"page":2}]',1,1,'',scope))
-            copy.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)',
+            copy.execute('INSERT INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)',
                          (uuid.uuid4().hex,paper['id'],2,'Original','Result','ollama:model',token,1))
         copy.commit()
         report=history.upgrade_copy(copy)

@@ -1,0 +1,9 @@
+/* PD-RDR-001: the paper-not-found page. Small, centred, no horizontal overflow at narrow widths. */
+.paper-not-found{display:flex;flex-direction:column;align-items:center;gap:12px;max-width:420px;margin:48px auto;padding:0 16px;text-align:center;color:var(--ink)}
+.paper-not-found-art{width:160px;max-width:100%;height:auto}
+.paper-not-found h1{font-size:20px;font-weight:600;line-height:1.4}
+.paper-not-found h1:focus{outline:none}
+.paper-not-found p{color:var(--muted);line-height:1.6;overflow-wrap:anywhere}
+.paper-not-found .btn{margin-top:4px}
+@media (prefers-reduced-motion:no-preference){.paper-not-found-bookmark{transform-origin:135px 6px;animation:paper-not-found-sway 3.2s ease-in-out infinite}}
+@keyframes paper-not-found-sway{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(6deg)}}

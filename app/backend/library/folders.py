@@ -5,6 +5,8 @@ import uuid
 from backend.shared.errors import Conflict, InvalidInput, NotFound
 from backend.library import sidebar_order as sidebar_order
 
+MISSING_FOLDER = '文件夹不存在或已删除'
+
 
 def migrate(c):
     c.execute('''CREATE TABLE IF NOT EXISTS paper_folders(
@@ -177,8 +179,12 @@ def arrange(ctx, fid, parent, before_id, expected, expected_parent):
 
 
 def delete(ctx, fid):
-    """Delete a folder: its memberships and stored paper order go, its children move to the top level."""
+    """Delete a folder: its memberships and stored paper order go, its children move to the top level.
+    A folder that does not exist (never did, or already deleted) raises NotFound and nothing changes (PD-FLD-004)."""
     with ctx.lock, ctx.connect() as c:
+        c.execute('BEGIN IMMEDIATE')
+        if not c.execute('SELECT 1 FROM folders WHERE id=?', (fid,)).fetchone():
+            raise NotFound(MISSING_FOLDER)
         c.execute('DELETE FROM paper_folders WHERE folder_id=?', (fid,))
         sidebar_order.forget_scope(c, fid)
         detach_children(c, fid)

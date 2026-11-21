@@ -1,8 +1,13 @@
 // One edit baseline and conflict rule for library and reader paper details.
 // This module performs no I/O and never treats runtime reading state as a field.
 export const PAPER_EDIT_FIELDS=['title','authors','year','journal','doi','keywords','affiliations','takeaway','remarks','tags','folder_ids','status','importance','impact_factor','quartile','metric_year'];
-export const PAPER_EDIT_LABELS={title:'标题',authors:'作者',year:'年份',journal:'来源',doi:'DOI',keywords:'关键词',affiliations:'单位',takeaway:'阅读要点',remarks:'备注',tags:'标签',folder_ids:'文件夹',status:'阅读状态',importance:'重要度',impact_factor:'影响因子',quartile:'分区',metric_year:'指标年份'};
+export const PAPER_EDIT_LABELS={title:'标题',authors:'作者',year:'年份',journal:'发表载体',doi:'DOI',keywords:'关键词',affiliations:'单位',takeaway:'阅读要点',remarks:'备注',tags:'标签',folder_ids:'文件夹',status:'阅读状态',importance:'重要度',impact_factor:'影响因子',quartile:'分区',metric_year:'指标年份'};
 const setValues=value=>[...new Set((Array.isArray(value)?value:String(value??'').split(/[,，]/u)).map(item=>String(item).trim()).filter(Boolean))];
+// Paper tag rule (PD-LIB-004), as on the server: trim, drop a leading #, ignore empties, count tags equal up to case once.
+export const PAPER_TAG_LIMIT=30;
+export const paperTagText=value=>String(value??'').trim().replace(/^#+/u,'').trim();
+export const distinctTagCount=tags=>new Set((Array.isArray(tags)?tags:[]).map(paperTagText).filter(Boolean).map(tag=>tag.toLocaleLowerCase())).size;
+const TAG_LIMIT_MESSAGE='文献标签最多 30 个，请减少后再保存';
 const copy=value=>Array.isArray(value)?[...value]:value;
 // Authors are an ordered array of names (PD-LIB-016): order matters, duplicates are kept.
 const authorList=value=>Array.isArray(value)?value.map(name=>String(name??'').trim()):[];
@@ -71,7 +76,7 @@ export class PaperEditValidationError extends Error{
 }
 
 export function planPaperEdit(baseline,draft,latest){
-  if(setValues(draft.tags).length>30)throw new Error('文献标签最多 30 个，请减少后再保存');
+  if(distinctTagCount(setValues(draft.tags))>PAPER_TAG_LIMIT)throw new Error(TAG_LIMIT_MESSAGE);
   // Normalize only what the user changed, so saving another field never rewrites an old stored DOI.
   if('doi' in draft&&String(draft.doi??'')!==String(baseline.doi??''))draft={...draft,doi:normalizeDoi(draft.doi)};
   const base=paperEditSnapshot(baseline),current=paperEditSnapshot(latest),patch=paperEditPatch(base,draft),conflicts=[];
@@ -86,7 +91,7 @@ export function planPaperEdit(baseline,draft,latest){
 
 export function paperEditSubmission(patch,latest){
   if(Object.keys(patch).some(field=>!PAPER_EDIT_FIELDS.includes(field)))throw new Error('只能提交可编辑的资料字段');
-  if('tags' in patch&&setValues(patch.tags).length>30)throw new Error('文献标签最多 30 个，请减少后再保存');
+  if('tags' in patch&&distinctTagCount(setValues(patch.tags))>PAPER_TAG_LIMIT)throw new Error(TAG_LIMIT_MESSAGE);
   const current=paperEditSnapshot(latest);
   return {...patch,expected_fields:Object.fromEntries(Object.keys(patch).map(field=>[field,copy(current[field])]))};
 }

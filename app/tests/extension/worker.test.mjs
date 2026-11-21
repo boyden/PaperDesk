@@ -16,6 +16,7 @@ const site = {
   'https://allowed.example/login.pdf': '<!doctype html><title>Sign in</title>',
   'https://denied.example/x.pdf': '%PDF-1.4\nnot allowed\n',
   'https://allowed.example/article/9.pdf': '%PDF-1.4\npage link\n',
+  'https://allowed.example/self.pdf': '%PDF-1.4\nself declared\n',
 };
 
 function event() {
@@ -70,7 +71,8 @@ const paperdesk = {
       const id = options.body.get('request_id');
       const raw = new Uint8Array(await options.body.get('file').arrayBuffer());
       this.submits.push(id);
-      this.sources.push(options.body.get('source_url'));
+      this.sources.push(options.body.get('article_url'));
+      if (options.body.has('source_url')) throw new Error('the PDF address must never be sent');
       if (!this.ledger.has(id)) {
         const digest = createHash('sha256').update(raw).digest('hex');
         const existing = this.papers.get(digest);
@@ -138,8 +140,8 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     assert.equal(task('https://allowed.example/mirror/a-copy.pdf').paper.id, task('https://allowed.example/a.pdf').paper.id);
     assert.equal(paperdesk.papers.size, 1);
     assert.equal(storage.tasks.filter(t => t.url === 'https://allowed.example/a.pdf').length, 1);
-    // Each upload names the PDF's own address as its source, so the existing paper gains the mirror URL too.
-    assert.deepEqual(paperdesk.sources, ['https://allowed.example/a.pdf', 'https://allowed.example/mirror/a-copy.pdf']);
+    // A directly opened PDF and a download have no known article page: nothing is sent and the source stays unknown.
+    assert.deepEqual(paperdesk.sources, [null, null]);
     assert.equal(chrome.action.badge, '');
   });
 
@@ -211,8 +213,18 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     assert.equal(task('https://allowed.example/d.pdf').status, 'cancelled');
     await send({type: 'start', id: task('https://allowed.example/article/9.pdf').id});
     await until(() => task('https://allowed.example/article/9.pdf')?.status === 'imported', 'explicit import');
+    // A PDF imported from "检查此页" carries the article page the user checked (PD-EXT-001 来源记录).
+    assert.equal(paperdesk.sources.at(-1), 'https://allowed.example/article/9');
+    // A "page" whose address is the PDF's own address is not an article page: nothing is sent.
+    chrome.scripting.pages[13] = {url: 'https://allowed.example/self.pdf', contentType: 'text/html', citation: ['/self.pdf'], alternates: []};
+    await send({type: 'checkTab', tabId: 13, url: 'https://allowed.example/self.pdf'});
+    await until(() => task('https://allowed.example/self.pdf'), 'self page listed');
+    await send({type: 'start', id: task('https://allowed.example/self.pdf').id});
+    await until(() => task('https://allowed.example/self.pdf')?.status === 'imported', 'self page import');
+    assert.equal(paperdesk.sources.at(-1), null);
     await send({type: 'retry', id: task('https://allowed.example/d.pdf').id});
     await until(() => task('https://allowed.example/d.pdf')?.status === 'imported', 'retry after cancel');
+    assert.equal(paperdesk.sources.at(-1), null, 'a detected PDF retried later still has no article page');
     await send({type: 'open', id: task('https://allowed.example/d.pdf').id});
     assert.equal(chrome.created.at(-1), SERVER + '/papers/' + task('https://allowed.example/d.pdf').paper.short_id);
     await send({type: 'setAutoImport', value: true});

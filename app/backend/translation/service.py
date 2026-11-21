@@ -42,6 +42,14 @@ def task(c, pid, batch, maximum):
         raise InvalidInput('翻译批次不属于这篇论文，不能回退到其他批次')
     if not rows:
         raise NotFound('这批任务没有已保存的结果')
+    current = c.execute('SELECT sha256 FROM papers WHERE id=?', (pid,)).fetchone()
+    for r in rows:
+        r['old_file'] = old_file(r, current['sha256'] if current else None)
+    old = all(r['old_file'] for r in rows)
+    if old:
+        # Results of a replaced PDF keep their own page numbers as history: they are checked against the import limit,
+        # not the new PDF's page count, and are never used to jump into the new file.
+        maximum = OLD_FILE_PAGES
     meta = dict(metadata) if metadata else {}
     mode = meta.get('mode') if meta.get('mode') in MODES else 'unknown'
     source = load(meta.get('source_pages'), [])
@@ -66,7 +74,7 @@ def task(c, pid, batch, maximum):
                   'classification_basis': meta.get('classification_basis') or 'unconfirmed',
                   'source_provider': meta.get('provider') or rows[0]['provider'] or '',
                   'provider_label': LABELS.get(meta.get('provider') or rows[0]['provider'], '服务名称未确认'),
-                  'target': meta.get('target', ''), 'model': meta.get('model', '')}
+                  'target': meta.get('target', ''), 'model': meta.get('model', ''), 'old_file': old}
 
 
 def history(c, pid, maximum):
@@ -75,15 +83,38 @@ def history(c, pid, maximum):
     for batch in batches:
         rows, meta = task(c, pid, batch, maximum)
         for row in rows:
+            limit = OLD_FILE_PAGES if row['old_file'] else maximum
             binding = c.execute('SELECT note_id FROM translation_task_notes WHERE task_token=? AND result_id=? AND paper_id=?', (batch, row['id'], pid)).fetchone()
             if not binding:
                 binding = c.execute("SELECT note_id FROM translation_task_note_members WHERE task_token=? AND result_id='' AND paper_id=?", (batch, pid)).fetchone()
             exists = bool(binding and c.execute('SELECT 1 FROM notes WHERE id=?', (binding['note_id'],)).fetchone())
             results.append({**row, **{key: meta[key] for key in ('mode', 'source_pages', 'source_segments', 'skipped_pages', 'missing_pages', 'source_provider', 'provider_label', 'model', 'target', 'partial', 'completed', 'total', 'completeness_known', 'classification_basis')},
-                            'page': row['page'] if type(row['page']) is int and 1 <= row['page'] <= maximum else None,
+                            'page': row['page'] if type(row['page']) is int and 1 <= row['page'] <= limit else None,
                             'raw_page': row['page'], 'note_id': binding['note_id'] if exists else None,
                             'note_deleted': bool(binding and not exists)})
     return results
+
+
+# Page limit for results of a replaced PDF (the import limit, library.pdf_import.MAX_PAGES).
+OLD_FILE_PAGES = 1500
+
+
+def old_file(row, current_sha):
+    """Whether a stored result belongs to a PDF the paper no longer has (its anchor_sha is another file's)."""
+    return bool(row.get('anchor_sha')) and row['anchor_sha'] != current_sha
+
+
+def mark_history_file(c, pid, sha):
+    """Inside the caller's transaction (a PDF replacement), mark the paper's results of its current PDF as belonging
+    to the PDF with `sha`, which is being replaced (PD-REF-003 翻译历史与旧来源). Results already marked keep their
+    file; nothing else changes. Returns the number of results marked."""
+    return c.execute('UPDATE translations SET anchor_sha=? WHERE paper_id=? AND anchor_sha IS NULL', (sha or None, pid)).rowcount
+
+
+def result_anchor(c, pid, rid):
+    """The replaced PDF a stored result of this paper belongs to, or None when it is the current PDF's (or missing)."""
+    row = c.execute('SELECT t.anchor_sha, p.sha256 FROM translations t JOIN papers p ON p.id=t.paper_id WHERE t.id=? AND t.paper_id=?', (rid, pid)).fetchone()
+    return row['anchor_sha'] if row and old_file(dict(row), row['sha256']) else None
 
 
 def result_owner(c, rid):
@@ -183,7 +214,7 @@ def save_translation(c, pid, page, original, translated, provider, batch, partia
                      target='', source_provider=None, model='', source_quote='', source_page=0, mode='', source_segments=None, source_pages=None, skipped_pages=None,
                      result_id=None):
     """One result row plus its batch provenance, inside the caller's connection or transaction c."""
-    c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?)', (result_id or uuid.uuid4().hex, pid, page, original, translated, provider, batch, time.time()))
+    c.execute('INSERT INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)', (result_id or uuid.uuid4().hex, pid, page, original, translated, provider, batch, time.time()))
     c.execute('''INSERT OR REPLACE INTO translation_batches(
         batch,paper_id,partial,completed,total,provider,target,model,source_quote,source_page,mode,source_segments,source_pages,completeness_known,classification_basis,skipped_pages)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
