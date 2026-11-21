@@ -456,3 +456,90 @@ def venue_change(journal, provenance, candidate, new):
 
 def valid_short_id(value):
     return isinstance(value, str) and re.fullmatch(r'[a-z]{6}', value) is not None
+
+
+# Authors of an imported PDF ---------------------------------------------------------------------------------------
+# A PDF's Author metadata often holds only the first author (Elsevier sets it so) or a whole list in one string. The
+# import keeps the metadata name unless the PDF's own author line starts with that same name and every entry reads as
+# a person's name; a list with an ellipsis ("Zi-Yu Qiu, ..., Ding Ma") or anything else uncertain is never used.
+_AUTHOR_MARKS = re.compile(r'[\d*†‡§¶#]+(?:\s*,\s*[\d*†‡§¶#]+)*')
+_AUTHOR_SPLIT = re.compile(r'\s*(?:,|;|&|\band\b)\s*')
+_NAME_WORD = r"[^\W\d_][^\W\d_'’.\-]*(?:[.'’\-][^\W\d_]*)*\.?"
+_PERSON = re.compile(rf'{_NAME_WORD}(?:\s+{_NAME_WORD}){{0,4}}')
+_AFFILIATION_START = re.compile(r'^\s*[\d*†‡§¶#]')
+_MAX_AUTHOR_LINES = 8
+_CONTINUES = re.compile(r',\s*(?:[\d*†‡§¶#]+\s*,?\s*)*$')
+
+
+_PARTICLES = {'van', 'von', 'de', 'der', 'den', 'del', 'della', 'di', 'da', 'du', 'dos', 'das', 'la', 'le', 'bin', 'al', 'el', 'ter', 'ten'}
+# Degrees and titles after a name ("Lizhi Shao, PhD, Zhenyu Liu, MD") are dropped, never read as names.
+_DEGREES = {'phd', 'md', 'ms', 'msc', 'mphil', 'ma', 'ba', 'bs', 'bsc', 'mba', 'mbbs', 'mph', 'dphil', 'dds', 'dmd',
+            'rn', 'jr', 'sr', 'facs', 'frcp', 'frcpath', 'frcr', 'meng', 'beng', 'mbchb', 'pharmd', 'dvm', 'ii', 'iii'}
+
+
+def _person(name):
+    words = name.split()
+    return (bool(_PERSON.fullmatch(name)) and len(name) <= 80 and name[:1].isupper()
+            and all(word[:1].isupper() or word.casefold() in _PARTICLES for word in words))
+
+
+# Group or organisation entries ("Salesforce Research", "TCGA Consortium") are dropped, never read as a person.
+_ORGANISATION_WORDS = {'research', 'university', 'institute', 'laboratory', 'laboratories', 'lab', 'labs', 'group',
+                       'team', 'consortium', 'center', 'centre', 'inc', 'ltd', 'corporation', 'company', 'network',
+                       'department', 'hospital', 'school', 'college', 'foundation', 'investigators', 'collaboration'}
+
+
+def _degree(part):
+    return (part.replace('.', '').replace(' ', '').casefold() in _DEGREES
+            or any(word.strip('.').casefold() in _ORGANISATION_WORDS for word in part.split()))
+
+
+def _same_name(a, b):
+    return ' '.join(a.split()).casefold() == ' '.join(b.split()).casefold()
+
+
+def split_author_list(text):
+    """'A; B; C' or 'A, B and C' -> names when every part reads as a person's name; else []."""
+    parts = [part.strip() for part in _AUTHOR_SPLIT.split(_AUTHOR_MARKS.sub(' ', text or '')) if part.strip()]
+    parts = [part for part in parts if not _degree(part)]
+    if len(parts) < 2 or len(parts) > MAX_AUTHORS or not all(_person(' '.join(part.split())) for part in parts):
+        return []
+    return [' '.join(part.split()) for part in parts]
+
+
+def pdf_authors(meta_author, page_texts):
+    """Authors for a new paper from the PDF's Author metadata and the text of its first pages (see above)."""
+    meta = ' '.join(str(meta_author or '').split())
+    if not meta:
+        return []
+    listed = split_author_list(meta) if re.search(r';|&|\band\b', meta) else []
+    if not listed and ',' in meta:
+        # "A B, C D, E F": split only when every part has two or more words ("Smith, J." stays one value).
+        commas = [part.strip() for part in meta.split(',') if part.strip()]
+        if all(len(part.split()) >= 2 for part in commas):
+            listed = split_author_list(meta)
+    if listed:
+        return listed
+    if not _person(meta):
+        return [meta]
+    for text in page_texts[:2]:
+        lines = (text or '').splitlines()
+        for index, line in enumerate(lines):
+            if not line.strip().startswith(meta):
+                continue
+            if index and _CONTINUES.search(lines[index - 1]):
+                continue  # the name sits inside a list begun on the line above, not at its start
+            # The line runs until the final "and"/"&" before the last author; without one it is not used, so a
+            # heading such as "Correspondence" after the names is never read as a name.
+            block, closed = [], False
+            for follow in lines[index:index + _MAX_AUTHOR_LINES]:
+                if not follow.strip() or '@' in follow or (block and _AFFILIATION_START.match(follow)):
+                    break
+                block.append(follow.strip())
+                if re.search(r'\band\b|&', follow):
+                    closed = True
+                    break
+            names = split_author_list(' '.join(block)) if closed else []
+            if names and _same_name(names[0], meta):
+                return names
+    return [meta]

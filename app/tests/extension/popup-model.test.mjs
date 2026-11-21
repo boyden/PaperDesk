@@ -2,21 +2,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  allTasks, connectionActions, connectionAddress, connectionView, showsSiteRow, choiceSummary, currentPattern, extensionSettingsUrl, SETTINGS_SECTIONS, currentSite, canAddFolders, checkOutcome, displayName, hasFinished, hiddenCount, opensPaper, pendingChoices, permissionTarget, recentTasks, resultRows, taskActions, toConfirm,
+  allTasks, connectionActions, connectionAddress, connectionView, showsSiteRow, choiceSummary, currentPattern, extensionSettingsUrl, SETTINGS_SECTIONS, currentSite, canAddFolders, checkOutcome, displayName, hasFinished, homeList, opensPaper, pendingChoices, permissionTarget, taskActions, toConfirm,
 } from '../../extension/lib/popup-model.js';
 import {t} from '../../extension/lib/i18n.js';
 import {candidateByline, pendingText, reasonText} from '../../extension/lib/labels.js';
 
 const task = (id, status, extra = {}) => ({id, status, url: `https://allowed.example/${id}.pdf`, filename: id + '.pdf', created: Number(id.replace(/\D/g, '')) || 0, reason: '', paper: null, ...extra});
 
-test('home shows the newest three tasks; the rest wait behind "查看全部"; page candidates are listed apart', () => {
-  const tasks = [task('t1', 'imported'), task('t5', 'queued'), task('t3', 'failed'), task('t2', 'existing'), task('t4', 'fetching'), task('t9', 'discovered')];
-  assert.deepEqual(recentTasks(tasks).map(item => item.id), ['t5', 't4', 't3']);
-  assert.equal(hiddenCount(tasks), 2);
-  assert.deepEqual(allTasks(tasks).map(item => item.id), ['t5', 't4', 't3', 't2', 't1']);
-  assert.deepEqual(resultRows(tasks).map(item => item.id), ['t9']);
-  assert.deepEqual(recentTasks([]), []);
-  assert.equal(hiddenCount(tasks.slice(0, 2)), 0);
+test('home: unsaved candidates first, then the newest three other tasks; the rest wait behind "查看全部"', () => {
+  const tasks = [task('t1', 'imported'), task('t5', 'failed'), task('t3', 'failed'), task('t2', 'existing'), task('t4', 'cancelled'), task('t9', 'discovered')];
+  assert.deepEqual(homeList(tasks).rows.map(item => item.id), ['t9', 't5', 't4', 't3']);
+  assert.equal(homeList(tasks).hidden, 2);
+  assert.deepEqual(allTasks(tasks).map(item => item.id), ['t9', 't5', 't4', 't3', 't2', 't1'], 'the full list has every task once, candidates first');
+  assert.deepEqual(homeList([]), {rows: [], hidden: 0});
+  assert.equal(homeList(tasks.slice(0, 2)).hidden, 0);
   assert.equal(hasFinished([task('t1', 'queued')]), false);
   assert.equal(hasFinished([task('t1', 'cancelled')]), true);
 });
@@ -41,8 +40,8 @@ test('check this page: found PDFs are rows (waiting, or already in the library b
   const tasks = [task('t1', 'imported', {paper: {id: 1, short_id: 'a', title: 'Deep Paper'}}), task('t2', 'discovered', {title: 'Declared Title'}), task('t3', 'failed')];
   const found = checkOutcome({found: 2, added: 1, urls: ['https://allowed.example/t1.pdf', 'https://allowed.example/t2.pdf'], reason: ''});
   assert.deepEqual([found.status, found.message], ['found', '']);
-  assert.deepEqual(resultRows(tasks, found.urls).map(item => item.id), ['t2', 't1']);
-  assert.deepEqual(resultRows(tasks, found.urls).map(displayName), ['Declared Title', 'Deep Paper']);
+  assert.deepEqual(homeList(tasks, found.urls).rows.map(item => item.id), ['t2', 't3', 't1']);
+  assert.deepEqual(homeList(tasks, found.urls).rows.map(displayName), ['Declared Title', 't3.pdf', 'Deep Paper']);
   assert.equal(displayName(task('x', 'discovered', {filename: 'document.pdf'})), 'PDF');
   assert.equal(displayName(task('x', 'discovered')), 'x.pdf');
   assert.deepEqual([checkOutcome({found: 0, reason: 'none'}).message, checkOutcome({found: 0, reason: 'none'}).urls], ['未发现 PDF', []]);
@@ -56,7 +55,7 @@ test('check this page: found PDFs are rows (waiting, or already in the library b
 });
 
 test('every finished paper with a paper_id has a folder button, on the home rows as in the full list', () => {
-  const recent = recentTasks([task('t1', 'imported', {paper: {id: 1}}), task('t2', 'existing', {paper: {id: 2}}), task('t3', 'imported', {paper: {id: 3}})]);
+  const recent = homeList([task('t1', 'imported', {paper: {id: 1}}), task('t2', 'existing', {paper: {id: 2}}), task('t3', 'imported', {paper: {id: 3}})]).rows;
   assert.deepEqual(recent.map(canAddFolders), [true, true, true]);
   assert.equal(canAddFolders(task('a', 'imported')), false, 'no paper_id, no button');
   for (const status of ['discovered', 'queued', 'fetching', 'importing', 'failed', 'cancelled']) assert.equal(canAddFolders(task('a', status, {paper: {id: 1}})), false);
@@ -122,8 +121,8 @@ test('pending decisions stay on the home page and offer only the allowed choices
   const one = {kind: 'same_title', title: 'Same', papers: [{id: 'a', title: 'Same', authors: ['X', 'Y', 'Z'], more_authors: true, year: '2020', has_pdf: true, revision: 'r'}]};
   const old = task('t1', 'pending', {pending: one});
   const tasks = [old, task('t5', 'imported'), task('t4', 'existing'), task('t3', 'failed'), task('t2', 'queued')];
-  assert.deepEqual(recentTasks(tasks).map(item => item.id), ['t1', 't5', 't4']);
-  assert.equal(hiddenCount(tasks), 2);
+  assert.deepEqual(homeList(tasks).rows.map(item => item.id), ['t1', 't5', 't2'], 'pending first; a task in progress is never cut');
+  assert.equal(homeList(tasks).hidden, 2);
   assert.deepEqual(toConfirm(tasks), ['t1', 't5', 't4']);
   assert.deepEqual(taskActions(old), []);
   assert.deepEqual(pendingChoices(old), {target: one.papers[0], actions: ['replace', 'keep']});

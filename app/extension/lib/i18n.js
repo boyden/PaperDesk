@@ -18,7 +18,7 @@ const EN = {
   '已提交，无法撤回': 'Already sent; cannot be withdrawn',
   // popup home, tasks and settings
   '检查中…': 'Checking…', '未发现 PDF': 'No PDF found', '无法读取此页，请刷新后重试。': 'Could not read this page. Reload it and try again.',
-  '清除已完成': 'Clear finished', '设置': 'Settings', '返回': 'Back', '全部任务': 'All tasks', '最近任务': 'Recent tasks',
+  '清除已完成': 'Clear finished', '设置': 'Settings', '返回': 'Back', '全部任务': 'All tasks',
   '允许此站点': 'Allow this site', '已允许': 'Allowed',
   '此页面': 'This page', '扩展不能读取浏览器自带页面。打开论文页或PDF后再试；已下载的PDF可在PaperDesk中导入。': 'The extension cannot read the browser’s own pages. Open a paper page or PDF and try again; PDFs you already downloaded can be imported in PaperDesk.',
   '此页面无法检查': 'This page cannot be checked',
@@ -48,13 +48,15 @@ const EN = {
   '读取文件夹失败': 'Could not read folders', '加入失败，未改变已有文件夹，你的选择已保留，可重试。': 'Adding failed. Existing folders are unchanged and your choices are kept; you can retry.',
   '已加入的文件夹需在文献库中移出。': 'Remove a paper from a folder in the library.', '展开': 'Expand', '收起': 'Collapse',
   // save with folder choice (PD-EXT-001 r18)
+  // compact rows (r23): the short save button (its full name stays as the accessible name) and the row's cancel ✕
+  '保存': 'Save', '取消导入': 'Cancel import',
   '保存到文献库': 'Save to library', '忽略': 'Ignore', '选择文件夹': 'Choose folders', '完成': 'Done', '关闭': 'Close',
   '正在读取文件夹…': 'Loading folders…', '无法连接PaperDesk，未能读取文件夹。': 'Cannot reach PaperDesk; folders were not loaded.',
   '可重试，或不选文件夹直接保存到未分类。': 'Retry, or save without a folder to Unfiled.',
   'PaperDesk中还没有文件夹，将保存到未分类。': 'PaperDesk has no folders yet; the PDF will be saved to Unfiled.',
   '之前选择的 {0} 个文件夹已在PaperDesk中删除，已从选择中移除。': '{0} previously chosen folder(s) were deleted in PaperDesk and removed from your choice.',
   '已选 {0} 个文件夹': '{0} folder(s) chosen', '未选：保存到未分类': 'None chosen: saves to Unfiled',
-  '未选文件夹，将保存到未分类': 'No folder chosen; saves to Unfiled', '将保存到：{0}': 'Saves to: {0}', '将保存到 {0} 个文件夹': 'Saves to {0} folder(s)',
+  '将保存到：{0}': 'Saves to: {0}', '将保存到 {0} 个文件夹': 'Saves to {0} folder(s)',
   '所选文件夹已在PaperDesk中删除，未导入；请重新选择文件夹后重试。': 'A chosen folder was deleted in PaperDesk; nothing was imported. Choose folders again and retry.',
   '打开或下载PDF后，可在这里选择保存到文献库': 'PDFs you open or download appear here for you to save to your library',
   '连接后，打开或下载的PDF会列在这里，由你决定是否保存到文献库。': 'Once connected, PDFs you open or download are listed here and you decide whether to save them to your library.',

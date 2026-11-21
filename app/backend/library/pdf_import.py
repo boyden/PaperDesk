@@ -65,7 +65,7 @@ def read_pdf(raw, name):
             title = max(candidates, default=(0, ''))[1]
             if title.strip() and title.strip() in heading and library_rules.usable_title(heading):
                 title = heading
-        return {'pages': len(doc), 'texts': texts, 'full': full, 'title': title or Path(name).stem, 'author': (meta.get('author') or '').strip(),
+        return {'pages': len(doc), 'texts': texts, 'full': full, 'title': title or Path(name).stem, 'authors': library_rules.pdf_authors(meta.get('author'), texts[:2]),
                 'year': year, 'doi': doi.group(0).rstrip('.,;') if doi else '', 'venue': venue,
                 # Title evidence for the same-title check of pending_imports (comparison only); never the file name.
                 'title_evidence': [t for t in (meta_title, heading, title) if t]}
@@ -172,7 +172,7 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
                     records.apply_venue(c, pid, venue)
                 else:
                     records.insert_paper(c, records.new_paper_row({
-                        'id': pid, 'title': (title or parsed['title'])[:600], 'authors': [parsed['author']], 'year': parsed['year'], 'doi': parsed['doi'],
+                        'id': pid, 'title': (title or parsed['title'])[:600], 'authors': parsed['authors'], 'year': parsed['year'], 'doi': parsed['doi'],
                         'journal': venue, 'journal_provenance': 'auto' if venue else '',
                         'filename': filename, 'sha256': digest, 'pages': parsed['pages'], 'created': now, 'updated': now,
                         'fulltext': parsed['full'], 'demo': int(demo)}, 'source'))

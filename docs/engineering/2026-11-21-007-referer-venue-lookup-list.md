@@ -52,3 +52,15 @@
 - 内置浏览器：文献库 50 个标题铅笔、标签按钮高 28px；论文 lcmejk 资料面板显示发表载体“Medical Image Analysis”、来源“已上传”、文件夹“MIA、HER2、Pathology、AAAI2024”；控制台无错误。
 - 未测：真实 Chrome 与 Cell（Referer、403、320px 弹窗、页面发表载体）、选区查词与翻译的实际调用与切换、标题就地编辑保存、作者列宽变化、发表载体编辑与候选、窄窗、英文、深色；独立 QA。扩展需在 `chrome://extensions` 重新加载。
 - 没有正式数据操作；两个新列随启动自动加入，数据行不变。
+
+## Cell 403 排查（2026-11-21，用户截图后）
+
+- 用户截图中的弹窗文案仍是旧版“网站要求登录（HTTP 403）”，说明当时 Chrome 中加载的仍是本批之前的扩展，临时 Referer 和新 403 文案都未生效（扩展版本号仍为 0.1.0，扩展页无法区分版本）。
+- 经用户同意，用 Claude in Chrome 在用户真实 Chrome 中打开该文章页（`cell.com/cancer-cell/fulltext/S1535-6108(26)00471-X`），在页面上下文请求 `action/showPdf?pii=S1535-6108%2826%2900471-X` 三次，只读，未保存任何内容：
+  - 带 Cookie：200，`%PDF-1.7`，约 10.5 MB；
+  - 带 Cookie 但不发送 Referer：同样 200；
+  - 不带 Cookie：403，`cf-mitigated: challenge`，`server: cloudflare`，返回 HTML 验证页。
+- 结论：该站点由 Cloudflare 防护，决定成败的是浏览器中该站点的 Cookie（验证通过记录），不是 Referer。扩展后台请求虽设 `credentials:'include'`，仍得到 403，推测后台请求未带上或未被接受这些 Cookie（例如被视为第三方请求，或 Cloudflare 拒绝扩展来源的请求）。后台上下文本身未能测试（Claude in Chrome 不能在扩展后台执行），需在 `chrome://extensions` 的 service worker 控制台复核。
+- 可行方向（未实施，待用户/PM 决定）：后台请求返回 403 时，改为在该文章所在标签页内（`chrome.scripting.executeScript`，扩展已有 `scripting` 权限，不新增权限）用页面身份获取 PDF，再交给后台上传。
+- **用户重新加载扩展后重试成功**（2026-11-21）：正式库新增论文 `tjpmob`“Decoding neutrophil spatial heterogeneity and clinical implications in breast cancer”，扩展导入记录状态 `imported`，发表载体自动识别为“Cancer Cell”（`journal_provenance=auto`），当前来源为该 `showPdf` 地址，论文数 1172 → 1173。即本批的临时 Referer 足以让该 Cell PDF 从扩展后台保存；上文页内获取的方向不再需要，草稿文件已删除，未提交。仍未验证的是 Referer 规则在其他出版商、重定向和后台重启清理中的表现。
+- 附带发现：该论文作者只解析出第一位（“Yu-Zheng Xu”），PDF 首页列有多位作者；属于作者元数据解析，另见其他聊天的 ENG-20261121-005，本批未处理。

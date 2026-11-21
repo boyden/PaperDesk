@@ -152,17 +152,18 @@ test('the popup is 320 CSS px wide and its rows wrap instead of overflowing', ()
   assert.equal(POPUP_WIDTH, 320);
   assert.match(css, new RegExp(`body\\{[^}]*width:${POPUP_WIDTH}px`));
   assert.doesNotMatch(css, /360px/);
-  assert.match(css, new RegExp(`\\.task-head>\\.name\\{flex:1 1 ${NAME_MIN}px\\}`));
+  assert.match(css, new RegExp(`\\.task-head>\\.main\\{flex:1 1 ${NAME_MIN}px[;}]`));
   assert.match(css, new RegExp(`minmax\\(min\\(100%,${BAR_BUTTON_MIN}px\\),1fr\\)`));
   assert.match(css, /\.task-head\{[^}]*flex-wrap:wrap/);
   assert.match(css, /\.connection-row\{[^}]*flex-wrap:wrap/);
   assert.match(css, /\.tasks\{[^}]*grid-template-columns:minmax\(0,1fr\)/, 'a long host line cannot widen the task list');
-  assert.doesNotMatch(css, /\.task\.result \.task-head>\.row\{[^}]*nowrap/, 'result actions may wrap');
+  assert.match(css, /\.task-head>\.acts\{[^}]*flex-wrap:wrap/, 'row actions may wrap');
 
   const layout = popupLayout();
   assert.deepEqual([layout.content, layout.card], [296, 270]);
   assert.equal(layout.barSideBySide, true, '检查此页 and 打开文献库 stay side by side at 320');
   assert.equal(popupLayout(270).barSideBySide, false, 'narrower than the browser allows: stacked');
   assert.equal(layout.actionsBesideName(28 + 8 + 45), true, 'folder button and status badge stay beside the title');
-  assert.equal(layout.actionsBesideName(171), false, 'save candidate: folder choice, 保存到文献库 and ignore move under the title');
+  assert.equal(layout.actionsBesideName(28 + 4 + 48 + 4 + 28), true, 'save candidate (r23): folder, short 保存 and ✕ stay beside the title');
+  assert.equal(layout.actionsBesideName(171), false, 'longer buttons move under the title');
 });

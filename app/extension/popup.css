@@ -48,18 +48,23 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .tasks{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr)}
 .task{border-top:1px solid var(--line);padding:6px 0}
 .task:first-child{border-top:0;padding-top:0}
-/* r20: the title keeps at least NAME_MIN (popup-model) beside its actions; otherwise the actions move under it */
-.task-head{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:flex-start;justify-content:space-between}
-.task-head>.name{flex:1 1 140px}
-.task-head>.row{flex:0 1 auto;max-width:100%;justify-content:flex-end;margin-left:auto}
-.name{font-weight:600;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
-button.name{border:0;background:none;padding:0;text-align:left;color:var(--brand);cursor:pointer;font-size:13px;white-space:normal}
+/* r21/r23: one compact row per task. Left: PDF icon, the name on one line (full name on hover) and the state under it;
+   right: folder button, the state's buttons and one ✕. r20: the left part keeps at least NAME_MIN (popup-model) beside
+   the actions; otherwise only this row's actions move under it. */
+.task-head{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;justify-content:space-between}
+.task-head>.main{flex:1 1 140px;min-width:0;display:flex;gap:6px;align-items:flex-start}
+.task-head>.acts{flex:0 1 auto;max-width:100%;display:flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:flex-end;margin-left:auto}
+.acts>button:not(.icon){max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}
+.main>.file{flex:none;color:var(--muted);line-height:0;padding-top:3px}
+.main>.text{flex:1;min-width:0;display:grid}
+.name{display:block;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button.name{border:0;background:none;padding:0;text-align:left;color:var(--brand);cursor:pointer;font-size:13px;width:100%}
 button.name:hover:not(:disabled){text-decoration:underline}
-.badge{font-size:11px;padding:0 6px;border-radius:4px;background:var(--bg);white-space:nowrap;border:1px solid var(--line)}
-.badge.imported,.badge.existing{color:var(--ok)}.badge.failed{color:var(--bad)}.badge.cancelled{color:var(--muted)}
-.badge.fetching,.badge.importing,.badge.queued{color:var(--brand)}
-.badge.deleted,.badge.unconfirmed{color:var(--muted)}
-.badge.replaced,.badge.attached{color:var(--ok)}.badge.pending{color:var(--warn)}.badge.kept{color:var(--muted)}
+.sub{font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.state.imported,.state.existing,.state.replaced,.state.attached{color:var(--ok)}.state.failed{color:var(--bad)}
+.state.fetching,.state.importing,.state.queued{color:var(--brand)}.state.pending{color:var(--warn)}
+.state.unconfirmed,.state.deleted,.state.cancelled,.state.kept{color:var(--muted)}
+button.icon.dismiss{font-size:13px}
 .pending-box{display:grid;gap:4px;margin-top:4px}
 .pending-head{font-size:12.5px}
 .pending-box .reason.bad{color:var(--bad)}
@@ -74,12 +79,12 @@ button.name:hover:not(:disabled){text-decoration:underline}
 .reason{margin:2px 0;font-size:12px;color:var(--warn);overflow-wrap:anywhere}
 .task.failed .reason{color:var(--bad)}
 .task .row{margin-top:4px}
-.task.result .task-head{align-items:center}
-.task.result .task-head>.row{margin-top:0}
-button.icon.folder{position:relative;flex:none;margin:-6px 0}
+.task>.fine,.task>.reason{margin:2px 0 0 20px}
+button.icon.folder{position:relative;flex:none}
 button.icon.folder .ok-mark{position:absolute;right:1px;bottom:0;padding:0;font-size:11px;line-height:1}
-progress{width:100%;height:4px;margin-top:4px}
-.foot{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
+progress{width:100%;height:4px;margin-top:3px}
+.foot{display:flex;justify-content:space-between;align-items:center;margin-top:6px;padding-top:4px;border-top:1px solid var(--line)}
+.card.list{padding:6px 10px}
 .empty{margin:4px 0;color:var(--muted);font-size:12px}
 /* settings */
 .sites-tools{display:grid;gap:6px;margin:6px 0}
@@ -110,21 +115,25 @@ details.more>summary{cursor:pointer;color:var(--muted);font-size:12px;margin:6px
 .menu [role=menuitem]{border:0;border-radius:4px;text-align:left;padding:6px 8px;background:none;white-space:normal}
 .menu [role=menuitem]:hover,.menu [role=menuitem]:focus-visible{background:var(--bg)}
 .menu [role=menuitem].danger{color:var(--bad)}
-/* r18: a found PDF waiting for "保存到文献库" */
-.task.candidate .task-head>.row{flex-wrap:wrap;justify-content:flex-end}
 .row.end{justify-content:flex-end;margin-top:6px}
 .confirm{display:grid;gap:4px;padding:4px 0}
 dl.about{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:6px 0;font-size:12px}
 dl.about dt{color:var(--muted)}dl.about dd{margin:0;overflow-wrap:anywhere}
-.picker{margin-top:6px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;display:grid;gap:6px;background:var(--bg)}
-.ftree{list-style:none;margin:0;padding:0;max-height:200px;overflow:auto;display:grid}
+/* r22: the folder pop-over, drawn over the list next to its button (popup.js places it; its list scrolls inside) */
+.popover{position:fixed;z-index:40;display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);box-shadow:0 6px 18px rgba(0,0,0,.2);overflow:hidden}
+.popover:focus{outline:none}.popover:focus-visible{outline:2px solid var(--brand)}
+.popover>*{flex:none;margin:0}
+.pop-head{display:flex;gap:6px;align-items:baseline;min-width:0}.pop-head strong{flex:none;font-size:12.5px}.pop-head .fine{margin:0;min-width:0}
+.ftree{list-style:none;margin:0;padding:0;overflow:auto;display:grid;align-content:start}
+.popover>.ftree{flex:0 1 auto;min-height:48px}
 .frow{display:flex;align-items:center;gap:2px;min-width:0}
 .twist{width:16px;flex:none;text-align:center;padding:0}
 .fname{display:flex;align-items:center;gap:6px;min-width:0;flex:1;padding:2px 0}
 .fname .ellipsis{min-width:0}
 .ok-mark{color:var(--ok);font-weight:700;border:0;background:none;padding:0 2px;font-size:13px}
-.pending{color:var(--warn);font-size:11px;white-space:nowrap}
-.pfoot{display:grid;gap:6px}
-.picker .line,.site-row>.line,.notice .line{flex-wrap:wrap;row-gap:4px}
-.picker .line>.row{margin-left:auto;justify-content:flex-end}
+.fname .pending{color:var(--warn);font-size:11px;white-space:nowrap}
+.pfoot{gap:6px}
+.popover .line,.site-row>.line,.notice .line{flex-wrap:wrap;row-gap:4px}
+.popover .line>.row{margin-left:auto;justify-content:flex-end}
+.popover .row.end{margin-top:0}
 .site-row>.line>.site-name{flex:1 1 120px}

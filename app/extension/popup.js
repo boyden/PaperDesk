@@ -22,15 +22,13 @@ let notice = '', busy = false, probeFailed = false;
 // The last "检查此页" on the home page: its state, the URLs it found and its one-line message (PD-EXT-002).
 const NOT_CHECKED = {status: 'idle', urls: [], message: '', detail: ''};
 let check = NOT_CHECKED;
-// Folder pickers by task id (one per task, bound to that task's paper_id), the last fresh membership read per task,
-// and the tasks whose membership this popup has already asked PaperDesk for.
-const pickers = new Map(), known = new Map(), asked = new Set();
+// The last fresh membership read per finished task (its folder button's ✓), and the tasks already asked for.
+const known = new Map(), asked = new Set();
 // Pending decisions (PD-EXT-001): the same-title candidate the user picked and the title being edited, per task.
 const chosen = new Map(), drafts = new Map();
-// Folder choice before "保存到文献库" (PD-EXT-001 r18), per task: the open chooser ({status: loading | ready | failed,
-// state, query, expanded, error}) and the folder ids the user ticked (kept while the popup is open; a save stores
-// them on the task, so a failed save keeps them for the retry).
-const choices = new Map(), selections = new Map();
+// Folder choice before "保存" (PD-EXT-001 r18), per task: the folder ids the user ticked (kept while the popup is open;
+// a save stores them on the task, so a failed save keeps them for the retry).
+const selections = new Map();
 let userSites = [], perms = {}, sites = [], extra = [], query = '', confirming = null, siteOff = new Set();
 const openGroups = new Set([S.USER_GROUP.id]);
 // Site rows whose details the user opened; kept across re-renders of the list.
@@ -40,6 +38,7 @@ const ICONS = {
   gear: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   folder: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   folderPlus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10.5v5M9.5 13h5"/></svg>',
+  pdf: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
   back: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
 };
 
@@ -54,7 +53,7 @@ function el(tag, props = {}, ...children) {
   for (const child of children.flat()) if (child != null && child !== false) node.append(child);
   return node;
 }
-const icon = name => { const span = el('span', {'aria-hidden': 'true'}); span.innerHTML = ICONS[name]; return span; };
+const icon = (name, cls) => { const span = el('span', {'aria-hidden': 'true', class: cls}); span.innerHTML = ICONS[name]; return span; };
 
 // Data ----------------------------------------------------------------------------------------------------------
 
@@ -123,8 +122,7 @@ async function go(next, from = screen, mode = 'connect') {
   check = NOT_CHECKED;
   confirming = null;
   menuOpen = false;
-  pickers.clear();
-  choices.clear();
+  closePop(false);
   if (next === 'tasks') loadKnown();
   await refresh();
   if (next === 'tasks') confirmShown(M.allTasks(view.tasks));
@@ -190,7 +188,16 @@ function renderTop() {
     el('div', {class: 'brand'}, el('h1', {}, t(title))));
 }
 
-// Folder picker (PD-EXT-002): every open and every row mark comes from a fresh PaperDesk read, never a local copy.
+// Folder pop-over (PD-EXT-002 r22): one compact box next to the folder button of a row, drawn over the list in its own
+// layer so it never pushes the rows down and a refresh of the list does not rebuild it (focus and ticks stay).
+// 'add' (a finished paper): every open reads the paper's real membership fresh from PaperDesk; the ✓ marks come from
+// there, new ticks are only "待加入" until "加入 N 个文件夹" succeeds; closing drops unsent ticks.
+// 'choose' (before "保存" or a retried save, r18): the tree is read fresh each time; ticks are kept per task while the
+// popup is open and sent with the save; nothing is written before. A failed read offers Retry and saving to 未分类.
+
+const layer = document.getElementById('pop-layer');
+const anchorId = taskId => 'fold-' + taskId;
+const popAnchor = () => pop && document.getElementById(anchorId(pop.taskId));
 
 /** Reads the real membership of each finished paper for the single ✓ on its row; `all` false reads only new ones. */
 async function loadKnown(all = true) {
@@ -208,86 +215,6 @@ async function loadKnown(all = true) {
 
 const rememberRead = (task, read) => known.set(task.id, {paperId: read.paper.id, count: read.folder_ids.length});
 
-async function openPicker(task) {
-  if (pickers.has(task.id)) { pickers.delete(task.id); render(); return; }
-  const read = await send({type: 'membership', id: task.id});
-  if (read?.ok && read.paper?.id === task.paper?.id) {
-    rememberRead(task, read);
-    pickers.set(task.id, {state: F.openPicker(task.id, read), query: '', expanded: new Set(), failed: ''});
-  } else {
-    pickers.set(task.id, {state: null, query: '', expanded: new Set(), failed: read?.detail || t('读取文件夹失败')});
-  }
-  render();
-}
-
-async function savePicker(task) {
-  const entry = pickers.get(task.id);
-  if (!entry?.state || !F.canSubmit(entry.state)) return;
-  const sent = entry.state;
-  entry.state = F.startSave(sent);
-  render();
-  const result = await send({type: 'addFolders', id: task.id, folderIds: sent.pending});
-  const current = pickers.get(task.id);
-  if (!current?.state) return;
-  if (result?.ok && result.paper?.id === sent.paperId) {
-    current.state = F.applyRead(current.state, result);
-    rememberRead(task, result);
-  } else {
-    current.state = F.failSave(current.state, result?.detail || t('加入失败，未改变已有文件夹，你的选择已保留，可重试。'));
-  }
-  render();
-}
-
-const doneMark = () => el('span', {class: 'ok-mark', role: 'img', 'aria-label': t('已加入'), title: t('已加入')}, '✓');
-
-/**
- * The folder tree with checkboxes (and a search field for more than 6 folders), shared by the folder picker of an
- * imported paper and the choice before saving. `entry` keeps the query and the expanded rows across redraws.
- */
-function folderTree(entry, onToggle, emptyText) {
-  const state = entry.state;
-  const list = el('ul', {class: 'ftree'});
-  const draw = () => {
-    const rows = F.visibleRows(state.folders, {query: entry.query, expanded: entry.expanded});
-    list.replaceChildren(...(rows.length ? rows.map(row => {
-      const mode = F.rowState(entry.state, row.id);
-      const box = el('input', {type: 'checkbox', checked: mode !== 'none', disabled: mode === 'confirmed' || entry.state.status === 'saving', 'aria-label': row.path + (mode === 'confirmed' ? ' · ' + t('已加入') : mode === 'pending' && state.mode !== 'choose' ? ' · ' + t('待加入') : ''),
-        onchange: () => onToggle(row.id)});
-      return el('li', {class: 'frow', style: `padding-left:${row.depth * 14}px`},
-        row.hasChildren && !entry.query ? el('button', {class: 'link twist', 'aria-expanded': String(entry.expanded.has(row.id)), title: t(entry.expanded.has(row.id) ? '收起' : '展开'),
-          onclick: () => { entry.expanded.has(row.id) ? entry.expanded.delete(row.id) : entry.expanded.add(row.id); draw(); }}, entry.expanded.has(row.id) ? '▾' : '▸') : el('span', {class: 'twist'}),
-        el('label', {class: 'fname', title: row.path}, box, el('span', {class: 'ellipsis'}, row.name),
-          entry.query && row.path !== row.name && el('span', {class: 'fine ellipsis'}, row.path),
-          mode === 'confirmed' && doneMark(), mode === 'pending' && state.mode !== 'choose' && el('span', {class: 'pending'}, t('待加入'))));
-    }) : [el('li', {class: 'empty'}, t(state.folders.length ? '没有匹配的文件夹。' : emptyText))]));
-  };
-  draw();
-  return [state.folders.length > 6 && el('input', {type: 'search', value: entry.query, placeholder: t('搜索文件夹'), 'aria-label': t('搜索文件夹'), autocomplete: 'off', spellcheck: 'false',
-    oninput: event => { entry.query = event.target.value; draw(); }}), list];
-}
-
-function pickerNode(task) {
-  const entry = pickers.get(task.id);
-  const box = el('div', {class: 'picker', role: 'group', 'aria-label': t('加入文件夹'), onkeydown: event => { if (event.key === 'Escape') { event.stopPropagation(); pickers.delete(task.id); render(); } }});
-  if (!entry.state) {
-    box.append(el('p', {class: 'reason'}, entry.failed), el('div', {class: 'row'}, el('button', {onclick: () => { pickers.delete(task.id); openPicker(task); }}, t('重试')),
-      el('button', {onclick: () => send({type: 'open'})}, t('打开文献库'))));
-    return box;
-  }
-  const state = entry.state;
-  const footer = el('div', {class: 'pfoot'});
-  const count = state.pending.length;
-  footer.append(
-    state.error && el('p', {class: 'reason', role: 'alert'}, state.error),
-    el('div', {class: 'line'}, el('span', {class: 'fine'}, t('已在 {0} 个文件夹', state.confirmed.length)),
-      el('div', {class: 'row'},
-        el('button', {onclick: () => { pickers.delete(task.id); render(); }}, t('取消')),
-        el('button', {class: 'primary', disabled: !F.canSubmit(state), onclick: () => savePicker(task)},
-          state.status === 'saving' ? t('正在加入…') : t(state.status === 'failed' ? '重试加入 {0} 个文件夹' : '加入 {0} 个文件夹', count)))));
-  box.append(...folderTree(entry, id => { entry.state = F.toggle(entry.state, id); render(); }, 'PaperDesk中还没有文件夹，请先在文献库创建。').filter(Boolean), footer);
-  return box;
-}
-
 /** A failed folder read in words the user can act on; never shown as "no folders". */
 function folderReadError(read) {
   if (!read || ['offline', 'server', 'internal'].includes(read.error)) return t('无法连接PaperDesk，未能读取文件夹。');
@@ -295,73 +222,203 @@ function folderReadError(read) {
   return read.detail || t('读取文件夹失败');
 }
 
-// Folder choice before saving (PD-EXT-001 r18): the tree is read fresh from the connected PaperDesk each time it opens;
-// nothing is written until "保存到文献库". A failed read offers Retry and saving to 未分类 instead.
-
+// The open pop-over (M.togglePopover) and the folder paths of the last tree read, for the "将保存到：…" line.
+let pop = null, folderPaths = [];
 const selectedFor = task => selections.get(task.id) ?? (Array.isArray(task.folders) ? task.folders : []);
+const taskById = id => view.tasks.find(task => task.id === id);
 
-async function openChoice(task, toggle = true) {
-  if (toggle && choices.has(task.id)) { choices.delete(task.id); render(); return; }
-  const entry = {status: 'loading', state: null, query: '', expanded: new Set(), error: ''};
-  choices.set(task.id, entry);
+/** The folder button: shows the loading pop-over at once, then fills it from PaperDesk; a second click closes it. */
+function togglePop(task) {
+  const next = M.togglePopover(pop, task);
+  closePop(!next);
+  if (!next) return;
+  pop = next;
   render();
-  const read = await send({type: 'folders'}).catch(error => ({error: 'internal', detail: String(error?.message || error)}));
-  if (choices.get(task.id) !== entry) return;  // closed or reopened meanwhile
-  if (read?.ok && Array.isArray(read.folders)) {
+  drawPop({focus: true});
+  loadPop(task, next);
+}
+
+async function loadPop(task, entry) {
+  entry.status = 'loading';
+  entry.error = '';
+  if (pop === entry) drawPop();
+  const read = await send(entry.kind === 'add' ? {type: 'membership', id: task.id} : {type: 'folders'})
+    .catch(error => ({error: 'internal', detail: String(error?.message || error)}));
+  if (pop !== entry) return;  // closed or another one opened meanwhile
+  if (entry.kind === 'add' && read?.ok && read.paper?.id === entry.paperId) {
+    rememberRead(task, read);
+    entry.state = F.openPicker(task.id, read);
+    entry.status = 'ready';
+    render();
+  } else if (entry.kind === 'choose' && read?.ok && Array.isArray(read.folders)) {
     entry.state = F.choicePicker(task.id, read.folders, selectedFor(task));
     entry.status = 'ready';
+    folderPaths = F.treeRows(read.folders);
     selections.set(task.id, entry.state.pending);
   } else {
     entry.status = 'failed';
-    entry.error = folderReadError(read);
+    entry.error = read?.ok ? t('读取文件夹失败') : folderReadError(read);
   }
-  render();
+  drawPop({focus: layer.contains(document.activeElement)});
 }
 
-/** The folders a save will use, in words: their paths when the tree is loaded, else how many; '' for 未分类. */
-function choiceText(task) {
-  const ids = selectedFor(task), state = choices.get(task.id)?.state;
-  if (!ids.length) return t('未选文件夹，将保存到未分类');
-  const names = state ? M.choiceSummary(F.treeRows(state.folders), ids) : '';
-  return names ? t('将保存到：{0}', names) : t('将保存到 {0} 个文件夹', ids.length);
+/** Closes the pop-over; `refocus` puts the keyboard back on its folder button (Esc, 取消, 完成). */
+function closePop(refocus) {
+  if (!pop) return;
+  const anchor = popAnchor();
+  pop = null;
+  layer.replaceChildren();
+  document.body.style.minHeight = '';
+  // Only the button's state changes: no redraw here, so a press on another button that closed the pop-over still
+  // lands on that button (e.g. "保存" right after choosing folders).
+  anchor?.setAttribute('aria-expanded', 'false');
+  anchor?.removeAttribute('aria-controls');
+  if (refocus) anchor?.focus();
 }
 
-function choiceNode(task) {
-  const entry = choices.get(task.id);
-  const close = () => { choices.delete(task.id); render(); };
-  const box = el('div', {class: 'picker', role: 'group', 'aria-label': t('选择文件夹'), onkeydown: event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }});
-  if (entry.status === 'loading') {
-    box.append(el('p', {class: 'fine', role: 'status'}, t('正在读取文件夹…')));
-    return box;
+async function savePop(task) {
+  const entry = pop;
+  if (entry?.kind !== 'add' || !entry.state || !F.canSubmit(entry.state)) return;
+  const sent = entry.state;
+  entry.state = F.startSave(sent);
+  drawPop();
+  const result = await send({type: 'addFolders', id: task.id, folderIds: sent.pending});
+  if (pop !== entry || !entry.state) return;
+  if (result?.ok && result.paper?.id === sent.paperId) {
+    entry.state = F.applyRead(entry.state, result);
+    rememberRead(task, result);
+    render();
+  } else {
+    entry.state = F.failSave(entry.state, result?.detail || t('加入失败，未改变已有文件夹，你的选择已保留，可重试。'));
   }
+  drawPop();
+}
+
+const doneMark = () => el('span', {class: 'ok-mark', role: 'img', 'aria-label': t('已加入'), title: t('已加入')}, '✓');
+
+/** The folder tree with checkboxes (and a search field for more than 6 folders). Controls carry a focus key for redraws. */
+function folderTree(entry, onToggle, emptyText) {
+  const state = entry.state;
+  const rows = F.visibleRows(state.folders, {query: entry.query, expanded: entry.expanded});
+  const list = el('ul', {class: 'ftree'}, rows.length ? rows.map(row => {
+    const mode = F.rowState(state, row.id);
+    const box = el('input', {type: 'checkbox', checked: mode !== 'none', disabled: mode === 'confirmed' || state.status === 'saving', 'data-key': 'f:' + row.id,
+      'aria-label': row.path + (mode === 'confirmed' ? ' · ' + t('已加入') : mode === 'pending' && state.mode !== 'choose' ? ' · ' + t('待加入') : ''),
+      onchange: () => onToggle(row.id)});
+    const open = entry.expanded.has(row.id);
+    return el('li', {class: 'frow', style: `padding-left:${row.depth * 14}px`},
+      row.hasChildren && !entry.query ? el('button', {type: 'button', class: 'link twist', 'data-key': 't:' + row.id, 'aria-expanded': String(open), 'aria-label': t(open ? '收起' : '展开') + ' ' + row.name, title: t(open ? '收起' : '展开'),
+        onclick: () => { open ? entry.expanded.delete(row.id) : entry.expanded.add(row.id); drawPop(); }}, open ? '▾' : '▸') : el('span', {class: 'twist'}),
+      el('label', {class: 'fname', title: row.path}, box, el('span', {class: 'ellipsis'}, row.name),
+        entry.query && row.path !== row.name && el('span', {class: 'fine ellipsis'}, row.path),
+        mode === 'confirmed' && doneMark(), mode === 'pending' && state.mode !== 'choose' && el('span', {class: 'pending'}, t('待加入'))));
+  }) : [el('li', {class: 'empty'}, t(state.folders.length ? '没有匹配的文件夹。' : emptyText))]);
+  return [state.folders.length > 6 && el('input', {type: 'search', value: entry.query, placeholder: t('搜索文件夹'), 'aria-label': t('搜索文件夹'), autocomplete: 'off', spellcheck: 'false', 'data-key': 'search',
+    oninput: event => { entry.query = event.target.value; drawPop(); }}), list].filter(Boolean);
+}
+
+/** The pop-over's content for its current state. */
+function popBody(task, entry) {
+  const close = () => closePop(true);
+  if (entry.status === 'loading') return [el('p', {class: 'fine', role: 'status'}, t('正在读取文件夹…'))];
   if (entry.status === 'failed') {
-    box.append(el('p', {class: 'reason', role: 'alert'}, entry.error), el('p', {class: 'fine'}, t('可重试，或不选文件夹直接保存到未分类。')),
-      el('div', {class: 'row'}, el('button', {onclick: () => openChoice(task, false)}, t('重试')), el('button', {onclick: close}, t('关闭'))));
-    return box;
+    return [el('p', {class: 'reason', role: 'alert'}, entry.error),
+      entry.kind === 'choose' && el('p', {class: 'fine'}, t('可重试，或不选文件夹直接保存到未分类。')),
+      el('div', {class: 'row end'},
+        el('button', {type: 'button', 'data-key': 'retry', onclick: () => loadPop(task, entry)}, t('重试')),
+        entry.kind === 'add' && el('button', {type: 'button', 'data-key': 'library', onclick: () => send({type: 'open'})}, t('打开文献库')),
+        el('button', {type: 'button', 'data-key': 'close', onclick: close}, t('关闭')))].filter(Boolean);
   }
   const state = entry.state;
-  box.append(...[...folderTree(entry, id => { entry.state = F.toggle(entry.state, id); selections.set(task.id, entry.state.pending); render(); },
-    'PaperDesk中还没有文件夹，将保存到未分类。'),
+  if (entry.kind === 'choose') {
+    return [...folderTree(entry, id => { entry.state = F.toggle(entry.state, id); selections.set(task.id, entry.state.pending); drawPop(); render(); },
+      'PaperDesk中还没有文件夹，将保存到未分类。'),
     state.dropped > 0 && el('p', {class: 'reason', role: 'alert'}, t('之前选择的 {0} 个文件夹已在PaperDesk中删除，已从选择中移除。', state.dropped)),
-    el('div', {class: 'line'}, el('span', {class: 'fine'}, state.pending.length ? t('已选 {0} 个文件夹', state.pending.length) : t('未选：保存到未分类')),
-      el('button', {onclick: close}, t('完成')))].filter(Boolean));
-  return box;
+    el('div', {class: 'line pfoot'}, el('span', {class: 'fine'}, state.pending.length ? t('已选 {0} 个文件夹', state.pending.length) : t('未选：保存到未分类')),
+      el('button', {type: 'button', 'data-key': 'done', onclick: close}, t('完成')))].filter(Boolean);
+  }
+  return [...folderTree(entry, id => { entry.state = F.toggle(entry.state, id); drawPop(); }, 'PaperDesk中还没有文件夹，请先在文献库创建。'),
+    state.error && el('p', {class: 'reason', role: 'alert'}, state.error),
+    el('div', {class: 'line pfoot'}, el('span', {class: 'fine'}, t('已在 {0} 个文件夹', state.confirmed.length)),
+      el('div', {class: 'row'},
+        el('button', {type: 'button', 'data-key': 'cancel', onclick: close}, t('取消')),
+        el('button', {type: 'button', class: 'primary', 'data-key': 'save', disabled: !F.canSubmit(state), onclick: () => savePop(task)},
+          state.status === 'saving' ? t('正在加入…') : t(state.status === 'failed' ? '重试加入 {0} 个文件夹' : '加入 {0} 个文件夹', state.pending.length))))].filter(Boolean);
 }
 
-const canChooseFolders = task => M.taskActions(task).some(name => name === 'start' || name === 'retry');
+const focusables = () => [...layer.querySelectorAll('button:not(:disabled), input:not(:disabled), a[href]')];
 
-function choiceButton(task) {
-  const count = selectedFor(task).length;
-  return el('button', {class: 'icon folder', title: t('选择文件夹'), 'aria-label': count ? t('选择文件夹') + ' · ' + t('已选 {0} 个文件夹', count) : t('选择文件夹'),
-    'aria-expanded': String(choices.has(task.id)), disabled: busy, onclick: () => openChoice(task)}, icon(count ? 'folder' : 'folderPlus'), count > 0 && doneMark());
+/**
+ * Draws the open pop-over into its layer and keeps the keyboard where it was (same control after a redraw). `focus`
+ * moves the keyboard into it: its first control, or the box itself while it is loading.
+ */
+function drawPop({focus = false} = {}) {
+  if (!pop) return;
+  const task = taskById(pop.taskId);
+  if (!task) { closePop(false); return; }
+  const active = layer.contains(document.activeElement) ? document.activeElement : null;
+  const key = active?.dataset?.key, caret = active?.type === 'search' ? active.selectionStart : null;
+  const label = t(pop.kind === 'add' ? '加入文件夹' : '选择文件夹');
+  const box = el('div', {class: 'popover', id: 'folder-pop', role: 'dialog', 'aria-label': label + ' · ' + M.displayName(task), tabindex: '-1', 'aria-busy': String(pop.status === 'loading'),
+    onkeydown: event => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closePop(true); }
+      else if (event.key === 'Tab') {
+        const all = focusables();
+        const next = all[M.nextFocus(all.indexOf(document.activeElement), all.length, event.shiftKey)];
+        event.preventDefault();
+        (next || box).focus();
+      }
+    }},
+  el('div', {class: 'pop-head'}, el('strong', {}, label), el('span', {class: 'fine ellipsis', title: M.displayName(task)}, M.displayName(task))),
+  ...popBody(task, pop));
+  layer.replaceChildren(box);
+  placePop();
+  const again = key && layer.querySelector(`[data-key="${CSS.escape(key)}"]`);
+  if (again && !again.disabled) { again.focus(); if (caret != null) again.setSelectionRange(caret, caret); }
+  else if (focus || active) (focusables()[0] || box).focus();
 }
 
-/** Buttons a task offers (save, allow the PDF's host, retry, cancel); success rows open by their title instead. */
-function actionButtons(task, {compact = false} = {}) {
+/** Puts the pop-over next to its button inside the popup (r22), growing the popup when it needs room below. */
+function placePop() {
+  const box = document.getElementById('folder-pop'), anchor = popAnchor();
+  if (!box) return;
+  if (!anchor) { closePop(false); return; }
+  document.body.style.minHeight = '';
+  const width = document.documentElement.clientWidth;
+  // Measured at its final width (text wraps there) with no height cap, then placed.
+  Object.assign(box.style, {width: M.popoverPlacement({left: 0, right: 0, top: 0, bottom: 0}, 0, {width}).width + 'px', maxHeight: 'none'});
+  const place = M.popoverPlacement(anchor.getBoundingClientRect(), box.offsetHeight, {width});
+  Object.assign(box.style, {left: place.left + 'px', top: place.top + 'px', width: place.width + 'px', maxHeight: place.maxHeight + 'px'});
+  box.classList.toggle('above', place.above);
+  if (place.minBodyHeight > document.body.offsetHeight) document.body.style.minHeight = Math.min(place.minBodyHeight, M.POPUP_MAX_HEIGHT) + 'px';
+}
+
+/** The folder button of a row: 'choose' before saving (✓ when folders are chosen), 'add' for a finished paper (✓ when it has folders). */
+function folderButton(task, mode) {
+  const open = pop?.taskId === task.id;
+  let has, label;
+  if (mode === 'add') {
+    const mark = known.get(task.id);
+    has = mark?.count > 0 && mark.paperId === task.paper.id;
+    label = has ? t('加入文件夹') + ' · ' + t('已加入') : t('加入文件夹');
+  } else {
+    const count = selectedFor(task).length;
+    has = count > 0;
+    label = has ? t('选择文件夹') + ' · ' + t('已选 {0} 个文件夹', count) : t('选择文件夹');
+  }
+  return el('button', {type: 'button', class: 'icon folder', id: anchorId(task.id), title: label, 'aria-label': label, 'aria-haspopup': 'dialog',
+    'aria-expanded': String(open), 'aria-controls': open ? 'folder-pop' : null, disabled: busy && !open, onclick: () => togglePop(task)},
+  icon(has ? 'folder' : 'folderPlus'), has && doneMark());
+}
+
+// Task rows (PD-EXT-002 r21/r23) ---------------------------------------------------------------------------------
+
+/** Buttons a row offers on its right (short "保存", allow the PDF's host, retry, …) and its one ✕ (ignore or cancel). */
+function actionButtons(task, rv) {
   const target = M.permissionTarget(task);
   const buttons = {
-    // "保存到文献库" with the folders chosen first (none: 未分类); nothing was fetched or imported before (r18).
-    start: () => el('button', {class: 'primary', disabled: busy, onclick: () => act({type: 'start', id: task.id, folderIds: selectedFor(task)})}, t('保存到文献库')),
+    // "保存" with the folders chosen first (none: 未分类); nothing was fetched or imported before (r18).
+    start: () => el('button', {class: 'primary', title: t('保存到文献库'), 'aria-label': t('保存到文献库'), disabled: busy, onclick: () => act({type: 'start', id: task.id, folderIds: selectedFor(task)})}, t('保存')),
     // Confirmed deleted: a new import with a new request; the old notes and folders are not restored.
     reimport: () => el('button', {class: 'primary', disabled: busy, onclick: () => act({type: 'reimport', id: task.id})}, t('重新导入')),
     // Could not confirm the paper is still there: ask PaperDesk again; never treated as deleted.
@@ -374,32 +431,31 @@ function actionButtons(task, {compact = false} = {}) {
     }}, t('允许 {0} 并重试', target?.host)),
     // A failed save keeps the folders chosen before; the user may change them first.
     retry: () => el('button', {disabled: busy, onclick: () => act({type: 'retry', id: task.id, folderIds: selectedFor(task)})}, t('重试')),
-    cancel: () => compact
-      ? el('button', {class: 'icon', title: t(task.status === 'discovered' ? '忽略' : '取消'), 'aria-label': t(task.status === 'discovered' ? '忽略' : '取消'), disabled: busy, onclick: () => act({type: 'cancel', id: task.id})}, '✕')
-      : el('button', {disabled: busy, onclick: () => act({type: 'cancel', id: task.id})}, t('取消')),
   };
-  return M.taskActions(task).filter(name => name !== 'retry' || !target).map(name => buttons[name]());
+  const dismiss = rv.dismiss && el('button', {type: 'button', class: 'icon dismiss', title: t(rv.dismiss === 'ignore' ? '忽略' : '取消导入'), 'aria-label': t(rv.dismiss === 'ignore' ? '忽略' : '取消导入') + ' · ' + M.displayName(task),
+    disabled: busy, onclick: () => act({type: 'cancel', id: task.id})}, '✕');
+  return [...rv.actions.filter(name => name !== 'retry' || !target).map(name => buttons[name]()), dismiss].filter(Boolean);
 }
 
-function nameNode(task) {
+/** The name, on one line with the full name on hover; a finished paper's name opens it in the library. */
+function nameNode(task, rv) {
   const title = M.displayName(task);
-  return M.opensPaper(task)
-    ? el('button', {class: 'name', title: title + ' · ' + t('打开论文'), onclick: () => send({type: 'open', id: task.id})}, title)
-    : el('span', {class: 'name', title: task.url}, title);
-}
-
-/** The compact folder button of a finished paper: folder-plus without folders, folder with one ✓ when it has some. */
-function folderButton(task) {
-  const mark = known.get(task.id);
-  const has = mark?.count > 0 && mark.paperId === task.paper.id;
-  return el('button', {class: 'icon folder', title: t('加入文件夹'), 'aria-label': has ? t('加入文件夹') + ' · ' + t('已加入') : t('加入文件夹'), 'aria-expanded': String(pickers.has(task.id)), disabled: busy,
-    onclick: () => openPicker(task)}, icon(has ? 'folder' : 'folderPlus'), has && doneMark());
+  return rv.opens
+    ? el('button', {type: 'button', class: 'name', title: title + ' · ' + t('打开论文'), onclick: () => send({type: 'open', id: task.id})}, title)
+    : el('span', {class: 'name', title: title}, title);
 }
 
 /** No per-task notice when an unreachable PaperDesk is already shown once above the tasks. */
 function taskReason(task) {
   if (task.reason === 'offline' && M.connectionView(view.connection).key === 'offline') return '';
   return reasonText(task);
+}
+
+/** The small line under the name: the state (none while waiting for "保存") and where the PDF came from. */
+function subLine(task) {
+  const where = [task.host, t(SOURCE_LABEL[task.source] || '')].filter(Boolean).join(' · ');
+  const status = task.status !== 'discovered' && el('span', {class: 'state ' + task.status + (M.unconfirmed(task) ? ' unconfirmed' : ''), title: task.status === 'importing' ? t('已提交，无法撤回') : null}, statusText(task));
+  return el('div', {class: 'sub', title: task.url}, status, status && where && ' · ', where);
 }
 
 /**
@@ -449,45 +505,32 @@ function pendingBlock(task) {
   return box;
 }
 
-function taskRow(task) {
-  const reason = taskReason(task);
-  const actions = actionButtons(task);
-  const choosing = canChooseFolders(task);
-  return el('li', {class: 'task ' + task.status, 'data-status': task.status},
-    el('div', {class: 'task-head'}, nameNode(task), M.canAddFolders(task) && folderButton(task), choosing && choiceButton(task),
-      el('span', {class: 'badge ' + task.status + (M.unconfirmed(task) ? ' unconfirmed' : ''), title: task.status === 'importing' ? t('已提交，无法撤回') : null}, statusText(task))),
-    el('div', {class: 'fine ellipsis', title: task.url}, [task.host, t(SOURCE_LABEL[task.source] || '')].filter(Boolean).join(' · ')),
-    ['fetching', 'importing'].includes(task.status) && el('progress', {'aria-label': statusText(task)}),
-    reason && el('p', {class: 'reason'}, reason),
-    actions.length > 0 && el('div', {class: 'row'}, actions),
-    choosing && selectedFor(task).length > 0 && el('p', {class: 'fine'}, choiceText(task)),
-    choosing && choices.has(task.id) && choiceNode(task),
-    M.pendingChoices(task).actions.length > 0 && pendingBlock(task),
-    pickers.has(task.id) && pickerNode(task));
-}
-
 /**
- * A PDF found while browsing or by "检查此页", waiting for the user (PD-EXT-001 r18): its name, the folder choice,
- * "保存到文献库" and ignore. Saving starts the import; ignoring imports nothing.
+ * One task, one compact row in every state (r21/r23): PDF icon, name and status on the left; folder button, the state's
+ * buttons and one ✕ on the right (they move under the name only when the name would get narrower than NAME_MIN).
+ * Saving, importing, success, failure and a pending decision all change this same row.
  */
-function candidateRow(task) {
-  return el('li', {class: 'task result candidate', 'data-status': task.status},
-    el('div', {class: 'task-head'}, nameNode(task),
-      el('div', {class: 'row'}, choiceButton(task), actionButtons(task, {compact: true}))),
-    el('p', {class: 'fine ellipsis', title: choiceText(task)}, choiceText(task)),
-    choices.has(task.id) && choiceNode(task));
+function taskRow(task) {
+  const rv = M.rowView(task);
+  const reason = taskReason(task);
+  const chosenIds = rv.folder === 'choose' ? selectedFor(task) : [];
+  const actions = [rv.folder && folderButton(task, rv.folder), ...actionButtons(task, rv)].filter(Boolean);
+  return el('li', {class: 'task ' + task.status, 'data-status': task.status, 'data-task': task.id},
+    el('div', {class: 'task-head'},
+      el('div', {class: 'main'}, icon('pdf', 'file'),
+        el('div', {class: 'text'}, nameNode(task, rv), subLine(task),
+          rv.progress && el('progress', {'aria-label': statusText(task)}))),
+      actions.length > 0 && el('div', {class: 'acts'}, actions)),
+    chosenIds.length > 0 && el('p', {class: 'fine ellipsis', title: choiceText(task)}, choiceText(task)),
+    reason && el('p', {class: 'reason'}, reason),
+    rv.pending && pendingBlock(task));
 }
 
-/** One check result: a candidate to save, or where that PDF already is. */
-function resultRow(task) {
-  if (task.status === 'discovered') return candidateRow(task);
-  const reason = (task.status === 'failed' || M.unconfirmed(task)) && taskReason(task);
-  return el('li', {class: 'task result ' + task.status, 'data-status': task.status},
-    el('div', {class: 'task-head'}, nameNode(task),
-      el('div', {class: 'row'},
-        task.status !== 'discovered' && el('span', {class: 'badge ' + task.status + (M.unconfirmed(task) ? ' unconfirmed' : '')}, M.inLibrary(task) ? t('已在文献库') : statusText(task)),
-        actionButtons(task, {compact: true}))),
-    reason && el('p', {class: 'reason'}, reason));
+/** The folders a save will use, in words: their paths when the tree is loaded, else how many (only shown when some are chosen). */
+function choiceText(task) {
+  const ids = selectedFor(task);
+  const names = M.choiceSummary(folderPaths, ids);
+  return names ? t('将保存到：{0}', names) : t('将保存到 {0} 个文件夹', ids.length);
 }
 
 function clearButton() {
@@ -524,11 +567,6 @@ async function runCheck() {
   await refresh();
 }
 
-function resultsCard() {
-  const rows = M.resultRows(view.tasks, check.urls);
-  return rows.length > 0 && el('section', {class: 'card'}, el('ul', {class: 'tasks'}, rows.map(resultRow)));
-}
-
 /** Home bottom bar: the check's one-line answer, then "检查此页" and "打开文献库" side by side. */
 function homeBar() {
   const connected = ['ok', 'offline'].includes(M.connectionView(view.connection).key);
@@ -546,12 +584,16 @@ function homeBar() {
   ];
 }
 
-function recentCard() {
-  const recent = M.recentTasks(view.tasks), more = M.hiddenCount(view.tasks);
-  return el('section', {class: 'card'},
-    el('div', {class: 'head'}, el('h2', {}, t('最近任务')), clearButton()),
-    recent.length ? el('ul', {class: 'tasks'}, recent.map(taskRow)) : el('p', {class: 'empty'}, t('打开或下载PDF后，可在这里选择保存到文献库')),
-    more > 0 && el('div', {class: 'foot'}, el('button', {class: 'link', onclick: () => go('tasks')}, t('查看全部（{0}）', M.allTasks(view.tasks).length))));
+/**
+ * The one task list (r21): candidates found on this page or while browsing, the last check's results and recent tasks,
+ * each task once. No heading and no empty card; with nothing at all, one short line.
+ */
+function taskList(tasks, {more = 0} = {}) {
+  if (!tasks.length) return el('p', {class: 'empty'}, t('打开或下载PDF后，可在这里选择保存到文献库'));
+  const clear = clearButton();
+  return el('section', {class: 'card list'}, el('ul', {class: 'tasks'}, tasks.map(taskRow)),
+    (clear || more > 0) && el('div', {class: 'foot'}, clear || el('span'),
+      more > 0 && el('button', {class: 'link', onclick: () => go('tasks')}, t('查看全部（{0}）', M.allTasks(view.tasks).length))));
 }
 
 function connectCard(lost) {
@@ -580,18 +622,12 @@ function home() {
       el('button', {disabled: busy, onclick: () => act({type: 'probe'}, result => { probeFailed = !result?.ok; })}, t('重试')))),
     connected && commonSitesPrompt(),
     connected && siteCard(),
-    connected && resultsCard(),
-    connected && recentCard(),
+    connected && (() => { const {rows, hidden} = M.homeList(view.tasks, check.urls); return taskList(rows, {more: hidden}); })(),
   ];
 }
 
 function tasksScreen() {
-  const all = M.allTasks(view.tasks);
-  return [
-    notice && el('p', {class: 'notice', role: 'status'}, notice),
-    el('section', {class: 'card'}, el('div', {class: 'head'}, el('h2', {}, t('最近任务')), clearButton()),
-      all.length ? el('ul', {class: 'tasks'}, all.map(taskRow)) : el('p', {class: 'empty'}, t('打开或下载PDF后，可在这里选择保存到文献库'))),
-  ];
+  return [notice && el('p', {class: 'notice', role: 'status'}, notice), taskList(M.allTasks(view.tasks))];
 }
 
 // Settings ------------------------------------------------------------------------------------------------------
@@ -788,6 +824,7 @@ function render() {
   // Keep what the user is typing when something refreshes the page.
   const active = document.activeElement, typed = ['code', 'server'].includes(active?.id) ? [active.id, active.value] : null;
   const editing = active?.classList?.contains('title-input') ? active.dataset.task : null;
+  const folderFocus = active?.id?.startsWith('fold-') && app.contains(active) ? active.id : null;
   app.replaceChildren(...body.filter(Boolean));
   // Only the home page has the bottom bar; the task list scrolls above it (popup.css body.home).
   const actions = screen === 'home' ? homeBar().filter(Boolean) : [];
@@ -797,11 +834,21 @@ function render() {
   if (typed) { const field = document.getElementById(typed[0]); if (field) { field.value = typed[1]; field.focus(); } }
   const title = editing && document.querySelector(`.title-input[data-task="${CSS.escape(editing)}"]`);
   if (title) { title.focus(); title.setSelectionRange(title.value.length, title.value.length); }
+  if (folderFocus) document.getElementById(folderFocus)?.focus();
+  // The folder pop-over stays open over a redrawn list while its task still offers that folder button; it follows the button.
+  if (pop && (!['home', 'tasks'].includes(screen) || !M.popoverStays(pop, view.tasks) || !popAnchor())) closePop(false);
+  else if (pop) placePop();
 }
 
 chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && !busy) refresh(); });
 // An outside click closes the connection menu without doing anything else.
 document.addEventListener('click', event => { if (menuOpen && !event.target.closest?.('.menu-wrap')) { menuOpen = false; render(); } });
+// The folder pop-over closes on a press outside it and its button (r22); scrolling only moves it along with its button.
+document.addEventListener('pointerdown', event => {
+  if (pop && !layer.contains(event.target) && !event.target.closest?.('#' + CSS.escape(anchorId(pop.taskId)))) closePop(layer.contains(document.activeElement));
+}, true);
+document.addEventListener('scroll', event => { if (pop && !layer.contains(event.target)) placePop(); }, true);
+window.addEventListener('resize', () => placePop());
 chrome.permissions.onAdded?.addListener(() => refresh());
 chrome.permissions.onRemoved?.addListener(() => refresh());
 window.addEventListener('focus', () => refresh());
@@ -811,5 +858,5 @@ window.addEventListener('focus', () => refresh());
   await refresh();
   await send({type: 'markSeen'});
   // Opening the popup re-checks the recent papers: an old success is not proof the paper is still in the library.
-  await confirmShown(M.recentTasks(view.tasks));
+  await confirmShown(M.homeList(view.tasks, check.urls).rows);
 })();

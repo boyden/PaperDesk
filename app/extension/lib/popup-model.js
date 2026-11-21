@@ -1,11 +1,11 @@
 // What the popup shows, decided without touching the DOM (PD-EXT-002). popup.js only draws these results.
-import {canCancel, canReimport, canResolve, canRetry, canStart, FINAL, hostOf, IN_LIBRARY} from './tasks.js';
+import {ACTIVE, canCancel, canReimport, canResolve, canRetry, canStart, FINAL, hostOf, IN_LIBRARY} from './tasks.js';
 import {isOwnUrl, isRestrictedUrl, isWebUrl, ownOrigins, sitePattern} from './detect.js';
 
 export const HOME_TASKS = 3;
 
 // Popup frame (PD-EXT-002 r20): 320 CSS px wide, 12 px side padding, cards with 12 px padding and a 1 px border. These
-// mirror popup.css (body width, .bar .actions minmax, .task-head>.name flex-basis); tests keep both in step.
+// mirror popup.css (body width, .bar .actions minmax, .task-head>.main flex-basis); tests keep both in step.
 export const POPUP_WIDTH = 320;
 export const SIDE_PADDING = 12;
 export const BAR_BUTTON_MIN = 140; // "检查此页" and "打开文献库" side by side down to this width each, else stacked
@@ -24,26 +24,40 @@ export function popupLayout(width = POPUP_WIDTH) {
 }
 
 const newest = (a, b) => (b.created || 0) - (a.created || 0);
+// Last activity first: a task the user just saved, retried or that just finished comes before older work.
+const latest = (a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0);
 
-/**
- * Home list: every task waiting for the user's decision (pending) first, then the newest others up to `limit` in all.
- * Page candidates still waiting for "导入" are listed apart.
- */
-export function recentTasks(tasks, limit = HOME_TASKS) {
-  const listed = tasks.filter(task => task.status !== 'discovered').sort(newest);
-  const waiting = listed.filter(canResolve);
-  return [...waiting, ...listed.filter(task => !canResolve(task)).slice(0, Math.max(0, limit - waiting.length))];
+/** Each task once, by its id (r21): never merged by title or file name, so two tasks with the same name both stay. */
+export function uniqueTasks(tasks) {
+  const seen = new Set();
+  return tasks.filter(task => task?.id && !seen.has(task.id) && seen.add(task.id));
 }
-export const allTasks = tasks => tasks.filter(task => task.status !== 'discovered').sort(newest);
 
 /**
- * Check result rows shown between the site and the recent tasks: every candidate still waiting for "导入", plus the
- * tasks behind the URLs the last "检查此页" found (already imported, importing or failed), so a found PDF is never
- * shown as waiting when it is in the library.
+ * The one task list (PD-EXT-002 r21): candidates waiting for "保存" first (newest found first), then pending decisions,
+ * then everything else by last activity. Each task id appears exactly once whatever its state.
  */
-export function resultRows(tasks, urls = []) {
+export const allTasks = tasks => {
+  const unique = uniqueTasks(tasks);
+  const candidates = unique.filter(task => task.status === 'discovered').sort(newest);
+  const others = unique.filter(task => task.status !== 'discovered').sort(latest);
+  return [...candidates, ...others.filter(canResolve), ...others.filter(task => !canResolve(task))];
+};
+
+/**
+ * The home list (r21): the same order as `allTasks`, cut to what the home shows. Never cut: unsaved candidates, pending
+ * decisions, tasks in progress (their cancel stays reachable) and the tasks behind the URLs the last "检查此页" found
+ * (`urls`), so a check result never disappears. The newest other tasks fill the rest up to `limit` recent rows (candidates
+ * do not count against it). `hidden` is how many tasks only "查看全部" lists.
+ */
+export function homeList(tasks, urls = [], limit = HOME_TASKS) {
   const checked = new Set(urls);
-  return tasks.filter(task => task.status === 'discovered' || checked.has(task.url)).sort(newest);
+  const ordered = allTasks(tasks);
+  const kept = task => task.status === 'discovered' || canResolve(task) || ACTIVE.has(task.status) || checked.has(task.url);
+  const always = ordered.filter(task => task.status !== 'discovered' && kept(task)).length;
+  let room = Math.max(0, limit - always);
+  const rows = ordered.filter(task => kept(task) || (room > 0 && room--));
+  return {rows, hidden: ordered.length - rows.length};
 }
 
 /** What one "检查此页" answer shows: rows when something was found, otherwise one short line; the code is kept as detail. */
@@ -73,7 +87,6 @@ export const inLibrary = task => IN_LIBRARY.has(task.status) && !unconfirmed(tas
 /** A finished import with a real paper_id offers the folder button, on the home page as in the full list. */
 export const canAddFolders = task => IN_LIBRARY.has(task.status) && Boolean(task.paper?.id);
 export const hasFinished = tasks => tasks.some(task => FINAL.has(task.status));
-export const hiddenCount = (tasks, limit = HOME_TASKS) => Math.max(0, allTasks(tasks).length - recentTasks(tasks, limit).length);
 
 /** Connection chip and what the home page offers: 'unpaired' | 'lost' | 'offline' | 'ok'. */
 export function connectionView(connection) {
@@ -146,6 +159,81 @@ export function taskActions(task) {
   if (canRetry(task)) actions.push('retry');
   if (canCancel(task)) actions.push('cancel');
   return actions;
+}
+
+/**
+ * Which folder button a row offers (r22): 'choose' (folders picked before saving or retrying a save, nothing written
+ * until then), 'add' (a finished paper with a real paper_id: add it to folders now) or null.
+ */
+export function folderMode(task) {
+  if (canAddFolders(task)) return 'add';
+  return canStart(task) || canRetry(task) ? 'choose' : null;
+}
+
+/**
+ * One compact row (r23), whatever the state: the name and status on the left, on the right the folder button, the
+ * state's buttons (short "保存", "重试", "重新导入", …) and at most one ✕: "忽略" for an unsaved candidate, "取消" for an
+ * import that can still be stopped. A progress bar only while fetching or importing; a pending decision opens below.
+ */
+export function rowView(task) {
+  const actions = taskActions(task);
+  return {
+    id: task.id,
+    folder: folderMode(task),
+    actions: actions.filter(name => name !== 'cancel'),
+    dismiss: actions.includes('cancel') ? (task.status === 'discovered' ? 'ignore' : 'cancel') : null,
+    progress: ['fetching', 'importing'].includes(task.status),
+    pending: pendingChoices(task).actions.length > 0,
+    opens: opensPaper(task),
+  };
+}
+
+// Folder pop-over (r22) ----------------------------------------------------------------------------------------
+
+export const POPOVER_WIDTH = 264;
+export const POPUP_MAX_HEIGHT = 600; // Chrome's popup height cap
+
+/**
+ * Opening a folder button: the same task's button closes its pop-over, any other opens a fresh one in 'loading' at once
+ * (before PaperDesk answers). Only one pop-over is open at a time, bound to one task and its kind.
+ */
+export function togglePopover(current, task) {
+  if (current?.taskId === task.id) return null;
+  const kind = folderMode(task);
+  if (!kind) return null;
+  return {taskId: task.id, kind, paperId: kind === 'add' ? task.paper.id : null, status: 'loading', state: null, query: '', expanded: new Set(), error: ''};
+}
+
+/** Still valid after the task list changed? Closed when its task is gone or no longer offers the same folder button. */
+export function popoverStays(pop, tasks) {
+  if (!pop) return false;
+  const task = tasks.find(item => item.id === pop.taskId);
+  if (!task || folderMode(task) !== pop.kind) return false;
+  return pop.kind !== 'add' || task.paper?.id === pop.paperId;
+}
+
+/**
+ * Where the pop-over goes (viewport px): under its button, right edges aligned, kept `margin` inside the popup's width;
+ * above the button only when the popup cannot grow tall enough below and there is more room above. `maxHeight` is the
+ * room it may use (its folder list scrolls inside); `minBodyHeight` is how tall the popup must grow to show it below.
+ */
+export function popoverPlacement(anchor, height, {width = POPUP_WIDTH, maxHeight = POPUP_MAX_HEIGHT, margin = 8, gap = 4, popWidth = POPOVER_WIDTH} = {}) {
+  const w = Math.max(0, Math.min(popWidth, width - 2 * margin));
+  const left = Math.min(Math.max(margin, anchor.right - w), width - margin - w);
+  const below = maxHeight - anchor.bottom - gap - margin;
+  const above = anchor.top - gap - margin;
+  const up = height > below && above > below;
+  const room = Math.max(0, up ? above : below);
+  const shown = Math.min(height, room);
+  const top = up ? anchor.top - gap - shown : anchor.bottom + gap;
+  return {left, top, width: w, maxHeight: room, above: up, minBodyHeight: up ? 0 : Math.ceil(top + shown + margin)};
+}
+
+/** Tab inside the pop-over moves around its own controls (Shift+Tab backwards) and wraps, never leaving it open behind. */
+export function nextFocus(index, count, back = false) {
+  if (count <= 0) return -1;
+  if (index < 0) return back ? count - 1 : 0;
+  return (index + (back ? count - 1 : 1)) % count;
 }
 
 export const opensPaper = task => IN_LIBRARY.has(task.status) && Boolean(task.paper?.short_id);
