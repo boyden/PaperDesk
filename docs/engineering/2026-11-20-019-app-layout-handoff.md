@@ -78,7 +78,7 @@
   1. `app/` 下 `review_reading_positions` 0 处；`scripts/maintenance/check_positions.py` 存在，文档字符串首行写明“与 ReadPaper 导入配套，导入后只读检查全库阅读位置的来源证据，只出报告”，示例命令已改为新路径。
   2. 现行文档（架构页、手册、TEST_PLAN、USAGE、README）中只有 08 页仍出现旧名，均为第 1 节背景（实施前事实）或“原名/现名”说明；08 页 E4 已改为现名并记完成；链接检查 0 失效。另顺带修正 03 页中 ADR-07 重构后遗留的 3 个失效源码链接（`pdf_coordinates.py`、`reader_features.py`、`reading/positions.py`），不属于本交接。
   3. `tests/backend/test_reading_position_api.py` 与 `test_architecture_sql.py` 共 35 项通过；全量 QA PASS（`archive/qa/runs/20261120-230036-344318-full`）。
-  交接关闭；关闭通知 MSG-20261120-ARC-010 已登记，未发送。独立 QA 未做。
+  交接关闭；关闭通知 MSG-20261120-ARC-010 于 2026-11-20 23:24 用户回复 Send 后经 SendMessage 送入开发会话收件箱（msg_id `0ac061af-4ca2-464f-91e0-f1fbc0608d35`）。独立 QA 未做。
 
 <a id="hof-20261120-012-closure"></a>
 ## HOF-20261120-012 关闭记录（MSG-20261120-ARC-008）
