@@ -2,13 +2,15 @@
 
 - **编号**：ADR-08（本目录按页编号）
 - **日期**：2026-11-20，America/New_York
-- **状态**：已接受，**尚未实施**。用户要求架构师检查 `app/` 的目录结构，随后要求“写决定和交接”。实施交接见 [HOF-20261120-012](../engineering/2026-11-20-019-app-layout-handoff.md#hof-20261120-012-r1)。
+- **状态**：**已实施**。用户要求架构师检查 `app/` 的目录结构，随后要求“写决定和交接”。开发按交接 [HOF-20261120-012](../engineering/2026-11-20-019-app-layout-handoff.md#hof-20261120-012-r1) 实施（[ENG-20261120-020](../engineering/2026-11-20-020-app-layout.md)），架构师 2026-11-20 核对 7 条完成判据后关闭交接；与原计划不同的三处移动及 `review_reading_positions.py` 的去留已在 E1、E4 中确认。独立 QA 未做。
 - **维护角色**：本聊天的架构师。实施由开发工程师按交接执行，独立 QA 另行验证。
 - **关系**：后端的组织方式由 [07 · ADR](07-backend-architecture-style.md) 规定，本页不重复，只把同样的原则（按功能分组、依赖单向、文件按依赖类型拆分、规则有自动检查）用到前端、测试和脚本。
 
 ## 1. 背景
 
-2026-11-20 在 HEAD `9469f4a` 上只读检查 `app/`。后端已按 ADR-07 落地并有自动检查；其余部分的问题如下：
+2026-11-20 在 HEAD `9469f4a` 上只读检查 `app/`。后端已按 ADR-07 落地并有自动检查；其余部分的问题如下。**本节描述的是实施前的状态**，保留作为决定依据；现行结构见第 2 节各决定及其中的“落地结果”。
+
+另需更正：下表把 `takeaway.js` 记为“只被 `library` 使用”，统计时漏了 `shared/` 内部的使用者（`TakeawayField.jsx`、`paperEditModel.js`），实际它也间接服务于 `reader`。
 
 | 观察 | 依据 |
 |---|---|
@@ -33,13 +35,21 @@
 |---|---|
 | `main.jsx` | 挂载 `AppShell` |
 | `app/` | 应用外壳、路由（`usePaperRoute`、`routeMetadata`）、全局样式 `style.css`。不放任何具体功能 |
-| `settings/` | **新建**。全部设置页及其样式和模型（`SettingsPanel`、`SettingsAdvanced`、`DataSettings`、`ExtensionSettings`、`LanguageSettings`、`McpSettings`、`ModelSettings`、`settingsEditModel`、`settingsPagesModel` 等） |
+| `settings/` | **新建**。全部设置页及其样式和模型（`SettingsPanel`、`SettingsAdvanced`、`DataSettings`、`ExtensionSettings`、`LanguageSettings`、`McpSettings`、`ModelSettings`、`TranslationSettings`、`settingsPagesModel` 等）。`settingsEditModel` 不在此，见 `shared/` 一行 |
 | `library/` | 文献库、文件夹、导入；ReadPaper 迁移报告（`ReadPaperMigrationReport`、`migrationReportModel`、`migration-report.css`）移入这里 |
 | `notes/` | 笔记、标注与**附件**。`AttachmentManager`、`attachmentModel`、`attachment-manager.css` 从 `reader/` 移入，和后端 `notes` 领域拥有 `attachments` 表一致 |
 | `translation/` | 查词、翻译、请求审核、翻译历史 |
 | `reader/` | 阅读页面及阅读工具（对应后端 `reading` 与 `analysis` 的界面）；`reader.css` 从 `app/` 移入 |
 | `viewer/` | PDF.js 阅读器各层，保持不变 |
-| `shared/` | 被两个以上功能目录使用的通用 UI、API、i18n 和模型。只被一个功能使用的模块移回该功能（`takeaway.js` → `library/`） |
+| `shared/` | 被两个以上功能目录使用的通用 UI、API、i18n 和模型（计入 `shared/` 内部的间接使用）。只被一个功能使用的模块移回该功能 |
+
+**与原计划不同的三处移动（2026-11-20 架构师确认）**：
+
+| 原计划 | 实际 | 认定 |
+|---|---|---|
+| `shared/settingsEditModel.js` 移入 `settings/` | 留在 `shared/` | **认可**。`translation/SelectionSettingsMenu.jsx` 也使用它；移入 `settings/` 会形成 E2 禁止的同层依赖 `translation → settings`。它同时服务两个功能目录，符合 `shared/` 的定义 |
+| `shared/takeaway.js` 移入 `library/` | 留在 `shared/` | **认可**。`shared/TakeawayField.jsx` 与 `shared/paperEditModel.js` 使用它，而这两者又被 `library` 和 `reader` 使用；移入 `library/` 会形成 `shared → library` 反向依赖。原计划的依据统计有误，见第 1 节更正 |
+| 未计划 | `translation/TranslationSettings.jsx` 移入 `settings/` | **认可**。它是设置页，只被 `SettingsPanel` 使用，不依赖 `translation/` 的其他模块；移动后原来 `translation → app/SettingsAdvanced` 的反向依赖随之消失，比 E2 中列的两种做法都直接 |
 
 ### E2｜前端依赖只能单向
 
@@ -55,6 +65,7 @@ shared → （不依赖任何功能目录）
 - 同层功能目录（`library`、`notes`、`translation`、`settings`）之间不互相 import；需要共用的放 `shared/`，需要组合的在 `reader/` 或 `app/` 中组合。
 - 现有两处反向依赖按 E1 移动文件后消除：附件组件进 `notes/` 后，`library` → `notes` 仍属同层互相 import，须改为由上层组合或把共用部分放入 `shared/`；`translation` 对 `SettingsAdvanced` 的依赖，若它是通用折叠组件则移入 `shared/`，若属于设置则由 `settings/` 组合翻译设置页。具体做法由开发决定，结果须满足上图。
 - **检查**：新增一个前端源码检查测试，扫描 `web/src` 中所有相对 import，按上图的允许表判定，违反即全量 QA 失败。不引入新的 npm 依赖。
+- **落地结果**：检查为 [tests/web/architecture.test.mjs](../../app/tests/web/architecture.test.mjs)，覆盖静态 import、`export from`、动态 `import()` 和 CSS `@import`。附件组件与迁移报告改为在 `AppShell` 中组合后作为参数传入，不再有同层 import。
 
 ### E3｜测试目录按被测对象分组
 
@@ -72,6 +83,7 @@ tests/
 - 按项目过程命名的测试文件改为按被测行为或领域命名；改名时同批更新文档中的引用。
 - `run_qa.py` 的 Python 和 Node 测试发现路径同批更新。迁移前后测试发现清单必须**逐项一致**（只有改名的文件，且改名有对照表），不能只比较数量。
 - `conftest.py` 中防止误用正式库的保护（未设置 `PAPERDESK_DATA` 时使用临时目录，指向 `app/data` 时拒绝运行）必须继续覆盖全部 Python 测试。
+- **落地结果**：`backend/` 保持扁平（测试之间按模块名互相 import）；4 个按过程命名的 Python 测试和 1 个前端测试已按被测对象改名，扩展测试去掉了 `extension-` 前缀，对照表见 [ENG-020 阶段 3](../engineering/2026-11-20-020-app-layout.md#stage-3)。
 
 ### E4｜脚本按用途分组，维护工具受领域规则约束
 
@@ -86,6 +98,13 @@ scripts/
 - **仍需保留的维护工具**（例如用户手册 [backup-and-migration.md](../manual/backup-and-migration.md) 中列为协助者入口的 `import_readpaper.py`、`migrate_readpaper_annotations.py`）放入 `maintenance/`，每个文件的文档字符串写明用途、默认只读还是需 `--apply`、对应的手册或记录。
 - 维护工具视同入口适配器，遵守 ADR-07 的 D10、D11：业务表的写入只能调用所有者领域的公开函数，不得直接写业务表。`correct_reading_positions.py` 若保留，须改为调用 `reading` 的阅读位置写入函数；若对应的修正已完成，则按上一条删除。
 - **检查**：把 `scripts/` 纳入 ADR-07 的源码检查（写入所有权、公开模块）；`package.json`、`run_qa.py` 等对脚本路径的引用同批更新。
+- **落地结果**：`build/` 有 `build_brand_assets.py`、`copy-pdfjs-assets.mjs`；`qa/` 有 `run_qa.py`、`qa_network_guard.py`；`maintenance/` 有 `import_readpaper.py`、`migrate_readpaper_annotations.py`、`review_reading_positions.py`。`correct_reading_positions.py`、`upgrade_translation_history.py` 已删除（对应处理已在正式库完成）；`reading_position_plans/` 已移到 `archive/engineering/ENG-20261119-002/plan/`。脚本不拥有任何表、不写 SQL、只 import 公开模块，由 `test_architecture_sql.py` 检查。
+- **`review_reading_positions.py` 的去留（2026-11-20 架构师决定）：保留在 `maintenance/`。** 理由：
+  1. 它不是一次性处理。它对整个库做阅读位置可信度的只读复核，ReadPaper 导入工具（`import_readpaper.py`、`migrate_readpaper_annotations.py`）仍保留，以后再导入旧库时需要它检查导入的位置。
+  2. 它严格只读（`mode=ro`，没有应用模式），只调用公开的 `reading.service.impact_review`，不违反 D10、D11；已有测试覆盖。
+  3. 配套的修正脚本已删除。报告只供人工核对；需要修正时，经阅读器正常保存位置，或另立经授权的操作，不恢复旧的修正脚本。
+
+  它的文档字符串须写明这一用途：与 ReadPaper 导入配套，用于导入后的复核。
 
 ### E5｜同名目录在 README 中说明
 

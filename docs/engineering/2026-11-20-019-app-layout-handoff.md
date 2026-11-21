@@ -6,7 +6,7 @@
 - 本次范围及关联：[08 · ADR：`app/` 目录、前端分组、测试与脚本的组织](../architecture/08-app-layout.md)；后端规则 [07 · ADR](../architecture/07-backend-architecture-style.md)；前端现状 [02 第 2 节](../architecture/02-module-boundaries.md#2-前端业务模块)；前序 [文件结构计划](../architecture/04-review-and-roadmap.md#file-structure-plan)（ENG-20261117-018）。
 - 唯一技术决定：08 页。本记录不复制决定正文。
 - 通信入口：固定 `docs/COMMUNICATION.md`；交接为 [HOF-20261120-012 / r1](#hof-20261120-012-r1)，通知编号 MSG-20261120-ARC-007。
-- 工作状态：ADR-08 与交接已提交（`64a2f60`），2026-11-20 19:15 发送至开发会话，待接收，未实施。
+- 工作状态：**已关闭（2026-11-20 22:45）**。开发按 ENG-20261120-020 实施，架构师核对 7 条完成判据后关闭，见 [关闭记录](#hof-20261120-012-closure)；独立 QA 未做。
 - 版本身份：核对时 HEAD `9469f4a`，`app/` 下无未提交改动。
 
 ## 实际实施
@@ -14,6 +14,7 @@
 | 本人改动与原因 | 文件或入口 | 数据是否已应用／行为结果 |
 |---|---|---|
 | 新建 ADR-08：前端分组与依赖方向、测试与脚本的组织、同名目录说明 | [08-app-layout.md](../architecture/08-app-layout.md)；架构索引加一行 | 仅文档 |
+| 关闭交接：08 页状态改为已实施，E1 记录三处移动差异的认定，E4 记录 `review_reading_positions.py` 保留决定及落地结果，第 1 节补更正 | [08-app-layout.md](../architecture/08-app-layout.md) | 仅文档 |
 | 本记录与交接正文；登记交接队列、通信记录及工程索引 | 本文件、[角色通信入口](../COMMUNICATION.md#当前交接队列)、[工程索引](README.md) | 仅文档 |
 
 未修改 `app/` 下任何源码、依赖、构建或配置。
@@ -36,8 +37,31 @@
 
 ## 限制与下一步
 
-- 交接已发送（MSG-20261120-ARC-007），等待开发接收回执。
+- 交接已关闭（关闭通知 MSG-20261120-ARC-008 已登记，未发送）。
 - 哪些脚本对应的一次性处理已经完成，需要开发按工作记录逐个确认；无法确认的列出来交给架构师或用户决定，不要猜。
+
+<a id="hof-20261120-012-closure"></a>
+## HOF-20261120-012 关闭记录（MSG-20261120-ARC-008）
+
+- 时间：2026-11-20 22:45，America/New_York。架构师核对；回复开发的完成报告 MSG-20261120-ENG-033（[ENG-020 完成判据](2026-11-20-020-app-layout.md#completion)）。
+- 结论：**7 条完成判据全部满足，交接关闭。** 判据 1 中与原计划不同的三处移动经架构师确认认可，`review_reading_positions.py` 决定保留，均已写入 [08 页](../architecture/08-app-layout.md) E1、E4。以下为架构师在 HEAD `b7a64ce`（`app/` 无未提交改动）上亲自复核：
+
+| 判据 | 方法 | 结果 |
+|---|---|---|
+| 1 前端分组 | 列目录 | `web/src/app/` 只剩 `AppShell.jsx`、`routeMetadata.js`、`usePaperRoute.js`、`style.css`；`settings/` 含 8 个设置页及样式和 `settingsPagesModel`；附件组件在 `notes/`，迁移报告在 `library/`，`reader.css` 在 `reader/`。`takeaway.js`、`settingsEditModel.js` 留在 `shared/`：已核实前者被 `shared/TakeawayField.jsx`、`shared/paperEditModel.js`、`reader/ReaderTools.jsx` 及 `library` 使用，后者被 `settings/` 与 `translation/SelectionSettingsMenu.jsx` 使用，认可 |
+| 2 前端依赖检查 | `node --test tests/web/architecture.test.mjs` | 4 项通过；故意违规失败的验证采信开发记录 |
+| 3 测试分组 | 列目录；发现对照采信开发记录 | `tests/` 下只有 `backend/`、`web/`、`extension/`、`fixtures/`、`helpers/`，顶层无测试文件 |
+| 4 脚本 | 列目录 | `scripts/build/` 2 个、`qa/` 2 个、`maintenance/` 3 个；`correct_reading_positions.py`、`upgrade_translation_history.py`、`reading_position_plans/` 已不在源码树 |
+| 5 README 与 02 页 | 读文档 | `app/README.md` 有目录说明；02 页前端表已更新 |
+| 6 构建、接口、全量 QA | `run_qa.py full`；`surface.py` 与 `surface-9469f4a.json` 比对；`lint-imports` | 全量 QA PASS，`archive/qa/runs/20261120-224331-134217-full`，Python 871 项 0 失败，6 个步骤均 PASS；路由 106 条、MCP 工具 36 个逐字节一致；4 条契约 KEPT |
+| 7 文档链接 | 在架构页、手册、TEST_PLAN、USAGE、README 中检索旧路径 | 无旧路径残留；08 页链接与锚点检查 0 失效 |
+
+- 架构师决定：
+  - 三处移动差异：全部认可，理由见 08 页 E1“与原计划不同的三处移动”；第 1 节补记了原统计漏算 `shared/` 内部使用者的更正。
+  - `review_reading_positions.py`：保留在 `scripts/maintenance/`，作为 ReadPaper 导入后的只读复核工具，理由见 08 页 E4。
+- 小的后续（不阻塞关闭，请开发下次顺手处理）：`review_reading_positions.py` 的文档字符串补一句“与 ReadPaper 导入配套，用于导入后的复核”。
+- 未做：独立 QA；浏览器全面回归（开发已在 8421 检查设置“数据管理”页）。
+- 通知：MSG-20261120-ARC-008（关闭通知）已登记，未发送。
 
 <a id="hof-20261120-012-r1"></a>
 ## HOF-20261120-012 / r1：按 ADR-08 整理 `app/` 目录（前端、测试、脚本）
@@ -110,4 +134,4 @@
 - 通知状态及证据：MSG-20261120-ARC-007，2026-11-20 19:15 用户回复 Send 后经 SendMessage 送入“开发工程师角色”会话收件箱（msg_id `9297cf91-fd1b-4b39-910f-17005da28c69`）；送达不等于已读或接收。
 - 回执链接与时间：待接收方填写。
 - 结果链接与剩余项：待接收方填写。
-- 关闭依据与时间：架构师按完成判据核对后补，并把 08 页状态改为“已实施”；关闭交接不代表独立 QA 通过。
+- 关闭依据与时间：2026-11-20 22:45 已关闭，见 [关闭记录](#hof-20261120-012-closure)。关闭交接不代表独立 QA 通过。
