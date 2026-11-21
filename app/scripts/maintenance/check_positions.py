@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Maintenance: review every paper's saved reading position against its provenance (read-only).
+"""Maintenance: 与 ReadPaper 导入配套，导入后只读检查全库阅读位置的来源证据，只出报告。
+
+Reviews every paper's saved reading position against its provenance (read-only).
 
 Inputs: --database, an SQLite library (preferably a copy), and --output, a new JSON report file.
 Always read-only: the database is opened with mode=ro inside one transaction; the report records connection_changes
 (0) and applied=false. There is no apply mode: the report lists positions to review and never changes them; any
 correction is a separate, authorized operation. Uses backend.reading.service.impact_review (architecture 03 section 9;
 ENG-20261117-017, ENG-20261119-002). This tool never migrates schema or imports the running app.
-  .venv/bin/python scripts/maintenance/review_reading_positions.py --database COPY.sqlite3 --output REPORT.json
+  .venv/bin/python scripts/maintenance/check_positions.py --database COPY.sqlite3 --output REPORT.json
 """
 import argparse
 import json

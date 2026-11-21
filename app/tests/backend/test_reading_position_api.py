@@ -166,7 +166,7 @@ def test_legacy_suspect_is_reviewed_not_reset_and_dry_script_is_read_only(readin
     database=tmp_path/'copied.sqlite3'
     with connect() as c,sqlite3.connect(database) as copied:c.backup(copied)
     fingerprint=hashlib.sha256(database.read_bytes()).hexdigest();output=tmp_path/'impact.json'
-    script=Path(__file__).resolve().parents[2]/'scripts/maintenance/review_reading_positions.py'
+    script=Path(__file__).resolve().parents[2]/'scripts/maintenance/check_positions.py'
     completed=subprocess.run([sys.executable,str(script),'--database',str(database),'--output',str(output)],capture_output=True,text=True,timeout=20)
     assert completed.returncode==0,completed.stderr
     report=json.loads(output.read_text());item=next(i for i in report['items'] if i['paper_id']==p['id'])

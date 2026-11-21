@@ -46,7 +46,7 @@
 
 运行期位置仅由 `POST /api/papers/{pid}/reading-position` 写入，正文严格 `{page,read_offset,interaction}`，只接受真实PDF活动 `scroll/navigate/selection/annotation/resume`。资料PATCH携带位置/进度/阅读时间/可信字段即400；服务端用写入时钟和真实坐标计算进度，不因done改为100%。前端活动会话默认停稳500 ms、持续活动最长5000 ms排队提交；页码观察、初始化、等待、缩放、切栏、资料与关闭提示不产生待保存活动，统计 `/activity` 只写累计秒数。应用内退出处理待保存失败，浏览器pagehide仅对已有活动尽力传输，不保证断电保存。
 
-旧迁入位置以 `reading_positions` 审查证据：源缺失/0/100分别处理，可信性与状态分开。`review_reading_positions.py` 只用只读连接产出报告，不启动应用、不自动迁移/纠正正式库；无法判断项保留原载荷和值待核对。
+旧迁入位置以 `reading_positions` 审查证据：源缺失/0/100分别处理，可信性与状态分开。`check_positions.py` 只用只读连接产出报告，不启动应用、不自动迁移/纠正正式库；无法判断项保留原载荷和值待核对。
 
 ### 2.3 同对象编辑与字段并发
 

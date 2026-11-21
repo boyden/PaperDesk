@@ -172,7 +172,7 @@ stateDiagram-v2
 - `scripts/maintenance/migrate_readpaper_annotations.py` 默认复制数据库到临时库预演；`--apply` 时先创建数据库恢复点，再对目标库转换。
 - 稳定源 ID、原始载荷和转换台账支持重跑去重；无法验证的旧标注保留为待校对内容，不能宣称所有旧坐标都精确还原。
 - 当前转换将源进度缺失、显式0及真实100分别处理；已读状态不补造100%或末页。有明确百分比时按页累计高度/页数近似位置，保留来源及近似证据，不能冒充精确锚点。
-- [review_reading_positions.py](../../app/scripts/maintenance/review_reading_positions.py) 不导入运行应用，以 SQLite `mode=ro` 事务读取独立影响清单，报告 `read_only/applied:false`、原值、源值、证据和建议位置；拒绝覆盖已有报告。`position_evidence` 保守区分已知实际保存、迁入近似、旧非默认位置及源冲突/待核对，不仅凭旧时间戳认定实际阅读。影响报告不应用更正、不授权改正式库；默认/错误派生与后续真实阅读的保全由独立审查及备份后的授权操作处理。
+- [check_positions.py](../../app/scripts/maintenance/check_positions.py) 不导入运行应用，以 SQLite `mode=ro` 事务读取独立影响清单，报告 `read_only/applied:false`、原值、源值、证据和建议位置；拒绝覆盖已有报告。`position_evidence` 保守区分已知实际保存、迁入近似、旧非默认位置及源冲突/待核对，不仅凭旧时间戳认定实际阅读。影响报告不应用更正、不授权改正式库；默认/错误派生与后续真实阅读的保全由独立审查及备份后的授权操作处理。
 
 当前脚本入口不代表产品要求的迁移预览 UI 已全部实现。范围与验收引用 `PD-DAT-007/008/010`，正式迁移历史属于 [ENG-20261117-001](../engineering/2026-11-17-001-migration-and-reading.md)，不是本次文档工作。
 
