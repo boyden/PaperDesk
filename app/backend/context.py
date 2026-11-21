@@ -20,6 +20,7 @@ from backend.library import folders as library_folders
 from backend.integrations.mcp import writes as mcp_writes
 from backend.library import records as library_records
 from backend.library import pdf_import as paper_import
+from backend.library import pending_imports
 from backend.notes import rules as note_rules
 from backend.storage import schema as storage_schema
 from backend.storage import schema_upgrades as schema_upgrades
@@ -102,8 +103,9 @@ class AppContext:
         schema_upgrades.folder_single_source(self.db, self.data)
         # A PDF replacement interrupted by a crash: put the old file back or finish removing it (PD-REF-003).
         paper_import.recover_replacements(self)
-        # Pending extension uploads (PD-EXT-001 后台及并发): keep complete ones, remove settled, broken or expired staging.
-        extension_access.recover_staging(self)
+        # Uploads waiting for the user's decision, local and extension (PD-LIB-001 批量与恢复, PD-EXT-001 后台及并发):
+        # keep complete ones, remove settled, broken or expired staging.
+        pending_imports.recover(self)
 
     def get_settings(self):
         defaults = {'provider': 'ollama', 'base_url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'api_key': '', 'context_chars': 24000,

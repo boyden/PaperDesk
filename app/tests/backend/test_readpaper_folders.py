@@ -80,7 +80,7 @@ def test_reimported_pdf_keeps_existing_folders_and_adds_selected_folder(tmp_path
     original=client.post('/api/import',files={'file':('paper.pdf',raw,'application/pdf')}).json()['paper']
     try:
         result=client.post('/api/import',params={'folder':folder['id']},files={'file':('same.pdf',raw,'application/pdf')}).json()
-        assert result['duplicate'] and result['paper']['id']==original['id']
+        assert result['status']=='existing' and result['paper']['id']==original['id']
         assert result['paper']['folder_ids']==[folder['id']]
         assert result['paper']['sha256']==original['sha256']
     finally:

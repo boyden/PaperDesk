@@ -1,12 +1,13 @@
 """Library routes: import, paper records, folders, global search, BibTeX, per-paper exports, discovery, metadata and demo.
 
 Adapters only (ADR-07 D9): parse the request, call one library function, wrap the response."""
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from backend.library import folders as library_folders
 from backend.library import metadata_repair
 from backend.library import pdf_import as paper_import
+from backend.library import pending_imports
 from backend.library import records
 from backend.library import service as library_service
 from backend.library import sidebar_order
@@ -32,10 +33,19 @@ def router(ctx):
         return library_service.value_metrics(ctx, tz)
 
     @api.post('/api/import')
-    async def import_pdf(file: UploadFile = File(...), folder: str = '', attach_to: str = ''):
+    async def import_pdf(file: UploadFile = File(...), folder: str = '', attach_to: str = '', request_id: str = Form('')):
         raw = await file.read(80 * 1024 * 1024 + 1)
-        # The web file picker and drag-and-drop: a successful import is a local upload (PD-LIB-001 来源记录).
-        return paper_import.ingest(ctx, raw, file.filename or 'document.pdf', [folder] if folder else [], attach_to or None, source=('local', ''))
+        # The web file picker, drag-and-drop and folder import (PD-LIB-001): the shared title judgement; the result is
+        # imported/existing, or pending until the user decides. A successful import records a local upload.
+        return pending_imports.upload(ctx, raw, file.filename or 'document.pdf', request_id, folder, attach_to)
+
+    @api.get('/api/imports/pending')
+    def waiting_imports():
+        return pending_imports.local_waiting(ctx)
+
+    @api.post('/api/imports/pending/{key}')
+    def resolve_import(key: str, body: dict):
+        return pending_imports.local_resolve(ctx, key, body)
 
     @api.post('/api/papers/{pid}/pdf')
     async def replace_pdf(pid: str, file: UploadFile = File(...)):

@@ -34,7 +34,7 @@ def test_complete_reading_and_backup_workflow():
     assert p['pages'] == 3
     raw = client.get(f'/api/papers/{pid}/pdf').content
     duplicate = client.post('/api/import', files={'file': ('another-name.pdf', raw, 'application/pdf')})
-    assert duplicate.json()['duplicate'] is True
+    assert duplicate.json()['status'] == 'existing'
     info = client.get(f'/api/papers/{pid}/page/1').json()
     assert 'Read with context' in info['text']
     assert len(info['words']) > 100

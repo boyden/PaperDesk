@@ -21,25 +21,14 @@ The ledger outlives the paper (no cascade): once the user deletes that paper, th
 never the old paper as a success and never a silent second import. Importing it again is a new request with a new
 request_id, which goes through byte de-duplication like any other upload (HOF-20261119-001 r14).
 
-Same title (PD-EXT-001 同标题冲突, HOF-20261119-001 r15). Every extension upload is validated, then de-duplicated by
-its exact bytes as above ("existing", never a replacement). Different bytes are compared by title: the trusted titles
-(`library.rules.comparison_titles`: the checked article page's structured title sent as `page_title`, and the PDF's
-metadata title and first-page heading; never the file name, tab title or URL) are matched whole against every paper's
-title. Without a trusted title, or when the page and the PDF disagree, nothing is created and the request becomes
-pending `title` (the user confirms or edits the title, then `check`). When papers with the same title exist, it becomes
-pending `same_title` with each candidate (title, authors, year, PDF or not, a revision of its title and file); the user
-picks `replace` (PD-REF-003 `replace_pdf` on that paper only), `attach` (that paper has no PDF), or `keep` (nothing is
-written). No candidate left (deleted or retitled meanwhile) offers `import`. The final write re-checks under the
-library lock right before it writes: a candidate whose revision changed, a vanished one, or a new same-title paper
-answers pending again with `changed`, never a silent overwrite; two concurrent same-title uploads create one paper.
-
-A pending request's PDF is staged on the server, `extension-staging/<connection_id>-<token>.pdf` with its decision in
-the matching `.json`, so a pending task survives a closed popup and browser or PaperDesk restarts without the
-extension holding the bytes. Staging is outside the library and its backups. It is removed by `keep`, by a successful
-`check`/`replace`/`attach`/`import`, and at start (`recover_staging`) when it is incomplete, settled in the ledger or
-older than STAGING_SECONDS. Every final write records the request in the ledger in its own transaction, so retries and
-double clicks replay the recorded outcome instead of writing twice; a failure leaves the library and the staged file as
-they were, so the user can retry.
+Same title (PD-EXT-001 同标题冲突/冲突交互/后台及并发, HOF-20261119-001 r15/r16). The judgement, the waiting uploads and
+their staging belong to the library (`library.pending_imports`), shared with the library's own upload so local and
+extension imports follow one rule: bytes first ("existing"), then the trusted titles (the checked article page's
+structured title sent as `page_title`, the PDF's metadata title and first-page heading; never the file name), pending
+`title` or `same_title` with fresh candidates, and `resolve` with check / replace / attach / import / keep re-checked
+under the library lock. This adapter keys a waiting upload by its connection (owner) and request_id, and records every
+written outcome in its ledger inside the library write's own transaction, so retries and double clicks replay the
+recorded outcome instead of writing twice.
 """
 import hashlib
 import json
@@ -54,12 +43,12 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from backend.library import folders as library_folders
+from backend.library import pending_imports
 from backend.library import pdf_import as paper_import
 from backend.library import records as library_records
-from backend.library import rules as library_rules
 from backend.library import service as library_service
 from backend.settings.service import SESSION_SECONDS, BrowserAdmin
-from backend.shared.errors import Conflict, DomainError, InvalidInput, NotFound, TooLarge
+from backend.shared.errors import Conflict, DomainError, InvalidInput, TooLarge
 
 STATE_FILE = 'extension-connections.json'
 EXTENSION_ORIGIN = re.compile(r'chrome-extension://[a-p]{32}')
@@ -70,11 +59,6 @@ CODE_SECONDS = 600
 CODE_ATTEMPTS = 5
 REQUEST_ID = re.compile(r'[A-Za-z0-9._:-]{8,128}')
 LEDGER_SECONDS = 180 * 86400
-STAGING_DIR = 'extension-staging'
-STAGING_SECONDS = 30 * 86400
-MAX_PENDING = 50
-OUTCOMES = ('imported', 'existing', 'replaced', 'attached')
-ACTIONS = ('check', 'replace', 'attach', 'import', 'keep')
 
 DENIED = '请在PaperDesk设置中管理浏览器扩展'
 EXPIRED = '浏览器扩展管理会话已失效，请重新打开设置'
@@ -84,7 +68,6 @@ REVOKED = '此扩展连接已在PaperDesk设置中撤销，请重新配对'
 WRONG_ORIGIN = '只有已配对的浏览器扩展可以提交'
 BAD_CODE = '配对码无效或已过期，请在PaperDesk设置中重新生成'
 NOT_PDF = '文件不是PDF（可能是登录页或错误页面）'
-TOO_MANY_PENDING = '待处理的导入过多，请先在扩展中处理已有的待处理任务'
 
 
 LEDGER_SCHEMA = '''CREATE TABLE {name}(
@@ -121,47 +104,6 @@ def _digest(secret):
 
 def normalize_code(value):
     return re.sub(r'[^A-Z0-9]', '', value.upper()) if isinstance(value, str) else ''
-
-
-def _staging(ctx):
-    return Path(ctx.data) / STAGING_DIR
-
-
-def _revision(paper):
-    """What the user saw of one same-title candidate: its id, title and current PDF."""
-    return hashlib.sha256('\0'.join((paper['id'], paper['title'] or '', paper['sha256'] or '')).encode()).hexdigest()[:16]
-
-
-def recover_staging(ctx):
-    """At start: keep each complete pending upload; remove temporary files, halves of a pair, unreadable decisions,
-    requests already settled in the ledger and staging older than STAGING_SECONDS. Returns {'kept': n, 'removed': n}."""
-    folder = _staging(ctx)
-    if not folder.is_dir():
-        return {'kept': 0, 'removed': 0}
-    kept = removed = 0
-    limit = time.time() - STAGING_SECONDS
-    with ctx.connect() as db:
-        for path in sorted(folder.iterdir()):
-            if path.suffix == '.json' and path.with_suffix('.pdf').is_file():
-                try:
-                    meta = json.loads(path.read_text())
-                    settled = db.execute('SELECT 1 FROM extension_imports WHERE connection_id=? AND request_id=?',
-                                         (meta['connection_id'], meta['request_id'])).fetchone()
-                    fresh = meta['created'] >= limit and path.with_suffix('.pdf').stat().st_size == meta['size']
-                except (OSError, ValueError, KeyError, TypeError):
-                    settled, fresh = None, False
-                if fresh and not settled:
-                    kept += 1
-                    continue
-                path.with_suffix('.pdf').unlink(missing_ok=True)
-                path.unlink(missing_ok=True)
-                removed += 2
-            elif path.suffix == '.pdf' and path.with_suffix('.json').is_file():
-                continue
-            elif path.is_file():
-                path.unlink(missing_ok=True)
-                removed += 1
-    return {'kept': kept, 'removed': removed}
 
 
 class ExtensionAccess:
@@ -358,10 +300,10 @@ class ExtensionAccess:
             raise HTTPException(400, '扩展参数不正确')
         with self.ctx.connect() as db:
             found = self._outcome(db, c['id'], request_id)
-            if not found:
-                staged = self._read_staged(c['id'], request_id)
-                if staged:
-                    found = self._pending(db, staged)
+        if not found:
+            waiting = pending_imports.pending(self.ctx, c['id'], request_id)
+            found = waiting and dict(waiting, request_id=request_id)
+        with self.ctx.connect() as db:
             if not found and paper_id and not library_records.exists(db, paper_id):
                 found = {'request_id': request_id, 'status': 'deleted', 'paper': {'id': paper_id}}
         return dict(found, replayed=True) if found else {'request_id': request_id, 'status': 'unknown'}
@@ -379,101 +321,35 @@ class ExtensionAccess:
                 c['last_error'] = error[:200]
             self._save(state)
 
-    # Staged pending uploads -----------------------------------------------------------------------------------------
-
-    def _staged_path(self, connection_id, request_id):
-        token = hashlib.sha256(request_id.encode()).hexdigest()[:32]
-        return _staging(self.ctx) / (connection_id + '-' + token + '.json')
-
-    def _read_staged(self, connection_id, request_id):
-        """The decision of one pending upload, or None (no complete staging for this request)."""
-        path = self._staged_path(connection_id, request_id)
-        try:
-            meta = json.loads(path.read_text())
-            if meta['request_id'] != request_id or path.with_suffix('.pdf').stat().st_size != meta['size']:
-                return None
-        except (OSError, ValueError, KeyError, TypeError):
-            return None
-        return meta
-
-    @staticmethod
-    def _write_file(path, data):
-        temporary = path.with_name(path.name + '.tmp')
-        fd = os.open(temporary, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
-        try:
-            with os.fdopen(fd, 'wb') as output:
-                output.write(data)
-                output.flush()
-                os.fsync(output.fileno())
-            os.replace(temporary, path)
-        finally:
-            temporary.unlink(missing_ok=True)
-
-    def _save_staged(self, meta):
-        meta['updated'] = time.time()
-        self._write_file(self._staged_path(meta['connection_id'], meta['request_id']), json.dumps(meta, ensure_ascii=False).encode())
-
-    def _stage(self, raw, meta):
-        """Keep the PDF and its decision until the user settles it: the PDF first, the decision last (what makes it pending)."""
-        folder = _staging(self.ctx)
-        folder.mkdir(exist_ok=True)
-        path = self._staged_path(meta['connection_id'], meta['request_id'])
-        if not path.exists() and len(list(folder.glob(meta['connection_id'] + '-*.json'))) >= MAX_PENDING:
-            raise Conflict(TOO_MANY_PENDING)
-        self._write_file(path.with_suffix('.pdf'), raw)
-        meta['created'] = time.time()
-        self._save_staged(meta)
-
-    def _discard(self, connection_id, request_id):
-        """Remove only this request's staged files; a failed removal is left to the next start."""
-        path = self._staged_path(connection_id, request_id)
-        for item in (path, path.with_suffix('.pdf')):
-            try:
-                item.unlink(missing_ok=True)
-            except OSError:
-                pass
-
-    def _pending(self, db, meta, changed=False):
-        """A pending request as the extension shows it; same-title candidates are read fresh from the library."""
-        papers = library_records.same_title(db, meta['titles']) if meta['kind'] == 'same_title' else []
-        return {'request_id': meta['request_id'], 'status': 'pending', 'pending': {
-            'kind': meta['kind'], 'reason': meta['reason'], 'title': meta['titles'][0] if meta['titles'] else meta['suggestion'],
-            'suggestion': meta['suggestion'], 'alternatives': meta['alternatives'], 'filename': meta['filename'], 'changed': changed,
-            'papers': [{'id': p['id'], 'short_id': p['short_id'], 'title': p['title'], 'authors': p['authors'][:3],
-                        'more_authors': len(p['authors']) > 3, 'year': p['year'], 'has_pdf': p['has_pdf'], 'revision': _revision(p)}
-                       for p in papers]}}
-
     # Import -------------------------------------------------------------------------------------------------------
 
-    def _recorder(self, connection_id, request_id, outcome, status, source_url=''):
-        """The ledger write run inside the library write's own transaction; `status(result)` names the outcome."""
-        def record(db, result):
+    def _recorder(self, connection_id, request_id, outcome):
+        """The ledger write run inside the library write's own transaction."""
+        def record(db, status, paper):
             db.execute('DELETE FROM extension_imports WHERE created<?', (time.time() - LEDGER_SECONDS,))
             db.execute('INSERT OR IGNORE INTO extension_imports VALUES(?,?,?,?,?)',
-                       (connection_id, request_id, result['paper']['id'], status(result), time.time()))
+                       (connection_id, request_id, paper['id'], status, time.time()))
             stored = self._outcome(db, connection_id, request_id)
-            if stored['paper']['id'] != result['paper']['id']:
+            if stored['paper']['id'] != paper['id']:
                 raise Conflict('此 request_id 已用于另一份 PDF')
-            if source_url:
-                library_service.add_source(db, result['paper']['id'], 'web', source_url)
             outcome.update(stored)
         return record
 
-    def _ingest(self, connection_id, request_id, raw, name, url, **options):
-        """Import as a new paper (or the byte duplicate) with the ledger row; returns the recorded outcome."""
-        outcome = {}
-        record = self._recorder(connection_id, request_id, outcome, lambda result: 'existing' if result['duplicate'] else 'imported')
-        paper_import.ingest(self.ctx, raw, name, record=record, source=('web', url) if url else None, **options)
-        return outcome
+    @staticmethod
+    def _answer(request_id, result, outcome):
+        """The library's result as the extension sees it: the ledger outcome of a write, or the pending/other state."""
+        if result['status'] in pending_imports.OUTCOMES:
+            return outcome
+        return {'request_id': request_id, 'status': result['status'], **({'pending': result['pending']} if 'pending' in result else {})}
 
     def submit(self, request, request_id, upload, article_url='', page_title=''):
         c = self.authenticate(request)
         request_id = self._request_id(request_id)
         with self.ctx.connect() as db:
             found = self._outcome(db, c['id'], request_id)
-            staged = None if found else self._read_staged(c['id'], request_id)
-            if staged:
-                found = self._pending(db, staged)
+        if not found:
+            waiting = pending_imports.pending(self.ctx, c['id'], request_id)
+            found = waiting and dict(waiting, request_id=request_id)
         if found:
             # The earlier attempt was committed (or is pending) and its response was lost. If that paper has been
             # deleted since, the answer is `deleted`: never the old paper as a success and never a re-import under the
@@ -481,122 +357,48 @@ class ExtensionAccess:
             return dict(found, replayed=True)
         raw = upload.file.read(paper_import.MAX_BYTES + 1)
         name = Path(upload.filename or '').name[:200] or 'document.pdf'
+        outcome = {}
         try:
             if len(raw) > paper_import.MAX_BYTES:
                 raise TooLarge('单个 PDF 最大 80 MB')
             if b'%PDF-' not in raw[:1024]:
                 raise InvalidInput(NOT_PDF)
-            outcome = self._decide(c['id'], request_id, raw, name, library_service.web_url(article_url),
-                                   page_title if isinstance(page_title, str) else '')
+            url = library_service.web_url(article_url)
+            result = pending_imports.submit(self.ctx, raw, name, c['id'], request_id, page_title if isinstance(page_title, str) else '',
+                                            ('web', url) if url else None, record=self._recorder(c['id'], request_id, outcome))
         except DomainError as error:
             self._note(c['id'], error=error.message)
             raise
-        if outcome['status'] != 'pending':
-            self._note(c['id'], status=outcome['status'])
-        return dict(outcome, replayed=False)
-
-    def _decide(self, connection_id, request_id, raw, name, url, page_title):
-        """Bytes first (same file: existing), then the title: pending title, pending same_title, or a new paper."""
-        digest = hashlib.sha256(raw).hexdigest()
-        with self.ctx.connect() as db:
-            known = library_records.with_pdf(db, digest)
-        if known:
-            return self._ingest(connection_id, request_id, raw, name, url)
-        parsed = paper_import.read_pdf(raw, name)  # validation: readable, unencrypted, page limit
-        judged = library_rules.comparison_titles(page_title, parsed['title_evidence'], name)
-        meta = {'connection_id': connection_id, 'request_id': request_id, 'sha256': digest, 'size': len(raw), 'filename': name,
-                'article_url': url, 'titles': judged['titles'], 'reason': judged['reason'], 'suggestion': judged['suggestion'],
-                'alternatives': judged['alternatives'], 'kind': 'title' if judged['reason'] else 'same_title'}
-        if meta['kind'] == 'same_title':
-            # Atomic re-check right before the write: two same-title uploads cannot both create a paper.
-            with self.ctx.lock:
-                with self.ctx.connect() as db:
-                    held = not library_records.with_pdf(db, digest) and library_records.same_title(db, judged['titles'])
-                if not held:
-                    return self._ingest(connection_id, request_id, raw, name, url, parsed=parsed)
-        self._stage(raw, meta)
-        with self.ctx.connect() as db:
-            return self._pending(db, meta)
+        answer = self._answer(request_id, result, outcome)
+        if answer['status'] != 'pending':
+            self._note(c['id'], status=answer['status'])
+        return dict(answer, replayed=False)
 
     def resolve(self, request, body):
         """The user's choice for a pending request (PD-EXT-001 冲突交互): check | replace | attach | import | keep."""
         self._strict(body, ['request_id', 'action', 'paper_id', 'revision', 'title'], ['request_id', 'action'])
         c = self.authenticate(request)
         request_id = self._request_id(body['request_id'])
-        action = body['action']
-        if action not in ACTIONS:
+        if body['action'] not in pending_imports.ACTIONS:
             raise HTTPException(400, '扩展参数不正确')
         for key in ('paper_id', 'revision', 'title'):
             if key in body and (not isinstance(body[key], str) or len(body[key]) > 1200):
                 raise HTTPException(400, '扩展参数不正确')
+        outcome = {}
         with self.ctx.lock:
             with self.ctx.connect() as db:
                 found = self._outcome(db, c['id'], request_id)
             if found:
                 return dict(found, replayed=True)  # already settled: a retry or a second click writes nothing
-            staged = self._read_staged(c['id'], request_id)
-            if staged is None:
-                status = 'discarded' if action == 'keep' else 'unknown'
-                return {'request_id': request_id, 'status': status, 'replayed': True}
-            if action == 'keep':
-                self._discard(c['id'], request_id)
-                return {'request_id': request_id, 'status': 'discarded', 'replayed': False}
             try:
-                outcome = self._settle(c['id'], staged, body)
+                result = pending_imports.resolve(self.ctx, c['id'], request_id, body['action'], body.get('paper_id'), body.get('revision'),
+                                                 body.get('title'), record=self._recorder(c['id'], request_id, outcome))
             except DomainError as error:
                 self._note(c['id'], error=error.message)
                 raise
-        if outcome['status'] in OUTCOMES:
-            self._discard(c['id'], request_id)
-            self._note(c['id'], status=outcome['status'])
-        return dict(outcome, replayed=False)
-
-    def _settle(self, connection_id, staged, body):
-        """Runs under the library lock: re-checks the bytes, the title and the chosen paper, then writes once."""
-        request_id, name, url = staged['request_id'], staged['filename'], staged['article_url']
-        try:
-            raw = self._staged_path(connection_id, request_id).with_suffix('.pdf').read_bytes()
-        except OSError:
-            raw = b''
-        if hashlib.sha256(raw).hexdigest() != staged['sha256']:
-            self._discard(connection_id, request_id)
-            return {'request_id': request_id, 'status': 'unknown'}  # the staged file is gone or changed: fetch again
-        with self.ctx.connect() as db:
-            if library_records.with_pdf(db, staged['sha256']):
-                # The same file reached the library meanwhile: byte de-duplication wins, nothing is replaced.
-                return self._ingest(connection_id, request_id, raw, name, url)
-            action = body['action']
-            if action == 'check':
-                if staged['kind'] != 'title':
-                    raise Conflict('这项导入不需要确认标题')
-                title = re.sub(r'\s+', ' ', body.get('title', '')).strip()
-                if not library_rules.title_key(title) or len(title) > library_rules.MAX_TITLE:
-                    raise InvalidInput('请填写论文的实际标题（最多 600 字）')
-                staged.update(kind='same_title', titles=[title], reason='', suggestion=title, alternatives=[])
-                if library_records.same_title(db, [title]):
-                    self._save_staged(staged)
-                    return self._pending(db, staged)
-                return self._ingest(connection_id, request_id, raw, name, url, title=title)
-            if staged['kind'] != 'same_title':
-                raise Conflict('请先确认论文标题')
-            matches = library_records.same_title(db, staged['titles'])
-            if action == 'import':
-                if matches:
-                    return self._pending(db, staged, changed=True)
-                return self._ingest(connection_id, request_id, raw, name, url)
-            target = next((p for p in matches if p['id'] == body.get('paper_id')), None)
-            if target is None or _revision(target) != body.get('revision') or target['has_pdf'] != (action == 'replace'):
-                return self._pending(db, staged, changed=True)
-        outcome = {}
-        if action == 'replace':
-            record = self._recorder(connection_id, request_id, outcome, lambda result: 'replaced', url)
-            paper_import.replace_pdf(self.ctx, target['id'], raw, name, record=record)
-        else:
-            record = self._recorder(connection_id, request_id, outcome, lambda result: 'existing' if result['duplicate'] else 'attached')
-            paper_import.ingest(self.ctx, raw, name, attach_to=target['id'], record=record, source=('web', url) if url else None)
-        if not outcome:
-            raise NotFound('文献不存在')
-        return outcome
+        if result['status'] in pending_imports.OUTCOMES:
+            self._note(c['id'], status=result['status'])
+        return dict(self._answer(request_id, result, outcome), replayed=result['replayed'])
 
     MAX_TARGETS = 200
 

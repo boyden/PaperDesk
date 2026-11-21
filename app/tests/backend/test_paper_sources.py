@@ -61,7 +61,7 @@ def test_web_upload_records_local_once_and_extension_adds_web_urls_first(server)
     raw = pdf('Sources')
     pid = upload(server, raw)['paper']['id']
     assert sources(server, pid) == [{'kind': 'local', 'url': ''}]
-    assert upload(server, raw, 'renamed.pdf')['duplicate'] is True
+    assert upload(server, raw, 'renamed.pdf')['status'] == 'existing'
     assert sources(server, pid) == [{'kind': 'local', 'url': ''}]
     secret = pair(server)['secret']
     result = submit(server, secret, raw, 'req-src-00001', 'https://example.org/article/1')

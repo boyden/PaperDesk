@@ -16,7 +16,7 @@ import pymupdf
 import pytest
 
 from backend.context import AppContext
-from backend.integrations.extension import access as extension_access
+from backend.library import pending_imports
 from backend.library import rules as library_rules
 from test_browser_extension import APP, EXT, count, ext, folder_ids, pair, server  # noqa: F401  (server is a fixture)
 
@@ -59,7 +59,7 @@ def lookup(client, secret, request_id):
 
 
 def staged(client):
-    folder = client.ctx.data / extension_access.STAGING_DIR
+    folder = client.ctx.data / pending_imports.STAGING_DIR
     return sorted(p.name for p in folder.iterdir()) if folder.is_dir() else []
 
 
@@ -154,11 +154,12 @@ def test_several_same_title_papers_require_a_choice(server):
     secret = pair(server)['secret']
     ids = []
     for n in range(2):
-        raw = titled_pdf('Twin Title Paper', 'copy %d' % n)
-        # Two historical same-title papers (the web upload keeps its own rules and imports both).
+        raw = titled_pdf('Twin Title Paper %d' % n, 'copy %d' % n)
         response = server.post('/api/import', files={'file': ('twin%d.pdf' % n, raw, 'application/pdf')})
         ids.append(response.json()['paper']['id'])
+    # Two historical same-title papers (imported before titles were checked).
     with server.ctx.connect() as c:
+        c.execute("UPDATE papers SET title='Twin Title Paper'")
         c.execute("UPDATE papers SET authors=?, year='2021' WHERE id=?", (json.dumps(['Ada Lovelace']), ids[1]))
     new = titled_pdf('Twin Title Paper', 'copy new')
     held = submit(server, secret, new, 'req-twin-0001')
@@ -284,14 +285,15 @@ def test_pending_uploads_survive_a_restart_and_broken_or_settled_staging_is_remo
     secret = pair(server)['secret']
     pid = submit(server, secret, titled_pdf('Restart Safe Paper', 'old'), 'req-boot-0001')['paper']['id']
     held = submit(server, secret, titled_pdf('Restart Safe Paper', 'new'), 'req-boot-0002')
-    folder = server.ctx.data / extension_access.STAGING_DIR
+    folder = server.ctx.data / pending_imports.STAGING_DIR
     (folder / 'orphan.pdf').write_bytes(b'%PDF-1.4 half')
     (folder / ('x' * 32 + '-y.json.tmp')).write_text('{}')
     # A settled request whose staged files outlived a crash after the commit.
     with server.ctx.connect() as c:
         connection_id = c.execute('SELECT connection_id FROM extension_imports').fetchone()[0]
-    leftover = extension_access.ExtensionAccess(server.ctx)._staged_path(connection_id, 'req-boot-0001')
-    leftover.write_text(json.dumps({'connection_id': connection_id, 'request_id': 'req-boot-0001', 'size': 3, 'created': 10 ** 10}))
+    leftover = pending_imports._path(server.ctx, connection_id, 'req-boot-0001')
+    leftover.write_text(json.dumps({'owner': connection_id, 'key': 'req-boot-0001', 'size': 3, 'created': 10 ** 10,
+                                    'sha256': paper_row(server, pid)['sha256']}))
     leftover.with_suffix('.pdf').write_bytes(b'abc')
     ctx = AppContext(APP, server.ctx.data)
     ctx.initialize()  # PaperDesk starts again
@@ -307,9 +309,9 @@ def test_expired_staging_is_removed_at_start(server, monkeypatch):
     secret = pair(server)['secret']
     submit(server, secret, titled_pdf('Old Pending Paper', 'a'), 'req-old-00001')
     submit(server, secret, titled_pdf('Old Pending Paper', 'b'), 'req-old-00002')
-    real = extension_access.time.time
-    monkeypatch.setattr(extension_access.time, 'time', lambda: real() + extension_access.STAGING_SECONDS + 60)
-    assert extension_access.recover_staging(server.ctx) == {'kept': 0, 'removed': 2}
+    real = pending_imports.time.time
+    monkeypatch.setattr(pending_imports.time, 'time', lambda: real() + pending_imports.STAGING_SECONDS + 60)
+    assert pending_imports.recover(server.ctx) == {'kept': 0, 'removed': 2}
     monkeypatch.undo()
     assert lookup(server, secret, 'req-old-00002')['status'] == 'unknown'
 
@@ -325,9 +327,9 @@ def test_resolve_needs_the_paired_extension_and_valid_parameters(server):
 
 def test_pending_uploads_are_limited_per_connection(server, monkeypatch):
     secret = pair(server)['secret']
-    monkeypatch.setattr(extension_access, 'MAX_PENDING', 1)
+    monkeypatch.setattr(pending_imports, 'MAX_PENDING', 1)
     submit(server, secret, titled_pdf('', heading=False, body=''), 'req-limit-001')
     response = server.post('/api/extension/v1/imports', data={'request_id': 'req-limit-002'},
                            files={'file': ('b.pdf', titled_pdf('', heading=False, body=' '), 'application/pdf')}, headers=ext(secret))
-    assert response.status_code == 409 and response.json()['detail'] == extension_access.TOO_MANY_PENDING
+    assert response.status_code == 409 and response.json()['detail'] == pending_imports.TOO_MANY_PENDING
     assert count(server) == 0

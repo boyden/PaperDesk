@@ -1,4 +1,5 @@
-"""PDF import shared by the web upload and MCP import_pdf: one deduplication, attach and folder rule (PD-LIB, PD-MCP-004).
+"""PDF import shared by pending_imports (web upload and browser extension) and MCP import_pdf: one deduplication, attach
+and folder rule (PD-LIB, PD-MCP-004). The title judgement before a new paper is written lives in pending_imports.
 
 `ingest` reads the PDF outside the write lock, then stores it in one transaction. A caller that keeps its own
 progress (MCP tasks) passes `record(c, result)`, which runs in that same transaction before it commits. `source`
@@ -56,7 +57,7 @@ def read_pdf(raw, name):
             title = max(candidates, default=(0, ''))[1]
         return {'pages': len(doc), 'texts': texts, 'full': full, 'title': title or Path(name).stem, 'author': (meta.get('author') or '').strip(),
                 'year': year.group(0) if year else '', 'doi': doi.group(0).rstrip('.,;') if doi else '',
-                # Title evidence for the extension's same-title check (comparison only, PD-EXT-001); never the file name.
+                # Title evidence for the same-title check of pending_imports (comparison only); never the file name.
                 'title_evidence': [t for t in (meta_title, _heading(blocks), title) if t]}
     finally:
         doc.close()
@@ -95,7 +96,7 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
     attach_to binds the PDF to an existing record without one. When the same bytes already belong to another
     record, that record is returned as the duplicate and the attach target and folders stay unchanged.
     `parsed` is this file's `read_pdf` result when the caller already read it; `title` (a title the user confirmed in
-    the extension) replaces the extracted title of a new paper."""
+    in pending_imports) replaces the extracted title of a new paper."""
     if len(raw) > MAX_BYTES:
         raise TooLarge('单个 PDF 最大 80 MB')
     folders = list(folders)

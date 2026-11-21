@@ -43,3 +43,28 @@
 - 未测：真实 Chrome 中的弹窗待处理区（360 px、中英文、候选列表、标题输入）、图标标记、浏览器与 PaperDesk 重启后的恢复、真实出版商页面的 og:title / DC.title、真实 PDF 的多行标题提取。扩展需在 Chrome 中重新加载；manifest 版本未改。独立 QA 未做。
 - **正式库数量变化（非本人操作）**：本次部署后核对为 1172 篇、4026 条笔记（ENG-20261121-002 记录时为 1185 篇、4028 条）。服务日志显示 01:11 部署之后，浏览器经删除流程发出 13 次 `DELETE /api/papers/…`（日志第 59315–60026 行）。本人在该时段未操作浏览器，测试只用临时库。待用户确认。
 - 本人没有正式数据操作；账本表结构升级随启动自动执行，数据行不变。
+
+<a id="r16"></a>
+## r16：本地上传共用同一标题查重（MSG-20261121-ENG-005）
+
+- 交接 [HOF-20261119-001 r16](../product/2026-11-19-001-browser-pdf-import.md#hof-20261119-001-r16)（PD-LIB-001 按实际标题查重、批量与恢复）。由子代理实施，本人部署核对。开发自测，非独立 QA。
+- **共用规则**：新增文献库公开模块 `library/pending_imports.py`（列入 `PUBLIC_MODULES`），包含哈希优先、可信标题、整题匹配、待处理视图与 `revision`、`submit`（在 `ctx.lock` 内复核并写入）、`resolve`（check / replace / attach / import / keep 均在锁内复核）、暂存、列出、放弃与启动恢复，并为所有结果记录来源。扩展适配器中的同类代码（`_decide`、`_settle`、`_ingest`、`_pending`、暂存读写、`recover_staging` 及相关常量）删除，扩展只保留认证、请求校验、账本（经回调在同一事务中写入）、重放和响应映射。
+- **接口**：
+  - `POST /api/import` 新增可选 `request_id`（缺省时生成）；返回 `{status:'imported'|'existing', paper}` 或 `{status:'pending', id, pending:{…}}`，原 `duplicate` 字段删除。论文页“添加 PDF”（`attach_to`）不做标题检查。
+  - 新增 `GET /api/imports/pending`（本地待处理列表）和 `POST /api/imports/pending/{id}`（`{action, paper_id?, revision?, title?}`）。
+  - 扩展 `imports / resolve / lookup` 协议不变，只有“待处理过多”的文案改为通用文案。
+- **暂存**：统一为 `<data>/import-staging/<owner>-<sha256(key)前32位>.pdf|.json`，`owner` 为 `local` 或扩展连接 ID；写法同 r15。每个扩展连接最多 50 个、本地最多 1000 个待处理。启动时 `pending_imports.recover` 先把 r15 的 `extension-staging/` 一次性迁入并删除旧目录，再按 r15 规则清理；“已处理”改为按文件哈希是否已属于某篇论文判断。用户磁盘上的源文件不读写以外的任何操作。
+- **并发与重试**：两个入口都在锁内做最终复核与写入，本地与扩展同时导入同一标题只产生一篇。同一 `request_id` 重发：仍待处理时重放待处理状态，已导入时按字节去重返回 `existing`。本地没有结果账本，重复点击决定时返回 `unknown`（`replayed:true`），不重复写入；界面在请求进行中禁用按钮。
+- **界面**：
+  - `importBatch.js`：每个文件保留 `requestId`；状态为排队 / 新增 / 已在库 / 待确认 / 已替换 / 已添加 PDF / 未替换 / 失败 / 已取消；待确认和未替换不计入新增。
+  - `ImportReport.jsx` 列出非普通新增的文件，统计行在非零时加上待确认、已替换、已添加 PDF、未替换，并提供“处理待确认（N）”。
+  - 新增 `PendingImports.jsx` 对话框与 `pendingImportsModel.js`：同标题项显示完整标题和候选（标题、作者、年份、无 PDF、打开），“替换 PDF / 添加 PDF / 不替换”，多个候选时单选默认不选，未选不能替换；已无候选时“作为新文献导入 / 不导入”；标题待确认时可编辑并有建议标题；候选变化时显示提示。
+  - `AppShell.jsx`：上传带 `request_id`；进入文献库和每批导入后读取待处理列表，关闭对话框或刷新后仍可处理；文献库工具栏显示“待确认导入（N）”；进度提示含待确认。
+- **文件夹导入**：新论文和相同字节的处理不变（新论文进入该文件夹，相同字节为已有论文添加该文件夹归属，PD-LIB-002）；替换、添加 PDF、不替换都不改变文件夹归属；稍后确认导入的仍进入暂存时记录的文件夹。
+- **限制**：文件夹导入先建目录文件夹，若其中文件全部未替换或待处理，可能留下空文件夹（原有行为）；暂存时记录的目标文件夹在决定前被删除，则确认导入失败，只能选择不导入。MCP `import_pdf` 仍只按字节去重，需求未涉及。
+- **验证**：
+  - 新增 `tests/backend/test_local_import_same_title.py`（14 项），`test_extension_same_title.py` 仅随重构调整，`import-report.test.mjs` 更新并新增 3 项。
+  - 子代理全量 QA `20261121-023442-547331-full` PASS（Python 923、JS 725、MCP、导入契约 4 项）。
+  - 构建并重启 8421 `index-CCNmEe9Y.js`；`GET /api/imports/pending` 返回空列表；正式库 1172 篇、4026 条笔记、扩展账本 5 行，与部署前一致；`import-staging`、`extension-staging` 均不存在。内置浏览器打开文献库正常加载。
+  - 未测：真实文件选择、拖入、文件夹导入的混合批次，待处理对话框各种情形，刷新与重启后的恢复，中英文与窄窗，扩展弹窗与新后端的配合。独立 QA 未做。
+- 没有正式数据操作。

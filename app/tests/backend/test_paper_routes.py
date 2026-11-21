@@ -29,7 +29,7 @@ def test_metadata_changes_and_duplicate_imports_keep_the_same_identifier(paper):
     renamed = client.patch('/api/papers/' + pid, json={'title': 'Updated title', 'tags': ['fixed address']}).json()
     assert renamed['id'] == pid
     duplicate = client.post('/api/import', files={'file': ('renamed.pdf', source, 'application/pdf')}).json()
-    assert duplicate['duplicate'] is True
+    assert duplicate['status'] == 'existing'
     assert duplicate['paper']['id'] == pid
     assert renamed['short_id'] == duplicate['paper']['short_id'] == paper['short_id']
     assert client.get('/papers/' + pid).status_code == 200
