@@ -7,7 +7,7 @@
 - 双击根目录的 `start-paperdesk.command`、`stop-paperdesk.command` 或 `test-paperdesk.command`。
 - 命令行：`cd app` 后执行 `python3 run.py start`、`python3 run.py status` 或 `python3 run.py stop`。
 - 新环境安装：进入 `app/` 执行 `./setup.command`（需要 Python、Node.js 和 npm）；依赖与前端资源在本机生成。
-- 自动冒烟：在 `app/` 执行 `python3 scripts/run_qa.py smoke`。不会使用正式论文库或发送真实远程请求。
+- 自动冒烟：在 `app/` 执行 `python3 scripts/qa/run_qa.py smoke`。不会使用正式论文库或发送真实远程请求。
 - 文档关系图：双击 `open-doc-network.command`，或运行 `python3 tools/docgraph/server.py start --open`；在本机查看角色关联、孤立文档和实时新增。使用与停止方法见[文档协作网络](tools/docgraph/README.md)。
 
 ## 目录

@@ -42,7 +42,7 @@ PAPERDESK_DATA="$PWD/qa/manual-data" .venv/bin/python -m uvicorn backend.app:app
 
 ## 现有自动工具的用途
 
-在 `app/` 可运行 `python3 scripts/run_qa.py smoke`，现有 `reader / notes / figures / translation / library / full` 套件保留；`--list` 查询实际映射。脚本使用临时源码副本、独立数据和模拟服务；具体行为以脚本核对，不因本文存在认定已覆盖新需求。
+在 `app/` 可运行 `python3 scripts/qa/run_qa.py smoke`，现有 `reader / notes / figures / translation / library / full` 套件保留；`--list` 查询实际映射。脚本使用临时源码副本、独立数据和模拟服务；具体行为以脚本核对，不因本文存在认定已覆盖新需求。
 
 现有测试函数和旧号不会由本次文档整理自动变成 PD 用例。后续实现时逐一登记代码测试与 PD 编号的覆盖关系；仅纯函数或 API 通过不代表浏览器手势通过。源码/构建变化使快照过期时，先固定环境再重测。
 

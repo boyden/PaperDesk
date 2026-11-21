@@ -17,16 +17,20 @@
   writes only the tables of its module's BACKUP_TABLES, all owned by that domain.
 - Other domains and the entry adapters import only a domain's public modules (D11), as listed in PUBLIC_MODULES of
   the domain's `__init__.py` with the reason for each; app.py and context.py are the assembly and exempt.
+- The tools under `app/scripts/` are an outer layer like the entry adapters (architecture 08 E4): they own no table,
+  so they run no SQL write at all, and they import only a domain's public modules (D10, D11).
 
 This is a heuristic over source text: SQL is found in every string literal (multi-line strings, module constants and
 f-string parts included) by the table name after FROM/JOIN/INTO/UPDATE/TABLE. Import direction is checked by
-import-linter (app/.importlinter, run by `scripts/run_qa.py full`); this test covers what import-linter cannot.
+import-linter (app/.importlinter, run by `scripts/qa/run_qa.py full`); this test covers what import-linter cannot.
 """
 import ast
 import re
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[2] / 'backend'
+# Build, QA and maintenance tools (architecture 08 E4); an outer layer checked like the entry adapters.
+SCRIPTS = Path(__file__).resolve().parents[2] / 'scripts'
 INTEGRATIONS = BACKEND / 'integrations'
 DOMAINS = ('library', 'reading', 'notes', 'translation', 'analysis', 'settings', 'storage')
 
@@ -93,7 +97,7 @@ def test_domains_do_not_import_adapters():
 
 def imported_modules(path):
     """Absolute names of every module the file imports (relative imports resolved against its package)."""
-    package = ('backend.' + '.'.join(path.relative_to(BACKEND).parts[:-1])).rstrip('.')
+    package = ('backend.' + '.'.join(path.relative_to(BACKEND).parts[:-1])).rstrip('.') if path.is_relative_to(BACKEND) else ''
     names = []
     for node in ast.walk(ast.parse(path.read_text(), str(path))):
         if isinstance(node, ast.Import):
@@ -227,7 +231,10 @@ def assigned_strings(path, name):
 
 
 def file_owner(path):
-    """The domain or adapter a backend file belongs to, or None for the assembly (app.py, context.py)."""
+    """The domain or adapter a backend file belongs to, 'scripts' for a tool under app/scripts, or None for the
+    assembly (app.py, context.py)."""
+    if path.is_relative_to(SCRIPTS):
+        return 'scripts'
     parts = path.relative_to(BACKEND).parts
     if parts[0] == 'integrations':
         return parts[1] if len(parts) > 2 else None
@@ -250,13 +257,23 @@ def sql_writes(path):
     return [(m['verb'], m['table'], m['rest']) for text in strings(path) for m in WRITE.finditer(text)]
 
 
+def checked_files():
+    """Every backend module and every Python tool under app/scripts, with the path reported for it."""
+    return [(p, p.relative_to(BACKEND).as_posix()) for p in sorted(BACKEND.rglob('*.py'))] + \
+           [(p, 'scripts/' + p.relative_to(SCRIPTS).as_posix()) for p in sorted(SCRIPTS.rglob('*.py'))]
+
+
 def write_ownership_violations():
     owners = {table: owner for owner, tables in TABLE_OWNERS.items() for table in tables}
     offenders, seen = [], 0
-    for path in sorted(BACKEND.rglob('*.py')):
-        owner, rel = file_owner(path), path.relative_to(BACKEND).as_posix()
+    for path, rel in checked_files():
+        owner = file_owner(path)
         for verb, table, rest in sql_writes(path):
             seen += 1
+            if owner == 'scripts':
+                # A tool owns no table: it writes through the owning domain's public functions (architecture 08 E4).
+                offenders.append(f'{rel}: {verb} {table} in a script; call the owning domain instead')
+                continue
             if owner == 'storage':
                 continue  # one-time upgrades and the startup schema copy may write any table (D10)
             if table is None:
@@ -287,8 +304,8 @@ def test_writes_only_by_the_table_owner():
     """ADR-07 D10: each table (and the reading-position columns of papers) is written only by its owner."""
     offenders, seen = write_ownership_violations()
     assert offenders == []
-    # The check sees the writes it should, so a broken pattern cannot pass silently.
-    assert seen > 100
+    # The check sees the writes it should, so a broken pattern cannot pass silently; it reads the scripts too.
+    assert seen > 100 and any(rel.startswith('scripts/maintenance/') for _, rel in checked_files())
     writers = {file_owner(p) for p in BACKEND.rglob('*.py') for _ in sql_writes(p)}
     assert {'library', 'reading', 'notes', 'translation', 'analysis', 'storage', 'mcp', 'extension'} <= writers
 
@@ -316,25 +333,26 @@ def public_modules():
 
 def private_imports():
     public = public_modules()
-    offenders, seen = [], 0
-    for path in sorted(BACKEND.rglob('*.py')):
+    offenders, seen, scripts_seen = [], 0, 0
+    for path, rel in checked_files():
         owner = file_owner(path)
         if owner is None:
             continue  # app.py and context.py assemble the application (D11)
-        own = owner if owner in DOMAINS else 'integrations'
+        own = owner if owner in DOMAINS else 'outer'  # entry adapters and scripts own no domain
         for name in imported_modules(path):
             parts = name.split('.')
             if len(parts) < 3 or parts[0] != 'backend' or parts[1] not in DOMAINS or parts[1] == own:
                 continue
             seen += 1
+            scripts_seen += owner == 'scripts'
             if parts[2] not in public[parts[1]]:
-                offenders.append(f'{path.relative_to(BACKEND).as_posix()} imports {name}')
-    return sorted(set(offenders)), seen
+                offenders.append(f'{rel} imports {name}')
+    return sorted(set(offenders)), seen, scripts_seen
 
 
 def test_other_domains_import_only_public_modules():
     """ADR-07 D11: other domains and the entry adapters import only the modules a domain lists as public."""
-    offenders, seen = private_imports()
+    offenders, seen, scripts_seen = private_imports()
     assert offenders == []
-    # The check sees the cross-domain imports it should, so a broken walk cannot pass silently.
-    assert seen > 50
+    # The check sees the cross-domain imports it should, scripts included, so a broken walk cannot pass silently.
+    assert seen > 50 and scripts_seen >= 1

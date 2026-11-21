@@ -166,7 +166,7 @@ def test_legacy_suspect_is_reviewed_not_reset_and_dry_script_is_read_only(readin
     database=tmp_path/'copied.sqlite3'
     with connect() as c,sqlite3.connect(database) as copied:c.backup(copied)
     fingerprint=hashlib.sha256(database.read_bytes()).hexdigest();output=tmp_path/'impact.json'
-    script=Path(__file__).resolve().parents[2]/'scripts/review_reading_positions.py'
+    script=Path(__file__).resolve().parents[2]/'scripts/maintenance/review_reading_positions.py'
     completed=subprocess.run([sys.executable,str(script),'--database',str(database),'--output',str(output)],capture_output=True,text=True,timeout=20)
     assert completed.returncode==0,completed.stderr
     report=json.loads(output.read_text());item=next(i for i in report['items'] if i['paper_id']==p['id'])
@@ -178,3 +178,36 @@ def test_legacy_suspect_is_reviewed_not_reset_and_dry_script_is_read_only(readin
     with patch.object(time,'time',return_value=NOW):
         corrected=client.get('/api/papers/'+p['id']).json()['opening_position']
     assert corrected['reason']=='recent' and corrected['initial_page']==10
+
+
+def test_corrected_legacy_position_opens_at_top_without_warning_and_leaves_review(tmp_path):
+    """A paper whose legacy derived last-page position was reset by the authorized correction (ENG-20261119-002;
+    the live library holds 7 such rows) opens at page 1 top without a resume prompt or warning, and the read-only
+    impact review no longer lists it as needing review. Moved from the deleted one-off tool's test, same assertions."""
+    from backend.reading import rules as reading_rules
+    from backend.reading import service as reading_service
+    from backend.reading.opening_position import opening_position
+    database=tmp_path/'library.sqlite3'
+    with sqlite3.connect(database) as c:
+        c.executescript('''
+            CREATE TABLE papers(id TEXT PRIMARY KEY, short_id TEXT, title TEXT, filename TEXT, pages INTEGER,
+              status TEXT, page INTEGER DEFAULT 1, read_offset REAL DEFAULT 0, reading_progress REAL DEFAULT 0,
+              last_read_at REAL DEFAULT 0, read_position_known INTEGER DEFAULT NULL,
+              read_position_evidence TEXT DEFAULT '', updated REAL);
+            CREATE TABLE readpaper_sources(source_id TEXT PRIMARY KEY, paper_id TEXT NOT NULL REFERENCES papers(id),
+              source_json TEXT NOT NULL);''')
+        # The corrected values: page 1, offset 0, progress 0, known 0, corrected evidence; status and last_read_at kept.
+        c.execute('INSERT INTO papers VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                  ('aaaa','aaa','Synthetic aaaa','aaaa.pdf',12,'done',1,0.0,0.0,1700000000.0,0,reading_rules.CORRECTED_EVIDENCE,1700000001.0))
+        record={'readingStatus':'READ','progress':None,'lastReadTime':'2023-11-14T22:13:20Z'}
+        c.execute('INSERT INTO readpaper_sources VALUES(?,?,?)',('s-aaaa','aaaa',json.dumps([record])))
+    with sqlite3.connect(database) as c:
+        c.row_factory=sqlite3.Row
+        fixed=dict(c.execute("SELECT * FROM papers WHERE id='aaaa'").fetchone())
+        records,error=reading_service.source_records(c,'aaaa')
+        assessment=reading_rules.position_evidence(fixed,records,error)
+        review={i['paper_id']:i['action'] for i in reading_service.impact_review(c)['items']}
+    assert assessment=={'known':False,'evidence':'legacy_derived_corrected','warnings':[]}
+    opened=opening_position(fixed,server_now=time.time(),position_known=assessment['known'])
+    assert (opened['initial_page'],opened['initial_offset'],opened['resume'],opened['reason'])==(1,0,None,'unknown_position')
+    assert review['aaaa']=='no_recorded_position'

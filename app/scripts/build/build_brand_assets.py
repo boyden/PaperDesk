@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Render all PaperDesk favicon and browser-extension icon sizes from its one local SVG source."""
+"""Build helper: render every PaperDesk favicon and browser-extension icon size from the one local SVG source.
+
+Input: web/public/brand/paperdesk-mark.svg. Output (overwritten): web/public/brand/paperdesk-{16,32,180}.png,
+web/public/favicon.ico and extension/icons/paperdesk-{16,32,48,128}.png; prints the SHA-256 of each file.
+Run from app/ after changing the mark: .venv/bin/python scripts/build/build_brand_assets.py
+"""
 import hashlib
 import json
 import struct
@@ -7,7 +12,7 @@ from pathlib import Path
 
 import pymupdf
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 BRAND = ROOT / 'web' / 'public' / 'brand'
 EXTENSION_ICONS = ROOT / 'extension' / 'icons'
 

@@ -1,4 +1,4 @@
-"""Loaded only by run_qa.py: mock-only API tests cannot open TCP connections."""
+"""Pytest plugin loaded only by scripts/qa/run_qa.py (-p scripts.qa.qa_network_guard): mock-only API tests cannot open TCP connections."""
 import socket
 
 

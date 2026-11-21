@@ -20,7 +20,7 @@ import re
 from backend.shared.errors import InvalidInput
 
 # Evidence for a legacy derived position reset to "no reliable position" by an
-# authorized correction plan (app/scripts/correct_reading_positions.py).
+# authorized correction plan (ENG-20261119-002 corrected 7 papers; the one-off tool is in Git history).
 CORRECTED_EVIDENCE='legacy_derived_corrected'
 
 

@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Repeatable, isolated regression suites. No production data or server changes."""
+"""Repeatable, isolated regression suites. No production data or server changes.
+
+Copies the app sources into a temporary stage, builds the frontend and runs the selected suite there with a
+temporary PAPERDESK_DATA; reports go to ../archive/qa/runs/<time>-<suite>/. Run from app/:
+.venv/bin/python scripts/qa/run_qa.py [smoke|reader|notes|figures|translation|library|full] (--list shows them).
+"""
 import argparse
 from datetime import datetime
 import hashlib
@@ -15,7 +20,7 @@ import tempfile
 import time
 from zoneinfo import ZoneInfo
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 # Patterns are relative to tests/ (ADR-08 E3): backend/ is Python, web/ and extension/ are Node.
 SUITES = {
     'smoke': (['backend/test_core_api.py', 'backend/test_paper_routes.py', 'backend/test_pdf_delivery.py'],
@@ -135,9 +140,9 @@ def main():
                 env.pop(key, None)
             py, js = SUITES[args.suite]
             commands = [
-                ('assets', [node, 'scripts/copy-pdfjs-assets.mjs']),
+                ('assets', [node, 'scripts/build/copy-pdfjs-assets.mjs']),
                 ('build', [node, 'node_modules/vite/bin/vite.js', 'build']),
-                ('python', [python, '-m', 'pytest', '-q', '-p', 'scripts.qa_network_guard',
+                ('python', [python, '-m', 'pytest', '-q', '-p', 'scripts.qa.qa_network_guard',
                             '-o', 'cache_dir=' + str(Path(temp) / 'pytest-cache'),
                             '--junitxml=' + str(report / 'python.xml'), *expand_tests(stage, py)]),
                 ('javascript', [node, '--test', *expand_tests(stage, js)]),

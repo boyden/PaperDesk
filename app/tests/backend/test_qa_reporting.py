@@ -1,5 +1,5 @@
 from pathlib import Path
-from scripts.run_qa import report_directory
+from scripts.qa.run_qa import report_directory
 
 
 def test_qa_reports_resolve_from_a_fresh_checkout_without_old_links(tmp_path):

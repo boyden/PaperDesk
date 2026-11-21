@@ -1,8 +1,10 @@
+// Build helper (npm predev/prebuild, QA "assets" step): copy PDF.js fonts, cMaps, wasm decoders, images and the
+// licence from node_modules/pdfjs-dist into web/public/pdfjs (regenerated each run) and licenses/.
 import {cp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 
-const root=fileURLToPath(new URL('../',import.meta.url));
+const root=fileURLToPath(new URL('../../',import.meta.url));
 const source=path.join(root,'node_modules/pdfjs-dist');
 const target=path.join(root,'web/public/pdfjs');
 const {version}=JSON.parse(await readFile(path.join(source,'package.json'),'utf8'));

@@ -1,7 +1,7 @@
 """Test safety net: pytest never runs against the real library.
 
 Loaded before any test module, so a module that imports `backend.app` early still binds to a temporary data
-directory when PAPERDESK_DATA is unset (run_qa.py sets its own). A run pointed at app/data is refused."""
+directory when PAPERDESK_DATA is unset (scripts/qa/run_qa.py sets its own). A run pointed at app/data is refused."""
 import os
 import tempfile
 from pathlib import Path

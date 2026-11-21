@@ -111,3 +111,9 @@ cd /Users/boyden/Documents/PaperDesk/app
 - 执行后只读核对：7 篇均为 `page=1, read_offset=0, reading_progress=0, read_position_known=0, read_position_evidence='legacy_derived_corrected'`，status 仍为 done、last_read_at 未改；服务健康检查 200。
 - 显示：新版状态控件（ENG-20261118-005 r9）对 `read_position_known=0` 显示“阅读位置未知”，不显示“0% · 第1页”。
 - 未做：真实浏览器打开这 7 篇、独立 QA。
+
+
+## 2026-11-20 补记：脚本已按 ADR-08 删除（ENG-20261120-020 阶段 4）
+
+- `app/scripts/correct_reading_positions.py` 与计划文件 `app/scripts/reading_position_plans/` 已从源码树移除：本记录中正式库的修正已完成（applied 7，并核对通过）。计划文件已存档到 `archive/engineering/ENG-20261119-002/plan/hof-20261118-005.json`（SHA-256 与原文件相同）。
+- 需要定点回退时，先从 Git 历史取出脚本，例如 `git worktree add /tmp/pd-637d1ba 637d1ba`，再用其中的 `app/scripts/correct_reading_positions.py` 配合 `archive/engineering/ENG-20261119-002/formal/apply.revert-plan.json` 执行。其余回退方式不受影响。

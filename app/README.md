@@ -8,7 +8,7 @@ Run commands in this directory:
 ./setup.command
 python3 run.py start
 python3 run.py status
-python3 scripts/run_qa.py smoke
+python3 scripts/qa/run_qa.py smoke
 ```
 
 Maintained product and interaction documents are in [../docs/](../docs/).

@@ -86,7 +86,7 @@ def source_records(c,pid):
 
 
 def impact_review(c):
-    """Read-only review of every paper's saved position against its provenance (scripts/review_reading_positions.py)."""
+    """Read-only review of every paper's saved position against its provenance (scripts/maintenance/review_reading_positions.py)."""
     rows=[]
     for row in c.execute('SELECT * FROM papers ORDER BY id').fetchall():
         p=dict(row);records,error=source_records(c,p['id'])

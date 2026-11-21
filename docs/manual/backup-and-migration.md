@@ -103,7 +103,7 @@
 
 - 当前入口：[SettingsPanel.jsx](../../app/web/src/settings/SettingsPanel.jsx) 中设置“数据管理”、[ReaderExportMenu.jsx](../../app/web/src/reader/ReaderExportMenu.jsx) 阅读器导出菜单；[api/settings.py](../../app/backend/settings/routes.py) 中备份和恢复；[功能状态总表](../FEATURE_STATUS.md) 的完整恢复与未知迁移信息范围。
 - 需求依据：[产品需求](../PRODUCT_PROMPT.md) 中 PD-EXP、PD-DAT。当前恢复仅将关联记录复制到新接受的论文；已有论文被跳过、文件与数据库中断补偿不完整。不向用户承诺跨库撤销栈恢复。
-- 协助者入口：[import_readpaper.py](../../app/scripts/import_readpaper.py)、[migrate_readpaper_annotations.py](../../app/scripts/migrate_readpaper_annotations.py)。前者要求显式目标和应用参数，不提供默认只读预演；后者默认在数据库副本预演，应用时生成数据库快照。数据库快照不等于全资源恢复点。请读脚本、确认明确目标、先备份并在副本验证，不把旧 USAGE 中的应用命令当成对正式库操作的授权。
+- 协助者入口：[import_readpaper.py](../../app/scripts/maintenance/import_readpaper.py)、[migrate_readpaper_annotations.py](../../app/scripts/maintenance/migrate_readpaper_annotations.py)。前者要求显式目标和应用参数，不提供默认只读预演；后者默认在数据库副本预演，应用时生成数据库快照。数据库快照不等于全资源恢复点。请读脚本、确认明确目标、先备份并在副本验证，不把旧 USAGE 中的应用命令当成对正式库操作的授权。
 - 旧站参考：`archive/references/readpaper-pre-agent/sources/manage.txt`、旧变更日志；只参考文献与笔记保留的任务，不承诺云同步或旧服务仍可用。
 
 </details>
