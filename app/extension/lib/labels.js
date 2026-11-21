@@ -3,11 +3,12 @@ import {t} from './i18n.js';
 import {hostOf, IN_LIBRARY} from './tasks.js';
 
 export const STATUS_LABEL = {
-  discovered: '待导入', queued: '等待中', fetching: '导入中', importing: '导入中',
+  discovered: '待保存', queued: '等待中', fetching: '导入中', importing: '导入中',
   imported: '成功', existing: '已在文献库', failed: '失败', cancelled: '已取消', deleted: '已从文献库删除',
   pending: '待处理', replaced: '已替换 PDF', attached: '已添加 PDF', kept: '未导入',
 };
 const UNCONFIRMED = '无法确认';
+const FOLDER_GONE = '文件夹不存在';  // PaperDesk's answer when a chosen folder no longer exists
 
 export const SOURCE_LABEL = {response: '已打开的PDF', download: '下载', page: '论文页链接'};
 
@@ -44,6 +45,8 @@ export function reasonText(task) {
   if (task.status === 'deleted') return t('论文已从文献库删除，可重新导入；旧笔记和文件夹不会恢复。');
   if (unconfirmed(task)) return t('暂时无法确认论文是否仍在文献库，可重试。');
   if (!task.reason || task.reason === 'cancelled') return '';
+  // A folder chosen before saving was deleted in PaperDesk meanwhile: nothing was imported and the choice is kept (r18).
+  if (task.reason === 'rejected' && task.detail === FOLDER_GONE) return t('所选文件夹已在PaperDesk中删除，未导入；请重新选择文件夹后重试。');
   if (task.reason === 'rejected') return task.detail || '';
   const template = REASONS[task.reason];
   const detail = task.reason === 'no_permission' ? hostOf(task.url) : task.detail || '';

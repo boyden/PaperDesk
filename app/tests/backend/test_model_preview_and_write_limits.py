@@ -215,9 +215,9 @@ def test_single_paper_metadata_matches_library_without_fulltext(paper):
         assert response.status_code == 200, response.text
         metadata=response.json()
         opening=metadata.pop('opening_position')
-        sources=metadata.pop('sources')  # detail-only: where the PDF came from (PD-RDR-002)
+        source=metadata.pop('source')  # detail-only: the current PDF's one source, None when unknown (PD-RDR-002)
         assert metadata == expected
-        assert isinstance(sources,list) and all(set(s)=={'kind','url'} for s in sources)
+        assert source is None or source in ({'kind':'local'},) or set(source)=={'kind','url'} and source['kind']=='web'
         assert opening['initial_page']==1 and opening['initial_offset']==0
         assert opening['reason']=='unknown_position' and not opening['position_known']
         assert opening['server_now']>0

@@ -3,8 +3,10 @@ and folder rule (PD-LIB, PD-MCP-004). The title judgement before a new paper is 
 
 `ingest` reads the PDF outside the write lock, then stores it in one transaction. A caller that keeps its own
 progress (MCP tasks) passes `record(c, result)`, which runs in that same transaction before it commits. `source`
-(('local', '') for a web upload, ('web', url) for the browser extension) is recorded on the returned paper, new or
-duplicate, in that transaction too; callers without a known origin (MCP, ReadPaper, demo) pass none.
+(('local', '') for a web upload, ('web', page_url) for the browser extension) becomes the current source of the PDF this
+call writes (a new paper or an added PDF), in that transaction too; identical bytes already in the library write no PDF
+and leave the existing paper's source unchanged. Callers without a known origin (MCP, ReadPaper, demo) pass none.
+`replace_pdf` takes the same `source` for the replacing PDF and records it in the replacement's transaction.
 `demo` builds the demonstration PDF (PyMuPDF) once and imports it like any other.
 `replace_pdf` swaps the PDF of a paper that already has one (PD-REF-003) and keeps no copy of the old file;
 `recover_replacements` settles one interrupted by a crash at the next start.
@@ -155,8 +157,8 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
                     records.assign_short_id(c, pid)
                 c.executemany('INSERT INTO page_text VALUES(?,?,?)', [(pid, n + 1, t) for n, t in enumerate(parsed['texts'])])
                 result = {'paper': _paper_result(c, pid), 'duplicate': False}
-            if source is not None:
-                library_service.add_source(c, result['paper']['id'], *source)
+            if source is not None and not result['duplicate']:
+                library_service.record_source(c, result['paper']['id'], *source, digest)
             if record is not None:
                 record(c, result)
             c.commit()
@@ -210,7 +212,7 @@ def _hold_previous(target, held):
         _write_synced(held, target.read_bytes())
 
 
-def replace_pdf(ctx, pid, raw, name, record=None, parsed=None):
+def replace_pdf(ctx, pid, raw, name, record=None, parsed=None, source=None):
     """Replace the PDF of a paper that already has one (PD-REF-003). Returns {'paper', 'replaced', ...}.
 
     The paper keeps its ID, metadata, folders, tags, attachments and notes. Validation is the import's (signature,
@@ -228,7 +230,9 @@ def replace_pdf(ctx, pid, raw, name, record=None, parsed=None):
     `recover_replacements`.
 
     A caller that keeps its own ledger (the extension) passes `record(c, result)`, run in the same transaction before
-    the commit, and `parsed`, this file's `read_pdf` result when it already read it."""
+    the commit, and `parsed`, this file's `read_pdf` result when it already read it. `source` (kind, url) becomes the
+    paper's current source in that same transaction, so it changes exactly when the PDF does (PD-EXT-001 来源记录);
+    the same bytes ('same_file') and any failure leave the current source as it was."""
     if len(raw) > MAX_BYTES:
         raise TooLarge('单个 PDF 最大 80 MB')
     digest = hashlib.sha256(raw).hexdigest()
@@ -274,6 +278,8 @@ def replace_pdf(ctx, pid, raw, name, record=None, parsed=None):
             translation_service.mark_history_file(c, pid, old_sha)
             # A fresh open: page 1, no trusted position; the old position is not carried to the new file.
             reading_service.store_position(c, pid, current['status'], 1, 0, 0, current.get('last_read_at') or 0, 0, 'pdf_replaced')
+            if source is not None:
+                library_service.record_source(c, pid, *source, digest)
             result = {'paper': _paper_result(c, pid), 'replaced': True, 'same_file': False,
                       'old_file_notes': len(marked), 'retired_figure_regions': len(regions)}
             if record is not None:

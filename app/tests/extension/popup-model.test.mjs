@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  allTasks, connectionActions, connectionView, currentPattern, extensionSettingsUrl, SETTINGS_SECTIONS, currentSite, canAddFolders, checkOutcome, displayName, hasFinished, hiddenCount, opensPaper, pendingChoices, permissionTarget, recentTasks, resultRows, taskActions, toConfirm,
+  allTasks, connectionActions, connectionAddress, connectionView, showsSiteRow, choiceSummary, currentPattern, extensionSettingsUrl, SETTINGS_SECTIONS, currentSite, canAddFolders, checkOutcome, displayName, hasFinished, hiddenCount, opensPaper, pendingChoices, permissionTarget, recentTasks, resultRows, taskActions, toConfirm,
 } from '../../extension/lib/popup-model.js';
 import {t} from '../../extension/lib/i18n.js';
 import {candidateByline, pendingText, reasonText} from '../../extension/lib/labels.js';
@@ -79,16 +79,16 @@ test('connection view: four states named 已连接 / 未连接 / 暂时无法连
   assert.deepEqual(connectionView({paired: true, status: 'ok'}), {key: 'ok', text: '已连接', kind: 'ok'});
 });
 
-test('settings sections and connection actions: manage when paired (even unreachable), connect when not', () => {
+test('settings sections and connection actions: one row with manage and the ⋯ menu when paired (even unreachable), connect when not', () => {
   assert.deepEqual(SETTINGS_SECTIONS.map(section => section.title), ['导入', '站点', 'PaperDesk 连接', '关于']);
   for (const status of ['ok', 'offline']) {
     const actions = connectionActions({paired: true, status});
     assert.equal(actions.primary, 'manage', status + ' is not treated as disconnected');
-    assert.deepEqual(actions.more, ['change', 'disconnect']);
+    assert.deepEqual(actions.menu, ['change', 'disconnect'], 'change connection first, then disconnect (PD-EXT-002 r19)');
   }
   for (const connection of [null, {paired: false}, {paired: true, status: 'revoked'}]) {
     assert.deepEqual(connectionActions(connection).primary, 'connect');
-    assert.deepEqual(connectionActions(connection).more, []);
+    assert.deepEqual(connectionActions(connection).menu, []);
   }
   assert.equal(extensionSettingsUrl('http://127.0.0.1:8421'), 'http://127.0.0.1:8421/?view=settings&section=extension');
 });
@@ -142,4 +142,47 @@ test('pending decisions stay on the home page and offer only the allowed choices
   const replaced = task('t1', 'replaced', {paper: {id: 'a', short_id: 'aaaaaa', title: 'Same'}});
   assert.equal(canAddFolders(replaced), true);
   assert.equal(opensPaper(replaced), true);
+});
+
+test('r17: the connected address is the paired service origin, never shown unpaired; PaperDesk\'s own page has no site row', () => {
+  assert.equal(connectionAddress({paired: true, status: 'ok', server: 'http://127.0.0.1:8421'}), 'http://127.0.0.1:8421');
+  assert.equal(connectionAddress({paired: true, status: 'offline', server: 'http://localhost:8421'}), 'http://localhost:8421');
+  for (const connection of [null, {paired: false, server: 'http://127.0.0.1:8421'}, {paired: true, status: 'revoked', server: 'http://127.0.0.1:8421'}]) {
+    assert.equal(connectionAddress(connection), '');
+  }
+  const connection = {paired: true, server: 'http://127.0.0.1:8421', status: 'ok'};
+  assert.equal(showsSiteRow(currentSite({url: 'http://127.0.0.1:8421/papers/abcdef'}, connection, 'denied')), false);
+  for (const url of ['https://www.nature.com/articles/x', 'chrome://extensions', 'http://127.0.0.1:9000/x']) {
+    assert.equal(showsSiteRow(currentSite({url}, connection, 'denied')), true, url);
+  }
+});
+
+test('r17/r19 popup source: own page row removed, status tooltip on hover and focus, one connection row with a ⋯ menu', async () => {
+  const {readFileSync} = await import('node:fs');
+  const src = readFileSync(new URL('../../extension/popup.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../../extension/popup.css', import.meta.url), 'utf8');
+  const i18n = readFileSync(new URL('../../extension/lib/i18n.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /PaperDesk本身/);
+  assert.match(src, /if \(!M\.showsSiteRow\(site\)\) return null;/);
+  const chip = src.slice(src.indexOf('function statusChip('), src.indexOf('function renderTop('));
+  assert.match(chip, /tabindex: address \? '0' : null/);
+  assert.match(chip, /'aria-describedby'/);
+  assert.match(chip, /'data-tip': address/);
+  assert.match(css, /\.chip\[data-tip\]:hover::after/);
+  assert.match(css, /\.chip\[data-tip\]:focus::after/);
+  const card = src.slice(src.indexOf('function connectionCard()'), src.indexOf('function aboutCard()'));
+  assert.doesNotMatch(card, /el\('details'|t\('更多'\)/, 'no separate More expansion row');
+  assert.match(card, /'aria-haspopup': 'menu'/);
+  assert.match(card, /role: 'menuitem'/);
+  assert.match(card, /event\.key === 'Escape'/);
+  assert.match(card, /t\('管理'\)/);
+  assert.match(i18n, /'管理': 'Manage'/);
+  assert.doesNotMatch(src + i18n, /发现PDF后自动导入|setAutoImport|autoImport/);
+});
+
+test('r18: the folder choice summary lists the chosen paths; none means 未分类', () => {
+  const rows = [{id: 'a', path: 'A'}, {id: 'b', path: 'A / B'}];
+  assert.equal(choiceSummary(rows, ['b', 'a']), 'A / B、A');
+  assert.equal(choiceSummary(rows, ['gone']), '');
+  assert.equal(choiceSummary(rows, []), '');
 });

@@ -18,6 +18,7 @@ import pytest
 from backend.context import AppContext
 from backend.library import pending_imports
 from backend.library import rules as library_rules
+from backend.library import service as library_service
 from test_browser_extension import APP, EXT, count, ext, folder_ids, pair, server  # noqa: F401  (server is a fixture)
 
 
@@ -37,12 +38,12 @@ def titled_pdf(title, body='body', meta_title=None, heading=True):
     return raw
 
 
-def submit(client, secret, raw, request_id, name='paper.pdf', page_title=None, article_url=None):
+def submit(client, secret, raw, request_id, name='paper.pdf', page_title=None, page_url=None):
     data = {'request_id': request_id}
     if page_title is not None:
         data['page_title'] = page_title
-    if article_url is not None:
-        data['article_url'] = article_url
+    if page_url is not None:
+        data['page_url'] = page_url
     response = client.post('/api/extension/v1/imports', data=data, files={'file': (name, raw, 'application/pdf')}, headers=ext(secret))
     assert response.status_code == 200, response.text
     return response.json()
@@ -119,7 +120,7 @@ def test_page_boilerplate_is_ignored_and_the_pdf_title_is_used(server):
     secret = pair(server)['secret']
     a = submit(server, secret, titled_pdf('Boilerplate Free Title', 'one'), 'req-boil-0001')
     held = submit(server, secret, titled_pdf('Boilerplate Free Title', 'two'), 'req-boil-0002', page_title='Author Information',
-                  article_url='https://journal.example/article/1')
+                  page_url='https://journal.example/article/1')
     assert held['status'] == 'pending' and held['pending']['papers'][0]['id'] == a['paper']['id']
     held = submit(server, secret, titled_pdf('Boilerplate Free Title', 'three'), 'req-boil-0003', page_title='Boilerplate Free Title | Author Information')
     assert held['status'] == 'pending' and held['pending']['kind'] == 'same_title'
@@ -185,7 +186,7 @@ def test_replace_keeps_paper_id_authors_folders_notes_and_marks_old_anchors(serv
         c.execute('INSERT INTO paper_folders VALUES(?,?)', (pid, folder['id']))
         c.execute("INSERT INTO notes(id,paper_id,page,quote,content,created,updated) VALUES('n1',?,1,'old quote','my note',1,1)", (pid,))
     new = titled_pdf('Replaceable Paper Title', 'new text')
-    held = submit(server, secret, new, 'req-repl-0002', article_url='https://journal.example/replaceable')
+    held = submit(server, secret, new, 'req-repl-0002', page_url='https://journal.example/replaceable')
     [candidate] = held['pending']['papers']
     done = resolve(server, secret, 'req-repl-0002', 'replace', paper_id=pid, revision=candidate['revision'])
     assert done['status'] == 'replaced' and done['paper']['id'] == pid and done['replayed'] is False
@@ -195,9 +196,10 @@ def test_replace_keeps_paper_id_authors_folders_notes_and_marks_old_anchors(serv
     assert folder_ids(server, pid) == [folder['id']] and count(server) == 1
     with server.ctx.connect() as c:
         note = c.execute("SELECT content, anchor_sha FROM notes WHERE id='n1'").fetchone()
-        sources = [r[0] for r in c.execute('SELECT url FROM paper_sources WHERE paper_id=?', (pid,))]
     assert note['content'] == 'my note' and note['anchor_sha'] == old_sha
-    assert 'https://journal.example/replaceable' in sources
+    # The replacing page became the current source together with the PDF (PD-EXT-001 来源记录).
+    with server.ctx.connect() as c:
+        assert library_service.paper_source(c, pid) == {'kind': 'web', 'url': 'https://journal.example/replaceable'}
     assert staged(server) == [] and not [p for p in server.ctx.files.iterdir() if p.name.startswith('.')]
     # A second click or a lost response replays the recorded outcome and replaces nothing again.
     again = resolve(server, secret, 'req-repl-0002', 'replace', paper_id=pid, revision=candidate['revision'])

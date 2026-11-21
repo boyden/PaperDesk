@@ -47,9 +47,9 @@ def router(ctx):
         return access.connection(request, body)
 
     @api.post('/api/extension/v1/imports')
-    def submit(request: Request, request_id: str = Form(...), file: UploadFile = File(...), article_url: str = Form(''),
-               page_title: str = Form('')):
-        return access.submit(request, request_id, file, article_url, page_title)
+    def submit(request: Request, request_id: str = Form(...), file: UploadFile = File(...), page_url: str = Form(''),
+               page_title: str = Form(''), folder_ids: str = Form('')):
+        return access.submit(request, request_id, file, page_url, page_title, folder_ids)
 
     @api.post('/api/extension/v1/imports/resolve')
     def resolve(request: Request, body: dict):
@@ -58,6 +58,10 @@ def router(ctx):
     @api.post('/api/extension/v1/imports/lookup')
     def lookup(request: Request, body: dict):
         return access.lookup(request, body)
+
+    @api.post('/api/extension/v1/folders')
+    def folders(request: Request, body: dict):
+        return access.folders(request, body)
 
     @api.post('/api/extension/v1/imports/membership')
     def membership(request: Request, body: dict):

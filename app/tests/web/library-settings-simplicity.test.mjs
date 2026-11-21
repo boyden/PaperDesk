@@ -95,7 +95,8 @@ test('settings forms save with one word; three forms stay separate',()=>{
   assert.match(translation,/<details className="settings-help"><summary>\{tr\('如何查词'\)\}/,'lookup tutorial on demand');
   assert.match(model,/<details className="settings-card setup-guide settings-help"><summary>\{tr\("第一次使用本地 AI？"\)\}/,'install steps on demand');
   const extension=read('settings/ExtensionSettings.jsx');
-  assert.match(extension,/“PaperDesk Importer”在你允许的网站上自动导入打开或下载的PDF。/);
+  assert.match(extension,/“PaperDesk Importer”列出你在允许的网站上打开或下载的PDF，由你选择保存到文献库。/);
+  assert.doesNotMatch(extension,/自动导入/,'no automatic import (HOF-20261119-001 r18)');
   // QA A25: 生成配对码 is the main action, before the install steps, which stay closed under 如何安装.
   assert.ok(extension.indexOf('生成配对码')<extension.indexOf("<details className=\"extension-install\">"));
   assert.match(extension,/<details className="extension-install">\n\s*<summary>\{tr\('如何安装'\)\}<\/summary>/);

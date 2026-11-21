@@ -5,7 +5,7 @@ import './extension-settings.css';
 
 /** What each manifest permission is used for (PD-EXT-003: show the extension's actual permissions). */
 export const PERMISSION_PURPOSES={
-  storage:'保存连接、自动导入开关和最近任务（仅在此浏览器）',
+  storage:'保存连接和最近任务（仅在此浏览器）',
   webRequest:'读取已允许网站上页面加载的响应类型，识别浏览器打开的PDF；不拦截、不修改请求',
   downloads:'识别你发起的PDF下载；不改变下载本身',
   scripting:'你点“检查此页”时读取该页写明的PDF地址（citation_pdf_url），列出后由你逐条导入',
@@ -49,7 +49,7 @@ export default function ExtensionSettings(){
   const date=value=>typeof value==='number'&&value>0?new Date(value*1000).toLocaleString():'—';
   const manifest=state?.extension?.manifest;
   return <section className="settings-card extension-settings" aria-label={tr('浏览器扩展')}>
-    <div className="section-heading"><div><h3>{tr('浏览器扩展')}</h3><p>{tr('“PaperDesk Importer”在你允许的网站上自动导入打开或下载的PDF。')}</p></div></div>
+    <div className="section-heading"><div><h3>{tr('浏览器扩展')}</h3><p>{tr('“PaperDesk Importer”列出你在允许的网站上打开或下载的PDF，由你选择保存到文献库。')}</p></div></div>
     {loading&&<p role="status"><LoaderCircle className="spin" size={14}/>{tr('正在读取扩展设置…')}</p>}
     {error&&<p role="alert" className="extension-error">{error}</p>}{message&&<p role="status">{message}</p>}
     {state&&<>
@@ -74,7 +74,7 @@ export default function ExtensionSettings(){
         <ol>
           <li>{tr('在Chrome地址栏打开')} <code>chrome://extensions</code>{tr('，打开右上角“开发者模式”。')}</li>
           <li>{tr('点“加载已解压的扩展程序”，选择此目录：')}<span className="extension-path"><code>{state.extension.path}</code><button type="button" className="btn small" onClick={()=>navigator.clipboard?.writeText(state.extension.path).then(()=>setMessage(tr('目录已复制。')),()=>setMessage(tr('自动复制失败，请手动选择目录文字。')))}><Copy size={13}/>{tr('复制')}</button></span></li>
-          <li>{tr('点工具栏中的PaperDesk图标，按面板提示用上方配对码连接；首次连接时可选择是否自动导入（默认开启）。')}</li>
+          <li>{tr('点工具栏中的PaperDesk图标，按面板提示用上方配对码连接。')}</li>
           <li>{tr('连接后，在扩展面板点“允许常用站点”，一次授权默认开启的常用站点；其他网站打开后，在扩展的“站点”中点“添加当前站点”。未授权的网站不会被读取，扩展也不请求访问所有网站。')}</li>
         </ol>
         <p className="fineprint">{tr('扩展目录移动后，Chrome会把它当作新扩展，需要重新配对。只支持Chrome桌面版；不保证所有网站可用，不绕过登录或付费限制。')}</p>

@@ -33,7 +33,7 @@ def paper_opening_details(c,identifier,explicit_page,now):
     result['opening_position']=opening_position(result,server_now=now,position_known=bool(provenance_known),explicit_page=explicit_page)
     result['opening_position']['evidence']=assessment['evidence']
     result['opening_position']['warnings'].extend(assessment['warnings'])
-    result['sources']=library_service.paper_sources(c,result['id'])
+    result['source']=library_service.paper_source(c,result['id'])  # one current source or None (PD-RDR-002)
     return result
 
 

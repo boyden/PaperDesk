@@ -162,7 +162,7 @@ def test_import_reports_each_file_and_never_leaves_the_allowed_directory(mcp):
     imported = mcp.client.get('/api/papers/' + items[0]['paper_id']).json()
     assert imported['pages'] == 1 and folder in imported['folder_ids']
     # A local-directory MCP import (and the demo guide) is neither an upload nor a web download: no source (unknown).
-    assert imported['sources'] == [] and mcp.count('paper_sources') == 0
+    assert imported['source'] is None and mcp.count('paper_sources') == 0
     # A retry returns the same operation; a changed payload under the same key is rejected.
     replay = mcp.call('import_pdf', args)
     assert replay['operation_id'] == started['operation_id'] and replay['data']['replayed'] is True

@@ -9,7 +9,21 @@
 @media(max-width:360px){.reader-paper-details>div{grid-template-columns:58px minmax(0,1fr);column-gap:8px}}
 .reader-info-link{color:#1d4ed8;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .reader-info-link:focus-visible{outline:2px solid #2563eb;outline-offset:2px;border-radius:2px}
-.reader-info-sources{margin:0;padding:0;list-style:none;display:grid;gap:2px}
+/* PD-RDR-002 folder row: always present; the names (or ＋添加) open a compact multi-select under the row. */
+.reader-paper-details>.reader-folder-row{align-items:start}
+.reader-folder-names,.reader-folder-add{border:0;background:none;padding:2px 4px;margin:-2px -4px;font:inherit;text-align:left;cursor:pointer;border-radius:4px;min-height:24px;max-width:calc(100% + 8px)}
+.reader-folder-names{color:#26364d;overflow-wrap:anywhere}
+.reader-folder-names:hover{background:#f1f5f9}
+.reader-folder-add{display:inline-flex;align-items:center;gap:3px;color:#2563eb}
+.reader-folder-add:hover{background:#eff6ff}
+.reader-folder-names:focus-visible,.reader-folder-add:focus-visible{outline:2px solid #2563eb;outline-offset:1px}
+.reader-folder-picker{margin-top:6px;padding:8px;border:1px solid #d9e0e8;border-radius:7px;background:#fff;box-shadow:0 4px 14px rgba(15,23,42,.08);white-space:normal;min-width:0}
+.reader-folder-picker .reader-folder-choices{border:0;padding:0;margin:0;min-width:0}
+.reader-folder-picker .folder-memberships{margin:0;padding:6px 8px}
+.reader-folder-picker .folder-memberships>div{max-height:220px}
+.reader-folder-status,.reader-folder-error{margin:0 0 6px;font-size:12px}
+.reader-folder-error{color:#b42318}
+.reader-folder-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 /* PD-RDR-002 importance: shared library stars, enlarged to a 28 px touch target in the summary. */
 .reader-paper-details>.reader-importance-row{align-items:center}
 .reader-importance{display:inline-flex;align-items:center;margin-left:-6px}

@@ -11,12 +11,19 @@ hands `pdf` (annotated PDF), `md` and `html` to the notes exports. Each returns 
 answers it as a download and MCP stores the same bytes as an artifact, so both entries produce identical content.
 Exports never change the library.
 
-Paper sources (PD-LIB-001 来源记录, PD-EXT-001, PD-RDR-002): `web` with the http(s) URL of the article page the
-browser extension reliably knew (never the PDF's own address), or `local` for an upload from this
-computer through the web file picker or drag-and-drop. Only those two import paths record a source, inside the
-import's own transaction; MCP directory imports, ReadPaper imports and papers imported before sources were recorded
-have none, which the reader shows as unknown. Sources are only added, never guessed from DOI or metadata; one paper
-may keep several (web URLs and a local upload)."""
+Paper sources (PD-LIB-001 来源记录, PD-EXT-001 来源记录, PD-RDR-002; HOF-20261121-002 r2/r3): `web` with the http(s)
+URL of the page the user was on when the browser extension imported the PDF (the article page or the PDF page itself,
+`page_url`), or `local` for an upload from this computer (web file picker, drag-and-drop, folder import, the reader's
+Replace PDF). Never guessed from DOI, metadata or the downloaded file's address.
+
+Each paper has one current source, the one tied to its current PDF: a source row carries `pdf_sha256`, the SHA-256 of
+the PDF that import brought, and the current source is the row whose `pdf_sha256` equals the paper's `sha256`
+(`paper_source`). `record_source` runs inside the import's or the replacement's own transaction, so a source can never
+become current without its PDF: a new paper, an added PDF or a successful replacement records it; identical bytes
+(no replacement), keep-existing, cancel and failures record nothing. Rows of earlier PDFs stay as history (never
+deleted). MCP directory imports, ReadPaper imports and papers whose current source cannot be proven have none:
+`paper_source` answers None, which the reader shows as Uploaded without rewriting the stored facts.
+`migrate_sources` is the one-time upgrade of rows recorded before `pdf_sha256` existed (see its docstring)."""
 import re
 import time
 from datetime import datetime, timedelta
@@ -135,18 +142,57 @@ def web_url(value):
     return value if parts.scheme in ('http', 'https') and parts.hostname else ''
 
 
-def add_source(c, pid, kind, url=''):
-    """Record one source inside the caller's transaction; repeating it changes nothing."""
-    if kind == 'web' and not web_url(url) or kind not in ('web', 'local'):
+def record_source(c, pid, kind, url, pdf_sha256):
+    """Make (kind, url) the paper's current source for the PDF with this SHA-256, inside the caller's transaction (the
+    one that writes that PDF). Another row tied to the same PDF becomes history; rows are never deleted."""
+    if kind not in ('web', 'local') or kind == 'web' and not web_url(url) or not pdf_sha256:
         raise ValueError('invalid paper source')
-    c.execute('INSERT OR IGNORE INTO paper_sources(paper_id,kind,url,created) VALUES(?,?,?,?)',
-              (pid, kind, url if kind == 'web' else '', time.time()))
+    url = url if kind == 'web' else ''
+    c.execute("UPDATE paper_sources SET pdf_sha256='' WHERE paper_id=? AND pdf_sha256=? AND NOT (kind=? AND url=?)",
+              (pid, pdf_sha256, kind, url))
+    c.execute('INSERT INTO paper_sources(paper_id,kind,url,created,pdf_sha256) VALUES(?,?,?,?,?) '
+              'ON CONFLICT(paper_id,kind,url) DO UPDATE SET pdf_sha256=excluded.pdf_sha256', (pid, kind, url, time.time(), pdf_sha256))
 
 
-def paper_sources(c, pid):
-    """The paper's recorded sources: web URLs first (oldest first), then the local upload; [] means unknown."""
-    rows = c.execute("SELECT kind,url FROM paper_sources WHERE paper_id=? ORDER BY kind='local',created,url", (pid,))
-    return [{'kind': r['kind'], 'url': r['url']} for r in rows]
+def paper_source(c, pid):
+    """The current source of the paper's current PDF: {'kind': 'web', 'url'} | {'kind': 'local'} | None (unknown)."""
+    row = c.execute("SELECT s.kind,s.url FROM paper_sources s JOIN papers p ON p.id=s.paper_id WHERE s.paper_id=? "
+                    "AND s.pdf_sha256<>'' AND s.pdf_sha256=p.sha256 ORDER BY s.created DESC LIMIT 1", (pid,)).fetchone()
+    if row is None:
+        return None
+    return {'kind': 'web', 'url': row['url']} if row['kind'] == 'web' else {'kind': 'local'}
+
+
+def _mark_provable_sources(c, pids=None):
+    """Tie a source row recorded without `pdf_sha256` to the paper's current PDF only when that is proven: every row
+    was recorded when its import's bytes were the paper's PDF, and every PDF change (replacement, added PDF) moves
+    `papers.updated`, so a row created at or after `updated` holds the current bytes. Exactly one such row becomes
+    current; none or several (ambiguous) leave the paper unknown. Order of rows or DOI is never used. Returns the count."""
+    marked = 0
+    papers = c.execute("SELECT DISTINCT p.id,p.sha256,p.updated FROM papers p JOIN paper_sources s ON s.paper_id=p.id "
+                       "WHERE s.pdf_sha256='' AND p.sha256 IS NOT NULL AND p.sha256<>'' AND p.updated IS NOT NULL").fetchall()
+    for paper in papers:
+        if pids is not None and paper['id'] not in pids:
+            continue
+        if c.execute("SELECT 1 FROM paper_sources WHERE paper_id=? AND pdf_sha256=?", (paper['id'], paper['sha256'])).fetchone():
+            continue  # already has a current source
+        rows = c.execute("SELECT kind,url FROM paper_sources WHERE paper_id=? AND created>=?", (paper['id'], paper['updated'])).fetchall()
+        if len(rows) == 1:
+            c.execute("UPDATE paper_sources SET pdf_sha256=? WHERE paper_id=? AND kind=? AND url=? AND pdf_sha256=''",
+                      (paper['sha256'], paper['id'], rows[0]['kind'], rows[0]['url']))
+            marked += 1
+    return marked
+
+
+def migrate_sources(c):
+    """One-time upgrade (inside AppContext.initialize's schema transaction): add `pdf_sha256` to paper_sources when it
+    is missing, keep every existing row, and mark a row current only where `_mark_provable_sources` proves it; the rest
+    stay as history and their papers show as unknown (Uploaded). Runs only while the column is missing."""
+    columns = {r[1] for r in c.execute('PRAGMA table_info(paper_sources)')}
+    if not columns or 'pdf_sha256' in columns:
+        return None
+    c.execute("ALTER TABLE paper_sources ADD COLUMN pdf_sha256 TEXT NOT NULL DEFAULT ''")
+    return _mark_provable_sources(c)
 
 
 # Exports: BibTeX, citations and the one per-paper export dispatch (see the module docstring).
@@ -226,9 +272,19 @@ def merge_backup_rows(c, table, cols, rows):
     if table not in BACKUP_TABLES:
         raise RuntimeError('not a library backup table: ' + table)
     counts = {'new': 0, 'existing': 0}
+    sources = table == 'paper_sources'
+    touched = set()
     for d in rows:
+        if sources and d.get('pdf_sha256') and c.execute('SELECT 1 FROM paper_sources WHERE paper_id=? AND pdf_sha256=? AND NOT (kind=? AND url=?)',
+                                                          (d['paper_id'], d['pdf_sha256'], d['kind'], d['url'])).fetchone():
+            d = {**d, 'pdf_sha256': ''}  # this library already has a current source for that PDF: the backup's row is history
         added = c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols]).rowcount
         counts['new' if added else 'existing'] += 1
+        if sources:
+            touched.add(d['paper_id'])
+    if sources and 'pdf_sha256' not in cols and touched:
+        # A package from before pdf_sha256: its rows are tied to the current PDF only where that is proven.
+        _mark_provable_sources(c, touched)
     return counts
 
 

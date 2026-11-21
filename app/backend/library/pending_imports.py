@@ -29,7 +29,8 @@ leaves the library and the staged file as they were, so the user can retry. Sour
 touched: the browser uploads a copy.
 
 `record(c, status, paper)`, when a caller keeps its own ledger (the extension), runs inside the library write's
-transaction. `source` is recorded on the resulting paper in that transaction too, for every outcome that writes.
+transaction. `source` becomes the current source of the PDF written in that transaction (imported, attached or
+replaced, PD-EXT-001 来源记录); `existing` (identical bytes), keep and failures leave the paper's source unchanged.
 """
 import hashlib
 import json
@@ -43,7 +44,6 @@ from backend.library import folders as library_folders
 from backend.library import pdf_import
 from backend.library import records
 from backend.library import rules
-from backend.library import service as library_service
 from backend.shared.errors import Conflict, InvalidInput, TooLarge
 
 STAGING_DIR = 'import-staging'
@@ -241,14 +241,10 @@ def _source(meta):
 
 
 def _replace(ctx, raw, name, meta, pid, record):
-    source = _source(meta)
-
     def wrapped(c, result):
-        if source:
-            library_service.add_source(c, pid, *source)
         if record is not None:
             record(c, 'replaced', result['paper'])
-    result = pdf_import.replace_pdf(ctx, pid, raw, name, record=wrapped)
+    result = pdf_import.replace_pdf(ctx, pid, raw, name, record=wrapped, source=_source(meta))
     return {'status': 'replaced', 'paper': result['paper']}
 
 

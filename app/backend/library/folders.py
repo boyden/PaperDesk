@@ -49,11 +49,11 @@ def memberships(c, papers):
 
 def validate(c, ids):
     if not isinstance(ids, list) or not all(isinstance(fid, str) for fid in ids):
-        raise InvalidInput('Invalid folder selection')
+        raise InvalidInput('文件夹选择无效')
     ids = list(dict.fromkeys(ids))
     for fid in ids:
         if not c.execute('SELECT 1 FROM folders WHERE id=?', (fid,)).fetchone():
-            raise InvalidInput('Folder does not exist')
+            raise InvalidInput('文件夹不存在')
     return ids
 
 

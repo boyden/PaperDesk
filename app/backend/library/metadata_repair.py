@@ -16,6 +16,7 @@ import httpx
 
 from backend.shared.errors import Busy, InvalidInput, PreconditionFailed, UpstreamFailed
 from backend.library import rules as library_rules
+from backend.library import service as library_service
 
 ENDPOINT = 'https://api.crossref.org/works'
 FIELDS = ('doi', 'year', 'journal')
@@ -200,7 +201,8 @@ def preview(ctx, body):
         for row in rows:
             row['authors_raw'] = row.get('authors')
             row['authors'] = library_rules.author_names(row.get('authors'))
-            row['source_urls'] = [r['url'] for r in c.execute("SELECT url FROM paper_sources WHERE paper_id=? AND kind='web' ORDER BY created,url", (row['id'],))]
+            current = library_service.paper_source(c, row['id'])
+            row['source_urls'] = [current['url']] if current and current['kind'] == 'web' else []
     rows = [r for r in rows if any(not str(r[k] or '').strip() for k in FIELDS) or _missing_authors(r['authors'])]
     if not rows:
         raise InvalidInput('所选文献没有待补全字段')

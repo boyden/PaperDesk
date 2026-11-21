@@ -1,5 +1,6 @@
-// The extension service worker driven through a fake chrome.* and a fake PaperDesk/site network: detection to
-// import, de-duplication, lost responses, restarts, offline PaperDesk, revocation, auto-import off and cancel.
+// The extension service worker driven through a fake chrome.* and a fake PaperDesk/site network: detection lists
+// candidates only, "保存到文献库" with folders imports (r18), de-duplication, lost responses, restarts, offline
+// PaperDesk, revocation, ignore and the folder tree read with its failure and retry.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -41,14 +42,16 @@ function fakeChrome(storage) {
     runtime: {id: 'self', onStartup: event(), onInstalled: event(), onMessage: event(), getManifest: () => ({version: '0.1.0'})},
     webRequest: {onHeadersReceived: event()},
     downloads: {onCreated: event()},
-    tabs: {onUpdated: event(), async create(options) { globalThis.chrome.created.push(options.url); }},
+    tabs: {onUpdated: event(), pages: {}, async create(options) { globalThis.chrome.created.push(options.url); },
+      async get(id) { if (!(id in this.pages)) throw new Error('No tab with id: ' + id); return {id, url: this.pages[id]}; }},
     permissions: {granted: new Set(['http://127.0.0.1/*', 'https://allowed.example/*']), async contains({origins}) { return origins.every(o => this.granted.has(o)); }},
     scripting: {pages: {}, async executeScript({target}) { return [{result: this.pages[target.tabId]}]; }},
   };
 }
 
 const paperdesk = {
-  offline: false, dropNextResponse: false, revoked: false, papers: new Map(), ledger: new Map(), deleted: new Set(), submits: [], sources: [], fetched: [],
+  offline: false, dropNextResponse: false, revoked: false, papers: new Map(), ledger: new Map(), deleted: new Set(), submits: [], sources: [], folderChoices: [], fetched: [],
+  folderTree: [{id: 'f1', name: 'Reading', parent_id: null}, {id: 'f2', name: 'Methods', parent_id: 'f1'}], foldersFail: false,
   // Same-title check (PD-EXT-001): a PDF whose text says "same title" is held as pending until the user decides.
   held: new Map(), titles: [], resolves: [], revision: 'r1',
   pendingBody(id, changed = false) {
@@ -72,6 +75,7 @@ const paperdesk = {
     if (options.headers.Authorization !== 'Bearer ' + 'S'.repeat(43)) return this.reply(401, {detail: 'unpaired'});
     if (this.revoked) return this.reply(403, {detail: '此扩展连接已在PaperDesk设置中撤销，请重新配对'});
     if (path === 'connection') return this.reply(200, {connection_id: 'c1', name: 'x'});
+    if (path === 'folders') return this.foldersFail ? this.reply(500, {}) : this.reply(200, {folders: this.folderTree});
     if (path === 'imports/lookup') {
       const body = JSON.parse(options.body);
       const found = this.outcome(this.ledger.get(body.request_id)) || (this.held.has(body.request_id) ? this.pendingBody(body.request_id) : null)
@@ -95,7 +99,9 @@ const paperdesk = {
       const id = options.body.get('request_id');
       const raw = new Uint8Array(await options.body.get('file').arrayBuffer());
       this.submits.push(id);
-      this.sources.push(options.body.get('article_url'));
+      this.sources.push(options.body.get('page_url'));
+      this.folderChoices.push(options.body.get('folder_ids'));
+      if (options.body.has('article_url')) throw new Error('the retired article_url field must not be sent');
       this.titles.push(options.body.get('page_title'));
       if (new TextDecoder().decode(raw).includes('same title') && !this.ledger.has(id)) {
         this.held.set(id, true);
@@ -142,6 +148,11 @@ async function until(check, label) {
   assert.fail('timed out waiting for ' + label + ': ' + JSON.stringify(storage.tasks?.map(t => [t.url, t.status, t.reason])));
 }
 const task = url => storage.tasks.find(t => t.url === url);
+// The user's "保存到文献库" for a listed candidate, with the folders chosen first (r18).
+async function save(url, folderIds) {
+  await until(() => task(url)?.status === 'discovered', 'listed ' + url);
+  assert.deepEqual(await send({type: 'start', id: task(url).id, ...(folderIds ? {folderIds} : {})}), {ok: true});
+}
 const pdfLoaded = (url, extra = {}) => chrome.webRequest.onHeadersReceived.fire({type: 'main_frame', tabId: 1, statusCode: 200, url, responseHeaders: [{name: 'content-type', value: 'application/pdf'}], ...extra});
 
 test('worker imports detected PDFs once and reports every outcome', async t => {
@@ -151,27 +162,35 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
   assert.deepEqual(storage.tasks || [], [], 'nothing is tracked before pairing');
 
   await t.test('pairing stores the secret only inside the worker storage', async () => {
-    assert.equal((await send({type: 'pair', server: 'http://127.0.0.1:8421', code: 'bad', autoImport: true})).error, 'rejected');
+    assert.equal((await send({type: 'pair', server: 'http://127.0.0.1:8421', code: 'bad'})).error, 'rejected');
     assert.equal((await send({type: 'pair', server: 'http://evil.example', code: 'GOOD-CODE'})).error, 'server');
-    assert.deepEqual(await send({type: 'pair', server: 'http://127.0.0.1:8421/', code: 'GOOD-CODE', autoImport: true}), {ok: true});
+    assert.deepEqual(await send({type: 'pair', server: 'http://127.0.0.1:8421/', code: 'GOOD-CODE'}), {ok: true});
     const state = await send({type: 'state'});
     assert.equal(state.connection.paired, true);
-    assert.equal(state.connection.autoImport, true);
+    assert.equal('autoImport' in state.connection, false, 'no auto-import setting (r18)');
     assert.equal(JSON.stringify(state).includes('S'.repeat(43)), false);
     assert.equal(storage.connection.secret, 'S'.repeat(43));
   });
 
-  await t.test('opened PDF imports; same bytes at another URL reuse the paper', async () => {
+  await t.test('an opened PDF is only listed; saving imports it; same bytes at another URL reuse the paper', async () => {
     pdfLoaded('https://allowed.example/a.pdf');
     pdfLoaded('https://allowed.example/a.pdf'); // a second tab loading the same PDF
+    await until(() => task('https://allowed.example/a.pdf')?.status === 'discovered', 'listed');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(task('https://allowed.example/a.pdf').status, 'discovered', 'opening a PDF imports nothing (r18)');
+    assert.deepEqual([paperdesk.fetched, paperdesk.submits], [[], []]);
+    assert.match(chrome.action.title, /1 waiting for your decision/);
+    await save('https://allowed.example/a.pdf');
     await until(() => task('https://allowed.example/a.pdf')?.status === 'imported', 'first import');
     chrome.downloads.onCreated.fire({id: 3, url: 'https://allowed.example/mirror/a-copy.pdf', mime: 'application/pdf', filename: '/Downloads/a-copy.pdf'});
+    await save('https://allowed.example/mirror/a-copy.pdf');
     await until(() => task('https://allowed.example/mirror/a-copy.pdf')?.status === 'existing', 'duplicate');
     assert.equal(task('https://allowed.example/mirror/a-copy.pdf').paper.id, task('https://allowed.example/a.pdf').paper.id);
     assert.equal(paperdesk.papers.size, 1);
     assert.equal(storage.tasks.filter(t => t.url === 'https://allowed.example/a.pdf').length, 1);
-    // A directly opened PDF and a download have no known article page: nothing is sent and the source stays unknown.
-    assert.deepEqual(paperdesk.sources, [null, null]);
+    // An opened PDF records the PDF page the user was on; a download has no known page (never its file address).
+    assert.deepEqual(paperdesk.sources, ['https://allowed.example/a.pdf', null]);
+    assert.deepEqual(paperdesk.folderChoices, [null, null], 'no folder chosen: 未分类');
     assert.equal(chrome.action.badge, '');
   });
 
@@ -179,6 +198,8 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     pdfLoaded('https://allowed.example/login.pdf');
     pdfLoaded('https://denied.example/x.pdf');
     pdfLoaded(SERVER + '/api/papers/p1/pdf');
+    await save('https://allowed.example/login.pdf');
+    await save('https://denied.example/x.pdf');
     await until(() => task('https://allowed.example/login.pdf')?.status === 'failed' && task('https://denied.example/x.pdf')?.status === 'failed', 'failures');
     assert.equal(task('https://allowed.example/login.pdf').reason, 'not_pdf');
     assert.equal(task('https://denied.example/x.pdf').reason, 'no_permission');
@@ -193,6 +214,7 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
   await t.test('a lost response is reconciled by request_id instead of importing twice', async () => {
     paperdesk.dropNextResponse = true;
     pdfLoaded('https://allowed.example/b.pdf');
+    await save('https://allowed.example/b.pdf');
     await until(() => task('https://allowed.example/b.pdf')?.reason === 'no_receipt', 'lost response');
     const lost = task('https://allowed.example/b.pdf');
     assert.equal(lost.status, 'queued');
@@ -218,6 +240,7 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
   await t.test('PaperDesk offline keeps the task queued and the alarm resumes it', async () => {
     paperdesk.offline = true;
     pdfLoaded('https://allowed.example/c.pdf');
+    await save('https://allowed.example/c.pdf');
     await until(() => task('https://allowed.example/c.pdf')?.reason === 'offline', 'offline wait');
     assert.equal(task('https://allowed.example/c.pdf').status, 'queued');
     assert.equal(chrome.action.badge, '');assert.match(chrome.action.title, /1 in progress/);
@@ -230,8 +253,7 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     await until(() => task('https://allowed.example/c.pdf')?.status === 'imported', 'offline resume');
   });
 
-  await t.test('auto-import off lists candidates for the user; cancel and explicit import work', async () => {
-    await send({type: 'setAutoImport', value: false});
+  await t.test('found PDFs and page candidates wait for the user; ignore imports nothing; save sends the page and the folders', async () => {
     pdfLoaded('https://allowed.example/d.pdf');
     chrome.scripting.pages[7] = {url: 'https://allowed.example/article/9', contentType: 'text/html', citation: ['/article/9.pdf'], alternates: []};
     await send({type: 'checkTab', tabId: 7, url: 'https://allowed.example/article/9'});
@@ -239,28 +261,48 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     assert.equal(task('https://allowed.example/d.pdf').status, 'discovered');
     assert.equal(task('https://allowed.example/article/9.pdf').source, 'page');
     assert.equal(paperdesk.fetched.includes('https://allowed.example/d.pdf'), false);
+    // Ignore: nothing fetched, nothing imported.
+    const submits = paperdesk.submits.length;
     assert.deepEqual(await send({type: 'cancel', id: task('https://allowed.example/d.pdf').id}), {ok: true});
     assert.equal(task('https://allowed.example/d.pdf').status, 'cancelled');
-    await send({type: 'start', id: task('https://allowed.example/article/9.pdf').id});
-    await until(() => task('https://allowed.example/article/9.pdf')?.status === 'imported', 'explicit import');
-    // A PDF imported from "检查此页" carries the article page the user checked (PD-EXT-001 来源记录).
+    assert.equal(paperdesk.submits.length, submits);
+    // The folder tree for the choice comes from PaperDesk; a failed read is an error (never "no folders") and can be retried.
+    paperdesk.foldersFail = true;
+    assert.equal((await send({type: 'folders'})).error, 'server');
+    paperdesk.foldersFail = false;
+    paperdesk.offline = true;
+    assert.equal((await send({type: 'folders'})).error, 'offline');
+    paperdesk.offline = false;
+    assert.deepEqual((await send({type: 'folders'})).folders.map(f => f.id), ['f1', 'f2']);
+    await save('https://allowed.example/article/9.pdf', ['f1', 'f2', 'f1']);
+    await until(() => task('https://allowed.example/article/9.pdf')?.status === 'imported', 'explicit save');
+    // A PDF saved from "检查此页" carries the article page the user checked (PD-EXT-001 来源记录) and the chosen folders.
     assert.equal(paperdesk.sources.at(-1), 'https://allowed.example/article/9');
-    // A "page" whose address is the PDF's own address is not an article page: nothing is sent.
+    assert.equal(paperdesk.folderChoices.at(-1), '["f1","f2"]');
+    assert.deepEqual(task('https://allowed.example/article/9.pdf').folders, ['f1', 'f2']);
+    // A page whose address is the PDF's own: that is the page the user is on, so it is the source.
     chrome.scripting.pages[13] = {url: 'https://allowed.example/self.pdf', contentType: 'text/html', citation: ['/self.pdf'], alternates: []};
     await send({type: 'checkTab', tabId: 13, url: 'https://allowed.example/self.pdf'});
-    await until(() => task('https://allowed.example/self.pdf'), 'self page listed');
-    await send({type: 'start', id: task('https://allowed.example/self.pdf').id});
+    await save('https://allowed.example/self.pdf');
     await until(() => task('https://allowed.example/self.pdf')?.status === 'imported', 'self page import');
-    assert.equal(paperdesk.sources.at(-1), null);
+    assert.equal(paperdesk.sources.at(-1), 'https://allowed.example/self.pdf');
+    // An ignored candidate can still be saved later (the retry keeps its choice, here none).
     await send({type: 'retry', id: task('https://allowed.example/d.pdf').id});
-    await until(() => task('https://allowed.example/d.pdf')?.status === 'imported', 'retry after cancel');
-    assert.equal(paperdesk.sources.at(-1), null, 'a detected PDF retried later still has no article page');
+    await until(() => task('https://allowed.example/d.pdf')?.status === 'imported', 'save after ignore');
+    assert.equal(paperdesk.sources.at(-1), 'https://allowed.example/d.pdf', 'the opened PDF page');
+    assert.equal(paperdesk.folderChoices.at(-1), null);
     await send({type: 'open', id: task('https://allowed.example/d.pdf').id});
     assert.equal(chrome.created.at(-1), SERVER + '/papers/' + task('https://allowed.example/d.pdf').paper.short_id);
-    await send({type: 'setAutoImport', value: true});
+    // A PDF embedded in a page records the tab's page, read when it is found.
+    site['https://allowed.example/embedded.pdf'] = '%PDF-1.4\nembedded\n';
+    chrome.tabs.pages[31] = 'https://allowed.example/article/31#figures';
+    pdfLoaded('https://allowed.example/embedded.pdf', {type: 'sub_frame', tabId: 31});
+    await save('https://allowed.example/embedded.pdf');
+    await until(() => task('https://allowed.example/embedded.pdf')?.status === 'imported', 'embedded save');
+    assert.equal(paperdesk.sources.at(-1), 'https://allowed.example/article/31');
   });
 
-  await t.test('loading a paper page imports nothing; check this page only lists its declared PDF, even with auto-import on', async () => {
+  await t.test('loading a paper page imports nothing; check this page only lists its declared PDF', async () => {
     assert.equal(chrome.tabs.onUpdated.listeners?.length ?? 0, 0, 'no page-load listener');
     chrome.scripting.pages[8] = {url: 'https://allowed.example/article/10', contentType: 'text/html', citation: ['/article/10.pdf'], alternates: []};
     const result = await send({type: 'checkTab', tabId: 8, url: 'https://allowed.example/article/10'});
@@ -269,7 +311,7 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     await until(() => task('https://allowed.example/article/10.pdf'), 'listed');
     assert.equal(task('https://allowed.example/article/10.pdf').status, 'discovered');
     assert.equal(paperdesk.fetched.includes('https://allowed.example/article/10.pdf'), false);
-    // Checking a tab that shows a PDF lists it too; only an explicit Import fetches it.
+    // Checking a tab that shows a PDF lists it too; only an explicit save fetches it.
     chrome.scripting.pages[11] = {url: 'https://allowed.example/opened/11.pdf', contentType: 'application/pdf', citation: [], alternates: []};
     assert.equal((await send({type: 'checkTab', tabId: 11, url: 'https://allowed.example/opened/11.pdf'})).found, 1);
     assert.equal(task('https://allowed.example/opened/11.pdf').status, 'discovered');
@@ -293,20 +335,21 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
   await t.test('revocation stops submissions and keeps the task waiting for a new pairing', async () => {
     paperdesk.revoked = true;
     pdfLoaded('https://allowed.example/e.pdf');
+    await save('https://allowed.example/e.pdf');
     await until(() => task('https://allowed.example/e.pdf')?.reason === 'revoked', 'revoked');
     assert.equal(task('https://allowed.example/e.pdf').status, 'queued');
     assert.equal((await send({type: 'state'})).connection.status, 'revoked');
     assert.equal(paperdesk.fetched.includes('https://allowed.example/e.pdf'), false);
     paperdesk.revoked = false;
-    await send({type: 'pair', server: SERVER, code: 'GOOD-CODE', autoImport: true});
+    await send({type: 'pair', server: SERVER, code: 'GOOD-CODE'});
     await until(() => task('https://allowed.example/e.pdf')?.status === 'imported', 're-paired');
   });
 
   await t.test('changing the connection keeps the old one until a new pairing succeeds', async () => {
     const before = structuredClone(storage.connection);
-    assert.equal((await send({type: 'pair', server: SERVER, code: 'WRONG', autoImport: true})).error, 'rejected');
+    assert.equal((await send({type: 'pair', server: SERVER, code: 'WRONG'})).error, 'rejected');
     paperdesk.offline = true;
-    assert.equal((await send({type: 'pair', server: SERVER, code: 'GOOD-CODE', autoImport: false})).error, 'offline');
+    assert.equal((await send({type: 'pair', server: SERVER, code: 'GOOD-CODE'})).error, 'offline');
     paperdesk.offline = false;
     assert.deepEqual(storage.connection, before);
     assert.equal((await send({type: 'state'})).connection.paired, true);
@@ -323,6 +366,7 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     assert.equal(paperdesk.fetched.includes('https://arxiv.org/pdf/1.pdf'), false);
     storage.siteOff = [];
     pdfLoaded('https://arxiv.org/pdf/1.pdf');
+    await save('https://arxiv.org/pdf/1.pdf');
     await until(() => task('https://arxiv.org/pdf/1.pdf')?.status === 'imported', 'site back on');
   });
 
@@ -356,23 +400,26 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     assert.equal(paperdesk.submits.filter(id => id === old.id).length, 1);
     assert.equal(storage.tasks.filter(t => t.url === A).length, 1);
 
-    // The copy at another URL pointed at the deleted paper too; downloading it again (auto-import on) uses a new
-    // request and byte de-duplication finds the re-imported paper instead of making a second one.
+    // The copy at another URL pointed at the deleted paper too; downloading it again lists a new candidate (new
+    // request); saving it lets byte de-duplication find the re-imported paper instead of making a second one.
     const oldCopy = task(COPY).id, papers = paperdesk.papers.size;
+    await send({type: 'verify', ids: [oldCopy]});
+    assert.equal(task(COPY).status, 'deleted');
     chrome.downloads.onCreated.fire({id: 13, url: COPY, mime: 'application/pdf', filename: '/Downloads/a-copy.pdf'});
-    await until(() => task(COPY)?.status === 'existing' && task(COPY).id !== oldCopy, 'auto re-import of the copy');
+    await until(() => task(COPY)?.status === 'discovered' && task(COPY).id !== oldCopy, 'listed again after deletion');
+    await save(COPY);
+    await until(() => task(COPY)?.status === 'existing', 're-import of the copy');
     assert.equal(task(COPY).paper.id, again.paper.id);
     assert.equal(paperdesk.papers.size, papers);
 
-    // Auto-import off: a PDF opened again after deletion waits for the user's import.
-    await send({type: 'setAutoImport', value: false});
+    // A PDF opened again after deletion waits for the user's save; nothing is fetched meanwhile.
+    const oldB = task(B).id;
     paperdesk.deletePaper(task(B).paper.id);
     const fetchedB = paperdesk.fetched.filter(url => url === B).length;
     pdfLoaded(B);
-    await until(() => task(B)?.status === 'deleted', 'deleted without auto-import');
+    await until(() => task(B)?.status === 'discovered' && task(B).id !== oldB, 'listed again, not imported');
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(paperdesk.fetched.filter(url => url === B).length, fetchedB);
-    await send({type: 'setAutoImport', value: true});
 
     // An unknown receipt whose paper was deleted meanwhile is reconciled as deleted, not resent.
     const id = 'lost-then-deleted-1';
@@ -388,11 +435,14 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
   await t.test('a same-title PDF waits as pending with a badge, survives restarts and is settled by the user (r15)', async () => {
     const ONE = 'https://allowed.example/same-1.pdf', TWO = 'https://allowed.example/same-2.pdf', THREE = 'https://allowed.example/same-3.pdf';
     const created = chrome.created.length;
+    // Candidates left from earlier steps are ignored first, so the icon counts only this step's decisions.
+    for (const left of storage.tasks.filter(t => t.status === 'discovered')) await send({type: 'cancel', id: left.id});
     pdfLoaded(ONE);
+    await save(ONE);
     await until(() => task(ONE)?.status === 'pending', 'pending');
     assert.equal(task(ONE).pending.kind, 'same_title');
     assert.equal(task(ONE).pending.papers[0].revision, 'r1');
-    assert.equal(chrome.created.length, created, 'auto import never opens a tab');
+    assert.equal(chrome.created.length, created, 'saving never opens a tab');
     assert.match(chrome.action.title, /1 waiting for your decision/);
     assert.equal(paperdesk.titles.at(-1), null, 'an opened PDF has no page title');
     // The pending task and PaperDesk's staged file both outlive a worker (browser) restart; the bytes are not resent.
@@ -422,12 +472,14 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     assert.equal(paperdesk.resolves.length, resolves);
     // Keep existing: nothing is imported and the task ends as "not imported".
     pdfLoaded(TWO);
+    await save(TWO);
     await until(() => task(TWO)?.status === 'pending', 'second pending');
     await send({type: 'resolve', id: task(TWO).id, action: 'keep'});
     assert.equal(task(TWO).status, 'kept');
     assert.equal(chrome.action.title.includes('waiting'), false);
     // PaperDesk no longer holds the file (expired staging): the task fetches it again under the same request.
     pdfLoaded(THREE);
+    await save(THREE);
     await until(() => task(THREE)?.status === 'pending', 'third pending');
     const third = task(THREE).id;
     paperdesk.held.delete(third);
@@ -446,6 +498,15 @@ test('worker imports detected PDFs once and reports every outcome', async t => {
     await until(() => task('https://allowed.example/article/77.pdf')?.status === 'pending', 'reconciled as pending');
     assert.equal(paperdesk.submits.filter(id => id === page.id).length, 1);
     assert.equal(paperdesk.titles.at(-1), 'Same Title');
+  });
+
+  await t.test('a connection stored with the retired auto-import switch loses it at the next start; tasks stay', async () => {
+    const count = storage.tasks.length;
+    storage.connection = {...storage.connection, autoImport: true};
+    await startWorker();
+    await send({type: 'state'});
+    assert.equal('autoImport' in storage.connection, false);
+    assert.equal(storage.tasks.length, count);
   });
 
   await t.test('messages from other senders are ignored', () => {

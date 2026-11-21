@@ -57,23 +57,27 @@ export function createClient({server, secret = '', fetchImpl = globalThis.fetch,
     connection: () => call('connection', {json: {}}),
     // paperId: the paper this request reported earlier, so PaperDesk can confirm its deletion (never its presence).
     lookup: (requestId, paperId) => call('imports/lookup', {json: {request_id: requestId, ...(paperId ? {paper_id: paperId} : {})}}),
-    // articleUrl: the article page the user checked with "检查此页" before importing one of its declared PDFs, the only
-    // page the extension reliably knows (PD-EXT-001 来源记录). PaperDesk records it as the paper's source. A PDF loaded
-    // directly or downloaded has no known article page: the caller passes '' and the source stays unknown. Anything but
-    // an http(s) URL of at most 2048 characters is left out, and the import goes ahead without it.
-    // pageTitle: that same checked page's structured article title (citation_title, DC.title or og:title), which
-    // PaperDesk compares with the PDF's own title for the same-title check (PD-EXT-001); never the tab title.
-    submit(requestId, bytes, filename, articleUrl = '', pageTitle = '') {
+    // pageUrl: the page the user was on when this PDF was found, the article page (检查此页) or the PDF page itself
+    // (PD-EXT-001 来源记录); PaperDesk makes it the current source of the PDF this request writes. Never the downloaded
+    // file's address, a referrer or a DOI; '' when unknown (a download). Anything but an http(s) URL of at most 2048
+    // characters is left out, and the import goes ahead without it.
+    // pageTitle: that checked page's structured article title (citation_title, DC.title or og:title), which PaperDesk
+    // compares with the PDF's own title for the same-title check (PD-EXT-001); never the tab title.
+    // folderIds: the folders the user chose before "保存到文献库" (PD-EXT-001 r18); none means 未分类.
+    submit(requestId, bytes, filename, pageUrl = '', pageTitle = '', folderIds = []) {
       const form = new FormData();
       form.append('request_id', requestId);
-      if (typeof articleUrl === 'string' && /^https?:\/\//i.test(articleUrl) && articleUrl.length <= 2048) form.append('article_url', articleUrl);
+      if (typeof pageUrl === 'string' && /^https?:\/\//i.test(pageUrl) && pageUrl.length <= 2048) form.append('page_url', pageUrl);
       if (typeof pageTitle === 'string' && pageTitle.trim()) form.append('page_title', pageTitle.trim().slice(0, 1200));
+      if (Array.isArray(folderIds) && folderIds.length) form.append('folder_ids', JSON.stringify(folderIds));
       form.append('file', new Blob([bytes], {type: 'application/pdf'}), filename);
       return call('imports', {form});
     },
     // The user's choice for a pending request: {action: 'check', title} | {action: 'replace' | 'attach', paper_id,
     // revision} | {action: 'import'} | {action: 'keep'}. PaperDesk re-checks before it writes.
     resolve: (requestId, choice) => call('imports/resolve', {json: {request_id: requestId, ...choice}}),
+    // The folder tree for choosing folders before a save; no paper needed.
+    folders: () => call('folders', {json: {}}),
     membership: requestId => call('imports/membership', {json: {request_id: requestId}}),
     addFolders: (requestId, folderIds) => call('imports/folders', {json: {request_id: requestId, folder_ids: folderIds}}),
   };

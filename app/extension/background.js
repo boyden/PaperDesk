@@ -1,5 +1,6 @@
-// PaperDesk Importer service worker: detects PDFs the browser loads or downloads, fetches their bytes with the
-// browser's own access to the site, and submits them to the paired local PaperDesk (PD-EXT-001/002).
+// PaperDesk Importer service worker: detects PDFs the browser loads or downloads and lists them as candidates; only
+// the user's "保存到文献库" (with the folders chosen first) fetches the bytes with the browser's own access to the site
+// and submits them to the paired local PaperDesk (PD-EXT-001/002, HOF-20261119-001 r18).
 import {
   candidateFromDownload, candidateFromResponse, candidatesFromPage, isOwnUrl, isRestrictedUrl, isWebUrl,
   normalizeUrl, ownOrigins, readDeclaredPdfLinks, sitePattern, displayFilename, urlFilename,
@@ -14,7 +15,7 @@ const RETRY_ALARM = 'paperdesk-retry';
 const OFFLINE_DELAY = 60 * 1000;
 const NO_RECEIPT_DELAY = 15 * 1000;
 
-let state = null; // {connection, tasks}; connection = {server, connectionId, name, secret, autoImport, status}
+let state = null; // {connection, tasks}; connection = {server, connectionId, name, secret, status}
 let loading = null;
 let chain = Promise.resolve();
 let pumping = false;
@@ -30,8 +31,10 @@ function load() {
   if (state) return Promise.resolve(state);
   loading ||= (async () => {
     const stored = await chrome.storage.local.get(['connection', 'tasks']);
+    // The retired auto-import switch (r18) is dropped from a stored connection; its tasks stay as they are.
+    const {autoImport, ...connection} = stored.connection || {};
     // A fresh worker has nothing in flight: anything left mid-way is requeued (and reconciled if it was uploading).
-    state = {connection: stored.connection || null, tasks: T.recover(Array.isArray(stored.tasks) ? stored.tasks : [])};
+    state = {connection: stored.connection ? connection : null, tasks: T.recover(Array.isArray(stored.tasks) ? stored.tasks : [])};
     await persist();
     return state;
   })();
@@ -95,15 +98,15 @@ function publicConnection(connection) {
 
 // Detection -----------------------------------------------------------------------------------------------------
 
+// Every candidate waits for the user's "保存到文献库" (r18); nothing is fetched or imported on discovery.
 // activeTab: found by the user's "check this page" in the popup, which grants access to that tab's site once.
-// autoImport: false lists the candidate for an explicit "导入" whatever the auto-import switch says.
 // A built-in site the user turned off in the extension settings gets no automatic handling (PD-EXT-004).
 async function siteOff() {
   const stored = await chrome.storage.local.get([OFF_KEY]).catch(() => ({}));
   return offSet(stored[OFF_KEY]);
 }
 
-async function addCandidates(candidates, {activeTab = false, autoImport} = {}) {
+async function addCandidates(candidates, {activeTab = false} = {}) {
   if (!activeTab && candidates.length) {
     const off = await siteOff();
     candidates = candidates.filter(candidate => !siteTurnedOff(candidate.url, off));
@@ -118,10 +121,9 @@ async function addCandidates(candidates, {activeTab = false, autoImport} = {}) {
     if (!current.connection?.secret) return [];
     const result = [];
     for (const candidate of candidates) {
-      const auto = autoImport ?? (activeTab || current.connection.autoImport);
-      // Opened or downloaded again after a confirmed deletion: follows the auto-import switch with a new request.
+      // Opened or downloaded again after a confirmed deletion: a new candidate (new request) waiting to be saved.
       // A page check only lists it; the deleted row then offers an explicit import.
-      const {tasks, added} = T.addCandidate(current.tasks, candidate, {id: crypto.randomUUID(), autoImport: auto, replaceDeleted: !activeTab && auto});
+      const {tasks, added} = T.addCandidate(current.tasks, candidate, {id: crypto.randomUUID(), replaceDeleted: !activeTab});
       current.tasks = tasks;
       if (!added) {
         const listed = activeTab && current.tasks.find(task => task.url === candidate.url && T.canReimport(task));
@@ -134,14 +136,20 @@ async function addCandidates(candidates, {activeTab = false, autoImport} = {}) {
     }
     return result;
   });
-  if (added.length) pump();
   return added;
 }
 
+/** The page the user is on for a PDF embedded in it (sub_frame/object): the tab's address, when it is a web page. */
+async function tabPage(tabId) {
+  const tab = tabId >= 0 ? await chrome.tabs.get(tabId).catch(() => null) : null;
+  return tab?.url && isWebUrl(tab.url) && !isOwnUrl(tab.url, own()) ? normalizeUrl(tab.url) : '';
+}
+
 chrome.webRequest.onHeadersReceived.addListener(details => {
-  load().then(() => {
+  load().then(async () => {
     const candidate = candidateFromResponse(details, own());
-    if (candidate) addCandidates([candidate]);
+    if (!candidate) return;
+    addCandidates([candidate.pageUrl ? candidate : {...candidate, pageUrl: await tabPage(candidate.tabId)}]);
   });
 }, {urls: ['http://*/*', 'https://*/*'], types: ['main_frame', 'sub_frame', 'object']}, ['responseHeaders']);
 
@@ -157,8 +165,8 @@ async function readPage(tabId) {
   return frame?.result || null;
 }
 
-// Paper pages are never scanned on load: automatic import is limited to PDFs the user actually opens or downloads.
-// A PDF address declared by a page is only read on the user's "check this page" and listed for an explicit import.
+// Paper pages are never scanned on load: only PDFs the user actually opens or downloads are listed by themselves.
+// A PDF address declared by a page is only read on the user's "check this page" and listed for an explicit save.
 
 /**
  * Asks PaperDesk whether the papers behind these imported/existing tasks are still in the library. Only PaperDesk's
@@ -242,15 +250,10 @@ async function paperdeskFailed(task, error, uploading) {
   return true;
 }
 
-// The article page to record as the paper's source (PD-EXT-001 来源记录): only the page the user checked with
-// "检查此页" and whose declared PDF this task imports. A PDF the browser loaded directly or a download has no known
-// article page, so nothing is sent and the source stays unknown; the referrer, DOI or the PDF's own address are never
-// used in its place, and a page address equal to the PDF's address is not an article page.
-function articleUrl(task, fetched) {
-  if (task.source !== 'page' || !isWebUrl(task.pageUrl || '')) return '';
-  const pdfUrls = new Set([task.url, fetched?.finalUrl].filter(Boolean).map(normalizeUrl));
-  return pdfUrls.has(normalizeUrl(task.pageUrl)) ? '' : task.pageUrl;
-}
+// The page to record as the paper's source (PD-EXT-001 来源记录): the page the user was on when the PDF was found,
+// the article page of a page check, the PDF page itself when it was opened, or the page an embedded PDF sits in. A
+// download has none (the downloaded file's address, a referrer or a DOI are never used in its place).
+const pageUrl = task => isWebUrl(task.pageUrl || '') ? task.pageUrl : '';
 
 async function runTask(task) {
   const api = client();
@@ -300,7 +303,7 @@ async function runTask(task) {
   try {
     // The checked page's structured title helps PaperDesk find a paper with the same title (PD-EXT-001); a PDF opened
     // directly or downloaded has none and PaperDesk reads the PDF's own title.
-    const result = await api.submit(task.id, fetched.bytes, filename, articleUrl(task, fetched), task.source === 'page' ? task.title || '' : '');
+    const result = await api.submit(task.id, fetched.bytes, filename, pageUrl(task), task.source === 'page' ? task.title || '' : '', task.folders || []);
     await mutate(current => { current.tasks = T.replace(current.tasks, T.settle(findTask(task.id), result)); });
     return true;
   } catch (error) {
@@ -351,12 +354,12 @@ async function checkTab(tabId, url) {
   if (!page) return {found: 0, reason: 'unreadable'};
   const opened = page.contentType === 'application/pdf';
   const candidates = opened
-    ? [{url: normalizeUrl(page.url), source: 'response', filename: displayFilename(urlFilename(page.url))}]
+    ? [{url: normalizeUrl(page.url), source: 'response', filename: displayFilename(urlFilename(page.url)), pageUrl: normalizeUrl(page.url)}]
     : candidatesFromPage(page, own());
-  // Checking only lists: the tab's own PDF and the links a paper page declares all wait for the user's "导入".
+  // Checking only lists: the tab's own PDF and the links a paper page declares all wait for "保存到文献库".
   // A candidate already in the task list is not added again; the popup finds it by URL and shows its state, which
   // addCandidates has just confirmed with PaperDesk (a deleted paper offers "重新导入" instead of "已在文献库").
-  const added = await addCandidates(candidates, {activeTab: true, autoImport: false});
+  const added = await addCandidates(candidates, {activeTab: true});
   return {found: candidates.length, added: added.length, urls: candidates.map(candidate => candidate.url), reason: candidates.length ? '' : 'none'};
 }
 
@@ -365,14 +368,13 @@ const handlers = {
     await load();
     return {connection: publicConnection(state.connection), tasks: state.tasks};
   },
-  async pair({server, code, autoImport}) {
+  async pair({server, code}) {
     const origin = normalizeServer(server);
     if (!origin) return {error: 'server'};
     try {
       const paired = await createClient({server: origin}).pair(code, 'Chrome · PaperDesk Importer ' + chrome.runtime.getManifest().version);
       await mutate(current => {
-        current.connection = {server: origin, connectionId: paired.connection_id, name: paired.name, secret: paired.secret,
-                              autoImport: autoImport !== false, status: 'ok'};
+        current.connection = {server: origin, connectionId: paired.connection_id, name: paired.name, secret: paired.secret, status: 'ok'};
         current.tasks = current.tasks.map(task => task.status === 'queued' && ['revoked', 'unpaired'].includes(task.reason) ? T.move(task, 'queued', {reason: ''}) : task);
       });
       pump();
@@ -404,14 +406,16 @@ const handlers = {
     pump();
     return {ok: true};
   },
-  async setAutoImport({value}) {
-    await mutate(current => { if (current.connection) current.connection = {...current.connection, autoImport: value === true}; });
-    return {ok: true};
-  },
-  async start({id}) {
-    await setTask(id, 'queued', {});
-    pump();
-    return {ok: true};
+  // "保存到文献库": the candidate is fetched and submitted with the folders the user chose (none: 未分类).
+  async start({id, folderIds}) {
+    const saved = await mutate(current => {
+      const task = current.tasks.find(item => item.id === id);
+      const next = task && T.canStart(task) ? T.save(task, folderIds) : null;
+      if (next) current.tasks = T.replace(current.tasks, next);
+      return Boolean(next);
+    });
+    if (saved) pump();
+    return {ok: saved};
   },
   // The popup asks on opening (and its "重试") whether the shown finished papers are still in the library.
   async verify({ids}) {
@@ -425,10 +429,11 @@ const handlers = {
     pump();
     return {ok: true};
   },
-  async retry({id}) {
+  // Retry keeps the folders chosen before (a failed save keeps the user's choice); `folderIds` replaces them.
+  async retry({id, folderIds}) {
     await mutate(current => {
       const task = current.tasks.find(item => item.id === id);
-      if (task && T.canRetry(task)) current.tasks = T.replace(current.tasks, T.move(task, 'queued', {notBefore: 0, detail: ''}));
+      if (task && T.canRetry(task)) current.tasks = T.replace(current.tasks, T.save(task, Array.isArray(folderIds) ? folderIds : task.folders || []));
     });
     pump();
     return {ok: true};
@@ -483,14 +488,22 @@ const handlers = {
     if (!state.connection?.secret) return {found: 0, reason: 'unpaired'};
     return checkTab(tabId, url);
   },
+  // The folder tree for choosing folders before "保存到文献库" (no paper yet).
+  async folders() {
+    await load();
+    if (!state.connection?.secret) return {error: 'unpaired', detail: ''};
+    try { return {ok: true, ...await client().folders()}; } catch (error) { return {error: error.kind || 'offline', detail: error.detail || ''}; }
+  },
   // Folder membership always comes from PaperDesk (the task's own import request_id identifies the paper there);
   // the worker keeps no copy of it.
   async membership({id}) {
     await load();
+    if (!state.connection?.secret) return {error: 'unpaired', detail: ''};
     try { return {ok: true, ...await client().membership(id)}; } catch (error) { return {error: error.kind || 'offline', detail: error.detail || ''}; }
   },
   async addFolders({id, folderIds}) {
     await load();
+    if (!state.connection?.secret) return {error: 'unpaired', detail: ''};
     try { return {ok: true, ...await client().addFolders(id, folderIds)}; } catch (error) { return {error: error.kind || 'offline', detail: error.detail || ''}; }
   },
   async open({id}) {

@@ -61,3 +61,18 @@ test('two tasks open at once never mix paper_ids', () => {
   assert.deepEqual(confirmedFolders(applyRead(two, read('p2', ['c']))).map(row => row.path), ['B / C']);
   assert.deepEqual(one.confirmed, ['a']);
 });
+
+test('the choice before saving starts from the user\'s earlier ticks, drops vanished folders and confirms nothing (r18)', async () => {
+  const F = await import('../../extension/lib/folder-picker.js');
+  const folders = [{id: 'a', name: 'A', parent_id: null}, {id: 'b', name: 'B', parent_id: 'a'}];
+  const choice = F.choicePicker('t1', folders, ['b', 'gone']);
+  assert.deepEqual(choice.pending, ['b']);
+  assert.equal(choice.dropped, 1);
+  assert.deepEqual(choice.confirmed, []);
+  const ticked = F.toggle(choice, 'a');
+  assert.deepEqual(ticked.pending, ['b', 'a']);
+  assert.deepEqual(F.toggle(ticked, 'b').pending, ['a']);
+  assert.equal(F.toggle(ticked, 'unknown'), ticked);
+  assert.equal(F.rowState(ticked, 'a'), 'pending');
+  assert.deepEqual(F.choicePicker('t1', [], []).pending, []);
+});

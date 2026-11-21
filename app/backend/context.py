@@ -21,6 +21,7 @@ from backend.integrations.mcp import writes as mcp_writes
 from backend.library import records as library_records
 from backend.library import pdf_import as paper_import
 from backend.library import pending_imports
+from backend.library import service as library_service
 from backend.notes import rules as note_rules
 from backend.settings import service as settings_service
 from backend.storage import schema as storage_schema
@@ -94,6 +95,8 @@ class AppContext:
             # Keywords/affiliations (PD-LIB-017): additive nullable columns, no row rewritten.
             library_records.migrate_term_columns(c)
             library_folders.migrate(c)
+            # One current source per paper (HOF-20261121-002 r2): pdf_sha256 added once, every row kept.
+            library_service.migrate_sources(c)
             mcp_writes.migrate(c)
             extension_access.migrate(c)
             # Single-paper opening counts only that paper's notes (architecture 06, D2).

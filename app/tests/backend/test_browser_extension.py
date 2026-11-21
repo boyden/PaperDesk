@@ -411,3 +411,71 @@ def test_extension_origin_reaches_only_the_extension_api(server):
     # Look-alike origins get no exemption.
     assert server.post('/api/extension/v1/connection', json={}, headers=ext(secret, 'chrome-extension://' + 'z' * 32)).status_code == 403
     assert server.post('/api/extension/v1/connection', json={}, headers=ext(secret, EXT + '.evil.example')).status_code == 403
+
+
+def save(client, secret, raw, request_id, folder_ids=None, origin=EXT):
+    """The user's "保存到文献库" with the folders chosen first (PD-EXT-001 r18); None sends no choice (未分类)."""
+    data = {'request_id': request_id} | ({'folder_ids': json.dumps(folder_ids)} if folder_ids is not None else {})
+    return client.post('/api/extension/v1/imports', data=data, files={'file': ('paper.pdf', raw, 'application/pdf')}, headers=ext(secret, origin))
+
+
+def test_folder_tree_is_read_without_a_paper_and_only_by_a_paired_extension(server):
+    secret = pair(server)['secret']
+    assert server.post('/api/extension/v1/folders', json={}, headers=ext(secret)).json() == {'folders': []}
+    a = server.post('/api/folders', json={'name': 'A'}).json()
+    b = server.post('/api/folders', json={'name': 'B', 'parent_id': a['id']}).json()
+    tree = server.post('/api/extension/v1/folders', json={}, headers=ext(secret)).json()['folders']
+    assert {(f['id'], f['parent_id']) for f in tree} == {(a['id'], None), (b['id'], a['id'])}
+    assert server.post('/api/extension/v1/folders', json={}, headers={'Origin': EXT}).status_code == 401
+    assert server.post('/api/extension/v1/folders', json={}, headers=ext(secret, OTHER_EXT)).status_code == 403
+    assert server.post('/api/extension/v1/folders', json={'x': 1}, headers=ext(secret)).status_code == 400
+
+
+def test_save_with_none_one_or_several_folders_and_a_deleted_folder_writes_nothing(server):
+    secret = pair(server)['secret']
+    a, b = (server.post('/api/folders', json={'name': n}).json() for n in 'AB')
+    none = save(server, secret, pdf('Saved none'), 'req-save-0001').json()
+    assert none['status'] == 'imported' and folder_ids(server, none['paper']['id']) == []
+    one = save(server, secret, pdf('Saved one'), 'req-save-0002', [a['id']]).json()
+    assert folder_ids(server, one['paper']['id']) == [a['id']]
+    both = save(server, secret, pdf('Saved both'), 'req-save-0003', [a['id'], b['id'], a['id']]).json()
+    assert folder_ids(server, both['paper']['id']) == [a['id'], b['id']]
+    before = count(server)
+    gone = save(server, secret, pdf('Folder gone'), 'req-save-0004', [a['id'], 'missing-folder'])
+    assert gone.status_code == 400 and gone.json()['detail'] == '文件夹不存在' and count(server) == before
+    # The same request can be retried once the user changed the choice; nothing was recorded for it.
+    assert save(server, secret, pdf('Folder gone'), 'req-save-0004', [b['id']]).json()['status'] == 'imported'
+    for bad in ('not json', '{"a": 1}', json.dumps([1]), json.dumps(['x' * 200])):
+        response = server.post('/api/extension/v1/imports', data={'request_id': 'req-save-bad1', 'folder_ids': bad},
+                               files={'file': ('p.pdf', pdf('Bad'), 'application/pdf')}, headers=ext(secret))
+        assert response.status_code == 400
+
+
+def test_identical_bytes_saved_with_folders_add_them_to_the_paper_already_there(server):
+    secret = pair(server)['secret']
+    a = server.post('/api/folders', json={'name': 'A'}).json()
+    raw = pdf('Already there')
+    first = save(server, secret, raw, 'req-dup-00001').json()
+    again = save(server, secret, raw, 'req-dup-00002', [a['id']]).json()
+    assert again['status'] == 'existing' and again['paper']['id'] == first['paper']['id']
+    assert folder_ids(server, first['paper']['id']) == [a['id']] and count(server) == 1
+
+
+def test_after_re_pairing_earlier_imports_still_read_folders_and_answer_lookups(server):
+    """Root cause of the folder loading failure (HOF-20261119-001 r18): the extension keeps its task list across
+    "更换连接", but outcomes were read only under the new connection id, so every earlier task got 404."""
+    first = pair(server)['secret']
+    a = server.post('/api/folders', json={'name': 'A'}).json()
+    pid = submit(server, first, pdf('Before re-pair')).json()['paper']['id']
+    second = pair(server)['secret']  # same extension origin: the first connection is retired
+    assert server.post('/api/extension/v1/connection', json={}, headers=ext(first)).status_code == 403
+    read = membership(server, second)
+    assert read.status_code == 200 and read.json()['paper']['id'] == pid
+    assert add_folders(server, second, [a['id']]).json()['folder_ids'] == [a['id']]
+    found = server.post('/api/extension/v1/imports/lookup', json={'request_id': 'req-00000001'}, headers=ext(second)).json()
+    assert found['status'] == 'imported' and found['paper']['id'] == pid
+    # A retry of that request under the new connection replays it instead of importing again.
+    assert submit(server, second, pdf('Before re-pair')).json()['replayed'] is True and count(server) == 1
+    # Another extension install (another origin) still cannot read it.
+    other = pair(server, OTHER_EXT)['secret']
+    assert membership(server, other, origin=OTHER_EXT).status_code == 404

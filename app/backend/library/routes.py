@@ -50,8 +50,9 @@ def router(ctx):
     @api.post('/api/papers/{pid}/pdf')
     async def replace_pdf(pid: str, file: UploadFile = File(...)):
         raw = await file.read(80 * 1024 * 1024 + 1)
-        # PD-REF-003: only a paper that already has a PDF; one without takes /api/import?attach_to=.
-        return paper_import.replace_pdf(ctx, pid, raw, file.filename or 'document.pdf')
+        # PD-REF-003: only a paper that already has a PDF; one without takes /api/import?attach_to=. A file from this
+        # computer: a successful replacement makes the local upload the current source (PD-LIB-001 来源记录).
+        return paper_import.replace_pdf(ctx, pid, raw, file.filename or 'document.pdf', source=('local', ''))
 
     @api.patch('/api/papers/{pid}')
     def update_paper(pid: str, body: dict):

@@ -1,5 +1,6 @@
 // Folder selection for one imported paper (PD-EXT-002): which rows are confirmed in PaperDesk, which are only
-// pending, and what a failed save leaves behind. Pure functions; popup.js draws the result.
+// pending, and what a failed save leaves behind; and the folder choice before a PDF is saved (`choicePicker`, r18).
+// Pure functions; popup.js draws the result.
 //
 // A picker belongs to exactly one task and one paper_id. `confirmed` only ever comes from a fresh PaperDesk read
 // (membership read or the answer of a successful add); `pending` is the user's unsaved new ticks. The extension
@@ -43,6 +44,17 @@ export function visibleRows(folders, {query = '', expanded = new Set()} = {}) {
 /** A picker opened from a fresh PaperDesk read ({paper, folders, folder_ids}). */
 export function openPicker(taskId, read) {
   return {taskId, paperId: read.paper.id, folders: read.folders, confirmed: [...read.folder_ids], pending: [], status: 'idle', error: ''};
+}
+
+/**
+ * A choice for a PDF not saved yet (PD-EXT-001 r18), opened from a fresh folder-tree read: only the user's ticks
+ * (`pending`), nothing confirmed and nothing written until "保存到文献库". Earlier ticks of folders no longer in
+ * PaperDesk are dropped and counted (`dropped`) so the popup can say so.
+ */
+export function choicePicker(taskId, folders, selected = []) {
+  const known = new Set(folders.map(folder => folder.id));
+  return {taskId, paperId: null, mode: 'choose', folders, confirmed: [], pending: selected.filter(id => known.has(id)),
+          status: 'idle', error: '', dropped: selected.filter(id => !known.has(id)).length};
 }
 
 export const rowState = (picker, folderId) => picker.confirmed.includes(folderId) ? 'confirmed' : picker.pending.includes(folderId) ? 'pending' : 'none';

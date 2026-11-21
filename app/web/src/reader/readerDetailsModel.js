@@ -1,14 +1,52 @@
 import {folderPath} from '../library/folderDragModel.js';
+import {moveTreeRows} from '../library/paperMenuModel.js';
 
-// Keep IDs out of the interface, even while folder metadata is loading.
-export function readerFolderNames(ids, folders, unavailable) {
+// PD-RDR-002 folder row: one entry per membership with the folder's name, its full path for hover, and no internal ID.
+// A membership whose folder is not (yet) known shows the unavailable text instead.
+export function readerFolderRow(ids, folders, unavailable) {
   const list=Array.isArray(folders)?folders:[];
-  return (Array.isArray(ids)?ids:[]).map(id=>folderPath(list,id)||unavailable).join('、');
+  return [...new Set(Array.isArray(ids)?ids:[])].map(id=>{
+    const folder=list.find(item=>item.id===id),path=folder?folderPath(list,id):'';
+    return {id,name:folder?.name||unavailable,path:path||unavailable};
+  });
 }
 
-// Missing fields remain editable in the full form, rather than filling the summary with placeholders.
+// The picker lists every folder in tree order (parents before children); folders whose parent is missing still
+// appear at the end, so no membership is hidden.
+export function folderTreeOrder(folders) {
+  const list=Array.isArray(folders)?folders:[];
+  const ordered=moveTreeRows(list,'',new Set(list.map(folder=>folder.id))).map(row=>row.folder);
+  const seen=new Set(ordered.map(folder=>folder.id));
+  return [...ordered,...list.filter(folder=>!seen.has(folder.id))];
+}
+
+const sameSet=(a,b)=>a.length===b.length&&a.every(id=>b.includes(id));
+
+// 完成 writes the whole chosen set once, carrying the memberships it was based on (PD-FLD-005/008): a change made
+// elsewhere meanwhile is refused (409) instead of overwritten. An unchanged choice writes nothing.
+export function folderMembershipPatch(held, chosen) {
+  const base=[...new Set(held||[])],next=[...new Set(chosen||[])];
+  return sameSet(base,next)?null:{folder_ids:next,expected_fields:{folder_ids:base}};
+}
+
+// Saves the picker. Results: {ok:true,unchanged} | {ok:true,saved} | {ok:false,conflict:true,latest,error} | {ok:false,error}.
+// A conflict re-reads the paper so the picker can show the current memberships; any other failure keeps the choice.
+export async function saveReaderFolders({held,chosen,save,load}) {
+  const patch=folderMembershipPatch(held,chosen);
+  if(!patch)return {ok:true,unchanged:true};
+  try{return {ok:true,saved:await save(patch)};}
+  catch(error){
+    if(error?.status!==409)return {ok:false,error};
+    let latest=null;try{latest=await load();}catch{}
+    return {ok:false,conflict:true,latest,error};
+  }
+}
+
+// Missing fields remain editable in the full form, rather than filling the summary with placeholders. 文件夹 is the
+// exception (PD-RDR-002): its row stays, empty or not, so a membership can be added from the summary.
+const ALWAYS_SHOWN=new Set(['folder_ids']);
 export function presentReaderDetails(fields) {
-  return Object.entries(fields).filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!=='');
+  return Object.entries(fields).filter(([key,value])=>ALWAYS_SHOWN.has(key)||value!==null&&value!==undefined&&String(value).trim()!=='');
 }
 
 // PD-RDR-002: a recognizable DOI (bare, doi:, doi.org or dx.doi.org form) links to its https://doi.org/ address;
@@ -27,12 +65,11 @@ function webUrl(value) {
   try{const url=new URL(value);return (url.protocol==='http:'||url.protocol==='https:')&&url.hostname?value:'';}catch{return '';}
 }
 
-// Recorded sources as shown: every usable web URL first, then the local upload; nothing recorded is "unknown".
-export function readerSources(sources) {
-  const list=Array.isArray(sources)?sources:[];
-  const urls=[...new Set(list.filter(s=>s?.kind==='web').map(s=>webUrl(s.url)).filter(Boolean))];
-  const items=[...urls.map(url=>({kind:'web',url})),...(list.some(s=>s?.kind==='local')?[{kind:'local'}]:[])];
-  return items.length?items:[{kind:'unknown'}];
+// PD-RDR-002 来源: the current PDF's single source. A usable web page address is shown as a link; a local upload, an
+// unknown source or an unusable address all read "已上传 / Uploaded" (a display rule; the record is not rewritten).
+export function readerSource(source) {
+  const url=source?.kind==='web'?webUrl(source.url):'';
+  return url?{kind:'web',url}:{kind:'uploaded'};
 }
 
 // PD-RDR-002 / PD-LIB-011: the summary stars use the same 0–5 importance as the library list.

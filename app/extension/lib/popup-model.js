@@ -76,13 +76,29 @@ export const SETTINGS_SECTIONS = [
 export const extensionSettingsUrl = server => server + '/?view=settings&section=extension';
 
 /**
- * What the connection section offers. A paired extension (connected or only unreachable for now) shows
- * "管理连接" with "更换连接" and "断开连接" under "更多"; unpaired or revoked shows "连接 PaperDesk".
+ * What the connection section offers, all in one row (PD-EXT-002 r19): a paired extension (connected or only
+ * unreachable for now) shows its status, "管理" and a "⋯" menu with "更换连接" then "断开连接"; unpaired or revoked
+ * shows its status and "连接 PaperDesk".
  */
 export function connectionActions(connection) {
   const view = connectionView(connection);
-  if (view.key === 'ok' || view.key === 'offline') return {view, primary: 'manage', more: ['change', 'disconnect']};
-  return {view, primary: 'connect', more: []};
+  if (view.key === 'ok' || view.key === 'offline') return {view, primary: 'manage', menu: ['change', 'disconnect']};
+  return {view, primary: 'connect', menu: []};
+}
+
+/** The connected service address shown on hover/focus of the status (r17): only for a paired extension, no credentials. */
+export function connectionAddress(connection) {
+  if (!connection?.paired || !['ok', 'offline'].includes(connectionView(connection).key)) return '';
+  try { return new URL(connection.server).origin; } catch { return ''; }
+}
+
+/** The home page's site row (r17): none on PaperDesk's own page; every other page keeps its state and action. */
+export const showsSiteRow = site => site.kind !== 'own';
+
+/** One-line summary of the folders chosen before saving: their full paths, or '' for 未分类. */
+export function choiceSummary(rows, selected) {
+  const byId = new Map(rows.map(row => [row.id, row.path]));
+  return selected.map(id => byId.get(id)).filter(Boolean).join('、');
 }
 
 /**

@@ -87,7 +87,7 @@ test('the venue field is named 发表载体 / Venue everywhere it is labelled; �
   assert.match(form,/field\('journal', tr\("发表载体"\)/);
   assert.match(model,/journal:'发表载体'/);
   assert.match(insights,/journal:'发表载体'/);assert.match(insights,/\[tr\('发表载体'\),summary\.sources\]/);assert.doesNotMatch(insights,/期刊\/来源|tr\('来源'\)|按来源字段/);
-  assert.match(reader,/sources:'来源'/,'the article-page source keeps its name');
+  assert.match(reader,/source:'来源'/,'the article-page source keeps its name');
   for(const key of ['发表载体','修改发表载体','按发表载体字段统计，会议与预印本按原记录显示。','导入论文后，可在这里查看年份、作者、发表载体等组成。'])assert.ok(en[key]&&/venue/i.test(en[key]),key);
   assert.equal(en['来源'],'Source');
   for(const retired of ['期刊/来源','期刊 / 来源','修改来源','按来源字段统计，会议与预印本按原记录显示。'])assert.equal(en[retired],undefined,retired);

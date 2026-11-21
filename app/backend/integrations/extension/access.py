@@ -7,15 +7,24 @@ origin to a new connection and returns a per-connection secret exactly once; onl
 must come from the bound origin and carry the secret as a bearer token; revoking a connection blocks all further
 calls without touching imported papers.
 
-Import: the extension uploads PDF bytes it fetched with the browser's own access. The upload goes through the
-same `paper_import.ingest` as the web import (validation, 80 MB / 1500 pages, SHA-256 de-duplication, no
-folder). Each upload carries a client `request_id`; its outcome is recorded in `extension_imports` in the same
-transaction, so a retry after a lost response returns the recorded result instead of importing again. The optional
-`article_url` is the article page the user checked with "检查此页" before importing one of its declared PDFs; it is
-recorded as the paper's web source through library.service in that same transaction (PD-EXT-001 来源记录). The PDF's
-own address is never sent or stored: a PDF opened directly or downloaded has no known article page and its source
-stays unknown. A missing, non-http(s) or over-long value records nothing and never fails the import; the same file
-from several article pages keeps each page, and a retried request adds nothing.
+Import: the extension uploads PDF bytes it fetched with the browser's own access, only after the user chose
+"保存到文献库" for that PDF (PD-EXT-001 r18: nothing is imported on discovery). The upload goes through the same
+`library.pending_imports` judgement as the web import (validation, 80 MB / 1500 pages, SHA-256 de-duplication). The
+optional `folder_ids` (a JSON list) are the folders the user chose before saving; none means 未分类. A new paper gets
+them in its own transaction, identical bytes add them to the paper already there, and a same-title wait keeps them for
+a new paper only (replace / keep never change memberships); a folder deleted meanwhile fails the whole save and writes
+nothing. The folder tree for that choice is read through `folders` (any paired connection; no paper needed).
+Each upload carries a client `request_id`; its outcome is recorded in `extension_imports` in the same
+transaction, so a retry after a lost response returns the recorded result instead of importing again.
+`page_url` is the page the user was on when the PDF was found: the article page (检查此页) or the PDF page itself. It
+becomes the current source of the PDF this request writes, in that same transaction (PD-EXT-001 来源记录,
+library.service). Never the downloaded file's address, a referrer or a DOI; a missing, non-http(s) or over-long value
+records nothing and never fails the import.
+
+Connections: re-pairing the same extension (its chrome-extension origin) retires its older connection, and the
+extension keeps its task list. A recorded outcome is therefore read for any connection of the same origin
+(`_owners`), so after "更换连接" earlier imports still answer lookups and folder reads instead of 404 (the folder
+loading failure of HOF-20261119-001 r18), and a retry is never imported twice under a new connection.
 
 The ledger outlives the paper (no cascade): once the user deletes that paper, the same request_id answers `deleted`,
 never the old paper as a success and never a silent second import. Importing it again is a new request with a new
@@ -272,11 +281,18 @@ class ExtensionAccess:
             raise HTTPException(400, 'request_id 需为8至128个字母、数字或 ._:- 字符')
         return value
 
+    def _owners(self, connection):
+        """Every connection id of this extension install (same origin, current and retired by re-pairing)."""
+        state = self._load()
+        return [c['id'] for c in state['connections'] if c['origin'] == connection['origin']] or [connection['id']]
+
     @staticmethod
-    def _outcome(c, connection_id, request_id):
-        """Recorded result of one request: imported/existing with its paper, `deleted` once that paper is gone, or None."""
-        row = c.execute('SELECT status, paper_id FROM extension_imports WHERE connection_id=? AND request_id=?',
-                        (connection_id, request_id)).fetchone()
+    def _outcome(c, owners, request_id):
+        """Recorded result of one request under any of `owners` (connection ids): imported/existing with its paper,
+        `deleted` once that paper is gone, or None."""
+        owners = [owners] if isinstance(owners, str) else list(owners)
+        row = c.execute('SELECT status, paper_id FROM extension_imports WHERE request_id=? AND connection_id IN (%s) ORDER BY created LIMIT 1'
+                        % ','.join('?' * len(owners)), [request_id, *owners]).fetchone()
         if row is None:
             return None
         paper = library_records.summary(c, row['paper_id'])
@@ -299,7 +315,7 @@ class ExtensionAccess:
         if paper_id is not None and (not isinstance(paper_id, str) or not 0 < len(paper_id) <= 128):
             raise HTTPException(400, '扩展参数不正确')
         with self.ctx.connect() as db:
-            found = self._outcome(db, c['id'], request_id)
+            found = self._outcome(db, self._owners(c), request_id)
         if not found:
             waiting = pending_imports.pending(self.ctx, c['id'], request_id)
             found = waiting and dict(waiting, request_id=request_id)
@@ -342,11 +358,25 @@ class ExtensionAccess:
             return outcome
         return {'request_id': request_id, 'status': result['status'], **({'pending': result['pending']} if 'pending' in result else {})}
 
-    def submit(self, request, request_id, upload, article_url='', page_title=''):
+    @classmethod
+    def _folder_ids(cls, value):
+        """The folders chosen before saving: '' (none, 未分类) or a JSON list of up to MAX_TARGETS folder ids."""
+        if value in ('', None):
+            return []
+        try:
+            ids = json.loads(value)
+        except (TypeError, ValueError):
+            ids = None
+        if not isinstance(ids, list) or len(ids) > cls.MAX_TARGETS or not all(isinstance(fid, str) and 0 < len(fid) <= 128 for fid in ids):
+            raise HTTPException(400, '请选择要加入的文件夹')
+        return list(dict.fromkeys(ids))
+
+    def submit(self, request, request_id, upload, page_url='', page_title='', folder_ids=''):
         c = self.authenticate(request)
         request_id = self._request_id(request_id)
+        folders = self._folder_ids(folder_ids)
         with self.ctx.connect() as db:
-            found = self._outcome(db, c['id'], request_id)
+            found = self._outcome(db, self._owners(c), request_id)
         if not found:
             waiting = pending_imports.pending(self.ctx, c['id'], request_id)
             found = waiting and dict(waiting, request_id=request_id)
@@ -363,9 +393,9 @@ class ExtensionAccess:
                 raise TooLarge('单个 PDF 最大 80 MB')
             if b'%PDF-' not in raw[:1024]:
                 raise InvalidInput(NOT_PDF)
-            url = library_service.web_url(article_url)
+            url = library_service.web_url(page_url)
             result = pending_imports.submit(self.ctx, raw, name, c['id'], request_id, page_title if isinstance(page_title, str) else '',
-                                            ('web', url) if url else None, record=self._recorder(c['id'], request_id, outcome))
+                                            ('web', url) if url else None, folders=folders, record=self._recorder(c['id'], request_id, outcome))
         except DomainError as error:
             self._note(c['id'], error=error.message)
             raise
@@ -387,7 +417,7 @@ class ExtensionAccess:
         outcome = {}
         with self.ctx.lock:
             with self.ctx.connect() as db:
-                found = self._outcome(db, c['id'], request_id)
+                found = self._outcome(db, self._owners(c), request_id)
             if found:
                 return dict(found, replayed=True)  # already settled: a retry or a second click writes nothing
             try:
@@ -402,8 +432,8 @@ class ExtensionAccess:
 
     MAX_TARGETS = 200
 
-    def _own_paper(self, db, connection_id, request_id):
-        found = self._outcome(db, connection_id, request_id)
+    def _own_paper(self, db, owners, request_id):
+        found = self._outcome(db, owners, request_id)
         if not found or found['status'] == 'deleted':
             raise HTTPException(404, '找不到这次导入的文献，可能已在PaperDesk中删除')
         return found
@@ -416,13 +446,20 @@ class ExtensionAccess:
         paper = {key: found['paper'][key] for key in ('id', 'short_id', 'title')}
         return {'request_id': found['request_id'], 'paper': paper, 'folders': rows, 'folder_ids': ids}
 
+    def folders(self, request, body):
+        """The folder tree for choosing folders before a save (PD-EXT-001 r18): any paired connection, no paper needed."""
+        self._strict(body, [])
+        self.authenticate(request)
+        with self.ctx.connect() as db:
+            return {'folders': library_folders.tree(db)}
+
     def membership(self, request, body):
         """Read the paper's current folder membership and the folder tree (only papers this connection imported)."""
         self._strict(body, ['request_id'], ['request_id'])
         c = self.authenticate(request)
         request_id = self._request_id(body['request_id'])
         with self.ctx.connect() as db:
-            return self._membership(db, self._own_paper(db, c['id'], request_id))
+            return self._membership(db, self._own_paper(db, self._owners(c), request_id))
 
     def add_to_folders(self, request, body):
         """Explicit user action in the extension: add several folders to a paper this connection imported.
@@ -440,7 +477,7 @@ class ExtensionAccess:
         targets = list(dict.fromkeys(targets))
         with self.ctx.lock, self.ctx.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            found = self._own_paper(db, c['id'], request_id)
+            found = self._own_paper(db, self._owners(c), request_id)
             if not library_records.add_to_folders(db, found['paper']['id'], targets):
                 raise HTTPException(409, '所选文件夹已在PaperDesk中删除，未加入任何文件夹，请重新选择')
             return self._membership(db, found)

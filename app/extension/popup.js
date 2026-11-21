@@ -13,8 +13,10 @@ const bar = document.getElementById('bar');
 const send = message => chrome.runtime.sendMessage(message);
 
 let screen = 'home', pairFrom = 'home', pairMode = 'connect', pairServer = null;
-// Disclosures ("更多", "高级") stay as the user left them when a refresh redraws the page.
+// Disclosures ("高级") stay as the user left them when a refresh redraws the page.
 const openDetails = new Set();
+// The connection row's "⋯" menu (PD-EXT-002 r19) is open.
+let menuOpen = false;
 let view = {connection: null, tasks: []}, tab = null, sitePerm = 'denied';
 let notice = '', busy = false, probeFailed = false;
 // The last "检查此页" on the home page: its state, the URLs it found and its one-line message (PD-EXT-002).
@@ -25,6 +27,10 @@ let check = NOT_CHECKED;
 const pickers = new Map(), known = new Map(), asked = new Set();
 // Pending decisions (PD-EXT-001): the same-title candidate the user picked and the title being edited, per task.
 const chosen = new Map(), drafts = new Map();
+// Folder choice before "保存到文献库" (PD-EXT-001 r18), per task: the open chooser ({status: loading | ready | failed,
+// state, query, expanded, error}) and the folder ids the user ticked (kept while the popup is open; a save stores
+// them on the task, so a failed save keeps them for the retry).
+const choices = new Map(), selections = new Map();
 let userSites = [], perms = {}, sites = [], extra = [], query = '', confirming = null, siteOff = new Set();
 const openGroups = new Set([S.USER_GROUP.id]);
 // Site rows whose details the user opened; kept across re-renders of the list.
@@ -116,7 +122,9 @@ async function go(next, from = screen, mode = 'connect') {
   probeFailed = false;
   check = NOT_CHECKED;
   confirming = null;
+  menuOpen = false;
   pickers.clear();
+  choices.clear();
   if (next === 'tasks') loadKnown();
   await refresh();
   if (next === 'tasks') confirmShown(M.allTasks(view.tasks));
@@ -158,12 +166,21 @@ const keepOpen = (name, event) => { event.target.open ? openDetails.add(name) : 
 
 // Pieces --------------------------------------------------------------------------------------------------------
 
+/**
+ * The connection status chip. When paired, hovering or focusing it shows the service address actually connected
+ * (PD-EXT-002 r17): a CSS tooltip from data-tip for the eye, and the same address as the accessible description.
+ */
+function statusChip(id) {
+  const cv = M.connectionView(view.connection), address = M.connectionAddress(view.connection);
+  return el('span', {class: 'chip ' + cv.kind, id, tabindex: address ? '0' : null, 'data-tip': address || null, 'aria-describedby': address ? id + '-address' : null},
+    t(cv.text), address && el('span', {class: 'sr-only', id: id + '-address'}, t('服务地址 {0}', address)));
+}
+
 function renderTop() {
   if (screen === 'home') {
-    const cv = M.connectionView(view.connection);
     top.replaceChildren(
       el('div', {class: 'brand'}, el('img', {src: 'icons/paperdesk-32.png', width: 20, height: 20, alt: ''}), el('h1', {}, 'PaperDesk Importer')),
-      el('span', {class: 'chip ' + cv.kind}, t(cv.text)),
+      statusChip('top-status'),
       el('button', {class: 'icon', title: t('设置'), 'aria-label': t('设置'), onclick: () => go('settings')}, icon('gear')));
     return;
   }
@@ -223,6 +240,32 @@ async function savePicker(task) {
 
 const doneMark = () => el('span', {class: 'ok-mark', role: 'img', 'aria-label': t('已加入'), title: t('已加入')}, '✓');
 
+/**
+ * The folder tree with checkboxes (and a search field for more than 6 folders), shared by the folder picker of an
+ * imported paper and the choice before saving. `entry` keeps the query and the expanded rows across redraws.
+ */
+function folderTree(entry, onToggle, emptyText) {
+  const state = entry.state;
+  const list = el('ul', {class: 'ftree'});
+  const draw = () => {
+    const rows = F.visibleRows(state.folders, {query: entry.query, expanded: entry.expanded});
+    list.replaceChildren(...(rows.length ? rows.map(row => {
+      const mode = F.rowState(entry.state, row.id);
+      const box = el('input', {type: 'checkbox', checked: mode !== 'none', disabled: mode === 'confirmed' || entry.state.status === 'saving', 'aria-label': row.path + (mode === 'confirmed' ? ' · ' + t('已加入') : mode === 'pending' && state.mode !== 'choose' ? ' · ' + t('待加入') : ''),
+        onchange: () => onToggle(row.id)});
+      return el('li', {class: 'frow', style: `padding-left:${row.depth * 14}px`},
+        row.hasChildren && !entry.query ? el('button', {class: 'link twist', 'aria-expanded': String(entry.expanded.has(row.id)), title: t(entry.expanded.has(row.id) ? '收起' : '展开'),
+          onclick: () => { entry.expanded.has(row.id) ? entry.expanded.delete(row.id) : entry.expanded.add(row.id); draw(); }}, entry.expanded.has(row.id) ? '▾' : '▸') : el('span', {class: 'twist'}),
+        el('label', {class: 'fname', title: row.path}, box, el('span', {class: 'ellipsis'}, row.name),
+          entry.query && row.path !== row.name && el('span', {class: 'fine ellipsis'}, row.path),
+          mode === 'confirmed' && doneMark(), mode === 'pending' && state.mode !== 'choose' && el('span', {class: 'pending'}, t('待加入'))));
+    }) : [el('li', {class: 'empty'}, t(state.folders.length ? '没有匹配的文件夹。' : emptyText))]));
+  };
+  draw();
+  return [state.folders.length > 6 && el('input', {type: 'search', value: entry.query, placeholder: t('搜索文件夹'), 'aria-label': t('搜索文件夹'), autocomplete: 'off', spellcheck: 'false',
+    oninput: event => { entry.query = event.target.value; draw(); }}), list];
+}
+
 function pickerNode(task) {
   const entry = pickers.get(task.id);
   const box = el('div', {class: 'picker', role: 'group', 'aria-label': t('加入文件夹'), onkeydown: event => { if (event.key === 'Escape') { event.stopPropagation(); pickers.delete(task.id); render(); } }});
@@ -232,23 +275,7 @@ function pickerNode(task) {
     return box;
   }
   const state = entry.state;
-  const list = el('ul', {class: 'ftree'});
   const footer = el('div', {class: 'pfoot'});
-  const draw = () => {
-    const rows = F.visibleRows(state.folders, {query: entry.query, expanded: entry.expanded});
-    list.replaceChildren(...(rows.length ? rows.map(row => {
-      const mode = F.rowState(state, row.id);
-      const box = el('input', {type: 'checkbox', checked: mode !== 'none', disabled: mode === 'confirmed' || state.status === 'saving', 'aria-label': row.path + (mode === 'confirmed' ? ' · ' + t('已加入') : mode === 'pending' ? ' · ' + t('待加入') : ''),
-        onchange: () => { entry.state = F.toggle(entry.state, row.id); render(); }});
-      return el('li', {class: 'frow', style: `padding-left:${row.depth * 14}px`},
-        row.hasChildren && !entry.query ? el('button', {class: 'link twist', 'aria-expanded': String(entry.expanded.has(row.id)), title: t(entry.expanded.has(row.id) ? '收起' : '展开'),
-          onclick: () => { entry.expanded.has(row.id) ? entry.expanded.delete(row.id) : entry.expanded.add(row.id); draw(); }}, entry.expanded.has(row.id) ? '▾' : '▸') : el('span', {class: 'twist'}),
-        el('label', {class: 'fname', title: row.path}, box, el('span', {class: 'ellipsis'}, row.name),
-          entry.query && row.path !== row.name && el('span', {class: 'fine ellipsis'}, row.path),
-          mode === 'confirmed' && doneMark(), mode === 'pending' && el('span', {class: 'pending'}, t('待加入'))));
-    }) : [el('li', {class: 'empty'}, t(state.folders.length ? '没有匹配的文件夹。' : 'PaperDesk中还没有文件夹，请先在文献库创建。'))]));
-  };
-  draw();
   const count = state.pending.length;
   footer.append(
     state.error && el('p', {class: 'reason', role: 'alert'}, state.error),
@@ -257,29 +284,98 @@ function pickerNode(task) {
         el('button', {onclick: () => { pickers.delete(task.id); render(); }}, t('取消')),
         el('button', {class: 'primary', disabled: !F.canSubmit(state), onclick: () => savePicker(task)},
           state.status === 'saving' ? t('正在加入…') : t(state.status === 'failed' ? '重试加入 {0} 个文件夹' : '加入 {0} 个文件夹', count)))));
-  box.append(state.folders.length > 6 && el('input', {type: 'search', value: entry.query, placeholder: t('搜索文件夹'), 'aria-label': t('搜索文件夹'), autocomplete: 'off', spellcheck: 'false',
-    oninput: event => { entry.query = event.target.value; draw(); }}), list, footer);
+  box.append(...folderTree(entry, id => { entry.state = F.toggle(entry.state, id); render(); }, 'PaperDesk中还没有文件夹，请先在文献库创建。').filter(Boolean), footer);
   return box;
 }
 
-/** Buttons a task offers (import, allow the PDF's host, retry, cancel); success rows open by their title instead. */
+/** A failed folder read in words the user can act on; never shown as "no folders". */
+function folderReadError(read) {
+  if (!read || ['offline', 'server', 'internal'].includes(read.error)) return t('无法连接PaperDesk，未能读取文件夹。');
+  if (['unpaired', 'revoked'].includes(read.error)) return t('连接已在PaperDesk中撤销，请重新配对。');
+  return read.detail || t('读取文件夹失败');
+}
+
+// Folder choice before saving (PD-EXT-001 r18): the tree is read fresh from the connected PaperDesk each time it opens;
+// nothing is written until "保存到文献库". A failed read offers Retry and saving to 未分类 instead.
+
+const selectedFor = task => selections.get(task.id) ?? (Array.isArray(task.folders) ? task.folders : []);
+
+async function openChoice(task, toggle = true) {
+  if (toggle && choices.has(task.id)) { choices.delete(task.id); render(); return; }
+  const entry = {status: 'loading', state: null, query: '', expanded: new Set(), error: ''};
+  choices.set(task.id, entry);
+  render();
+  const read = await send({type: 'folders'}).catch(error => ({error: 'internal', detail: String(error?.message || error)}));
+  if (choices.get(task.id) !== entry) return;  // closed or reopened meanwhile
+  if (read?.ok && Array.isArray(read.folders)) {
+    entry.state = F.choicePicker(task.id, read.folders, selectedFor(task));
+    entry.status = 'ready';
+    selections.set(task.id, entry.state.pending);
+  } else {
+    entry.status = 'failed';
+    entry.error = folderReadError(read);
+  }
+  render();
+}
+
+/** The folders a save will use, in words: their paths when the tree is loaded, else how many; '' for 未分类. */
+function choiceText(task) {
+  const ids = selectedFor(task), state = choices.get(task.id)?.state;
+  if (!ids.length) return t('未选文件夹，将保存到未分类');
+  const names = state ? M.choiceSummary(F.treeRows(state.folders), ids) : '';
+  return names ? t('将保存到：{0}', names) : t('将保存到 {0} 个文件夹', ids.length);
+}
+
+function choiceNode(task) {
+  const entry = choices.get(task.id);
+  const close = () => { choices.delete(task.id); render(); };
+  const box = el('div', {class: 'picker', role: 'group', 'aria-label': t('选择文件夹'), onkeydown: event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }});
+  if (entry.status === 'loading') {
+    box.append(el('p', {class: 'fine', role: 'status'}, t('正在读取文件夹…')));
+    return box;
+  }
+  if (entry.status === 'failed') {
+    box.append(el('p', {class: 'reason', role: 'alert'}, entry.error), el('p', {class: 'fine'}, t('可重试，或不选文件夹直接保存到未分类。')),
+      el('div', {class: 'row'}, el('button', {onclick: () => openChoice(task, false)}, t('重试')), el('button', {onclick: close}, t('关闭'))));
+    return box;
+  }
+  const state = entry.state;
+  box.append(...[...folderTree(entry, id => { entry.state = F.toggle(entry.state, id); selections.set(task.id, entry.state.pending); render(); },
+    'PaperDesk中还没有文件夹，将保存到未分类。'),
+    state.dropped > 0 && el('p', {class: 'reason', role: 'alert'}, t('之前选择的 {0} 个文件夹已在PaperDesk中删除，已从选择中移除。', state.dropped)),
+    el('div', {class: 'line'}, el('span', {class: 'fine'}, state.pending.length ? t('已选 {0} 个文件夹', state.pending.length) : t('未选：保存到未分类')),
+      el('button', {onclick: close}, t('完成')))].filter(Boolean));
+  return box;
+}
+
+const canChooseFolders = task => M.taskActions(task).some(name => name === 'start' || name === 'retry');
+
+function choiceButton(task) {
+  const count = selectedFor(task).length;
+  return el('button', {class: 'icon folder', title: t('选择文件夹'), 'aria-label': count ? t('选择文件夹') + ' · ' + t('已选 {0} 个文件夹', count) : t('选择文件夹'),
+    'aria-expanded': String(choices.has(task.id)), disabled: busy, onclick: () => openChoice(task)}, icon(count ? 'folder' : 'folderPlus'), count > 0 && doneMark());
+}
+
+/** Buttons a task offers (save, allow the PDF's host, retry, cancel); success rows open by their title instead. */
 function actionButtons(task, {compact = false} = {}) {
   const target = M.permissionTarget(task);
   const buttons = {
-    start: () => el('button', {class: 'primary', disabled: busy, onclick: () => act({type: 'start', id: task.id})}, t('导入')),
+    // "保存到文献库" with the folders chosen first (none: 未分类); nothing was fetched or imported before (r18).
+    start: () => el('button', {class: 'primary', disabled: busy, onclick: () => act({type: 'start', id: task.id, folderIds: selectedFor(task)})}, t('保存到文献库')),
     // Confirmed deleted: a new import with a new request; the old notes and folders are not restored.
     reimport: () => el('button', {class: 'primary', disabled: busy, onclick: () => act({type: 'reimport', id: task.id})}, t('重新导入')),
     // Could not confirm the paper is still there: ask PaperDesk again; never treated as deleted.
     verify: () => el('button', {disabled: busy, onclick: () => act({type: 'verify', ids: [task.id]})}, t('重试')),
     allow: () => el('button', {class: 'primary', title: target.pattern, onclick: () => {
       chrome.permissions.request({origins: [target.pattern]}).then(async granted => {
-        if (granted) { await rememberUserSite(task.url); await send({type: 'retry', id: task.id}); }
+        if (granted) { await rememberUserSite(task.url); await send({type: 'retry', id: task.id, folderIds: selectedFor(task)}); }
         await refresh();
       }, refresh);
     }}, t('允许 {0} 并重试', target?.host)),
-    retry: () => el('button', {disabled: busy, onclick: () => act({type: 'retry', id: task.id})}, t('重试')),
+    // A failed save keeps the folders chosen before; the user may change them first.
+    retry: () => el('button', {disabled: busy, onclick: () => act({type: 'retry', id: task.id, folderIds: selectedFor(task)})}, t('重试')),
     cancel: () => compact
-      ? el('button', {class: 'icon', title: t('取消'), 'aria-label': t('取消'), disabled: busy, onclick: () => act({type: 'cancel', id: task.id})}, '✕')
+      ? el('button', {class: 'icon', title: t(task.status === 'discovered' ? '忽略' : '取消'), 'aria-label': t(task.status === 'discovered' ? '忽略' : '取消'), disabled: busy, onclick: () => act({type: 'cancel', id: task.id})}, '✕')
       : el('button', {disabled: busy, onclick: () => act({type: 'cancel', id: task.id})}, t('取消')),
   };
   return M.taskActions(task).filter(name => name !== 'retry' || !target).map(name => buttons[name]());
@@ -325,10 +421,10 @@ function pendingBlock(task) {
       oninput: event => { drafts.set(task.id, event.target.value); check.disabled = busy || !event.target.value.trim(); }});
     const options = [...new Set([p.suggestion, ...p.alternatives].filter(Boolean))];
     const check = el('button', {class: 'primary', disabled: busy || !input.value.trim(), onclick: () => resolve('check', {title: input.value})}, t('检查'));
-    box.append(el('label', {class: 'field'}, t('论文标题'), input),
+    box.append(...[el('label', {class: 'field'}, t('论文标题'), input),
       options.length > 1 && el('div', {class: 'row'}, el('span', {class: 'fine'}, t('候选标题')),
         options.map(option => el('button', {class: 'link chip-option', title: option, onclick: () => { drafts.set(task.id, option); render(); }}, option))),
-      el('div', {class: 'row'}, check, el('button', {disabled: busy, onclick: () => resolve('keep')}, t('取消'))));
+      el('div', {class: 'row'}, check, el('button', {disabled: busy, onclick: () => resolve('keep')}, t('取消')))].filter(Boolean));
     return box;
   }
   if (p.papers.length) {
@@ -356,19 +452,35 @@ function pendingBlock(task) {
 function taskRow(task) {
   const reason = taskReason(task);
   const actions = actionButtons(task);
+  const choosing = canChooseFolders(task);
   return el('li', {class: 'task ' + task.status, 'data-status': task.status},
-    el('div', {class: 'task-head'}, nameNode(task), M.canAddFolders(task) && folderButton(task),
+    el('div', {class: 'task-head'}, nameNode(task), M.canAddFolders(task) && folderButton(task), choosing && choiceButton(task),
       el('span', {class: 'badge ' + task.status + (M.unconfirmed(task) ? ' unconfirmed' : ''), title: task.status === 'importing' ? t('已提交，无法撤回') : null}, statusText(task))),
     el('div', {class: 'fine ellipsis', title: task.url}, [task.host, t(SOURCE_LABEL[task.source] || '')].filter(Boolean).join(' · ')),
     ['fetching', 'importing'].includes(task.status) && el('progress', {'aria-label': statusText(task)}),
     reason && el('p', {class: 'reason'}, reason),
     actions.length > 0 && el('div', {class: 'row'}, actions),
+    choosing && selectedFor(task).length > 0 && el('p', {class: 'fine'}, choiceText(task)),
+    choosing && choices.has(task.id) && choiceNode(task),
     M.pendingChoices(task).actions.length > 0 && pendingBlock(task),
     pickers.has(task.id) && pickerNode(task));
 }
 
-/** One check result: the name and its Import button, or where that PDF already is. */
+/**
+ * A PDF found while browsing or by "检查此页", waiting for the user (PD-EXT-001 r18): its name, the folder choice,
+ * "保存到文献库" and ignore. Saving starts the import; ignoring imports nothing.
+ */
+function candidateRow(task) {
+  return el('li', {class: 'task result candidate', 'data-status': task.status},
+    el('div', {class: 'task-head'}, nameNode(task),
+      el('div', {class: 'row'}, choiceButton(task), actionButtons(task, {compact: true}))),
+    el('p', {class: 'fine ellipsis', title: choiceText(task)}, choiceText(task)),
+    choices.has(task.id) && choiceNode(task));
+}
+
+/** One check result: a candidate to save, or where that PDF already is. */
 function resultRow(task) {
+  if (task.status === 'discovered') return candidateRow(task);
   const reason = (task.status === 'failed' || M.unconfirmed(task)) && taskReason(task);
   return el('li', {class: 'task result ' + task.status, 'data-status': task.status},
     el('div', {class: 'task-head'}, nameNode(task),
@@ -386,6 +498,8 @@ function clearButton() {
 
 function siteCard() {
   const site = M.currentSite(tab, view.connection, sitePerm);
+  // PaperDesk's own page: no site row at all (r17); recent tasks move up. Its address is on the status chip.
+  if (!M.showsSiteRow(site)) return null;
   // Browser-restricted pages (chrome://, the Web Store, …): one short state in the site row plus one full,
   // untruncated line saying what still works. Distinct from a site that is merely not authorized (PD-EXT-002 r13).
   if (site.kind === 'restricted') return el('section', {class: 'card'},
@@ -394,8 +508,7 @@ function siteCard() {
   const turnedOff = S.siteTurnedOff(tab.url, siteOff);
   const right = turnedOff ? el('span', {class: 'site-state'}, t('已关闭'))
     : site.action === 'allow' ? el('button', {class: 'primary', onclick: () => requestOrigins([M.currentPattern(tab)], tab.url)}, t('允许此站点'))
-    : site.action === 'allowed' ? el('button', {disabled: true}, t('已允许'))
-    : site.kind === 'own' ? el('span', {class: 'site-state'}, t('PaperDesk本身')) : null;
+    : site.action === 'allowed' ? el('button', {disabled: true}, t('已允许')) : null;
   return el('section', {class: 'card'}, el('div', {class: 'line'},
     el('div', {class: 'grow site-name ellipsis', title: site.host}, site.host), right));
 }
@@ -437,13 +550,13 @@ function recentCard() {
   const recent = M.recentTasks(view.tasks), more = M.hiddenCount(view.tasks);
   return el('section', {class: 'card'},
     el('div', {class: 'head'}, el('h2', {}, t('最近任务')), clearButton()),
-    recent.length ? el('ul', {class: 'tasks'}, recent.map(taskRow)) : el('p', {class: 'empty'}, t('打开或下载PDF后，导入记录会出现在这里')),
+    recent.length ? el('ul', {class: 'tasks'}, recent.map(taskRow)) : el('p', {class: 'empty'}, t('打开或下载PDF后，可在这里选择保存到文献库')),
     more > 0 && el('div', {class: 'foot'}, el('button', {class: 'link', onclick: () => go('tasks')}, t('查看全部（{0}）', M.allTasks(view.tasks).length))));
 }
 
 function connectCard(lost) {
   return el('section', {class: 'card'},
-    el('p', {class: 'fine'}, lost ? t('连接已在PaperDesk中撤销，请重新配对。') : t('连接后，打开或下载的PDF会导入你的文献库。')),
+    el('p', {class: 'fine'}, lost ? t('连接已在PaperDesk中撤销，请重新配对。') : t('连接后，打开或下载的PDF会列在这里，由你决定是否保存到文献库。')),
     el('button', {class: 'primary wide', onclick: () => go('pair', 'home')}, t('连接 PaperDesk')));
 }
 
@@ -477,7 +590,7 @@ function tasksScreen() {
   return [
     notice && el('p', {class: 'notice', role: 'status'}, notice),
     el('section', {class: 'card'}, el('div', {class: 'head'}, el('h2', {}, t('最近任务')), clearButton()),
-      all.length ? el('ul', {class: 'tasks'}, all.map(taskRow)) : el('p', {class: 'empty'}, t('打开或下载PDF后，导入记录会出现在这里'))),
+      all.length ? el('ul', {class: 'tasks'}, all.map(taskRow)) : el('p', {class: 'empty'}, t('打开或下载PDF后，可在这里选择保存到文献库'))),
   ];
 }
 
@@ -567,34 +680,66 @@ function isOwn(url) {
   return M.currentSite({url}, view.connection, 'denied').kind === 'own';
 }
 
+/** No automatic import (r18): found PDFs wait in the popup for "保存到文献库". */
 function importCard() {
-  const connection = view.connection;
-  const auto = el('input', {type: 'checkbox', id: 'auto-import', disabled: busy || !connection?.paired, onchange: event => act({type: 'setAutoImport', value: event.target.checked})});
-  auto.checked = Boolean(connection?.paired) && connection.autoImport !== false;
   return el('section', {class: 'card'}, el('h2', {}, t(SECTION.import)),
-    el('label', {class: 'toggle'}, auto, el('span', {}, t('发现PDF后自动导入'))),
-    el('p', {class: 'fine'}, t('自动导入实际打开或下载的PDF')));
+    el('p', {class: 'fine'}, t('打开或下载的PDF先列在扩展里；点“保存到文献库”并可选文件夹后才导入，忽略则不导入。')));
 }
 
+/**
+ * The connection in one row (PD-EXT-002 r19): status (with the connected address on hover/focus), "管理" and a "⋯"
+ * menu holding "更换连接" and "断开连接"; disconnecting still asks first. Unpaired or revoked: status and "连接 PaperDesk".
+ * The menu opens by click, Enter or Space (and ArrowDown), moves with the arrow keys and closes with Esc (focus back on
+ * "⋯"), an outside click or Tab; opening or closing it changes nothing.
+ */
 function connectionCard() {
-  const connection = view.connection, {view: cv, primary, more} = M.connectionActions(connection);
+  const connection = view.connection, {primary, menu} = M.connectionActions(connection);
   const server = connection?.server || DEFAULT_SERVER;
-  const confirmBlock = confirming === 'disconnect' && el('div', {class: 'confirm'},
+  const focusMenuButton = () => document.getElementById('connection-menu-button')?.focus();
+  const setMenu = (open, focus) => {
+    menuOpen = open;
+    render();
+    if (focus === 'first') document.querySelector('#connection-menu [role=menuitem]')?.focus();
+    if (focus === 'button') focusMenuButton();
+  };
+  const confirmBlock = confirming === 'disconnect' && el('div', {class: 'confirm', role: 'group', 'aria-label': t('断开连接')},
     el('span', {}, t('断开后此扩展停止向PaperDesk提交PDF，已导入的论文保留。这只停止此扩展；PaperDesk中的这条连接仍然有效，需在PaperDesk设置中撤销。')),
     el('div', {class: 'row'}, el('button', {class: 'danger', onclick: () => { confirming = null; act({type: 'disconnect'}); }}, t('确认断开')),
-      el('button', {onclick: () => { confirming = null; render(); }}, t('取消'))));
-  const moreBlock = more.length > 0 && el('details', {class: 'more', open: confirming === 'disconnect' || openDetails.has('more'), ontoggle: event => keepOpen('more', event)},
-    el('summary', {}, t('更多')),
-    el('div', {class: 'row'},
-      el('button', {onclick: () => go('pair', 'settings', 'change')}, t('更换连接')),
-      confirming !== 'disconnect' && el('button', {class: 'danger', onclick: () => { confirming = 'disconnect'; render(); }}, t('断开连接'))),
-    confirmBlock);
+      el('button', {onclick: () => { confirming = null; render(); focusMenuButton(); }}, t('取消'))));
+  const items = {
+    change: {label: '更换连接', run: () => { menuOpen = false; go('pair', 'settings', 'change'); }},
+    disconnect: {label: '断开连接', danger: true, run: () => { menuOpen = false; confirming = 'disconnect'; render(); document.querySelector('.confirm .danger')?.focus(); }},
+  };
+  const moveFocus = (event, step) => {
+    const all = [...document.querySelectorAll('#connection-menu [role=menuitem]')];
+    const next = all[(all.indexOf(document.activeElement) + step + all.length) % all.length];
+    next?.focus();
+    event.preventDefault();
+  };
+  const menuNode = menuOpen && menu.length > 0 && el('div', {class: 'menu', role: 'menu', id: 'connection-menu', 'aria-labelledby': 'connection-menu-button',
+    onkeydown: event => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setMenu(false, 'button'); }
+      else if (event.key === 'ArrowDown') moveFocus(event, 1);
+      else if (event.key === 'ArrowUp') moveFocus(event, -1);
+      else if (event.key === 'Tab') { event.preventDefault(); setMenu(false, 'button'); }
+    }},
+  menu.map(name => el('button', {type: 'button', role: 'menuitem', tabindex: '-1', class: items[name].danger ? 'danger' : null, onclick: items[name].run}, t(items[name].label))));
+  const menuButton = menu.length > 0 && el('div', {class: 'menu-wrap'},
+    el('button', {type: 'button', class: 'icon', id: 'connection-menu-button', 'aria-haspopup': 'menu', 'aria-expanded': String(menuOpen), 'aria-controls': menuOpen ? 'connection-menu' : null,
+      title: t('更多连接操作'), 'aria-label': t('更多连接操作'),
+      onclick: event => setMenu(!menuOpen, menuOpen ? 'button' : event.detail === 0 ? 'first' : null),
+      onkeydown: event => {
+        if (event.key === 'ArrowDown' && !menuOpen) { event.preventDefault(); setMenu(true, 'first'); }
+        else if (event.key === 'Escape' && menuOpen) { event.preventDefault(); setMenu(false, 'button'); }
+      }}, '⋯'),
+    menuNode);
   return el('section', {class: 'card'}, el('h2', {}, t(SECTION.connection)),
-    el('div', {class: 'line'}, el('span', {class: 'chip ' + cv.kind}, t(cv.text)),
+    el('div', {class: 'line connection-row'}, statusChip('settings-status'),
       primary === 'manage'
-        ? el('button', {onclick: () => chrome.tabs.create({url: M.extensionSettingsUrl(server)})}, t('管理连接'))
-        : el('button', {class: 'primary', onclick: () => go('pair', 'settings')}, t('连接 PaperDesk'))),
-    moreBlock);
+        ? el('button', {title: t('在PaperDesk中管理浏览器扩展连接'), onclick: () => chrome.tabs.create({url: M.extensionSettingsUrl(server)})}, t('管理'))
+        : el('button', {class: 'primary', onclick: () => go('pair', 'settings')}, t('连接 PaperDesk')),
+      menuButton),
+    confirmBlock);
 }
 
 function aboutCard() {
@@ -615,13 +760,11 @@ function pairing() {
   const server = el('input', {id: 'server', value: pairServer ?? (view.connection?.server || DEFAULT_SERVER), autocomplete: 'off', spellcheck: 'false',
     oninput: event => { pairServer = event.target.value; }});
   const code = el('input', {id: 'code', autocomplete: 'off', spellcheck: 'false', placeholder: 'XXXX-XXXX', maxlength: '12'});
-  const auto = el('input', {type: 'checkbox', id: 'auto'});
-  auto.checked = view.connection ? view.connection.autoImport !== false : true;
   return [
     notice && el('p', {class: 'notice', role: 'status'}, notice),
     el('form', {class: 'card', onsubmit: event => {
       event.preventDefault();
-      act({type: 'pair', server: server.value, code: code.value, autoImport: auto.checked}, async result => {
+      act({type: 'pair', server: server.value, code: code.value}, async result => {
         notice = result?.ok ? '' : result?.error === 'server' ? t('请输入本机PaperDesk地址，例如 http://127.0.0.1:8421')
           : result?.error === 'offline' ? t('无法连接PaperDesk，请确认它正在运行且地址正确。') : result?.detail || t('无法连接PaperDesk，请确认它正在运行且地址正确。');
         if (result?.ok) { screen = 'home'; }
@@ -630,7 +773,6 @@ function pairing() {
     el('p', {class: 'fine'}, t('点“获取配对码”打开PaperDesk的浏览器扩展设置，生成配对码后填入下方并点“连接”。')),
     el('button', {type: 'button', class: 'wide', onclick: () => chrome.tabs.create({url: M.extensionSettingsUrl(normalizeServer(server.value) || DEFAULT_SERVER)})}, t('获取配对码')),
     el('label', {class: 'field'}, t('配对码'), code),
-    el('label', {class: 'toggle'}, auto, el('span', {}, t('发现PDF后自动导入'))),
     el('details', {class: 'more', open: openDetails.has('advanced'), ontoggle: event => keepOpen('advanced', event)}, el('summary', {}, t('高级')), el('label', {class: 'field'}, t('本机地址'), server)),
     el('div', {class: 'row end'},
       el('button', {type: 'button', onclick: () => go(pairFrom)}, t('取消')),
@@ -658,6 +800,8 @@ function render() {
 }
 
 chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && !busy) refresh(); });
+// An outside click closes the connection menu without doing anything else.
+document.addEventListener('click', event => { if (menuOpen && !event.target.closest?.('.menu-wrap')) { menuOpen = false; render(); } });
 chrome.permissions.onAdded?.addListener(() => refresh());
 chrome.permissions.onRemoved?.addListener(() => refresh());
 window.addEventListener('focus', () => refresh());

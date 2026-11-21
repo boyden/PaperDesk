@@ -93,14 +93,20 @@ export function displayFilename(...names) {
   return (hasPdfName(name) ? name : name + '.pdf').slice(-200);
 }
 
-/** A PDF the browser actually loaded in a frame (webRequest.onHeadersReceived details), or null. */
+/**
+ * A PDF the browser actually loaded in a frame (webRequest.onHeadersReceived details), or null. A PDF opened as the
+ * page itself (main_frame) has that PDF page as `pageUrl`, the page the user is on (PD-EXT-001 来源记录); for a PDF
+ * embedded in a page the worker reads the tab's address instead.
+ */
 export function candidateFromResponse(details, own) {
   if (!details || !FRAME_TYPES.has(details.type) || !(details.tabId >= 0) || details.statusCode !== 200) return null;
   if (!isWebUrl(details.url) || isOwnUrl(details.url, own) || (details.initiator && isOwnUrl(details.initiator, own))) return null;
   const type = mimeType(header(details.responseHeaders, 'content-type'));
   const name = dispositionFilename(header(details.responseHeaders, 'content-disposition'));
   if (!PDF_MIME.has(type) && !(GENERIC_BINARY.has(type) && hasPdfName(name))) return null;
-  return {url: normalizeUrl(details.url), source: 'response', filename: displayFilename(name, urlFilename(details.url)), tabId: details.tabId};
+  const url = normalizeUrl(details.url);
+  return {url, source: 'response', filename: displayFilename(name, urlFilename(details.url)), tabId: details.tabId,
+          pageUrl: details.type === 'main_frame' ? url : ''};
 }
 
 /** A user-started download that looks like a PDF (downloads.onCreated item), or null. Bytes are checked later. */

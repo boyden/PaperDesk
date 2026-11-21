@@ -1,7 +1,8 @@
 // Import task list and state machine (PD-EXT-002). Pure functions over plain objects so the whole list can be
 // persisted in chrome.storage.local and recovered after the browser or service worker restarts.
 //
-// discovered  found; waits for the user when auto-import is off
+// discovered  found (an opened or downloaded PDF, or a page check result); waits for the user's "保存到文献库" with
+//             the folders chosen first (PD-EXT-001 r18). Nothing is imported automatically; ignoring it imports nothing.
 // queued      waiting for its turn or for PaperDesk to become reachable (retried automatically)
 // fetching    the extension is reading the PDF bytes with the browser's own access to the site
 // importing   bytes sent to PaperDesk; the outcome is unknown until PaperDesk answers
@@ -65,16 +66,27 @@ export function move(task, to, fields = {}, now = Date.now()) {
   return next;
 }
 
-export function createTask(candidate, {id, now = Date.now(), autoImport = true} = {}) {
+/** A new candidate: `discovered` until the user saves it (a page-generated download fails at once: it cannot be fetched). */
+export function createTask(candidate, {id, now = Date.now()} = {}) {
   if (!id) throw new Error('task id required');
   const blocked = candidate.blocked === 'generated';
   return {
     id, url: candidate.url, source: candidate.source, filename: candidate.filename || 'document.pdf', title: candidate.title || '',
     pageUrl: candidate.pageUrl || '', host: hostOf(candidate.pageUrl || candidate.url),
-    status: blocked ? 'failed' : autoImport ? 'queued' : 'discovered',
+    status: blocked ? 'failed' : 'discovered',
     reason: blocked ? 'generated' : '', retryable: !blocked, reconcile: false, attempts: 0,
-    created: now, updated: now, seen: !blocked, paper: null, notBefore: 0,
+    created: now, updated: now, seen: !blocked, paper: null, notBefore: 0, folders: [],
   };
+}
+
+export const MAX_FOLDERS = 200;
+/** The folder ids chosen before saving, de-duplicated; anything else is dropped (none means 未分类). */
+export const folderChoice = ids => Array.isArray(ids) ? [...new Set(ids.filter(id => typeof id === 'string' && id && id.length <= 128))].slice(0, MAX_FOLDERS) : [];
+
+/** The user's "保存到文献库": a discovered candidate (or a failed/cancelled one again) is queued with its folders. */
+export function save(task, folderIds, now = Date.now()) {
+  if (!['discovered', 'failed', 'cancelled'].includes(task.status) || task.retryable === false) return null;
+  return move(task, 'queued', {folders: folderChoice(folderIds), notBefore: 0, detail: ''}, now);
 }
 
 export function hostOf(url) {
@@ -83,8 +95,8 @@ export function hostOf(url) {
 
 /**
  * Adds a candidate unless the same URL is already listed (any state: each URL is tried once; the user retries).
- * A listed task whose paper PaperDesk confirmed deleted is replaced by a new task (new request_id) only with
- * `replaceDeleted`, i.e. auto-import of a PDF opened or downloaded again; a page check leaves it for an explicit import.
+ * A listed task whose paper PaperDesk confirmed deleted is replaced by a new candidate (new request_id) only with
+ * `replaceDeleted`, i.e. a PDF opened or downloaded again; a page check leaves it for an explicit import.
  * Keeps at most MAX_TASKS, dropping the oldest final tasks first; never drops unfinished work.
  */
 export function addCandidate(tasks, candidate, options = {}) {
@@ -108,7 +120,7 @@ export function addCandidate(tasks, candidate, options = {}) {
 export function reimport(tasks, id, {newId, now = Date.now()} = {}) {
   const old = tasks.find(task => task.id === id);
   if (!old || !canReimport(old) || !newId) return {tasks, added: null};
-  const added = {...createTask(old, {id: newId, now, autoImport: true}), ...(old.activeTab ? {activeTab: true} : {})};
+  const added = {...createTask(old, {id: newId, now}), status: 'queued', ...(old.activeTab ? {activeTab: true} : {})};
   return {tasks: tasks.map(task => task === old ? added : task), added};
 }
 
@@ -191,7 +203,9 @@ export function resolved(task, result, action, now = Date.now()) {
 export function badge(tasks) {
   const active = tasks.filter(task => ACTIVE.has(task.status)).length;
   const failed = tasks.filter(task => task.status === 'failed' && !task.seen).length;
-  const waiting = tasks.filter(task => task.status === 'pending').length;
+  // Pending decisions and PDFs found while browsing that wait for "保存到文献库" (a page check's own results are seen
+  // in the open popup and do not count).
+  const waiting = tasks.filter(task => task.status === 'pending' || (task.status === 'discovered' && !task.activeTab)).length;
   // Waiting for the user comes first: it only moves on when the user opens the popup and decides.
   if (waiting) return {text: '?', color: '#b7791f', count: waiting};
   if (active) return {text: String(Math.min(active, 99)), color: '#3b6ea5'};

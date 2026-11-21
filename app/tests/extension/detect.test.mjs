@@ -14,8 +14,11 @@ const bytes = text => new TextEncoder().encode(text);
 
 test('a PDF loaded in a frame becomes one candidate without its fragment', () => {
   assert.deepEqual(candidateFromResponse(response(), own),
-    {url: 'https://journal.example/paper.pdf', source: 'response', filename: 'paper.pdf', tabId: 4});
-  assert.equal(candidateFromResponse(response({type: 'sub_frame', responseHeaders: [{name: 'content-type', value: 'application/x-pdf; charset=binary'}]}), own).source, 'response');
+    {url: 'https://journal.example/paper.pdf', source: 'response', filename: 'paper.pdf', tabId: 4, pageUrl: 'https://journal.example/paper.pdf'});
+  // An opened PDF is the page the user is on (its source); an embedded one leaves the page to the worker (the tab's address).
+  const embedded = candidateFromResponse(response({type: 'sub_frame', responseHeaders: [{name: 'content-type', value: 'application/x-pdf; charset=binary'}]}), own);
+  assert.equal(embedded.source, 'response');
+  assert.equal(embedded.pageUrl, '');
   const generic = response({url: 'https://repo.example/download?id=7', responseHeaders: [
     {name: 'Content-Type', value: 'application/octet-stream'}, {name: 'Content-Disposition', value: 'attachment; filename="Smith 2024.pdf"'}]});
   assert.equal(candidateFromResponse(generic, own).filename, 'Smith 2024.pdf');

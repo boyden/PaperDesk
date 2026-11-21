@@ -8,26 +8,41 @@ import {createClient, normalizeServer, PaperDeskError} from '../../extension/lib
 
 const candidate = (url = 'https://a.example/x.pdf', extra = {}) => ({url, source: 'response', filename: 'x.pdf', ...extra});
 let ids = 0;
+// A candidate the user saved ("保存到文献库", r18): queued with its folders.
+const saved = (c, options, folders = []) => T.save(T.createTask(c, options), folders);
 const add = (tasks, c, options = {}) => T.addCandidate(tasks, c, {id: 'id-' + (++ids), now: ids, ...options});
 
-test('each URL is tried once; auto-import decides between queued and discovered', () => {
+test('each URL is tried once; every candidate waits for the user and saving queues it with its folders (r18)', () => {
   let {tasks, added} = add([], candidate());
-  assert.equal(added.status, 'queued');
+  assert.equal(added.status, 'discovered', 'nothing is imported automatically');
   assert.equal(added.host, 'a.example');
+  assert.deepEqual(added.folders, []);
+  assert.equal(T.canStart(added), true);
   const again = add(tasks, candidate());
   assert.equal(again.added, null);
   assert.equal(again.tasks, tasks);
-  ({tasks, added} = add(tasks, candidate('https://b.example/y.pdf'), {autoImport: false}));
+  const queued = T.save(added, ['f1', 'f2', 'f1', 7, '']);
+  assert.equal(queued.status, 'queued');
+  assert.deepEqual(queued.folders, ['f1', 'f2'], 'de-duplicated, invalid ids dropped');
+  assert.deepEqual(T.save(added, undefined).folders, [], 'no choice: 未分类');
+  assert.equal(T.save(queued, []), null, 'a queued task is not saved twice');
+  const ignored = T.move(added, 'cancelled', {reason: 'cancelled'});
+  assert.equal(T.save(ignored, ['f3']).status, 'queued', 'an ignored candidate can still be saved later');
+  // A failed save keeps the chosen folders for the retry, or takes a new choice.
+  const failed = T.move(queued, 'failed', {reason: 'rejected', detail: '文件夹不存在'});
+  assert.deepEqual(T.save(failed, failed.folders).folders, ['f1', 'f2']);
+  assert.deepEqual(T.save(failed, ['f9']).folders, ['f9']);
+  ({tasks, added} = add(tasks, candidate('https://b.example/y.pdf')));
   assert.equal(added.status, 'discovered');
-  assert.equal(T.canStart(added), true);
   const generated = add(tasks, {url: 'download:9', source: 'download', filename: 'g.pdf', blocked: 'generated'}).added;
   assert.equal(generated.status, 'failed');
   assert.equal(generated.reason, 'generated');
   assert.equal(T.canRetry(generated), false);
+  assert.equal(T.save(generated, []), null);
 });
 
 test('the state machine allows only the documented moves', () => {
-  const task = T.createTask(candidate(), {id: 'r1', now: 1});
+  const task = saved(candidate(), {id: 'r1', now: 1});
   const fetching = T.move(task, 'fetching');
   const importing = T.move(fetching, 'importing', {reconcile: true});
   assert.equal(T.canCancel(importing), false); // sent bytes cannot be withdrawn
@@ -48,7 +63,7 @@ test('the state machine allows only the documented moves', () => {
 
 test('a deleted paper is confirmed only by PaperDesk and is imported again under a new request id (r14)', () => {
   const paper = {id: 'p1', short_id: 'abcdef', title: 'T'};
-  const done = T.settle(T.move(T.move(T.createTask(candidate(), {id: 'old-req', now: 1}), 'fetching'), 'importing'), {status: 'imported', paper});
+  const done = T.settle(T.move(T.move(saved(candidate(), {id: 'old-req', now: 1}), 'fetching'), 'importing'), {status: 'imported', paper});
   // Offline or any answer other than `deleted` never makes it deleted.
   const offline = T.confirm(done, null);
   assert.equal(offline.status, 'imported');
@@ -57,26 +72,26 @@ test('a deleted paper is confirmed only by PaperDesk and is imported again under
   assert.equal(T.confirm(offline, {status: 'imported', paper: {...paper, title: 'New'}}).presence, '');
   const deleted = T.confirm(done, {status: 'deleted', paper: {id: 'p1'}});
   assert.equal(deleted.status, 'deleted');
-  // A page check leaves the deleted task listed (explicit import); auto-import replaces it with a new request.
-  assert.equal(add([deleted], candidate(), {autoImport: false}).added, null);
+  // A page check leaves the deleted task listed (explicit import); a PDF opened again becomes a new candidate.
+  assert.equal(add([deleted], candidate()).added, null);
   assert.equal(add([done], candidate(), {replaceDeleted: true}).added, null, 'a paper still in the library is never re-added');
   const auto = add([deleted], candidate(), {replaceDeleted: true});
   assert.equal(auto.tasks.length, 1);
   assert.notEqual(auto.added.id, 'old-req');
-  assert.equal(auto.added.status, 'queued');
+  assert.equal(auto.added.status, 'discovered', 'opened again: waits for the user to save it');
   const manual = T.reimport([deleted], 'old-req', {newId: 'new-req', now: 5});
   assert.deepEqual(manual.tasks.map(task => [task.id, task.status, task.url, task.paper]), [['new-req', 'queued', deleted.url, null]]);
   assert.equal(T.reimport([done], 'old-req', {newId: 'x'}).added, null, 'only a confirmed deletion can be imported again');
   // An unknown receipt answered `deleted` settles as deleted instead of being resent.
-  const queued = T.move(T.createTask(candidate(), {id: 'r', now: 1}), 'queued', {reconcile: true});
+  const queued = T.move(saved(candidate(), {id: 'r', now: 1}), 'queued', {reconcile: true});
   assert.equal(T.settle(queued, {status: 'deleted', paper: {id: 'p1'}}).status, 'deleted');
 });
 
 test('restart recovery refetches and reconciles anything that may have been uploaded', () => {
-  const base = T.createTask(candidate(), {id: 'a', now: 1});
+  const base = saved(candidate(), {id: 'a', now: 1});
   const fetching = T.move(base, 'fetching');
-  const importing = T.move(T.move(T.createTask(candidate('https://c.example/z.pdf'), {id: 'b', now: 2}), 'fetching'), 'importing', {reconcile: true});
-  const done = T.settle(T.move(T.move(T.createTask(candidate('https://d.example/z.pdf'), {id: 'c', now: 3}), 'fetching'), 'importing'), {status: 'imported', paper: null});
+  const importing = T.move(T.move(saved(candidate('https://c.example/z.pdf'), {id: 'b', now: 2}), 'fetching'), 'importing', {reconcile: true});
+  const done = T.settle(T.move(T.move(saved(candidate('https://d.example/z.pdf'), {id: 'c', now: 3}), 'fetching'), 'importing'), {status: 'imported', paper: null});
   const recovered = T.recover([fetching, importing, done], 10);
   assert.deepEqual(recovered.map(t => [t.status, t.reason, Boolean(t.reconcile)]), [['queued', 'restarted', false], ['queued', 'restarted', true], ['imported', '', false]]);
   assert.equal(T.nextRunnable(recovered, 10).id, 'a');
@@ -95,9 +110,13 @@ test('the list is bounded and only final tasks are dropped', () => {
 });
 
 test('badge shows pending work first, then unseen failures', () => {
-  const queued = T.createTask(candidate(), {id: 'q', now: 1});
+  const queued = saved(candidate(), {id: 'q', now: 1});
   const failed = T.move(queued, 'failed', {reason: 'login'});
   assert.deepEqual(T.badge([queued, failed]), {text: '1', color: '#3b6ea5'});
+  // A PDF found while browsing waits for "保存到文献库" and is shown on the icon; a page check's own results are not.
+  const found = T.createTask(candidate('https://b.example/b.pdf'), {id: 'd', now: 2});
+  assert.deepEqual(T.badge([found, failed]), {text: '?', color: '#b7791f', count: 1});
+  assert.deepEqual(T.badge([{...found, activeTab: true}, failed]), {text: '!', color: '#b3412f'});
   assert.deepEqual(T.badge([failed]), {text: '!', color: '#b3412f'});
   assert.deepEqual(T.badge(T.markSeen([failed])), {text: '', color: '#3b6ea5'});
   assert.deepEqual(T.clearFinished([queued, failed]).map(t => t.id), ['q']);
@@ -155,12 +174,18 @@ test('PaperDesk client: loopback addresses only, bearer only to PaperDesk, error
   assert.equal(options.credentials, 'omit');
   assert.equal(options.headers.Authorization, 'Bearer ' + 'S'.repeat(43));
   assert.equal(options.body.get('request_id'), 'req-12345678');
-  assert.equal(options.body.has('article_url'), false); // optional: a PDF without a known article page sends none
-  for (const [page, sent] of [['https://a.example/article/1', 'https://a.example/article/1'], ['blob:https://a.example/1', null], ['https://a.example/' + 'x'.repeat(2031), null]]) {
+  assert.equal(options.body.has('page_url'), false); // optional: a download has no known page and sends none
+  assert.equal(options.body.has('folder_ids'), false, 'no folder chosen: 未分类');
+  for (const [page, sent] of [['https://a.example/article/1', 'https://a.example/article/1'], ['https://a.example/paper.pdf', 'https://a.example/paper.pdf'],
+                              ['blob:https://a.example/1', null], ['https://a.example/' + 'x'.repeat(2031), null]]) {
     await ok.submit('req-12345678', new Uint8Array([37, 80, 68, 70, 45]), 'a.pdf', page);
-    assert.equal(calls.at(-1)[1].body.get('article_url'), sent);
-    assert.equal(calls.at(-1)[1].body.has('source_url'), false, 'the PDF address is never sent');
+    assert.equal(calls.at(-1)[1].body.get('page_url'), sent);
+    assert.equal(calls.at(-1)[1].body.has('article_url') || calls.at(-1)[1].body.has('source_url'), false, 'one page field only');
   }
+  await ok.submit('req-12345678', new Uint8Array([37, 80, 68, 70, 45]), 'a.pdf', '', '', ['f1', 'f2']);
+  assert.equal(calls.at(-1)[1].body.get('folder_ids'), '["f1","f2"]');
+  await ok.folders();
+  assert.equal(calls.at(-1)[0], 'http://127.0.0.1:8421/api/extension/v1/folders');
   const kind = async (status, detail) => (await createClient({server: 'http://127.0.0.1:1', fetchImpl: reply(status, {detail})}).connection().catch(error => error)).kind;
   assert.equal(await kind(401, 'x'), 'unpaired');
   assert.equal(await kind(403, '此扩展连接已在PaperDesk设置中撤销，请重新配对'), 'revoked');
@@ -176,14 +201,14 @@ test('PaperDesk client: loopback addresses only, bearer only to PaperDesk, error
 });
 
 test('same-title pending tasks: settled by the user, kept across restarts, shown first on the icon (PD-EXT-001 r15)', () => {
-  const task = T.move(T.move(T.createTask(candidate(), {id: 'p1', now: 1}), 'fetching'), 'importing', {reconcile: true});
+  const task = T.move(T.move(saved(candidate(), {id: 'p1', now: 1}), 'fetching'), 'importing', {reconcile: true});
   const papers = [{id: 'a', short_id: 'aaaaaa', title: 'Same', authors: ['X'], year: '2020', has_pdf: true, revision: 'r1'}];
   const pending = T.settle(task, {status: 'pending', pending: {kind: 'same_title', title: 'Same', papers}});
   assert.equal(pending.status, 'pending');
   assert.equal(pending.reconcile, false); // it reached PaperDesk: never sent again
   assert.deepEqual(pending.pending.papers.map(p => [p.id, p.revision, p.has_pdf]), [['a', 'r1', true]]);
   assert.deepEqual(T.recover([pending]), [pending]);
-  assert.deepEqual(T.badge([pending, T.createTask(candidate('https://b.example/b.pdf'), {id: 'q'})]), {text: '?', color: '#b7791f', count: 1});
+  assert.deepEqual(T.badge([pending, saved(candidate('https://b.example/b.pdf'), {id: 'q'})]), {text: '?', color: '#b7791f', count: 1});
   // A refresh with the library changed shows the change; an outcome settles it.
   const changed = T.resolved(pending, {status: 'pending', pending: {kind: 'same_title', papers: [], changed: true}}, 'replace');
   assert.equal(changed.pending.changed, true);
