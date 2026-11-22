@@ -103,5 +103,5 @@ test('a fully confirmed add closes the pop-over and returns focus to its folder 
   assert.ok(ok.indexOf('render()') < ok.indexOf('closePop(true)'), 'the row is redrawn first, then the keyboard goes back to the new button');
   assert.match(ok, /closePop\(true\);\s*return;/);
   assert.match(save, /F\.failSave\(entry\.state, result\?\.detail/, 'a failure keeps the pop-over, ticks and scroll');
-  assert.match(save, /部分文件夹未能加入/);
+  assert.match(save, /部分未加入/);
 });

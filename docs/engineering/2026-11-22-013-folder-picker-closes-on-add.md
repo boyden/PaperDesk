@@ -9,9 +9,9 @@
 - `extension/lib/folder-picker.js`：新增 `allAdded(sent, read)`——PaperDesk 回答成功、针对同一论文，且本次所提交的每个文件夹都在返回的 `folder_ids` 中时为真。
 - `extension/popup.js` `savePop`：
   - 全部确认：记录实际归属（`rememberRead`）、重绘列表，再 `closePop(true)` 收起选择框并把焦点还给该条目的文件夹按钮；再次打开时照旧向 PaperDesk 读取最新归属。
-  - 回答成功但未确认全部（如其间某文件夹被删除）：选择框保留，以实际归属更新后显示“部分文件夹未能加入，其余已加入。”。
+  - 回答成功但未确认全部（如其间某文件夹被删除）：选择框保留，以实际归属更新后显示“部分未加入”（已加入的照常打勾）。用户反馈原句太长，改为此短句。
   - 失败：不变——保留选择框、勾选与列表滚动位置，显示原因并可重试。提交中按钮禁用防重复、原子提交、多选及原有归属均不变；保存前的候选选择（`choose`）不受影响。
-- `extension/lib/i18n.js`：新增英文“Some folders could not be added; the others were added.”。
+- `extension/lib/i18n.js`：新增英文“Some not added”。
 - 测试：`tests/extension/folder-picker.test.mjs` 新增 `allAdded` 1 项（全部确认、缺一项、另一篇论文、失败、无回答）；`folder-popover.test.mjs` 新增 1 项（成功时先重绘再收起并还焦点、失败保留、部分确认提示）。
 
 ## 验证

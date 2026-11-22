@@ -297,7 +297,7 @@ async function savePop(task) {
   }
   if (result?.ok && result.paper?.id === sent.paperId) {
     // PaperDesk answered but did not confirm every chosen folder (e.g. one was deleted meanwhile): stay open, say so.
-    entry.state = F.failSave(F.applyRead(entry.state, result), t('部分文件夹未能加入，其余已加入。'));
+    entry.state = F.failSave(F.applyRead(entry.state, result), t('部分未加入'));
     rememberRead(task, result);
     render();
   } else {
