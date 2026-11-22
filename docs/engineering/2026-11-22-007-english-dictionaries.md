@@ -5,7 +5,7 @@
 - 任务来源与目标：用户看到“设置 → 词典”只有有道、微软两个选项。用户决定：不把 9 个翻译来源放进查词，改为接入真正的英英词典 Free Dictionary API 和 Merriam-Webster。
 - 本次范围及关联 PD／PM／QA 编号：PD-NET-003（查词引擎选项、能力说明、密钥）。用户直接决定，轻量流程，无 HOF。
 - 通信入口：固定 `docs/COMMUNICATION.md`；不涉及跨角色交接。
-- 工作状态及结论适用范围：已实现、已自测（模拟服务）；真实服务未实测；尚未部署到 8421（见“限制与下一步”）。
+- 工作状态及结论适用范围：已实现、已自测（模拟服务）；已随另一会话的部署上线 8421（见追加记录）；真实服务未实测。
 - 版本身份：本记录与代码同一提交入库（`git log -- docs/engineering/2026-11-22-007-english-dictionaries.md`）。共享文件 `en.json`、`PRODUCT_PROMPT.md`、`FEATURE_STATUS.md` 只提交本人新增的行。
 
 ## 实际实施
@@ -42,7 +42,7 @@
 
 ## 追加记录
 
-（无）
+- 2026-11-22 04:58：按用户“等它改完”在后台等待。另一会话在提交其自身改动前重启了 8421 并重建前端（`dist/index.html` 04:57:52），本人提交 `66b0184` 随之上线；本人未执行部署。只读核对：`/api/settings` 的 `dictionary_engines` 为 microsoft、youdao_dict、free_dictionary（可用）、merriam_webster（不可用：“此服务尚未配置 API 密钥”）；8421 首页引用 `assets/index-DkhM3Bur.js`，与 `dist` 一致，包内含“韦氏词典 API 密钥”。该次部署同时包含另一会话当时未提交的改动，其内容与验证由该会话负责。真实词典服务仍未实测。
 
 ## 协作与交接
 
