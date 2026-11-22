@@ -11,7 +11,7 @@ SETTINGS_FIELDS = frozenset({
     'provider', 'base_url', 'model', 'context_window', 'translation_provider',
     'translation_url', 'translation_target', 'dictionary_provider', 'selection_action',
 })
-CREDENTIAL_FIELDS = ('api_key', 'translation_key', 'clear_key', 'clear_translation_key')
+CREDENTIAL_FIELDS = ('api_key', 'translation_key', 'clear_key', 'clear_translation_key', 'dictionary_key', 'clear_dictionary_key')
 NOTE_EDIT_FIELDS = frozenset({'content', 'tags', 'color', 'page'})
 
 

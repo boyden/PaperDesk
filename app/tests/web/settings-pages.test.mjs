@@ -123,13 +123,22 @@ test('dictionary engine options show names only; one capability line follows the
   for(const [provider,shown,hidden] of [['microsoft','提供译文，不保证音标或词典释义，联网查询。','提供音标和释义，联网查询。'],['youdao_dict','提供音标和释义，联网查询。','提供译文，不保证音标或词典释义，联网查询。']]){
     const html=render(provider);
     const options=[...html.matchAll(/<option value="([^"]+)"[^>]*>([^<]*)<\/option>/g)].map(m=>[m[1],m[2]]);
-    assert.deepEqual(options,[['youdao_dict','有道词典'],['microsoft','微软翻译']]);
+    assert.deepEqual(options,[['youdao_dict','有道词典'],['microsoft','微软翻译'],['free_dictionary','Free Dictionary'],['merriam_webster','韦氏词典']]);
     assert.match(html,new RegExp(`<option value="${provider}" selected="">`));
     assert.equal((html.match(/class="fineprint"/g)||[]).length,1);
     assert.ok(html.includes(shown)&&!html.includes(hidden),provider);
     const id=html.match(/aria-describedby="([^"]+)"/)[1];
     assert.ok(html.includes(`<p id="${id}" class="fineprint">${shown}</p>`));
   }
+});
+
+test('Merriam-Webster shows its own key field (never the saved key); other dictionaries show none', () => {
+  const render=(provider,has)=>renderToStaticMarkup(React.createElement(DictionarySettings,{initial:{...settings,dictionary_provider:provider,
+    translation_profiles:has?{merriam_webster:{url:'https://www.dictionaryapi.com/api/v3/references/collegiate/json',has_key:true}}:{}},notify(){}}));
+  assert.ok(!render('free_dictionary',false).includes('type="password"'));
+  const empty=render('merriam_webster',false),saved=render('merriam_webster',true);
+  assert.ok(empty.includes('type="password"')&&empty.includes('dictionaryapi.com')&&!empty.includes('清除已保存的密钥'));
+  assert.ok(saved.includes('已保存密钥；留空保留')&&saved.includes('清除已保存的密钥'));
 });
 
 // --- PD-NET-004: service and next step first; technical fields behind "高级" ------------------------

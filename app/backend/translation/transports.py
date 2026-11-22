@@ -2,7 +2,7 @@
 
 Credentials are injected only after request approval; availability never probes a provider."""
 from copy import deepcopy
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 
 from backend.shared.errors import DomainError, InvalidInput
@@ -11,7 +11,8 @@ from backend.shared.errors import DomainError, InvalidInput
 # Display names of every translation and model service, shown in settings and the translation history.
 LABELS = {'microsoft': '微软翻译', 'youdao_dict': '有道词典', 'youdao': '有道翻译',
           'ollama': '本机 Ollama', 'compatible': '其他服务', 'deepseek': 'DeepSeek', 'openai': 'OpenAI', 'claude': 'Claude',
-          'tencent': '腾讯翻译', 'baidu': '百度翻译', 'deepl': 'DeepL'}
+          'tencent': '腾讯翻译', 'baidu': '百度翻译', 'deepl': 'DeepL',
+          'free_dictionary': 'Free Dictionary', 'merriam_webster': '韦氏词典'}
 
 ENGINES = {
     'microsoft': {'name': '微软翻译 · 默认', 'url': 'https://edge.microsoft.com/translate/translatetext'},
@@ -23,6 +24,10 @@ ENGINES = {
     'model': {'name': '本机模型 / 当前 AI 服务', 'url': ''},
     'libretranslate': {'name': 'LibreTranslate API', 'url': 'https://libretranslate.com/translate', 'key_label': 'API 密钥（按实例需要）', 'custom_url': True},
     'deepl': {'name': 'DeepL 官方 API', 'url': 'https://api-free.deepl.com/v2/translate', 'key_label': 'API 密钥', 'required_key': True, 'custom_url': True},
+    # English-English dictionaries (PD-NET-003): the looked-up word goes into the URL path ('path' in the request).
+    'free_dictionary': {'name': 'Free Dictionary API', 'url': 'https://api.dictionaryapi.dev/api/v2/entries/en', 'dictionary': True},
+    'merriam_webster': {'name': '韦氏词典 Merriam-Webster', 'url': 'https://www.dictionaryapi.com/api/v3/references/collegiate/json',
+                        'dictionary': True, 'key_label': 'API 密钥', 'required_key': True},
     'google': {'name': 'Google Cloud 官方 API', 'url': 'https://translation.googleapis.com/language/translate/v2', 'key_label': 'API 密钥', 'required_key': True, 'custom_url': True},
 }
 
@@ -316,6 +321,8 @@ def build_request(provider, text, target):
     request = {'method': 'POST', 'params': {}, 'headers': {'Content-Type': 'application/json'}}
     if provider == 'microsoft':
         request.update(params={'to': 'zh-Hans' if target == 'zh' else target}, json=[text])
+    elif provider in {'free_dictionary', 'merriam_webster'}:
+        request.update(method='GET', path=quote(text.strip(), safe=''), headers={'Accept': 'application/json'})
     elif provider in {'youdao', 'youdao_dict'}:
         request.update(method='GET', params={'q': text, 'doctype': 'json', 'jsonversion': '4' if provider == 'youdao' else '2'})
         request['headers'] = {'Accept': 'application/json'}
@@ -348,7 +355,7 @@ def with_credentials(provider, request, key):
         request['headers']['x-authorization'] = key if key.startswith('token ') else 'token ' + key
     elif provider == 'deepl':
         request['headers']['Authorization'] = 'DeepL-Auth-Key ' + key
-    elif provider == 'google':
+    elif provider in {'google', 'merriam_webster'}:
         request['params']['key'] = key
     elif provider == 'libretranslate' and key:
         request['json']['api_key'] = key
@@ -398,7 +405,79 @@ def dictionary_result(data):
     return '\n\n'.join(sections)
 
 
-def parse_response(provider, data):
+class LookupFailed(ValueError):
+    """A dictionary answered without a usable entry; `message` is shown to the reader as is."""
+
+    def __init__(self, message):
+        super().__init__(message)
+        self.message = message
+
+
+NOT_FOUND = '没有找到这个词的释义。'
+
+
+def free_dictionary_result(data):
+    """dictionaryapi.dev entries: phonetics (UK/US from the audio file name), then each part of speech's definitions."""
+    if not isinstance(data, list) or not any(isinstance(e, dict) for e in data):
+        raise LookupFailed(NOT_FOUND)
+    pronunciation, meanings = [], []
+    for entry in (e for e in data if isinstance(e, dict)):
+        phonetics = entry.get('phonetics') or []
+        for item in phonetics:
+            text = str(item.get('text') or '').strip().strip('/')
+            if text:
+                audio = str(item.get('audio') or '')
+                label = '英' if audio.endswith('-uk.mp3') else '美' if audio.endswith('-us.mp3') else '音标'
+                pronunciation.append(label + ' /' + text + '/')
+        if not phonetics and entry.get('phonetic'):
+            pronunciation.append('音标 /' + str(entry['phonetic']).strip().strip('/') + '/')
+        for meaning in entry.get('meanings') or []:
+            pos = str(meaning.get('partOfSpeech') or '').strip()
+            lines = []
+            for definition in (meaning.get('definitions') or [])[:5]:
+                text = str(definition.get('definition') or '').strip()
+                if text:
+                    example = str(definition.get('example') or '').strip()
+                    lines.append(text + ('\n  e.g. ' + example if example else ''))
+            if lines:
+                meanings.append((pos + '\n' if pos else '') + '\n'.join('%d. %s' % (i + 1, line) for i, line in enumerate(lines)))
+    if not meanings:
+        raise LookupFailed(NOT_FOUND)
+    return '\n\n'.join(list(dict.fromkeys(pronunciation)) + list(dict.fromkeys(meanings)))
+
+
+def merriam_webster_result(data, word=''):
+    """Collegiate API entries; a list of plain strings means "not found, did you mean …"."""
+    if not isinstance(data, list) or not data:
+        raise LookupFailed(NOT_FOUND)
+    entries = [e for e in data if isinstance(e, dict)]
+    if not entries:
+        hints = [str(s) for s in data if isinstance(s, str)][:5]
+        raise LookupFailed(NOT_FOUND + ('可能想查：' + '、'.join(hints) if hints else ''))
+    key = word.strip().lower()
+    head = lambda e: str(e.get('hwi', {}).get('hw') or '').replace('*', '').lower()
+    exact = [e for e in entries if key and (head(e) == key or key in [str(x).lower() for x in e.get('meta', {}).get('stems', [])])]
+    pronunciation, meanings, forms = [], [], []
+    for entry in (exact or entries)[:4]:
+        for pr in entry.get('hwi', {}).get('prs') or []:
+            if pr.get('mw'):
+                pronunciation.append('音标 /' + pr['mw'] + '/')
+        pos, definitions = str(entry.get('fl') or '').strip(), [str(d).strip() for d in entry.get('shortdef') or [] if str(d).strip()]
+        if definitions:
+            meanings.append((pos + '\n' if pos else '') + '\n'.join('%d. %s' % (i + 1, d) for i, d in enumerate(definitions)))
+        for form in entry.get('ins') or []:
+            value = str(form.get('if') or '').replace('*', '')
+            if value:
+                forms.append((str(form.get('il') or '').strip() + ' ' + value).strip())
+    if not meanings:
+        raise LookupFailed(NOT_FOUND)
+    sections = list(dict.fromkeys(pronunciation)) + list(dict.fromkeys(meanings))
+    if forms:
+        sections.append('词形变化：\n' + '\n'.join(dict.fromkeys(forms)))
+    return '\n\n'.join(sections)
+
+
+def parse_response(provider, data, word=''):
     if provider == 'microsoft':
         result = data[0]['translations'][0]['text']
     elif provider == 'google_web':
@@ -413,6 +492,10 @@ def parse_response(provider, data):
         result = text_list(data['target'])
     elif provider == 'youdao_dict':
         result = dictionary_result(data)
+    elif provider == 'free_dictionary':
+        result = free_dictionary_result(data)
+    elif provider == 'merriam_webster':
+        result = merriam_webster_result(data, word)
     elif provider == 'youdao':
         result = data['fanyi']['tran']
     elif provider == 'deepl':
@@ -426,7 +509,7 @@ def parse_response(provider, data):
     return result
 
 
-DICTIONARY_PROVIDERS = ('microsoft', 'youdao_dict')
+DICTIONARY_PROVIDERS = ('microsoft', 'youdao_dict', 'free_dictionary', 'merriam_webster')
 
 
 def model_translation_target(settings):
@@ -458,7 +541,7 @@ def service_availability(settings, provider, dictionary=False):
         reason = '此服务只支持查词，请使用独立查词来源'
     if not reason and provider != 'model' and not engine.get('custom_url') and endpoint_value != engine.get('url'):
         reason = '此服务需要使用固定接口地址'
-    key = '' if dictionary else profile.get('key', '') if profile.get('url') == endpoint_value else (
+    key = (profile.get('key', '') if engine.get('key_label') else '') if dictionary else profile.get('key', '') if profile.get('url') == endpoint_value else (
         settings.get('translation_key', '') if provider == settings.get('translation_provider') else '')
     if not reason and engine.get('required_key') and not key:
         reason = '此服务尚未配置 API 密钥'

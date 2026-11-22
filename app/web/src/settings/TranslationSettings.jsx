@@ -14,6 +14,8 @@ const DICTIONARY_FIELDS=['dictionary_provider'];
 export const DICTIONARY_ENGINES=[
   {id:'youdao_dict',name:'有道词典',capability:'提供音标和释义，联网查询。'},
   {id:'microsoft',name:'微软翻译',capability:'提供译文，不保证音标或词典释义，联网查询。'},
+  {id:'free_dictionary',name:'Free Dictionary',capability:'英英释义、音标和例句，免费无需密钥，联网查询。'},
+  {id:'merriam_webster',name:'韦氏词典',capability:'韦氏英英释义、音标和词形变化；需要在下方填写免费申请的 API 密钥，联网查询。'},
 ];
 /** PD-NET-004: what the "高级" disclosure must not hide: an empty required address opens it; a custom address is shown. */
 export function translationAdvanced(config){
@@ -85,7 +87,8 @@ export function TranslationSettings({ notify, onRegisterDraft, initial=null }) {
 /** Dictionary page: only the default lookup engine, saved by its own form. */
 export function DictionarySettings({notify,onRegisterDraft,initial=null}){
   const baseline=useRef(initial),latest=useRef({dirty:false,save:async()=>true});
-  const fromSettings=s=>({dictionary_provider:s.dictionary_provider||'microsoft'});
+  const fromSettings=s=>({dictionary_provider:s.dictionary_provider||'microsoft',dictionary_key:'',clear_dictionary_key:false,
+    has_dictionary_key:!!s.translation_profiles?.merriam_webster?.has_key});
   const [config,setConfig]=useState(()=>initial?fromSettings(initial):null),[saving,setSaving]=useState(false);
   useEffect(()=>{if(initial)return;api('/settings').then(s=>{baseline.current=s;setConfig(fromSettings(s));}).catch(e=>notify(e.message));},[]);
   async function save(){
@@ -105,6 +108,10 @@ export function DictionarySettings({notify,onRegisterDraft,initial=null}){
     <form onSubmit={e=>{e.preventDefault();save();}}>
       <label className="field">{tr('查词引擎')}<select className="select-fit" aria-label={tr('查词引擎')} aria-describedby={capabilityId} value={config.dictionary_provider} disabled={saving} onChange={e=>setConfig({...config,dictionary_provider:e.target.value})}>{DICTIONARY_ENGINES.map(engine=><option key={engine.id} value={engine.id}>{tr(engine.name)}</option>)}</select></label>
       {capability&&<p id={capabilityId} className="fineprint">{tr(capability)}</p>}
+      {config.dictionary_provider==='merriam_webster'&&<>
+        <label className="field">{tr('韦氏词典 API 密钥')}<input type="password" autoComplete="off" value={config.dictionary_key} onChange={e=>setConfig({...config,dictionary_key:e.target.value,clear_dictionary_key:false})} placeholder={config.has_dictionary_key?tr('已保存密钥；留空保留'):tr('在 dictionaryapi.com 免费申请 Collegiate Dictionary 密钥')}/></label>
+        {config.has_dictionary_key&&<label className="checkbox"><input type="checkbox" checked={config.clear_dictionary_key} onChange={e=>setConfig({...config,clear_dictionary_key:e.target.checked})}/>{tr('清除已保存的密钥')}</label>}
+      </>}
       <button className="btn primary" disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{tr('保存')}</button>
     </form>
     {/* How lookup is used is on demand, after the control (PD-GEN-009 r6, HOF-20261120-015). */}

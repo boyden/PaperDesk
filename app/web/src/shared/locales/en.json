@@ -516,7 +516,7 @@
   "API 密钥": "API key",
   "留空保留现有密钥": "Leave blank to keep the saved key",
   "本地 Ollama 通常不需要密钥": "Local Ollama usually does not need a key",
-  "清除已保存的密钥": "Clear saved key",
+  "清除已保存的密钥": "Clear the saved key",
   "数据管理": "Data management",
   "数据目录": "Data directory",
   "导出完整备份": "Export complete backup",
@@ -2172,5 +2172,15 @@
   "例如：我的方向是计算病理；回答简短，跳过基础概念。": "For example: my field is computational pathology; keep answers short and skip the basics.",
   "附加在 AI 阅读助手的默认说明之后，用于所有论文；不改变引用页码、资料不当作指令等规则。": "Added after the reading assistant's default instructions for every paper; it does not change rules such as citing pages or treating material as non-instructions.",
   "保存失败": "Save failed",
-  "读取设置失败": "Could not load settings"
+  "读取设置失败": "Could not load settings",
+  "英英释义、音标和例句，免费无需密钥，联网查询。": "English definitions, pronunciation and examples. Free, no key. Remote service.",
+  "韦氏词典": "Merriam-Webster",
+  "韦氏英英释义、音标和词形变化；需要在下方填写免费申请的 API 密钥，联网查询。": "Merriam-Webster definitions, pronunciation and inflections. Needs a free API key below. Remote service.",
+  "韦氏词典 API 密钥": "Merriam-Webster API key",
+  "已保存密钥；留空保留": "Key saved; leave empty to keep it",
+  "在 dictionaryapi.com 免费申请 Collegiate Dictionary 密钥": "Get a free Collegiate Dictionary key at dictionaryapi.com",
+  "韦氏词典 Merriam-Webster": "Merriam-Webster",
+  "没有找到这个词的释义。": "No definitions found for this word.",
+  "韦氏词典不接受此 API 密钥，或该密钥未订阅 Collegiate 词典；请在 设置 → 词典 中检查。": "Merriam-Webster rejected the API key, or it is not subscribed to the Collegiate Dictionary. Check Settings → Dictionary.",
+  "词典返回的内容无法识别，请稍后重试。": "The dictionary returned something unreadable. Try again later."
 }

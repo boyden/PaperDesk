@@ -229,7 +229,9 @@ def effective_settings(ctx, mode, override, target=None):
         capability = dictionary_engines(ctx.get_settings())[dictionary_provider]
         if not capability['available']:
             raise InvalidInput(capability['disabled_reason'])
-        s.update(translation_provider=dictionary_provider, translation_url=ENGINES[dictionary_provider]['url'], translation_key='')
+        # Only a keyed dictionary (Merriam-Webster) carries its own stored key; the rest send none.
+        key = s['translation_keys'].get(dictionary_provider, {}).get('key', '') if ENGINES[dictionary_provider].get('key_label') else ''
+        s.update(translation_provider=dictionary_provider, translation_url=ENGINES[dictionary_provider]['url'], translation_key=key)
     return s, fingerprint
 
 

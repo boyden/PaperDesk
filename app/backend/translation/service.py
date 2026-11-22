@@ -22,7 +22,7 @@ from backend.shared.errors import InvalidInput, NotFound, UpstreamFailed, Upstre
 from backend.translation import assistant
 from backend.translation.transports import (CLAUDE_WEB_CONTINUATIONS, ENGINES, LABELS, ModelBodyError, ModelRefused, model_answer,
                                            model_endpoint, model_headers, model_protocol, parse_response, web_body_error, web_usage,
-                                           with_credentials)
+                                           with_credentials, LookupFailed, NOT_FOUND)
 
 MODES = {'dictionary', 'translate_selection', 'translate_page', 'translate_full', 'unknown'}
 
@@ -319,8 +319,20 @@ async def send_unit(client, settings, unit):
     if unit['kind'] == 'engine':
         provider = settings['translation_provider']
         request = with_credentials(provider, unit['request'], settings['translation_key'])
-        method = request.pop('method')
-        response = await client.request(method, settings['translation_url'], **request)
+        method, path = request.pop('method'), request.pop('path', None)
+        url = settings['translation_url'] + ('/' + path if path is not None else '')
+        response = await client.request(method, url, **request)
+        if ENGINES[provider].get('dictionary') and path is not None:
+            # Word-in-path dictionaries answer 404 for an unknown word; Merriam-Webster answers a bad key in plain text.
+            if response.status_code == 404:
+                raise LookupFailed(NOT_FOUND)
+            response.raise_for_status()
+            try:
+                data = response.json()
+            except ValueError:
+                raise LookupFailed('韦氏词典不接受此 API 密钥，或该密钥未订阅 Collegiate 词典；请在 设置 → 词典 中检查。'
+                                   if 'key' in response.text.lower() else '词典返回的内容无法识别，请稍后重试。')
+            return html.unescape(parse_response(provider, data, unit.get('original', ''))), False
         response.raise_for_status()
         return html.unescape(parse_response(provider, response.json())), False
     headers = model_headers(settings)
@@ -586,6 +598,9 @@ async def run_engine_requests(ctx, item, token):
         for unit in units:
             try:
                 translated, _ = await send_unit(client, s, unit)
+            except LookupFailed as e:
+                error = e.message
+                break
             except httpx.HTTPStatusError as e:
                 error = '词典暂时无法连接，请稍后重试。' if item['mode']=='dictionary' else '翻译 API 返回 HTTP %d，请检查接口地址、密钥、额度和目标语言。' % e.response.status_code
                 break

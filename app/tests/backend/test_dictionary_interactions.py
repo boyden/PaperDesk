@@ -47,11 +47,12 @@ def test_settings_dictionary_catalog_is_local_and_contains_only_supported_servic
     with patch.object(httpx,'AsyncClient') as transport:
         settings=client.get('/api/settings').json()
         transport.assert_not_called()
-    assert set(settings['dictionary_engines'])=={'microsoft','youdao_dict'}
+    assert set(settings['dictionary_engines'])=={'microsoft','youdao_dict','free_dictionary','merriam_webster'}
     assert set(settings['dictionary_engines']) < set(settings['translation_engines'])
     for key,item in settings['dictionary_engines'].items():
         assert item['name'] and item['name']!=key and item['remote'] is True
-        assert item['available'] is True and item['disabled_reason']==''
+        # Merriam-Webster needs its own key; without one it is listed but unavailable, with the reason.
+        assert item['available'] is (key!='merriam_webster') and bool(item['disabled_reason'])==(key=='merriam_webster')
         assert not any('key' in field or 'token' in field for field in item)
     assert services==before
 

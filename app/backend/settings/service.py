@@ -34,7 +34,7 @@ from backend.translation.transports import (DICTIONARY_PROVIDERS, ENGINES, MODEL
 
 SETTINGS_EDIT_FIELDS = {'provider', 'base_url', 'model', 'context_window', 'translation_provider',
                         'translation_url', 'translation_target', 'dictionary_provider', 'selection_action', 'ai_instructions'}
-SETTINGS_CREDENTIAL_FIELDS = {'api_key', 'clear_key', 'translation_key', 'clear_translation_key'}
+SETTINGS_CREDENTIAL_FIELDS = {'api_key', 'clear_key', 'translation_key', 'clear_translation_key', 'dictionary_key', 'clear_dictionary_key'}
 
 
 def read_settings(ctx):
@@ -63,10 +63,10 @@ def save_settings(ctx, body):
     if set(body) - (SETTINGS_EDIT_FIELDS | SETTINGS_CREDENTIAL_FIELDS | {'expected_fields', 'expected_revision'}):
         raise InvalidInput('设置字段无效，请重新读取设置后保存')
     fields = set(body) & SETTINGS_EDIT_FIELDS
-    for flag in ('clear_key', 'clear_translation_key'):
+    for flag in ('clear_key', 'clear_translation_key', 'clear_dictionary_key'):
         if flag in body and type(body[flag]) is not bool:
             raise InvalidInput('清除凭据标志无效')
-    for field in ('api_key', 'translation_key'):
+    for field in ('api_key', 'translation_key', 'dictionary_key'):
         if field in body and not isinstance(body[field], str):
             raise InvalidInput('凭据格式无效')
     credentials = any(body.get(field) for field in SETTINGS_CREDENTIAL_FIELDS)
@@ -129,6 +129,15 @@ def save_settings(ctx, body):
         raise InvalidInput('此模型服务使用官方接口地址')
     if s['dictionary_provider'] not in DICTIONARY_PROVIDERS:
         raise InvalidInput('查词服务类型无效')
+    # The Merriam-Webster key (the only keyed dictionary) is kept with the other per-service keys.
+    if body.get('clear_dictionary_key'):
+        s['translation_keys'].pop('merriam_webster', None)
+    elif body.get('dictionary_key'):
+        s['translation_keys']['merriam_webster'] = {'url': ENGINES['merriam_webster']['url'], 'key': str(body['dictionary_key']).strip()}
+    if 'dictionary_provider' in fields:
+        availability = dictionary_engines(s)[s['dictionary_provider']]
+        if not availability['available']:
+            raise InvalidInput(availability['disabled_reason'])
     if s['selection_action'] not in {'translate', 'toolbar'}:
         raise InvalidInput('选中文字后的操作无效')
     if body.get('clear_key'):
