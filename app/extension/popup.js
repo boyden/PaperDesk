@@ -498,7 +498,8 @@ function pendingBlock(task) {
   }
   if (p.papers.length) {
     // An update check names the PDF's title only when it is not the paper's own (the paper is listed below).
-    if (!p.update) box.append(el('p', {class: 'cand-title', title: p.title}, p.title));
+    // A same-file wait lists only the paper owning these bytes, so the PDF's title is not repeated above it.
+    if (!p.update && !p.sameFile) box.append(el('p', {class: 'cand-title', title: p.title}, p.title));
     else if (p.titleMatch === 'differs' && p.title) box.append(el('p', {class: 'fine cand-name', title: p.title}, t('PDF 标题') + '：' + p.title));
     if (p.papers.length > 1) box.append(el('p', {class: 'fine'}, t('替换后旧 PDF 不保留，旧笔记位置可能无法定位。')));
     box.append(el('ul', {class: 'cands'}, p.papers.map(paper => el('li', {class: 'cand'},

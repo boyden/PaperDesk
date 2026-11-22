@@ -50,9 +50,12 @@ test('the check is a fresh request for the same URL, page, title and venue, with
   assert.deepEqual([rowView(added).actions, rowView(added).dismiss, folderMode(added)], [[], 'stopCheck', null], 'no folder change, ✕ = cancel check');
 });
 
-test('identical bytes settle as "文件相同" on that paper and the row can be checked again', () => {
+test('identical bytes kept on a check settle as "文件相同" on that paper and the row can be checked again', () => {
   const {added} = checkUpdate([inLibrary()], 'req-old-0001', {newId: 'req-chk-0001'});
-  const done = settle(move(move(added, 'fetching'), 'importing'), {status: 'existing', paper: {id: 'p1', short_id: 'abcdef', title: 'A Cell Paper'}});
+  // PaperDesk offers Replace / Keep for the identical file; Keep answers `existing` for that paper.
+  const waiting = settle(move(move(added, 'fetching'), 'importing'), {status: 'pending', pending: {...pendingResult().pending, same_file: true}});
+  assert.equal(waiting.pending.sameFile, true);
+  const done = resolved(waiting, {status: 'existing', paper: {id: 'p1', short_id: 'abcdef', title: 'A Cell Paper'}}, 'keep');
   assert.equal(statusText(done), t('文件相同'));
   assert.deepEqual(done.update, {of: 'p1'}, 'the replaced row is no longer needed');
   assert.equal(canCheckUpdate(done), true);
@@ -96,6 +99,43 @@ test('changed bytes ask Replace / Keep for that paper; keep and cancel give the 
   assert.deepEqual([again.status, again.update.of, again.folders], ['queued', 'p1', []]);
   // An ordinary candidate's ✕ still just cancels.
   assert.equal(cancel(createTask({url: URL_A, source: 'response'}, {id: 'req-new-0001'})).status, 'cancelled');
+});
+
+test('identical bytes (the user always gets Replace): "与库中文件相同" with Replace PDF / Keep existing; each choice settles the row', () => {
+  const sameFile = (extra = {}) => ({status: 'pending', pending: {kind: 'same_title', title: 'A Cell Paper', same_file: true,
+    papers: [{id: 'p1', short_id: 'abcdef', title: 'A Cell Paper', authors: ['A. Author'], year: '2026', has_pdf: true, revision: 'r1'}], ...extra}});
+  let task = createTask({url: URL_A, source: 'page', filename: 'PIIS153561082600471X.pdf', title: 'A Cell Paper', pageUrl: PAGE}, {id: 'req-same-0001', now: 1});
+  task = move(move(save(task, ['f1'], 2), 'fetching', {}, 3), 'importing', {}, 4);
+  const waiting = settle(task, sameFile());
+  assert.deepEqual([waiting.status, waiting.pending.sameFile, waiting.pending.update], ['pending', true, false]);
+  assert.equal(statusText(waiting), t('待处理'));
+  const text = pendingText(waiting);
+  assert.deepEqual([text.heading, text.detail, text.changed, text.titleNote],
+    [t('与库中文件相同'), t('替换不会改动 PDF 内容和笔记，只把来源更新为此网页；不替换则保持原样。'), '', '']);
+  assert.deepEqual(pendingChoices(waiting), {target: waiting.pending.papers[0], actions: ['replace', 'keep']}, 'no import, no title step');
+  assert.equal(rowView(waiting).pending, true);
+  assert.equal(pendingText(settle(task, sameFile({changed: true}))).changed, t('文献库中的文献已变化，请重新确认。'));
+  // Replace PDF: PaperDesk records `replaced` without writing bytes; the row says so.
+  const replaced = resolved(waiting, {status: 'replaced', paper: {id: 'p1', short_id: 'abcdef', title: 'A Cell Paper'}}, 'replace');
+  assert.deepEqual([replaced.status, replaced.identical, replaced.pending], ['replaced', true, null]);
+  assert.equal(statusText(replaced), t('已替换 PDF'));
+  assert.equal(reasonText(replaced), t('与库中文件相同：PDF 内容和笔记未改动，来源已更新为此网页。'));
+  // Keep existing: "已在文献库" as before (PaperDesk answers `existing`), and the row offers folders and a check.
+  const kept = resolved(waiting, {status: 'existing', paper: {id: 'p1', short_id: 'abcdef', title: 'A Cell Paper'}}, 'keep');
+  assert.deepEqual([kept.status, kept.identical, statusText(kept), reasonText(kept)], ['existing', undefined, t('已在文献库'), '']);
+  assert.deepEqual([folderMode(kept), canCheckUpdate(kept)], ['add', true]);
+  // A different-bytes replace is never marked identical.
+  const normal = resolved(settle(task, {status: 'pending', pending: {kind: 'same_title', title: 'A Cell Paper', papers: sameFile().pending.papers}}),
+    {status: 'replaced', paper: {id: 'p1', short_id: 'abcdef', title: 'A Cell Paper'}}, 'replace');
+  assert.equal(normal.identical, undefined);
+  // The owning paper vanished: import (PaperDesk fetches and judges it again) or keep; an update check keeps only keep.
+  const gone = settle(task, sameFile({papers: []}));
+  assert.deepEqual([pendingText(gone).heading, pendingChoices(gone).actions], [t('文献库中的这篇文献已不存在'), ['import', 'keep']]);
+  assert.equal(resolved(gone, {status: 'unknown'}, 'import').status, 'queued');
+  assert.deepEqual(pendingChoices(settle(task, sameFile({papers: [], update_of: 'p1'}))).actions, ['keep']);
+  // The popup does not repeat the PDF title above the one paper of a same-file wait.
+  const src = readFileSync(new URL('../../extension/popup.js', import.meta.url), 'utf8');
+  assert.match(src, /if \(!p\.update && !p\.sameFile\) box\.append\(el\('p', \{class: 'cand-title'/);
 });
 
 test('popup: the check is a compact icon with its accessible name; one short empty line; worker sends update_of without folders', () => {

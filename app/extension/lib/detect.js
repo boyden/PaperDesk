@@ -124,16 +124,71 @@ export function candidateFromDownload(item, own) {
   return {url: normalizeUrl(url), source: 'download', filename: displayFilename(name, urlFilename(url))};
 }
 
+/** Registrable site of a host name without a public-suffix list: the last two labels, three under ccTLD second levels (co.uk, ac.jp, com.cn). */
+export function siteOf(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  if (!host || /^[\d.]+$/.test(host) || host.includes(':')) return host;
+  const labels = host.split('.');
+  const second = /^(co|ac|com|edu|gov|org|net|ne|or|go|gob|nic|res|mil)$/.test(labels.at(-2) || '') && (labels.at(-1) || '').length === 2;
+  return labels.slice(second ? -3 : -2).join('.');
+}
+
+// A page's own article PDF button: "PDF", "Download PDF", optionally with a size such as "PDF • 9.9 MB" or "PDF (2 MB)".
+const PDF_LABEL = /^(download\s+)?pdf(\s*[•·|,:(\-–—]?\s*[\d.,]+\s*[kmg]i?b\)?)?$/i;
+// Publisher PDF download paths; /epdf/ is Wiley's HTML reader, never the file.
+const PDF_PATH = /(\.pdf$|\/pdf\/|\/pdfdirect\/|\/pdfft|showpdf)/i;
+const SUPPLEMENT = /suppl|supporting|appendix|\bsi\b/i;
+
+/**
+ * Same-site anchors that are this article's PDF download (Wiley epdf reader: "PDF • 9.9 MB" -> /doi/pdfdirect/...),
+ * used only when the page declares no PDF. Labelled PDF buttons come before bare PDF paths; supplements are skipped.
+ * A `download=true` variant collapses into the plain link when the page offers both.
+ */
+function anchorPdfLinks(page, own) {
+  let pageUrl, pageSite;
+  try { pageUrl = new URL(page.url); pageSite = siteOf(pageUrl.hostname); } catch { return []; }
+  const self = normalizeUrl(pageUrl.href), labelled = [], pathOnly = [], plain = new Map();
+  for (const link of page.links || []) {
+    let url;
+    try { url = new URL(String(link?.href || '').trim(), pageUrl.href); } catch { continue; }
+    url.hash = '';
+    if (!isWebUrl(url.href) || isOwnUrl(url.href, own) || siteOf(url.hostname) !== pageSite) continue;
+    const labels = [].concat(link.text || []).map(text => String(text).replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const path = decodeURIComponentSafe(url.pathname);
+    if (/\/epdf\//i.test(path) || SUPPLEMENT.test(path) || labels.some(label => SUPPLEMENT.test(label))) continue;
+    const byLabel = labels.some(label => PDF_LABEL.test(label)), byPath = PDF_PATH.test(path) || /showpdf/i.test(url.search);
+    if (!byLabel && !byPath) continue;
+    const bare = new URL(url.href);
+    bare.searchParams.delete('download');
+    const key = bare.href;
+    if (key === self || url.href === self) continue;
+    const href = url.searchParams.get('download') === null ? url.href : '';
+    if (plain.has(key)) {
+      if (href) plain.get(key).url = href;
+      continue;
+    }
+    const entry = {url: url.href};
+    plain.set(key, entry);
+    (byLabel ? labelled : pathOnly).push(entry);
+  }
+  return [...labelled, ...pathOnly].map(entry => entry.url);
+}
+
+function decodeURIComponentSafe(text) {
+  try { return decodeURIComponent(text); } catch { return text; }
+}
+
 /**
  * Explicit paper PDF links declared by a paper page: Highwire `citation_pdf_url` meta tags and
- * `<link rel="alternate" type="application/pdf">`. Other links (supplements, references) are never guessed.
- * page = {url, title, venue, citation: [string], alternates: [string]} as read from the DOM.
+ * `<link rel="alternate" type="application/pdf">`; only without either, the page's own same-site PDF download link
+ * (anchorPdfLinks). Other links (supplements, references, other sites) are never guessed.
+ * page = {url, title, venue, citation: [string], alternates: [string], links: [{href, text}]} as read from the DOM.
  */
 export function candidatesFromPage(page, own, limit = 3) {
   if (!page || !isWebUrl(page.url) || isOwnUrl(page.url, own)) return [];
   const seen = new Set(), found = [];
   // citation_pdf_url is the publisher's statement of the article PDF; alternates are used only without it.
-  const declared = page.citation?.length ? page.citation : page.alternates || [];
+  const declared = page.citation?.length ? page.citation : page.alternates?.length ? page.alternates : anchorPdfLinks(page, own);
   // The page's declared article title names its candidates; a bare file name like 9.pdf is not readable.
   const title = String(page.title || '').replace(/\s+/g, ' ').trim().slice(0, 300);
   const venue = String(page.venue || '').replace(/\s+/g, ' ').trim().slice(0, 300);
@@ -172,9 +227,21 @@ export function sitePattern(url) {
   }
 }
 
-/** Runs inside the page (chrome.scripting.executeScript): reads only the declared PDF links. */
+/**
+ * Runs inside the page (chrome.scripting.executeScript, so self-contained): reads the declared PDF links and, as a
+ * fallback for readers without them, a bounded list of anchors that mention PDF (filtered by candidatesFromPage).
+ */
 export function readDeclaredPdfLinks() {
   const values = selector => [...document.querySelectorAll(selector)].map(node => node.getAttribute('content') || node.getAttribute('href') || '').filter(Boolean);
+  const links = [];
+  for (const node of document.querySelectorAll('a[href]')) {
+    // Visible text, aria-label and title, each trimmed; a link counts when its address or any of them mentions PDF.
+    const text = [node.textContent, node.getAttribute('aria-label'), node.getAttribute('title')]
+      .map(value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 100)).filter(Boolean);
+    const href = node.href || '';
+    if (/pdf/i.test(href) || text.some(value => /pdf/i.test(value))) links.push({href, text});
+    if (links.length >= 40) break;
+  }
   return {
     url: location.href,
     contentType: document.contentType || '',
@@ -184,5 +251,6 @@ export function readDeclaredPdfLinks() {
     venue: values('meta[name="citation_journal_title" i]')[0] || values('meta[name="citation_conference_title" i]')[0] || values('meta[name="prism.publicationName" i]')[0] || values('meta[name="dc.source" i]').find(v => !/^https?:/i.test(v)) || (values('meta[name="citation_arxiv_id" i]')[0] ? 'arXiv' : ''),
     citation: values('meta[name="citation_pdf_url" i]'),
     alternates: values('link[rel~="alternate" i][type="application/pdf" i]'),
+    links,
   };
 }

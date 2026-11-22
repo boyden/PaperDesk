@@ -2,7 +2,7 @@
 
 Covers: settings-only pairing with a one-time code, origin binding, bearer authentication, ordinary web pages and
 other extensions rejected, revocation, idempotent request_id (lost response reconciled), byte-hash de-duplication
-across URLs, PD-LIB-001 limits, HTML pretending to be a PDF, no folder by default and explicit folder add.
+across URLs (identical bytes wait for Replace / Keep on the paper owning them, never a second paper), PD-LIB-001 limits, HTML pretending to be a PDF, no folder by default and explicit folder add.
 """
 import json
 import stat
@@ -87,6 +87,18 @@ def submit(client, secret, raw, request_id='req-00000001', name='paper.pdf', ori
                        files={'file': (name, raw, 'application/pdf')}, headers=ext(secret, origin))
 
 
+def decide(client, secret, request_id, action, **extra):
+    """The user's choice on a pending request (Replace PDF / Keep existing)."""
+    response = client.post('/api/extension/v1/imports/resolve', json={'request_id': request_id, 'action': action, **extra}, headers=ext(secret))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def replace_same(client, secret, request_id, held):
+    [candidate] = held['pending']['papers']
+    return decide(client, secret, request_id, 'replace', paper_id=candidate['id'], revision=candidate['revision'])
+
+
 def count(client, table='papers'):
     with client.ctx.connect() as c:
         return c.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0]
@@ -165,10 +177,12 @@ def test_import_is_idempotent_by_request_id_and_deduplicates_bytes(server):
     assert looked['status'] == 'imported' and looked['paper']['id'] == first['paper']['id'] and looked['replayed']
     replay = submit(server, secret, raw, 'req-first-0001').json()
     assert replay['status'] == 'imported' and replay['replayed'] and replay['paper']['id'] == first['paper']['id']
-    # The same bytes found under another URL become a new request: reported as existing, never a second paper.
+    # The same bytes found under another URL become a new request: Replace / Keep on that paper, never a second paper.
     other = submit(server, secret, raw, 'req-second-002', 'from-url-b.pdf').json()
-    assert other['status'] == 'existing' and other['paper']['id'] == first['paper']['id']
-    assert count(server) == 1
+    assert other['status'] == 'pending' and other['pending']['same_file'] is True
+    assert [p['id'] for p in other['pending']['papers']] == [first['paper']['id']] and count(server) == 1
+    kept = decide(server, secret, 'req-second-002', 'keep')
+    assert kept['status'] == 'existing' and kept['paper']['id'] == first['paper']['id'] and count(server) == 1
     csrf = admin(server)
     [summary] = server.get('/api/extension/admin', headers=admin_headers(server, csrf)).json()['connections']
     assert summary['imported'] == 1 and summary['last_import'] and summary['last_error'] == ''
@@ -189,8 +203,11 @@ def test_existing_paper_keeps_its_pdf_notes_progress_and_folders(server):
         before = dict(c.execute('SELECT * FROM papers WHERE id=?', (manual['id'],)).fetchone())
     stored = (server.ctx.files / manual['filename']).read_bytes()
     secret = pair(server)['secret']
-    result = submit(server, secret, raw).json()
-    assert result['status'] == 'existing' and result['paper']['id'] == manual['id']
+    held = submit(server, secret, raw).json()
+    assert held['status'] == 'pending' and held['pending']['same_file'] and held['pending']['papers'][0]['id'] == manual['id']
+    # "Replace PDF" on the identical file writes no bytes: file, row, notes and reading state stay as they were.
+    result = replace_same(server, secret, 'req-00000001', held)
+    assert result['status'] == 'replaced' and result['paper']['id'] == manual['id']
     with server.ctx.connect() as c:
         after = dict(c.execute('SELECT * FROM papers WHERE id=?', (manual['id'],)).fetchone())
         memberships = [r[0] for r in c.execute('SELECT folder_id FROM paper_folders WHERE paper_id=?', (manual['id'],))]
@@ -352,9 +369,10 @@ def test_deleted_paper_reports_deleted_and_a_new_request_imports_it_again(server
     again = submit(server, secret, raw, 'req-again-0002').json()
     assert again['status'] == 'imported' and again['paper']['id'] != old and count(server) == 1
     assert folder_ids(server, again['paper']['id']) == [] and count(server, 'notes') == 0
-    # Byte de-duplication still holds: the same PDF from another URL reuses the re-imported paper.
+    # Byte de-duplication still holds: the same PDF from another URL offers only the re-imported paper.
     other = submit(server, secret, raw, 'req-other-0003', 'mirror.pdf').json()
-    assert other['status'] == 'existing' and other['paper']['id'] == again['paper']['id'] and count(server) == 1
+    assert other['status'] == 'pending' and other['pending']['papers'][0]['id'] == again['paper']['id'] and count(server) == 1
+    assert decide(server, secret, 'req-other-0003', 'keep')['status'] == 'existing' and count(server) == 1
     assert lookup(server, secret)['status'] == 'deleted'
 
 
@@ -455,10 +473,21 @@ def test_identical_bytes_saved_with_folders_add_them_to_the_paper_already_there(
     secret = pair(server)['secret']
     a = server.post('/api/folders', json={'name': 'A'}).json()
     raw = pdf('Already there')
+    b = server.post('/api/folders', json={'name': 'B'}).json()
+    c_ = server.post('/api/folders', json={'name': 'C'}).json()
     first = save(server, secret, raw, 'req-dup-00001').json()
-    again = save(server, secret, raw, 'req-dup-00002', [a['id']]).json()
-    assert again['status'] == 'existing' and again['paper']['id'] == first['paper']['id']
-    assert folder_ids(server, first['paper']['id']) == [a['id']] and count(server) == 1
+    pid = first['paper']['id']
+    # Nothing is added while the decision waits; Keep adds the chosen folders (PD-LIB-002) and writes nothing else.
+    held = save(server, secret, raw, 'req-dup-00002', [a['id']]).json()
+    assert held['status'] == 'pending' and held['pending']['same_file'] and folder_ids(server, pid) == []
+    kept = decide(server, secret, 'req-dup-00002', 'keep')
+    assert kept['status'] == 'existing' and kept['paper']['id'] == pid
+    assert folder_ids(server, pid) == [a['id']] and count(server) == 1
+    # Replace on the identical file adds them too; a folder deleted while waiting is skipped, never a failure.
+    held = save(server, secret, raw, 'req-dup-00003', [b['id'], c_['id']]).json()
+    assert server.delete('/api/folders/' + c_['id']).status_code == 200
+    assert replace_same(server, secret, 'req-dup-00003', held)['status'] == 'replaced'
+    assert folder_ids(server, pid) == [a['id'], b['id']] and count(server) == 1
 
 
 def test_after_re_pairing_earlier_imports_still_read_folders_and_answer_lookups(server):

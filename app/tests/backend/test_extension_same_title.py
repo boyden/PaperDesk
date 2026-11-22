@@ -1,6 +1,7 @@
 """Extension import by the paper's actual title (PD-EXT-001 同标题冲突/冲突交互/后台及并发, HOF-20261119-001 r15).
 
-Covers: identical bytes stay "existing"; same title with different bytes becomes pending with the candidates; case,
+Covers: identical bytes wait for Replace / Keep on the paper owning them (`same_file`: no title step, no import;
+replace writes no bytes and moves the source, keep settles "existing"; replay; a restart keeps the wait); same title with different bytes becomes pending with the candidates; case,
 whitespace and newline differences match while different titles with the same file name do not; page boilerplate
 ("Author Information") is never a title; an unreliable or conflicting title asks the user to confirm it; two existing
 same-title papers need an explicit choice; a target without a PDF takes "add PDF"; replace keeps the paper's id,
@@ -16,6 +17,7 @@ import pymupdf
 import pytest
 
 from backend.context import AppContext
+from backend.library import pdf_import
 from backend.library import pending_imports
 from backend.library import rules as library_rules
 from backend.library import service as library_service
@@ -81,13 +83,80 @@ def test_title_key_and_trusted_titles():
         'Deep residual learning for image recognition', 'Deep residual learning for']
 
 
-def test_identical_bytes_stay_existing_and_never_offer_replacement(server):
+def test_identical_bytes_wait_for_replace_or_keep_on_the_paper_owning_them(server):
+    """The user's decision (HOF-20261119-001): saving a PDF already in the library always offers Replace / Keep."""
     secret = pair(server)['secret']
     raw = titled_pdf('Identical Bytes Paper')
-    first = submit(server, secret, raw, 'req-same-0001')
+    first = submit(server, secret, raw, 'req-same-0001', page_url='https://journal.example/first')
+    pid = first['paper']['id']
     assert first['status'] == 'imported'
-    again = submit(server, secret, raw, 'req-same-0002', page_title='Identical Bytes Paper')
-    assert again['status'] == 'existing' and again['paper']['id'] == first['paper']['id'] and count(server) == 1 and staged(server) == []
+    with server.ctx.connect() as c:
+        c.execute("INSERT INTO notes(id,paper_id,page,content,created,updated) VALUES('n-same',?,1,'anchored',1,1)", (pid,))
+    before, stored = paper_row(server, pid), (server.ctx.files / paper_row(server, pid)['filename']).read_bytes()
+    # A page title that disagrees with the PDF would normally ask for the title: identical bytes never do.
+    held = submit(server, secret, raw, 'req-same-0002', page_title='Something Else Entirely', page_url='https://mirror.example/a')
+    pending = held['pending']
+    assert held['status'] == 'pending' and pending['same_file'] is True and pending['kind'] == 'same_title' and 'update_of' not in pending
+    assert [p['id'] for p in pending['papers']] == [pid] and pending['papers'][0]['has_pdf'] is True
+    assert count(server) == 1 and len(staged(server)) == 2 and count(server, 'extension_imports') == 1
+    # Replay: a retried request and a lookup answer the same wait without writing.
+    again = submit(server, secret, raw, 'req-same-0002')
+    assert again['status'] == 'pending' and again['replayed'] is True and again['pending']['same_file']
+    assert lookup(server, secret, 'req-same-0002')['pending']['papers'][0]['id'] == pid
+    # Not offered while that paper owns the bytes: import, attach, title check (pending again or refused).
+    assert resolve(server, secret, 'req-same-0002', 'import')['pending']['changed'] is True
+    assert resolve(server, secret, 'req-same-0002', 'check', 409, title='x')
+    assert resolve(server, secret, 'req-same-0002', 'replace', paper_id=pid, revision='stale')['pending']['changed'] is True
+    # Replace: no byte, row, note or anchor change; the page becomes the current source; ledger `replaced`.
+    done = resolve(server, secret, 'req-same-0002', 'replace', paper_id=pid, revision=pending['papers'][0]['revision'])
+    assert done['status'] == 'replaced' and done['paper']['id'] == pid and done['replayed'] is False
+    assert paper_row(server, pid) == before and (server.ctx.files / before['filename']).read_bytes() == stored
+    assert staged(server) == [] and count(server) == 1
+    with server.ctx.connect() as c:
+        assert library_service.paper_source(c, pid) == {'kind': 'web', 'url': 'https://mirror.example/a'}
+        assert tuple(c.execute("SELECT content, page FROM notes WHERE id='n-same'").fetchone()) == ('anchored', 1)
+        assert c.execute("SELECT status FROM extension_imports WHERE request_id='req-same-0002'").fetchone()[0] == 'replaced'
+    # A second click or a retry replays the recorded outcome.
+    assert resolve(server, secret, 'req-same-0002', 'replace', paper_id=pid, revision='x')['replayed'] is True
+    assert submit(server, secret, raw, 'req-same-0002')['status'] == 'replaced'
+    # Keep: settles `existing` for that paper; the source stays the replaced one.
+    submit(server, secret, raw, 'req-same-0003', page_url='https://other.example/b')
+    kept = resolve(server, secret, 'req-same-0003', 'keep')
+    assert kept['status'] == 'existing' and kept['paper']['id'] == pid and staged(server) == []
+    assert lookup(server, secret, 'req-same-0003')['status'] == 'existing' and paper_row(server, pid) == before
+    with server.ctx.connect() as c:
+        assert library_service.paper_source(c, pid) == {'kind': 'web', 'url': 'https://mirror.example/a'}
+
+
+def test_identical_bytes_wait_survives_a_restart_and_a_vanished_owner_is_judged_again(server):
+    secret = pair(server)['secret']
+    raw = titled_pdf('Restart Same File')
+    pid = submit(server, secret, raw, 'req-srec-0001')['paper']['id']
+    assert submit(server, secret, raw, 'req-srec-0002')['status'] == 'pending'
+    ctx = AppContext(APP, server.ctx.data)
+    ctx.initialize()  # PaperDesk starts again: the wait's bytes are in the library, which is its normal state
+    assert len(staged(server)) == 2 and lookup(server, secret, 'req-srec-0002')['pending']['same_file'] is True
+    # The owning paper is deleted meanwhile: nothing to replace; import fetches and judges the file again.
+    assert server.delete('/api/papers/' + pid).status_code == 200
+    assert lookup(server, secret, 'req-srec-0002')['pending']['papers'] == []
+    assert resolve(server, secret, 'req-srec-0002', 'import')['status'] == 'unknown' and staged(server) == []
+    again = submit(server, secret, raw, 'req-srec-0002')
+    assert again['status'] == 'imported' and count(server) == 1
+
+
+def test_same_title_wait_whose_bytes_arrive_meanwhile_becomes_a_same_file_choice(server):
+    secret = pair(server)['secret']
+    pid = submit(server, secret, titled_pdf('Arrives Meanwhile', 'v1'), 'req-arr-0001')['paper']['id']
+    new = titled_pdf('Arrives Meanwhile', 'v2')
+    held = submit(server, secret, new, 'req-arr-0002')
+    assert held['status'] == 'pending' and 'same_file' not in held['pending']
+    # The same new bytes reach the library meanwhile through another entry (MCP import_pdf: a second paper).
+    other = pdf_import.ingest(server.ctx, new, 'v2.pdf')['paper']['id']
+    assert other != pid
+    answer = resolve(server, secret, 'req-arr-0002', 'replace', paper_id=pid, revision=held['pending']['papers'][0]['revision'])
+    assert answer['status'] == 'pending' and answer['pending']['changed'] and answer['pending']['same_file']
+    assert [p['id'] for p in answer['pending']['papers']] == [other]
+    assert resolve(server, secret, 'req-arr-0002', 'keep')['status'] == 'existing'
 
 
 def test_same_title_different_bytes_is_pending_and_case_whitespace_newlines_match(server):

@@ -4,8 +4,8 @@ HOF-20261121-002 r2/r3) on isolated data directories.
 Covers: a local upload records `local`; the extension records `page_url`, the page the user was on (article page or
 the PDF page itself); identical bytes from another page leave the source unchanged; unusable URLs and the retired
 `article_url` / `source_url` fields record nothing; a successful replacement (reader Replace PDF, local same-title,
-extension same-title) makes its own source current in the replacement's transaction while keep, identical bytes and
-a failed write leave it unchanged; the paper payload's `source` shape; the one-time upgrade of rows recorded before
+extension same-title, extension Replace on identical bytes) makes its own source current in the replacement's transaction
+while keep, identical bytes kept and a failed write leave it unchanged; the paper payload's `source` shape; the one-time upgrade of rows recorded before
 `pdf_sha256` keeps every row and marks a current source only where it is proven; backup/restore carries it (also from
 a package without the column); deleting a paper removes its rows. MCP imports are covered in test_mcp_tasks.
 """
@@ -88,15 +88,23 @@ def sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def test_local_upload_is_local_and_identical_bytes_from_a_page_change_nothing(server):
+def test_local_upload_is_local_and_identical_bytes_from_a_page_change_nothing_until_replace(server):
     raw = pdf('Sources')
     pid = upload(server, raw)['paper']['id']
     assert source(server, pid) == {'kind': 'local'}
     assert upload(server, raw, 'renamed.pdf')['status'] == 'existing'
     secret = pair(server)['secret']
-    result = submit(server, secret, raw, 'req-src-00001', 'https://example.org/abs/1')
+    # The extension offers Replace / Keep for identical bytes; Keep leaves the source unchanged.
+    held = submit(server, secret, raw, 'req-src-00001', 'https://example.org/abs/1')
+    assert held['status'] == 'pending' and held['pending']['same_file'] and source(server, pid) == {'kind': 'local'}
+    result = resolve(server, secret, 'req-src-00001', 'keep')
     assert result['status'] == 'existing' and result['paper']['id'] == pid
     assert source(server, pid) == {'kind': 'local'} and rows(server, pid) == [('local', '', 1)]
+    # Replace on the identical file writes no bytes but makes the page the current source (the local row is history).
+    [candidate] = submit(server, secret, raw, 'req-src-00002', 'https://example.org/abs/2')['pending']['papers']
+    assert resolve(server, secret, 'req-src-00002', 'replace', paper_id=pid, revision=candidate['revision'])['status'] == 'replaced'
+    assert source(server, pid) == {'kind': 'web', 'url': 'https://example.org/abs/2'}
+    assert rows(server, pid) == [('local', '', 0), ('web', 'https://example.org/abs/2', 1)]
 
 
 def test_extension_records_the_article_page_or_the_pdf_page(server):

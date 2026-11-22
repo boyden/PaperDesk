@@ -1,7 +1,7 @@
 """Extension "检查更新" on a paper already in the library (PD-EXT-001 同一网址再次检查更新, HOF-20261119-001 r25).
 
-The upload names the row's paper with `update_of` under a new request_id. Covers: identical bytes answer "existing" for
-that paper; changed bytes with the same title wait for Replace / Keep on that paper (replace records the page as the
+The upload names the row's paper with `update_of` under a new request_id. Covers: identical bytes wait for Replace /
+Keep on that paper (`same_file`; replace writes no bytes and records the page as the source, keep answers "existing"); changed bytes with the same title wait for Replace / Keep on that paper (replace records the page as the
 current source, keep writes nothing); changed bytes with another or no readable title still offer only that paper, flag
 the title, refuse "import" and never create a paper; an unknown, foreign or deleted paper is 404 with nothing written;
 folders cannot be combined with it. Every test runs on its own temporary data directory.
@@ -23,15 +23,27 @@ def check(client, secret, raw, request_id, update_of, status=200, page_url=None,
     return response.json()
 
 
-def test_identical_bytes_answer_existing_for_that_paper(server):
+def test_identical_bytes_wait_for_replace_or_keep_on_that_paper(server):
     secret = pair(server)['secret']
     raw = titled_pdf('Update Check Same Bytes')
-    pid = submit(server, secret, raw, 'req-upd-0001')['paper']['id']
+    pid = submit(server, secret, raw, 'req-upd-0001', page_url='https://journal.example/old')['paper']['id']
     before = paper_row(server, pid)
-    same = check(server, secret, raw, 'req-upd-0002', pid)
-    assert same['status'] == 'existing' and same['paper']['id'] == pid and same['replayed'] is False
-    assert count(server) == 1 and staged(server) == [] and paper_row(server, pid) == before
-    assert lookup(server, secret, 'req-upd-0002')['status'] == 'existing'
+    same = check(server, secret, raw, 'req-upd-0002', pid, page_url='https://journal.example/new')
+    p = same['pending']
+    assert same['status'] == 'pending' and same['replayed'] is False and p['same_file'] is True
+    assert p['update_of'] == pid and p['title_match'] == 'same' and [x['id'] for x in p['papers']] == [pid]
+    assert count(server) == 1 and paper_row(server, pid) == before
+    # An update check never imports as new.
+    assert resolve(server, secret, 'req-upd-0002', 'import')['pending']['changed'] is True
+    done = resolve(server, secret, 'req-upd-0002', 'replace', paper_id=pid, revision=p['papers'][0]['revision'])
+    assert done['status'] == 'replaced' and done['paper']['id'] == pid and staged(server) == []
+    assert paper_row(server, pid) == before and count(server) == 1
+    with server.ctx.connect() as c:
+        assert library_service.paper_source(c, pid) == {'kind': 'web', 'url': 'https://journal.example/new'}
+    check(server, secret, raw, 'req-upd-0003', pid)
+    kept = resolve(server, secret, 'req-upd-0003', 'keep')
+    assert kept['status'] == 'existing' and kept['paper']['id'] == pid and staged(server) == []
+    assert lookup(server, secret, 'req-upd-0003')['status'] == 'existing' and paper_row(server, pid) == before
 
 
 def test_changed_bytes_same_title_wait_for_replace_or_keep_on_that_paper(server):

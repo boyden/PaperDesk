@@ -11,9 +11,9 @@ Import: the extension uploads PDF bytes it fetched with the browser's own access
 "保存到文献库" for that PDF (PD-EXT-001 r18: nothing is imported on discovery). The upload goes through the same
 `library.pending_imports` judgement as the web import (validation, 80 MB / 1500 pages, SHA-256 de-duplication). The
 optional `folder_ids` (a JSON list) are the folders the user chose before saving; none means 未分类. A new paper gets
-them in its own transaction, identical bytes add them to the paper already there, and a same-title wait keeps them for
-a new paper only (replace / keep never change memberships); a folder deleted meanwhile fails the whole save and writes
-nothing. The folder tree for that choice is read through `folders` (any paired connection; no paper needed).
+them in its own transaction; identical bytes wait for Replace / Keep (below) and either choice adds the still existing
+ones to the paper already there; a same-title wait keeps them for a new paper only (replace / keep of different bytes
+never change memberships); a folder deleted before the save fails the whole save and writes nothing. The folder tree for that choice is read through `folders` (any paired connection; no paper needed).
 Each upload carries a client `request_id`; its outcome is recorded in `extension_imports` in the same
 transaction, so a retry after a lost response returns the recorded result instead of importing again.
 `page_url` is the page the user was on when the PDF was found: the article page (检查此页) or the PDF page itself. It
@@ -26,8 +26,15 @@ fetches that URL's current PDF again and uploads it under a new `request_id` wit
 row reported. Only a paper this extension install imported (a ledger row of any of its connections, `_owners`) that
 still exists may be named; anything else is 404 and nothing is read or written. `folder_ids` cannot be combined with it
 (an update check never changes folders). The library judges it (`pending_imports.submit(update_of=...)`): identical
-bytes answer "existing" for that paper; different bytes wait for Replace / Keep on that paper only, with `title_match`,
-and never create a paper. A replace records `page_url` as the new current source like any replace.
+bytes wait as a same-file decision (below); different bytes wait for Replace / Keep on that paper only, with
+`title_match`, and never create a paper. A replace records `page_url` as the new current source like any replace.
+
+Same file (HOF-20261119-001, the user's decision to always be offered Replace): this adapter submits with
+`ask_same_file`, so a PDF whose exact bytes are already in the library, from a normal save or an update check, waits as
+pending kind `same_title` with `same_file: true` and the paper owning those bytes as the only candidate. `replace`
+writes no PDF bytes (file, notes and anchors unchanged), makes `page_url` the paper's current source, applies the venue
+rule of a replace and records `replaced`; `keep` writes nothing but the ledger row and records `existing` (the row is
+"已在文献库" as before). Both add the folders chosen before saving that still exist.
 
 Connections: re-pairing the same extension (its chrome-extension origin) retires its older connection, and the
 extension keeps its task list. A recorded outcome is therefore read for any connection of the same origin
@@ -422,7 +429,7 @@ class ExtensionAccess:
             venue = page_venue if isinstance(page_venue, str) and len(page_venue) <= 1000 else ''
             result = pending_imports.submit(self.ctx, raw, name, c['id'], request_id, page_title if isinstance(page_title, str) else '',
                                             ('web', url) if url else None, folders=folders, record=self._recorder(c['id'], request_id, outcome),
-                                            page_venue=venue, update_of=target)
+                                            page_venue=venue, update_of=target, ask_same_file=True)
         except DomainError as error:
             self._note(c['id'], error=error.message)
             raise
@@ -446,7 +453,10 @@ class ExtensionAccess:
             with self.ctx.connect() as db:
                 found = self._outcome(db, self._owners(c), request_id)
             if found:
-                return dict(found, replayed=True)  # already settled: a retry or a second click writes nothing
+                # Already settled: a retry or a second click writes nothing. A staging left behind by a crash between
+                # the ledger commit and its removal is removed now (the ledger is the answer).
+                pending_imports.discard(self.ctx, c['id'], request_id)
+                return dict(found, replayed=True)
             try:
                 result = pending_imports.resolve(self.ctx, c['id'], request_id, body['action'], body.get('paper_id'), body.get('revision'),
                                                  body.get('title'), record=self._recorder(c['id'], request_id, outcome))

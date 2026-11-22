@@ -8,7 +8,10 @@
 // importing   bytes sent to PaperDesk; the outcome is unknown until PaperDesk answers
 // pending     PaperDesk holds the PDF until the user decides (PD-EXT-001 同标题冲突): `pending.kind` is 'title' (confirm
 //             the paper's title) or 'same_title' (replace a same-title paper's PDF, add it to one without a PDF, or
-//             keep the existing paper). The staged file lives on PaperDesk, so this survives closing the popup and
+//             keep the existing paper). `pending.sameFile`: the PDF's exact bytes are already that one paper's PDF
+//             (the user's choice to always be offered Replace, HOF-20261119-001): Replace PDF writes no bytes and only
+//             makes this page the paper's source (`replaced` with `identical: true`); Keep settles `existing`, the
+//             row is "已在文献库" as before. Either adds the folders chosen before saving. The staged file lives on PaperDesk, so this survives closing the popup and
 //             restarts; the task's `pending` copy is refreshed from PaperDesk whenever the popup shows it.
 // imported / existing / replaced / attached / kept / failed / cancelled are final (failed and cancelled can be retried
 // by the user). replaced: the chosen paper's PDF was replaced; attached: the PDF was added to the chosen paper without
@@ -25,8 +28,9 @@
 // Update check (PD-EXT-001 同一网址再次检查更新, HOF-20261119-001 r25): a task in the library may be checked for a newer
 // PDF at the same URL. `checkUpdate` puts a new task (new request_id, same URL, page, title and venue, no folders) in its
 // place with `update: {of: <paper id>, previous: <the task it replaced>}`; it is fetched and submitted with `update_of`.
-// Identical bytes settle `existing` for that paper ("文件相同"); changed bytes wait as `pending` with that paper only, and
-// nothing is replaced before the user's choice. Keep, or cancelling the check (also from a failed check), puts the
+// Identical bytes wait as a same-file `pending` (Replace PDF / Keep existing, see above; keep settles `existing` for that
+// paper, shown "文件相同"); changed bytes wait as `pending` with that paper only, and nothing is replaced before the
+// user's choice. Keep, or cancelling the check (also from a failed check), puts the
 // previous task back unchanged (with `updateNote: 'kept'` after keep), so the row is "已在文献库" again and can be
 // checked again. A settled check keeps only `update.of`. Listing the same URL again never refetches by itself
 // (`addCandidate`): only this explicit action does.
@@ -205,7 +209,8 @@ function pendingOf(result) {
   })) : [];
   return {kind: p.kind === 'title' ? 'title' : 'same_title', reason: p.reason || '', title: p.title || '', suggestion: p.suggestion || '',
           alternatives: Array.isArray(p.alternatives) ? p.alternatives : [], papers, changed: Boolean(p.changed),
-          update: Boolean(p.update_of), titleMatch: ['same', 'differs', 'unknown'].includes(p.title_match) ? p.title_match : ''};
+          update: Boolean(p.update_of), titleMatch: ['same', 'differs', 'unknown'].includes(p.title_match) ? p.title_match : '',
+          sameFile: p.same_file === true};
 }
 
 /**
@@ -222,7 +227,9 @@ export function settle(task, result, now = Date.now()) {
   const paper = result.paper ? {id: result.paper.id, short_id: result.paper.short_id, title: result.paper.title} : null;
   // A settled update check no longer needs the row it replaced; it keeps which paper it was compared with.
   const update = task.update ? {update: {of: task.update.of}} : {};
-  return move(task, result.status, {paper, pending: null, error: '', reconcile: false, retryable: false, ...update}, now);
+  // "替换 PDF" on the identical file: nothing in the PDF changed, only its source (said under the row).
+  const identical = result.status === 'replaced' && task.pending?.sameFile ? {identical: true} : {};
+  return move(task, result.status, {paper, pending: null, error: '', reconcile: false, retryable: false, ...update, ...identical}, now);
 }
 
 export const canResolve = task => task.status === 'pending';

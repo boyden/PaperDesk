@@ -52,6 +52,7 @@ export function reasonText(task) {
   if (task.status === 'deleted') return t('论文已从文献库删除，可重新导入；旧笔记和文件夹不会恢复。');
   if (unconfirmed(task)) return t('暂时无法确认论文是否仍在文献库，可重试。');
   if (task.updateNote === 'kept' && IN_LIBRARY.has(task.status)) return t('已保留文献库中的版本，未替换。');
+  if (task.identical && task.status === 'replaced') return t('与库中文件相同：PDF 内容和笔记未改动，来源已更新为此网页。');
   if (!task.reason || task.reason === 'cancelled') return '';
   // A folder chosen before saving was deleted in PaperDesk meanwhile: nothing was imported and the choice is kept (r18).
   if (task.reason === 'rejected' && task.detail === FOLDER_GONE) return t('所选文件夹已在PaperDesk中删除，未导入；请重新选择文件夹后重试。');
@@ -82,6 +83,15 @@ export function pendingText(task) {
               : '未能可靠识别论文标题，请填写论文实际标题后检查；确认前不会导入。')};
   }
   const papers = p.papers || [];
+  if (p.sameFile) {
+    // The exact bytes are already this paper's PDF (HOF-20261119-001): Replace PDF / Keep existing on that paper only.
+    if (!papers.length) {
+      return {heading: t('文献库中的这篇文献已不存在'), changed: '', error, titleNote: '',
+              detail: p.update ? t('检查更新不会新增文献，可关闭此项。') : t('可重新检查后导入，或不导入。')};
+    }
+    return {heading: t('与库中文件相同'), detail: t('替换不会改动 PDF 内容和笔记，只把来源更新为此网页；不替换则保持原样。'),
+            changed: p.changed ? t('文献库中的文献已变化，请重新确认。') : '', error, titleNote: ''};
+  }
   if (p.update) {
     // An update check: only the row's own paper is offered; it is never imported as a new paper.
     if (!papers.length) return {heading: t('文献库中的这篇文献已不存在'), detail: t('检查更新不会新增文献，可关闭此项。'), changed: '', error, titleNote: ''};

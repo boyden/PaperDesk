@@ -108,6 +108,11 @@ const EN = {
   'PDF 标题与库中文献标题不同，请确认是同一篇后再替换。': 'The PDF’s title differs from the paper’s title in your library. Make sure it is the same paper before replacing.',
   '未能识别 PDF 的标题，请确认是同一篇后再替换。': 'The PDF’s title could not be read. Make sure it is the same paper before replacing.',
   'PDF 标题': 'PDF title',
+  '与库中文件相同': 'Same file as in the library',
+  '替换不会改动 PDF 内容和笔记，只把来源更新为此网页；不替换则保持原样。': 'Replacing changes neither the PDF nor your notes; only this page becomes its source. Keep leaves everything as it is.',
+  '文献库中的文献已变化，请重新确认。': 'This paper changed in your library. Please check again.',
+  '可重新检查后导入，或不导入。': 'You can check it again to import it, or not import it.',
+  '与库中文件相同：PDF 内容和笔记未改动，来源已更新为此网页。': 'Same file as in the library: the PDF and your notes are unchanged; this page is now its source.',
   '暂无最近的 PDF': 'No recent PDFs',
 };
 

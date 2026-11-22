@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   candidateFromDownload, candidateFromResponse, candidatesFromPage, dispositionFilename, hasPdfSignature,
-  isRestrictedUrl, ownOrigins, sitePattern, normalizeUrl, displayFilename,
+  isRestrictedUrl, ownOrigins, sitePattern, normalizeUrl, displayFilename, readDeclaredPdfLinks, siteOf,
 } from '../../extension/lib/detect.js';
 
 const own = ownOrigins('http://127.0.0.1:8421');
@@ -66,6 +66,73 @@ test('paper pages contribute only declared PDF links, resolved and de-duplicated
   assert.equal(candidatesFromPage({...page, title: '  Deep\n learning  '}, own)[0].title, 'Deep learning');
   assert.deepEqual(candidatesFromPage({url: 'https://journal.example/a', citation: [], alternates: []}, own), []);
   assert.equal(candidatesFromPage({url: 'https://j.example/a', citation: ['1.pdf', '2.pdf', '3.pdf', '4.pdf']}, own).length, 3);
+});
+
+const WILEY = 'https://pathsocjournals.onlinelibrary.wiley.com/doi/epdf/10.1002/path.70120';
+const fromLinks = (links, extra = {}) => candidatesFromPage({url: WILEY, citation: [], alternates: [], links, ...extra}, own);
+
+test('a reader page without declared PDFs offers its own labelled PDF download link (Wiley epdf)', () => {
+  const found = fromLinks([
+    {href: '/doi/epdf/10.1002/path.70120', text: ['Read online']},
+    {href: 'https://pathsocjournals.onlinelibrary.wiley.com/doi/pdfdirect/10.1002/path.70120?download=true', text: ['PDF • 9.9 MB']},
+  ]);
+  assert.deepEqual(found.map(c => [c.url, c.source, c.filename, c.pageUrl]), [
+    ['https://pathsocjournals.onlinelibrary.wiley.com/doi/pdfdirect/10.1002/path.70120?download=true', 'page', 'path.70120.pdf', WILEY],
+  ]);
+  // Offered both ways, the plain link is kept and listed once.
+  assert.deepEqual(fromLinks([
+    {href: '/doi/pdfdirect/10.1002/path.70120?download=true', text: ['PDF • 9.9 MB']},
+    {href: '/doi/pdfdirect/10.1002/path.70120#top', text: ['Download PDF']},
+  ]).map(c => c.url), ['https://pathsocjournals.onlinelibrary.wiley.com/doi/pdfdirect/10.1002/path.70120']);
+});
+
+test('generic "Download PDF" buttons and PDF paths count; other sites, the reader itself and supplements do not', () => {
+  const page = 'https://www.journal.example/article/5';
+  const check = links => candidatesFromPage({url: page, links}, own).map(c => c.url);
+  assert.deepEqual(check([{href: 'https://cdn.journal.example/get?id=5', text: ['Download PDF']}]), ['https://cdn.journal.example/get?id=5']);
+  assert.deepEqual(check([{href: '/action/showPdf?doi=5', text: ['Full text']}]), ['https://www.journal.example/action/showPdf?doi=5']);
+  assert.deepEqual(check([{href: '/content/5.pdf', text: 'Article'}, {href: '/doi/pdf/5', text: []}]),
+    ['https://www.journal.example/content/5.pdf', 'https://www.journal.example/doi/pdf/5']);
+  // Labelled buttons are listed before bare PDF paths.
+  assert.deepEqual(check([{href: '/content/5.pdf', text: ['Article']}, {href: '/dl/5', text: ['download pdf (2.1 MB)']}]),
+    ['https://www.journal.example/dl/5', 'https://www.journal.example/content/5.pdf']);
+  assert.deepEqual(check([
+    {href: 'https://other.example/5.pdf', text: ['PDF']},             // another site
+    {href: 'https://journal.example.evil.test/5.pdf', text: ['PDF']}, // look-alike host
+    {href: 'http://127.0.0.1:8421/api/papers/x/pdf', text: ['PDF']}, // PaperDesk itself
+    {href: page + '#pdf', text: ['PDF']},                             // the page itself
+    {href: 'javascript:void(0)', text: ['Download PDF']},
+    {href: '/doi/epdf/5', text: ['PDF']},                             // the HTML reader
+    {href: '/doi/suppl/5/file/appendix.pdf', text: ['PDF']},          // supplement
+    {href: '/content/5-s1.pdf', text: ['Supplementary PDF']},
+    {href: '/article/6', text: ['PDF tools for authors']},            // mentions PDF, is not the file
+  ]), []);
+  assert.equal(siteOf('pathsocjournals.onlinelibrary.wiley.com'), 'wiley.com');
+  assert.equal(siteOf('www.journals.ac.uk'), 'journals.ac.uk');
+});
+
+test('declared metadata takes priority over anchors, and the limit holds', () => {
+  const links = [{href: '/doi/pdfdirect/10.1002/path.70120', text: ['PDF']}];
+  assert.deepEqual(fromLinks(links, {citation: ['/doi/pdf/declared']}).map(c => c.url), ['https://pathsocjournals.onlinelibrary.wiley.com/doi/pdf/declared']);
+  assert.deepEqual(fromLinks(links, {alternates: ['/alt.pdf']}).map(c => c.url), ['https://pathsocjournals.onlinelibrary.wiley.com/alt.pdf']);
+  assert.equal(fromLinks(['1', '2', '3', '4', '5'].map(n => ({href: `/files/${n}.pdf`, text: ['PDF']}))).length, 3);
+});
+
+test('the in-page reader collects only anchors that mention PDF, with their text, aria-label and title', () => {
+  const anchor = (href, text, attrs = {}) => ({href, textContent: text, getAttribute: name => attrs[name] ?? null});
+  const anchors = [anchor(WILEY.replace('epdf', 'pdfdirect') + '?download=true', '\n PDF • 9.9 MB '), anchor('https://x.example/about', 'About'),
+    anchor('https://x.example/dl', '', {'aria-label': 'Download PDF'})];
+  globalThis.location = {href: WILEY};
+  globalThis.document = {contentType: 'text/html', querySelectorAll: selector => (selector === 'a[href]' ? anchors : [])};
+  try {
+    const page = readDeclaredPdfLinks();
+    assert.deepEqual(page.links, [{href: anchors[0].href, text: ['PDF • 9.9 MB']}, {href: 'https://x.example/dl', text: ['Download PDF']}]);
+    assert.deepEqual(page.citation, []);
+    assert.deepEqual(candidatesFromPage(page, own).map(c => c.url), [anchors[0].href]);
+  } finally {
+    delete globalThis.document;
+    delete globalThis.location;
+  }
 });
 
 test('the PDF signature is required within the first kilobyte', () => {
