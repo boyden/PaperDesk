@@ -6,16 +6,22 @@
 // ID and window sit under "高级"; billing is one line with details on demand.
 // PD-NET-003: the services come from the backend (`model_services`: DeepSeek, OpenAI, Claude, Ollama, 其他服务); each
 // keeps its own address, model and key; a cloud service shows its official address as a preset and a model select.
+// PD-NET-003 推理强度 (HOF-20261122-018/019): a "推理强度" select next to the model lists the levels that model documents
+// plus "服务默认" (nothing sent); it is saved with the one Save as the global default. A first pick of a service starts at
+// its preset level; a stored service keeps its own. HOF-20261122-017: the model select always lists every offered model
+// (never filtered by the current value), "自定义模型 ID…" switches to a free text field (no browser history list), and
+// "刷新模型列表" asks the provider's list only on click, with the saved key, merging account models after the presets.
 import React,{useState,useEffect,useLayoutEffect,useRef} from 'react';
-import {LoaderCircle} from 'lucide-react';
+import {LoaderCircle,RefreshCw} from 'lucide-react';
 import {tr} from '../shared/i18n';
+import {effortLabel} from '../shared/modelEffort.js';
 import {settingsEditSubmission} from '../shared/settingsEditModel';
 import {api,json} from '../shared/ui';
 import {draftDirty} from './settingsPagesModel';
 import {SettingsAdvanced} from './SettingsAdvanced';
 import {readIncludeHistory,saveIncludeHistory} from '../shared/aiHistoryPreference.js';
 
-export const MODEL_FIELDS=['provider','base_url','model','context_window'];
+export const MODEL_FIELDS=['provider','base_url','model','context_window','reasoning_effort'];
 const OLLAMA_URL='http://127.0.0.1:11434/v1';
 
 /** PD-NET-003: the draft after choosing service `id`. The service keeps its own stored address, model and key
@@ -24,8 +30,41 @@ const OLLAMA_URL='http://127.0.0.1:11434/v1';
 export function modelServiceDraft(baseline,draft,id){
   const preset=draft.model_services?.[id]||{};
   const stored=id===baseline.provider?{base_url:baseline.base_url,model:baseline.model,has_key:baseline.has_key,context_window:baseline.context_window}:draft.model_profiles?.[id];
-  return {...draft,provider:id,base_url:stored?.base_url||preset.url||'',model:stored?.model||preset.model||'',context_window:id===baseline.provider?baseline.context_window:(stored?.context_window||0),has_key:!!stored?.has_key,api_key:'',clear_key:false};
+  const model=stored?.model||preset.model||'';
+  // The effort: the saved one when returning to the saved service, a stored service's own ('' when it has none), else
+  // the preset level of a first pick (PD-NET-003 推理强度与默认).
+  const reasoning_effort=id===baseline.provider?baseline.reasoning_effort:stored?(stored.reasoning_effort||''):presetEffort(preset,model);
+  return {...draft,provider:id,base_url:stored?.base_url||preset.url||'',model,context_window:id===baseline.provider?baseline.context_window:(stored?.context_window||0),reasoning_effort,has_key:!!stored?.has_key,api_key:'',clear_key:false};
 }
+/** PD-NET-003 推理强度: the levels a model of this service documents ([] = no control: nothing shown or sent). */
+export function modelEfforts(service,model){
+  return service?.efforts?.[String(model||'').trim()]||[];
+}
+/** The level a first pick of the service starts with for `model`, '' (service default) when the model lacks it. */
+export function presetEffort(service,model){
+  return service?.effort&&modelEfforts(service,model).includes(service.effort)?service.effort:'';
+}
+/** The draft after choosing another model of the same service: a level the new model does not document goes back to
+ *  the service default rather than being sent unsupported. */
+export function modelDraft(s,model){
+  const service=s.model_services?.[s.provider],effort=s.reasoning_effort||'';
+  return {...s,model,reasoning_effort:!effort||modelEfforts(service,model).includes(effort)?s.reasoning_effort:''};
+}
+/** The options of the effort select: "服务默认" (''), the model's levels, and an unknown saved value kept as is. */
+export function effortOptions(service,model,current=''){
+  const list=['',...modelEfforts(service,model)];
+  return current&&!list.includes(current)?[...list,current]:list;
+}
+/** HOF-20261122-017: the model select's groups. `presets` are the service's offered models (a saved model outside them
+ *  first); `account` are the models a refresh found that are not presets. `missing` are presets a refresh did not find
+ *  in the account. Never filtered by the current value. */
+export function modelGroups(service,model,refreshed=null){
+  const presets=modelOptions(service,model),found=refreshed?.models||[];
+  const account=found.filter(m=>!m.preset&&!presets.includes(m.id)).map(m=>m.id);
+  const missing=refreshed?found.filter(m=>m.preset&&!m.account).map(m=>m.id):[];
+  return {presets,account,missing,names:Object.fromEntries(found.filter(m=>!m.preset).map(m=>[m.id,m.name]))};
+}
+export const CUSTOM_MODEL='\u0000custom';
 /** HOF-20261121-012 r2/r3: a cloud service offers its connected models; a saved model outside the list stays selectable. */
 export function modelOptions(service,model){
   const list=service?.models||[],saved=String(model||'').trim();
@@ -101,6 +140,8 @@ export function ModelSettings({notify,onRegisterDraft,initial=null,initialWindow
   // the draft takes effect only when the one Save stores it.
   const [historySaved,setHistorySaved]=useState(()=>readIncludeHistory(storage)),[history,setHistory]=useState(historySaved);
   const [result,setResult]=useState(null),[instructionsOpen,setInstructionsOpen]=useState(false);
+  // HOF-20261122-017: per service, the last refreshed account list ({models}) or its state ({busy}/{error}); in memory only.
+  const [lists,setLists]=useState({}),[customModel,setCustomModel]=useState(false);
   // The saved model's window and its source; for local Ollama the backend reads it from the local server.
   const loadWindow=value=>{if(!modelWindowPreset(value))api('/ai/model-window').then(setWindowStatus).catch(()=>setWindowStatus(null));};
   useEffect(()=>{if(initial)return;api('/settings').then(value=>{baseline.current=value;setS(value);loadWindow(value);}).catch(e=>notify(e.message));},[]);
@@ -133,15 +174,33 @@ export function ModelSettings({notify,onRegisterDraft,initial=null,initialWindow
   useLayoutEffect(()=>{onRegisterDraft?.('model',{dirty:()=>latest.current.dirty,save:()=>latest.current.save()});return()=>onRegisterDraft?.('model',null);},[onRegisterDraft]);
   if(!s)return <div className="loading"><LoaderCircle className="spin"/>{tr(" 加载设置")}</div>;
   const edit=next=>{setResult(null);setS(next);},set=(k,v)=>edit({...s,[k]:v});
+  // 刷新模型列表: one request with the key saved for this service, only on this click; a failure keeps the list and value.
+  async function refreshModels(){
+    const provider=s.provider;
+    if(!s.has_key){setLists(v=>({...v,[provider]:{...v[provider],busy:false,error:tr('请先填写并保存 API 密钥，再刷新模型列表。')}}));return;}
+    setLists(v=>({...v,[provider]:{...v[provider],busy:true,error:''}}));
+    try{const data=await api('/ai/models/refresh',json({provider},'POST'));setLists(v=>({...v,[provider]:{models:data.models,count:data.account_count,busy:false,error:''}}));}
+    catch(e){setLists(v=>({...v,[provider]:{...v[provider],busy:false,error:e.message||tr('刷新失败')}}));}
+  }
   const advanced=modelAdvanced(s),services=s.model_services||{},service=services[s.provider]||{},windowPreset=modelWindowPreset(s),detected=detectedWindow(s,windowStatus),next=modelNextStep(s,windowStatus);
   const instructionsDraft=s.ai_instructions??'',instructionsSaved=instructions(baseline.current?.ai_instructions);
   const instructionsDirty=instructions(instructionsDraft)!==instructionsSaved;
   return <>
     <section className="settings-card"><div className="section-heading"><div><h3>{tr("AI 模型")}</h3></div></div>
       <form onSubmit={e=>{e.preventDefault();save();}} onInvalidCapture={()=>setAdvancedOpen(true)}>
-        <label className="field">{tr("模型服务")}<select value={s.provider} onChange={e=>edit(modelServiceDraft(baseline.current,s,e.target.value))}>{Object.entries(services).map(([id,value])=><option key={id} value={id}>{tr(value.name)}</option>)}{!services[s.provider]&&<option value={s.provider}>{s.provider}</option>}</select></label>
-        {service.models?<label className="field">{tr("模型")}<select value={s.model} onChange={e=>set('model',e.target.value)}>{modelOptions(service,s.model).map(name=><option key={name} value={name}>{modelOptionLabel(service,name)}</option>)}</select></label>
-          :<label className="field">{tr("模型名称")}<input required value={s.model} onChange={e=>set('model',e.target.value)}/></label>}
+        <label className="field">{tr("模型服务")}<select value={s.provider} onChange={e=>{setCustomModel(false);edit(modelServiceDraft(baseline.current,s,e.target.value));}}>{Object.entries(services).map(([id,value])=><option key={id} value={id}>{tr(value.name)}</option>)}{!services[s.provider]&&<option value={s.provider}>{s.provider}</option>}</select></label>
+        {service.models&&!customModel?(()=>{const list=lists[s.provider],groups=modelGroups(service,s.model,list?.models?list:null);
+          return <div className="field settings-model-field"><label htmlFor="settings-model-select">{tr("模型")}</label>
+            <div className="settings-model-row"><select id="settings-model-select" value={s.model} onChange={e=>e.target.value===CUSTOM_MODEL?setCustomModel(true):edit(modelDraft(s,e.target.value))}>
+              <optgroup label={tr('常用模型')}>{groups.presets.map(name=><option key={name} value={name}>{modelOptionLabel(service,name)+(groups.missing.includes(name)?tr('（账户未列出）'):'')}</option>)}</optgroup>
+              {groups.account.length>0&&<optgroup label={tr('账户中的其他模型')}>{groups.account.map(name=><option key={name} value={name}>{groups.names[name]&&groups.names[name]!==name?groups.names[name]+' ('+name+')':name}</option>)}</optgroup>}
+              <option value={CUSTOM_MODEL}>{tr('自定义模型 ID…')}</option></select>
+              {service.list_models&&<button type="button" className="btn small" disabled={!!list?.busy} onClick={refreshModels}>{list?.busy?<LoaderCircle size={14} className="spin"/>:<RefreshCw size={14}/>}{tr('刷新模型列表')}</button>}</div>
+            {list?.error?<p className="fineprint text-danger" role="alert">{list.error}</p>:list?.models&&<p className="fineprint" role="status">{list.count?tr`已读取账户中的 ${list.count} 个模型`:tr('账户没有返回模型，列表未改变。')}</p>}
+          </div>;})()
+          :<label className="field">{tr("模型名称")}<input required autoComplete="off" spellCheck={false} value={s.model} onChange={e=>edit(modelDraft(s,e.target.value))}/>
+            {service.models&&<button type="button" className="settings-model-back" onClick={()=>setCustomModel(false)}>{tr('从列表选择')}</button>}</label>}
+        {(modelEfforts(service,s.model).length>0||!!s.reasoning_effort)&&<label className="field">{tr("推理强度")}<select value={s.reasoning_effort||''} onChange={e=>set('reasoning_effort',e.target.value)}>{effortOptions(service,s.model,s.reasoning_effort).map(effort=><option key={effort||'default'} value={effort}>{effort?effortLabel(effort):tr('服务默认')}</option>)}</select></label>}
         {modelKeyShown(s)&&<>
           <label className="field">{tr("API 密钥")}<input type="password" autoComplete="off" value={s.api_key||''} disabled={!!s.clear_key} onChange={e=>set('api_key',e.target.value)} placeholder={s.has_key?tr("输入新密钥以替换"):s.provider==='ollama'?tr("本地 Ollama 通常不需要密钥"):tr("粘贴 API 密钥")}/></label>
           {/* The saved-key state appears once: here, with its clear option; a missing key is the next step below. */}

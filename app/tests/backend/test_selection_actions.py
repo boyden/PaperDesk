@@ -167,7 +167,7 @@ def test_old_actions_and_dictionary_action_cannot_execute_other_modes(paper, set
 def test_model_selection_contains_no_title_history_question_or_unselected_geometry(paper, settings):
     settings['translation_provider'] = 'model'
     with connect() as c:
-        c.execute('INSERT INTO chats VALUES(?,?,?,?,?)', ('history-' + paper['id'], paper['id'], 'user', 'PRIVATE CHAT HISTORY', 1))
+        c.execute('INSERT INTO chats(id,paper_id,role,content,created) VALUES(?,?,?,?,?)', ('history-' + paper['id'], paper['id'], 'user', 'PRIVATE CHAT HISTORY', 1))
     selected = 'The selected text is the only document content allowed.'
     response = preview(paper, selection=selected, question='PRIVATE QUESTION',
                        segments=[{'page': 3, 'quote': 'PRIVATE SEGMENT', 'rects': []}])

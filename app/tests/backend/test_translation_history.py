@@ -235,7 +235,7 @@ def test_upgrade_rolls_back_when_preservation_check_fails(paper):
         with pytest.raises(RuntimeError,match='保全检查失败'):
             history.upgrade_copy(copy)
         assert history.preservation(copy) == before
-        assert copy.execute('SELECT COUNT(*) FROM translation_history_upgrades').fetchone()[0] == 0
+        assert copy.execute("SELECT COUNT(*) FROM translation_history_upgrades WHERE version='pm012-r2'").fetchone()[0] == 0
 
 
 def test_full_export_keeps_real_blank_requested_page_without_render_failure():

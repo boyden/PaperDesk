@@ -1,4 +1,5 @@
 import {tr} from '../shared/i18n';
+import {effortLabel} from '../shared/modelEffort.js';
 import React,{useState} from 'react';
 import {ChevronDown,ChevronRight,Send} from 'lucide-react';
 import {Modal} from '../shared/ui';
@@ -22,7 +23,7 @@ export function UserRequestPreview({preview,onSend,onClose,busy=false}){
   const question=isQuestionPreview(preview),[expanded,setExpanded]=useState(!question),sendable=!!preview.token&&readable;
   const title=translation?tr("翻译这些内容"):tr("向 AI 提问");
   return <Modal title={title} onClose={onClose} wide><div className="user-request-preview">
-    <p className="user-request-service">{tr(review?.provider_name||review?.service||"阅读助手")}{review?.model&&<span> · {review.model}</span>}{preview.remote&&review?.host&&<small>{review.host}</small>}</p>
+    <p className="user-request-service">{tr(review?.provider_name||review?.service||"阅读助手")}{review?.model&&<span> · {review.model}</span>}{review?.effort&&<span> · {effortLabel(review.effort)}</span>}{preview.remote&&review?.host&&<small>{review.host}</small>}</p>
     <p className="user-request-explanation">{preview.remote?tr("以下内容将交给此服务处理。核对后点击 Send。"):tr("这些内容将在本机处理。")}{translation&&review?.target&&tr` 译为${review.target}。`}</p>
     {review?.requests>1&&<p className="user-request-explanation">{tr`按模型上下文分为 ${review.requests} 次请求，下方逐一列出；只发送这些请求。`}</p>}
     {question&&<div className="user-request-summary">

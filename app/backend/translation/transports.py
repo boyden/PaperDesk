@@ -41,6 +41,10 @@ ENGINES = {
 # `windows` are trusted context windows (tokens) per model, `output_tokens` the answer reservation an assistant
 # question asks for (budget.output_reserve), `estimate_scale` how much more the conservative estimate is multiplied
 # for a provider whose tokenizer may count more than the DeepSeek rule of thumb (budget.py).
+# Reasoning effort (PD-NET-003 推理强度, HOF-20261122-018/019): `efforts` lists, per model, the levels the provider
+# documents for it (a model not listed has no control: nothing is offered and nothing is sent); `effort` is the level
+# a first pick of the service (no stored configuration) and a new install start with. `list_models` is the path of
+# the provider's documented list-models endpoint, used only when the user asks to refresh the model list.
 MODEL_SERVICES = {
     'deepseek': {'name': 'DeepSeek', 'url': 'https://api.deepseek.com', 'model': 'deepseek-flash', 'short': 'DeepSeek',
                  'models': ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-chat', 'deepseek-reasoner'],
@@ -58,7 +62,18 @@ MODEL_SERVICES = {
                  'windows': {'deepseek-chat': 131072, 'deepseek-reasoner': 131072,
                              'deepseek-flash': 1048576, 'deepseek-v4-pro': 1048576},
                  'window_source': 'DeepSeek 官方文档（2026-11-21 核对）',
-                 'fixed_url': True, 'required_key': True, 'text_only': True, 'web_search': True},
+                 # Reasoning effort (HOF-20261122-018/019; DeepSeek Thinking Mode guide and Chat Completions reference,
+                 # found 2026-11-22 through a search of api-docs.deepseek.com because the pages themselves reset the
+                 # connection): deepseek-flash / deepseek-v4-pro run in thinking mode unless it is turned off;
+                 # reasoning_effort "none" turns thinking off, "low" / "high" / "max" are the three real levels (default
+                 # high); "minimal" maps to low, "medium" and "xhigh" to high, "ultra" to max, so only none/low/high/max
+                 # are offered. A first pick of DeepSeek starts at High (product choice). The retired-announced
+                 # deepseek-chat / deepseek-reasoner keep no control (their capability is not documented any more).
+                 'efforts': {'deepseek-flash': ['none', 'low', 'high', 'max'], 'deepseek-v4-pro': ['none', 'low', 'high', 'max']},
+                 'effort': 'high',
+                 'fixed_url': True, 'required_key': True, 'text_only': True, 'web_search': True,
+                 # GET <url>/models lists the account's models (api-docs.deepseek.com/api/list-models).
+                 'list_models': '/models'},
     # OpenAI (HOF-20261121-012 r2): the four "Flagship models" of developers.openai.com/api/docs/models and their model
     # pages, read on 2026-11-21: each supports v1/chat/completions and text + image input, has a 1,050,000-token
     # context window with "Maximum input tokens: 922,000" and 128,000 max output tokens; the page recommends
@@ -66,28 +81,50 @@ MODEL_SERVICES = {
     # (922,000), so a question never exceeds it. Chat Completions documents max_tokens as deprecated in favour of
     # max_completion_tokens, which also counts reasoning tokens; OpenAI's reasoning guide recommends reserving at least
     # 25,000 tokens for reasoning and output, hence output_tokens. temperature and reasoning_effort are not sent (the
-    # pages do not confirm temperature support; gpt-6.2-sol rejects reasoning effort "none").
-    'openai': {'name': 'OpenAI', 'url': 'https://api.openai.com/v1', 'model': 'gpt-6.2-astra', 'short': 'OpenAI',
+    # pages do not confirm temperature support).
+    # Reasoning effort (HOF-20261122-018, model pages and the reasoning guide re-read 2026-11-22): Chat Completions
+    # `reasoning_effort`. gpt-6.1-terra and gpt-6-luna: "reasoning.effort supports none, low, medium (default), high,
+    # xhigh, and max". gpt-6.2-astra / gpt-6.2-sol: their pages only say the API rejects "none"; the "Using GPT-6.2"
+    # guide says to start with medium and to use low instead of none/minimal, and names higher effort, so low / medium /
+    # high are offered and xhigh / max are not (not confirmed for these two). New installs and a first pick of OpenAI
+    # start at GPT-6.1 Terra · Medium (user decision, HOF-20261122-018); Medium is sent explicitly.
+    'openai': {'name': 'OpenAI', 'url': 'https://api.openai.com/v1', 'model': 'gpt-6.1-terra', 'short': 'OpenAI',
                'models': ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'],
                'offered': ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'],
                'names': {'gpt-6.2-astra': 'GPT-6.2 Astra', 'gpt-6.2-sol': 'GPT-6.2 Sol', 'gpt-6.1-terra': 'GPT-6.1 Terra',
                          'gpt-6-luna': 'GPT-6 Luna'},
                'windows': {'gpt-6.2-astra': 922000, 'gpt-6.2-sol': 922000, 'gpt-6.1-terra': 922000, 'gpt-6-luna': 922000},
                'window_source': 'OpenAI 官方文档最大输入（2026-11-21 核对）',
-               'output_tokens': 25000, 'fixed_url': True, 'required_key': True},
+               'efforts': {'gpt-6.1-terra': ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+                           'gpt-6-luna': ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+                           'gpt-6.2-astra': ['low', 'medium', 'high'], 'gpt-6.2-sol': ['low', 'medium', 'high']},
+               'effort': 'medium',
+               'output_tokens': 25000, 'fixed_url': True, 'required_key': True,
+               # GET <url>/models lists the models the key can use (OpenAI API reference, Models → list).
+               'list_models': '/models'},
     # Claude (HOF-20261121-012 r3): the Messages API over plain HTTP (POST <url>/messages with x-api-key and
     # anthropic-version; no temperature/top_p/top_k), per Anthropic's API reference as given on 2026-11-21: each model
     # has a 1,000,000-token context window and 128,000 max output tokens; claude-opus-5-5 is the default. Claude's
     # tokenizer differs from the DeepSeek rule of thumb and is not available offline (its count_tokens endpoint would
     # send the paper before the user sends), so the estimate gets an extra 25% (estimate_scale).
-    'claude': {'name': 'Claude', 'url': 'https://api.anthropic.com/v1', 'model': 'claude-opus-5-5', 'short': 'Claude',
+    # Reasoning effort (HOF-20261122-018/019, Anthropic's Claude API reference as bundled 2026-11-22, model migration
+    # guide): `output_config: {effort}`; Opus 5.5, Sonnet 5.5 and Haiku 5.5 each support low, medium, high, xhigh and
+    # max (API defaults: Opus medium, Sonnet high, Haiku medium). Thinking is adaptive and on by default for all three
+    # (Opus 5.5 cannot turn it off), so no `thinking` field is sent; thinking counts toward max_tokens, and at xhigh /
+    # max the guide asks for max_tokens of at least 64,000 (budget.answer_reserve). A first pick of Claude starts at
+    # Claude Sonnet 5.5 · Medium (product choice, HOF-20261122-019).
+    'claude': {'name': 'Claude', 'url': 'https://api.anthropic.com/v1', 'model': 'claude-sonnet-5-5', 'short': 'Claude',
                'protocol': 'anthropic',
                'models': ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
                'offered': ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
                'names': {'claude-opus-5-5': 'Claude Opus 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-haiku-5-5': 'Claude Haiku 5.5'},
                'windows': {'claude-opus-5-5': 1000000, 'claude-sonnet-5-5': 1000000, 'claude-haiku-5-5': 1000000},
                'window_source': 'Anthropic 官方文档（2026-11-21 核对）',
-               'estimate_scale': 1.25, 'fixed_url': True, 'required_key': True, 'web_search': True},
+               'efforts': {m: ['low', 'medium', 'high', 'xhigh', 'max'] for m in ('claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5')},
+               'effort': 'medium',
+               'estimate_scale': 1.25, 'fixed_url': True, 'required_key': True, 'web_search': True,
+               # GET <url>/models lists the models available to the key (Models API).
+               'list_models': '/models'},
     'ollama': {'name': 'Ollama', 'url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'short': 'Ollama'},
     # "其他服务 / Other services" (HOF-20261121-012 r1): any OpenAI-compatible endpoint the user enters; the stored id
     # stays `compatible`, so existing configurations keep their address, model, key and window.
@@ -118,7 +155,45 @@ def model_endpoint(settings):
     return base + ('/messages' if model_protocol(settings.get('provider')) == 'anthropic' else '/chat/completions')
 
 
-def model_request(settings, system, text, max_tokens, image_b64='', extra=None, web=False):
+# Every reasoning effort level a provider names, lowest first; the name each is shown with (answer footer, PD-NET-003).
+EFFORT_LEVELS = ('none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max')
+EFFORT_NAMES = {'none': '不推理', 'minimal': 'Minimal', 'low': 'Low', 'medium': 'Medium', 'high': 'High',
+                'xhigh': 'Extra High', 'max': 'Max'}
+EFFORT_UNSUPPORTED = '此模型不支持所选推理强度，请在 设置 → AI 模型 或输入框的模型菜单中重新选择'
+
+
+def model_efforts(provider, model):
+    """The effort levels the provider documents for this model, lowest first; [] when it has no control."""
+    return list(MODEL_SERVICES.get(provider, {}).get('efforts', {}).get(str(model or '').strip(), []))
+
+
+def preset_effort(provider, model):
+    """The level a first pick of this service starts with for `model`: the service's `effort` when the model
+    supports it, else '' (service default, nothing sent)."""
+    effort = MODEL_SERVICES.get(provider, {}).get('effort', '')
+    return effort if effort in model_efforts(provider, model) else ''
+
+
+def effort_fields(provider, model, effort):
+    """Payload fields of one reasoning effort in the provider's own protocol; {} for '' (service default: nothing is
+    sent). InvalidInput for a level the model does not support (never replaced silently).
+
+    - OpenAI Chat Completions: {"reasoning_effort": level}.
+    - Claude Messages API: {"output_config": {"effort": level}}; thinking stays adaptive (no `thinking` field).
+    - DeepSeek Chat Completions: "none" → {"thinking": {"type": "disabled"}}; low/high/max →
+      {"thinking": {"type": "enabled"}, "reasoning_effort": level} (the `thinking` type decides the mode)."""
+    if not effort:
+        return {}
+    if effort not in model_efforts(provider, model):
+        raise InvalidInput(EFFORT_UNSUPPORTED)
+    if model_protocol(provider) == 'anthropic':
+        return {'output_config': {'effort': effort}}
+    if provider == 'deepseek':
+        return {'thinking': {'type': 'disabled'}} if effort == 'none' else {'thinking': {'type': 'enabled'}, 'reasoning_effort': effort}
+    return {'reasoning_effort': effort}
+
+
+def model_request(settings, system, text, max_tokens, image_b64='', extra=None, web=False, effort=''):
     """(payload, endpoint) of one model request in the selected service's own protocol, without credentials.
 
     - Claude: {model, max_tokens, system, messages:[one user message]}; an image block comes before the text block;
@@ -127,8 +202,11 @@ def model_request(settings, system, text, max_tokens, image_b64='', extra=None, 
     - Ollama /v1 and other services: Chat Completions as before (temperature 0.2, max_tokens, plus `extra`).
     - `web` (an assistant question with 联网搜索 on, only for a service with `web_search`): the provider's own web tools
       are added (web_tools); DeepSeek then gets no temperature and no `extra` sampling fields. Without `web` every
-      payload is exactly as before."""
+      payload is exactly as before.
+    - `effort` (assistant questions and their compaction summaries only; translation never passes one): the reasoning
+      effort fields of effort_fields, added last; '' adds nothing."""
     provider = settings.get('provider')
+    reasoning = effort_fields(provider, settings.get('model'), effort)
     if web and not web_search_supported(provider):
         raise InvalidInput(WEB_UNSUPPORTED)
     if model_protocol(provider) == 'anthropic':
@@ -138,7 +216,7 @@ def model_request(settings, system, text, max_tokens, image_b64='', extra=None, 
                    'messages': [{'role': 'user', 'content': content}]}
         if web:
             payload['tools'] = web_tools(settings)
-        return payload, model_endpoint(settings)
+        return {**payload, **reasoning}, model_endpoint(settings)
     content = ([{'type': 'text', 'text': text}, {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + image_b64}}]
                if image_b64 else text)
     payload = {'model': settings['model'], 'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': content}]}
@@ -148,7 +226,7 @@ def model_request(settings, system, text, max_tokens, image_b64='', extra=None, 
         payload.update({'max_tokens': max_tokens, 'tools': web_tools(settings)})
     else:
         payload.update({'temperature': 0.2, 'max_tokens': max_tokens, **(extra or {})})
-    return payload, model_endpoint(settings)
+    return {**payload, **reasoning}, model_endpoint(settings)
 
 
 # 联网搜索 / web search for assistant questions (user decision 2026-11-22). Only DeepSeek and Claude offer it
@@ -294,6 +372,10 @@ class ModelRefused(Exception):
     """The model declined the request (Claude stop_reason "refusal"); shown as such and never retried."""
 
 
+class ModelOutputExhausted(ValueError):
+    """The output limit ran out before any answer text (reasoning counts toward it); reported as such, never retried."""
+
+
 def model_answer(provider, data):
     """(text, truncated) of a model response in the service's protocol; ValueError/KeyError on an empty or unknown
     shape, ModelRefused when Claude declined. Claude: only `text` blocks count (thinking blocks are ignored)."""
@@ -307,11 +389,15 @@ def model_answer(provider, data):
             raise ValueError('unexpected content')
         content = ''.join(b.get('text') or '' for b in blocks if isinstance(b, dict) and b.get('type') == 'text')
         if not content.strip():
+            if data.get('stop_reason') == 'max_tokens':
+                raise ModelOutputExhausted('max_tokens')
             raise ValueError('empty model response')
         return content, data.get('stop_reason') == 'max_tokens'
     choice = data['choices'][0]
     content = choice['message']['content']
     if not isinstance(content, str) or not content.strip():
+        if choice.get('finish_reason') == 'length':
+            raise ModelOutputExhausted('length')
         raise ValueError('empty model response')
     return content, choice.get('finish_reason') == 'length'
 
@@ -319,8 +405,11 @@ def model_answer(provider, data):
 # Range of a model window (tokens) a user may enter for a model without a trusted preset (PD-NET-004).
 MODEL_WINDOW_RANGE = (2048, 10_000_000)
 
-# Model service settings when no AI service was ever saved (a new data directory): DeepSeek (PD-NET-003 r1).
-NEW_INSTALL_MODEL = {'provider': 'deepseek', 'base_url': MODEL_SERVICES['deepseek']['url'], 'model': MODEL_SERVICES['deepseek']['model']}
+# Model service settings when no AI service was ever saved (a new data directory): OpenAI GPT-6.1 Terra with reasoning
+# effort Medium, sent explicitly (PD-NET-003 推理强度与默认, HOF-20261122-018; replaces the r1 DeepSeek default). An
+# existing settings file never gets these: a file without `reasoning_effort` keeps the service default (nothing sent).
+NEW_INSTALL_MODEL = {'provider': 'openai', 'base_url': MODEL_SERVICES['openai']['url'], 'model': MODEL_SERVICES['openai']['model'],
+                     'reasoning_effort': MODEL_SERVICES['openai']['effort']}
 # The values every existing settings file was read with before r1; a file that lacks a model field keeps them, so an
 # existing user's effective AI service, and a translation that follows it, never changes on upgrade.
 LEGACY_MODEL = {'provider': 'ollama', 'base_url': MODEL_SERVICES['ollama']['url'], 'model': MODEL_SERVICES['ollama']['model']}

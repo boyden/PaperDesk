@@ -20,8 +20,8 @@ from urllib.parse import urlparse
 import httpx
 
 from backend.shared.errors import InvalidInput, NotFound, UpstreamFailed, UpstreamTimeout
-from backend.translation import assistant
-from backend.translation.transports import (CLAUDE_WEB_CONTINUATIONS, ENGINES, LABELS, MODEL_SERVICES, ModelBodyError, ModelRefused,
+from backend.translation import assistant, chat_kinds
+from backend.translation.transports import (CLAUDE_WEB_CONTINUATIONS, ENGINES, LABELS, MODEL_SERVICES, ModelBodyError, ModelOutputExhausted, ModelRefused,
                                            local_ollama, model_answer, model_endpoint, model_headers, model_protocol, parse_response,
                                            web_body_error, web_usage, with_credentials, LookupFailed, NOT_FOUND)
 
@@ -386,15 +386,21 @@ def chat_question(item, settings):
     return item['question'] if item['engine'] == 'ai' else '使用 ' + ENGINES[settings['translation_provider']]['name'] + ' 查询所选内容'
 
 
+def chat_kind(mode):
+    """The chats.kind a run of task `mode` records (chat_kinds.py): a lookup, a translation, else an AI question."""
+    return chat_kinds.LOOKUP if mode == 'dictionary' else chat_kinds.TRANSLATION if str(mode or '').startswith('translate') else chat_kinds.AI
+
+
 def record_coverage(c, pid, batch, completed, total):
     c.execute('UPDATE translation_batches SET partial=?,completed=?,total=? WHERE batch=? AND paper_id=?',
               (int(completed < total), completed, total, batch, pid))
 
 
 def chats(ctx, pid):
-    """The paper's AI reading conversation, oldest first."""
+    """The paper's AI reading conversation, oldest first: AI questions and answers and old rows of unknown kind; lookups
+    and translations are in the translation history (chat_kinds.py)."""
     with ctx.connect() as c:
-        return [dict(r) for r in c.execute('SELECT * FROM chats WHERE paper_id=? ORDER BY created', (pid,))]
+        return [dict(r) for r in c.execute('SELECT * FROM chats WHERE paper_id=? AND ' + chat_kinds.CONVERSATION + ' ORDER BY created', (pid,))]
 
 
 def translations(ctx, pid):
@@ -404,9 +410,13 @@ def translations(ctx, pid):
         return history(c, p['id'], p['pages'])
 
 
-def record_chat(c, pid, question, content):
+def record_chat(c, pid, question, content, kind):
+    """Record one question and its answer as chats rows of `kind` ('ai', 'lookup' or 'translation', chat_kind)."""
+    if kind not in {chat_kinds.AI, chat_kinds.LOOKUP, chat_kinds.TRANSLATION}:
+        raise RuntimeError('unknown chat kind: %r' % kind)
     now = time.time()
-    c.executemany('INSERT INTO chats VALUES(?,?,?,?,?)', [(uuid.uuid4().hex, pid, 'user', question, now), (uuid.uuid4().hex, pid, 'assistant', content, now + .001)])
+    c.executemany('INSERT INTO chats(id,paper_id,role,content,created,kind) VALUES(?,?,?,?,?,?)',
+                  [(uuid.uuid4().hex, pid, 'user', question, now, kind), (uuid.uuid4().hex, pid, 'assistant', content, now + .001, kind)])
 
 
 def upstream_detail(response, settings):
@@ -508,6 +518,50 @@ def request_failure(settings, exc, seconds=None):
     return UpstreamFailed('%s 在回答完成前断开了连接；无法确认是否已处理，未自动重发。' % name)
 
 
+# PD-NET-003 模型列表 (HOF-20261122-017): "刷新模型列表" asks the provider's documented list-models endpoint, only when
+# the user clicks it, with the key saved for that service. OpenAI also lists image, audio, realtime, embedding and
+# moderation models that cannot answer a Chat Completions question; ids naming those are left out.
+MODEL_LIST_TIMEOUT = 20
+NOT_CHAT_MODEL = re.compile(r'image|dall-e|realtime|audio|transcribe|tts|whisper|embedding|moderation|live|sora|cyber', re.I)
+
+
+async def account_models(ctx, provider, transport=None):
+    """{'provider', 'models': [{id, name, preset, account}], 'account_count'}: the service's presets (in their order)
+    merged with the models its saved key can use (account-only ones after, sorted). One GET, never automatic; the key
+    is sent only in the request header and never returned; any failure is the provider's real error (request_failure)."""
+    service = MODEL_SERVICES.get(provider) if isinstance(provider, str) else None
+    if not service or not service.get('list_models'):
+        raise InvalidInput('此服务没有可刷新的模型列表，请直接填写模型名称')
+    saved = ctx.get_settings()
+    key = saved.get('api_key') if saved.get('provider') == provider else ((saved.get('model_profiles') or {}).get(provider) or {}).get('key')
+    if not key:
+        raise InvalidInput('请先填写并保存 ' + service['name'] + ' 的 API 密钥，再刷新模型列表')
+    settings = {'provider': provider, 'base_url': service['url'], 'api_key': key}
+    try:
+        async with httpx.AsyncClient(timeout=MODEL_LIST_TIMEOUT, trust_env=False, follow_redirects=False,
+                                     **({'transport': transport} if transport else {})) as client:
+            response = await client.get(service['url'] + service['list_models'], headers=model_headers(settings),
+                                        params={'limit': 1000} if model_protocol(provider) == 'anthropic' else None)
+            response.raise_for_status()
+            data = response.json()
+    except httpx.HTTPError as e:
+        raise request_failure(settings, e, MODEL_LIST_TIMEOUT)
+    except ValueError:
+        raise UpstreamFailed('模型列表的返回格式无法识别；模型列表未改变。')
+    rows = data.get('data') if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise UpstreamFailed('模型列表的返回格式无法识别；模型列表未改变。')
+    found = {}
+    for row in rows:
+        model = row.get('id') if isinstance(row, dict) else None
+        if isinstance(model, str) and model.strip() and len(model) <= 200 and not (provider == 'openai' and NOT_CHAT_MODEL.search(model)):
+            found[model.strip()] = str(row.get('display_name') or '').strip()
+    names = service.get('names', {})
+    presets = [{'id': m, 'name': names.get(m, m), 'preset': True, 'account': m in found} for m in service.get('models', [])]
+    extra = [{'id': m, 'name': found[m] or m, 'preset': False, 'account': True} for m in sorted(found) if m not in names and m not in service.get('models', [])]
+    return {'provider': provider, 'models': presets + extra, 'account_count': len(found)}
+
+
 class ContextTooLong(Exception):
     """A provider rejected an assistant request as longer than its context (context_too_long); `failure` is the error
     shown when no automatic compaction retry follows (asking.py retries at most once)."""
@@ -517,14 +571,23 @@ class ContextTooLong(Exception):
         self.failure, self.detail = failure, detail
 
 
+# PD-NET-003 推理强度: the output limit ran out while the model was still reasoning, before any answer text.
+OUTPUT_EXHAUSTED = '模型在给出回答前用完了输出上限（推理也计入上限）；未自动重发，可降低推理强度或缩小范围后重试。'
+# Extra High / Max reasoning effort thinks much longer before a non-streamed answer arrives: 5 min more, same caps.
+HIGH_EFFORT_EXTRA_TIMEOUT = 300
+
+
 def answer_timeout(item, input_tokens):
     """The wait of one assistant answer request: in proportion to its reviewed input (local Ollama or remote), longer
-    with 联网搜索; translation keeps MODEL_TIMEOUT."""
+    with 联网搜索 and with Extra High / Max reasoning effort; translation keeps MODEL_TIMEOUT."""
+    high = (item.get('settings') or {}).get('reasoning_effort') in {'xhigh', 'max'}
     if item.get('web'):
-        return web_model_timeout(input_tokens)
+        return min(WEB_TIMEOUT_CAP, web_model_timeout(input_tokens) + (HIGH_EFFORT_EXTRA_TIMEOUT if high else 0))
     if item.get('transport') == 'ollama':
         return local_model_timeout(input_tokens)
-    return remote_model_timeout(input_tokens) if input_tokens is not None else None
+    if input_tokens is None:
+        return None
+    return min(REMOTE_TIMEOUT_CAP, remote_model_timeout(input_tokens) + (HIGH_EFFORT_EXTRA_TIMEOUT if high else 0))
 
 
 async def send_answer(s, unit, web, timeout, retry_too_long=False):
@@ -546,6 +609,8 @@ async def send_answer(s, unit, web, timeout, retry_too_long=False):
         raise request_failure(s, e, timeout or MODEL_TIMEOUT)
     except ModelRefused as e:
         raise UpstreamFailed(refusal_message(e))
+    except ModelOutputExhausted:
+        raise UpstreamFailed(OUTPUT_EXHAUSTED)
     except ModelBodyError as e:
         detail = upstream_detail_text(str(e), s)
         raise UpstreamFailed('模型服务在生成回答时返回错误%s；未自动重发' % ('：' + detail if detail else ''))
@@ -583,7 +648,7 @@ async def run_model_single(ctx, item, token, retry_too_long=False):
     # An ordinary question sent with the saved conversation summary carries its details line (answer_note).
     content = answer_content(content, truncated, usage, paused, item.get('answer_footer'), item.get('answer_note', ''))
     with ctx.connect() as c:
-        record_chat(c, item['pid'], item['question'], content)
+        record_chat(c, item['pid'], item['question'], content, chat_kind(item.get('mode')))
     if translating:
         with ctx.connect() as c:
             save_result(c, item, s, token, unit, content, truncated)
@@ -623,7 +688,7 @@ async def run_model_requests(ctx, item, token):
     content = run_summary(results, total, error)
     with ctx.connect() as c:
         record_coverage(c, item['pid'], token, len(results), total)
-        record_chat(c, item['pid'], item['question'], content)
+        record_chat(c, item['pid'], item['question'], content, chat_kind(item['mode']))
     return {'content': content, 'partial': bool(error), 'completed': len(results), 'total': total,
             'mode': item['mode'], 'batch': token, 'paper_id': item['pid'], 'source_pages': item['pages']}
 
@@ -654,7 +719,7 @@ async def run_engine_requests(ctx, item, token):
     content = run_summary(results, len(units), error)
     with ctx.connect() as c:
         record_coverage(c, item['pid'], token, len(results), len(units))
-        record_chat(c, item['pid'], chat_question(item, s), content)
+        record_chat(c, item['pid'], chat_question(item, s), content, chat_kind(item['mode']))
     return {'content': content, 'partial': bool(error), 'completed': len(results), 'total': len(units),
             'mode': item['mode'], 'batch': token, 'paper_id': item['pid'], 'source_pages': item['pages']}
 
@@ -667,10 +732,11 @@ BACKUP_TABLES = ('chats', 'translations', 'translation_batches', 'translation_jo
 
 def merge_backup_rows(c, table, cols, rows):
     """Insert the backup rows (dicts) of one translation table, columns `cols`, in order; a row already present is kept;
-    returns {'new', 'existing'} row counts. A job or unit that was running in the backup arrives paused (pending), as after a restart (jobs.migrate)."""
+    returns {'new', 'existing'} row counts. A job or unit that was running in the backup arrives paused (pending), as after a restart (jobs.migrate).
+    Chats of a backup from before chats.kind are classified like the library's own old rows (chat_kinds.classify_merged)."""
     if table not in BACKUP_TABLES:
         raise RuntimeError('not a translation backup table: ' + table)
-    counts = {'new': 0, 'existing': 0}
+    counts, merged = {'new': 0, 'existing': 0}, []
     for d in rows:
         if table == 'translation_jobs' and d.get('status') in {'running', 'pausing'}:
             d['status'] = 'paused'
@@ -678,4 +744,8 @@ def merge_backup_rows(c, table, cols, rows):
             d['status'] = 'pending'
         added = c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols]).rowcount
         counts['new' if added else 'existing'] += 1
+        if added and table == 'chats':
+            merged.append(d['id'])
+    if table == 'chats' and 'kind' not in cols:
+        chat_kinds.classify_merged(c, merged)
     return counts

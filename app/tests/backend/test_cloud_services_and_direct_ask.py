@@ -66,18 +66,21 @@ def test_services_are_named_plainly_in_order_with_official_addresses_and_verifie
     assert [(k, v['name']) for k, v in services.items()] == [('deepseek', 'DeepSeek'), ('openai', 'OpenAI'), ('claude', 'Claude'),
                                                               ('ollama', 'Ollama'), ('compatible', '其他服务')]
     assert not any('compatible' in v['name'].lower() or '兼容' in v['name'] for v in services.values())
-    assert services['openai']['url'] == OPENAI and services['openai']['model'] == 'gpt-6.2-astra' and services['openai']['fixed_url']
+    # A first pick of each cloud service starts at its preset model and effort (HOF-20261122-018/019).
+    assert services['openai']['url'] == OPENAI and services['openai']['model'] == 'gpt-6.1-terra' and services['openai']['fixed_url']
+    assert (services['openai']['effort'], services['claude']['effort'], services['deepseek']['effort']) == ('medium', 'medium', 'high')
     assert services['openai']['models'] == ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna']
     assert set(services['openai']['windows'].values()) == {922000} and services['openai']['output_tokens'] == 25000
-    assert services['claude']['url'] == CLAUDE and services['claude']['model'] == 'claude-opus-5-5' and services['claude']['protocol'] == 'anthropic'
+    assert services['claude']['url'] == CLAUDE and services['claude']['model'] == 'claude-sonnet-5-5' and services['claude']['protocol'] == 'anthropic'
     assert services['claude']['windows'] == {'claude-opus-5-5': 1000000, 'claude-sonnet-5-5': 1000000, 'claude-haiku-5-5': 1000000}
     assert services['deepseek']['model'] == 'deepseek-flash' and services['deepseek']['offered'] == ['deepseek-flash', 'deepseek-v4-pro']
     assert services['compatible']['url'] == '' and not services['compatible'].get('fixed_url')
 
 
-def test_new_install_defaults_to_deepseek_flash(settings_file):
+def test_new_install_defaults_to_openai_terra_medium(settings_file):
     public = client.get('/api/settings').json()
-    assert (public['provider'], public['base_url'], public['model'], public['has_key']) == ('deepseek', DEEPSEEK, 'deepseek-flash', False)
+    assert (public['provider'], public['base_url'], public['model'], public['reasoning_effort'], public['has_key']) == (
+        'openai', OPENAI, 'gpt-6.1-terra', 'medium', False)
 
 
 def test_the_users_ollama_setup_and_an_old_compatible_openai_address_are_unchanged_on_upgrade(settings_file):
@@ -102,14 +105,16 @@ def test_each_service_keeps_its_own_key_and_switching_sends_nothing(settings_fil
         assert save({'provider': 'openai'}).status_code == 200
         assert save({}, api_key=OPENAI_KEY).status_code == 200
         result = save({'provider': 'claude'})
-        assert result.status_code == 200 and (result.json()['base_url'], result.json()['model'], result.json()['has_key']) == (CLAUDE, 'claude-opus-5-5', False)
+        # A first pick of Claude: Claude Sonnet 5.5 · Medium (HOF-20261122-019).
+        assert result.status_code == 200 and (result.json()['base_url'], result.json()['model'], result.json()['reasoning_effort'],
+                                              result.json()['has_key']) == (CLAUDE, 'claude-sonnet-5-5', 'medium', False)
         assert save({}, api_key=CLAUDE_KEY).status_code == 200
         back = save({'provider': 'openai'}).json()
         transport.assert_not_called(); sync.assert_not_called()
-    assert (back['base_url'], back['model'], back['has_key']) == (OPENAI, 'gpt-6.2-astra', True)
+    assert (back['base_url'], back['model'], back['reasoning_effort'], back['has_key']) == (OPENAI, 'gpt-6.1-terra', 'medium', True)
     stored = json.loads(settings_file.read_text())
     assert stored['api_key'] == OPENAI_KEY and stored['model_profiles']['claude']['key'] == CLAUDE_KEY
-    assert 'deepseek' in stored['model_profiles'] and stored['model_profiles']['deepseek']['key'] == ''
+    assert stored['model_profiles']['claude']['reasoning_effort'] == 'medium' and 'deepseek' not in stored['model_profiles']
     public = client.get('/api/settings')
     assert OPENAI_KEY not in public.text and CLAUDE_KEY not in public.text
     assert public.json()['model_profiles']['claude']['has_key'] is True
@@ -155,7 +160,9 @@ def test_claude_question_uses_the_messages_api_shape_headers_and_no_sampling_par
     assert preview['token'] and preview['direct'] is True and preview['endpoint'] == CLAUDE + '/messages'
     payload = preview['payload']
     assert set(payload) == {'model', 'max_tokens', 'system', 'messages'} and payload['model'] == 'claude-opus-5-5'
-    assert payload['max_tokens'] == 8192 and isinstance(payload['system'], str) and payload['system']
+    # Thinking is adaptive and counts toward max_tokens: room for it (budget.answer_reserve); no effort is sent for a
+    # saved Claude without one (service default).
+    assert payload['max_tokens'] == budget.CLAUDE_RESERVE == 32000 and isinstance(payload['system'], str) and payload['system']
     assert [m['role'] for m in payload['messages']] == ['user'] and isinstance(payload['messages'][0]['content'], str)
     assert not {'temperature', 'top_p', 'top_k'} & set(payload)
     assert preview['budget']['window'] == 1000000 and 'Claude' in preview['budget']['method']

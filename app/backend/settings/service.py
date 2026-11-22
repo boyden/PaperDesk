@@ -28,11 +28,11 @@ from urllib.parse import urlparse
 from backend.shared.errors import Conflict, InvalidInput, OperationFailed, PreconditionFailed
 from backend.settings import restore as restore_library
 from backend.translation import model_choice
-from backend.translation.transports import (DICTIONARY_PROVIDERS, ENGINES, MODEL_SERVICES, MODEL_WINDOW_RANGE, dictionary_engines,
-                                           service_availability)
+from backend.translation.transports import (DICTIONARY_PROVIDERS, EFFORT_UNSUPPORTED, ENGINES, MODEL_SERVICES, MODEL_WINDOW_RANGE,
+                                           dictionary_engines, model_efforts, preset_effort, service_availability)
 
 
-SETTINGS_EDIT_FIELDS = {'provider', 'base_url', 'model', 'context_window', 'translation_provider',
+SETTINGS_EDIT_FIELDS = {'provider', 'base_url', 'model', 'context_window', 'reasoning_effort', 'translation_provider',
                         'translation_url', 'translation_target', 'dictionary_provider', 'selection_action', 'ai_instructions'}
 SETTINGS_CREDENTIAL_FIELDS = {'api_key', 'clear_key', 'translation_key', 'clear_translation_key', 'dictionary_key', 'clear_dictionary_key'}
 
@@ -48,8 +48,12 @@ def read_settings(ctx):
     s['has_translation_key'] = bool(s.pop('translation_key', ''))
     s['translation_profiles'] = {p: {'url': v['url'], 'has_key': bool(v.get('key'))} for p, v in s.pop('translation_keys').items()}
     s['model_services'] = MODEL_SERVICES
+    # Reasoning effort of the selected service's saved model (PD-NET-003): '' = service default (nothing sent), whether
+    # chosen or never set; the file keeps the difference (an unset effort is never written as a value).
+    s['reasoning_effort'] = s.get('reasoning_effort') or ''
     s['model_profiles'] = {p: {'base_url': v.get('base_url', ''), 'model': v.get('model', ''), 'has_key': bool(v.get('key')),
-                               **({'context_window': v['context_window']} if v.get('context_window') else {})}
+                               **({'context_window': v['context_window']} if v.get('context_window') else {}),
+                               **({'reasoning_effort': v['reasoning_effort']} if v.get('reasoning_effort') else {})}
                            for p, v in s.pop('model_profiles').items()}
     # The pre-r1 character limit stays in the file only; the page has no character field (PD-NET-004).
     s.pop('legacy_context_chars', None)
@@ -89,6 +93,9 @@ def save_settings(ctx, body):
             if value and not MODEL_WINDOW_RANGE[0] <= value <= MODEL_WINDOW_RANGE[1]:
                 raise InvalidInput('模型窗口须在 %d 到 %d token 之间' % MODEL_WINDOW_RANGE)
             return value
+        if field == 'reasoning_effort' and value is None:
+            # Never set reads as the service default (''), the value the settings page displays.
+            return ''
         if not isinstance(value, str):
             raise InvalidInput('设置值格式无效')
         if field == 'ai_instructions':
@@ -106,6 +113,7 @@ def save_settings(ctx, body):
         raise Conflict('设置版本已变化，请保留凭据草稿并重新核对')
     previous_provider = s['translation_provider']
     previous_model = {k: s.get(k, 0 if k == 'context_window' else '') for k in ('provider', 'base_url', 'model', 'api_key', 'context_window')}
+    previous_effort = s.get('reasoning_effort')
     for k in fields:
         s[k] = normalized(k, body[k])
     if 'provider' in fields and s['provider'] not in MODEL_SERVICES:
@@ -116,7 +124,10 @@ def save_settings(ctx, body):
         # under its name, the one chosen comes back from its stored profile or else from its preset.
         profiles = s['model_profiles']
         profiles[previous_model['provider']] = {'base_url': previous_model['base_url'], 'model': previous_model['model'], 'key': previous_model['api_key'],
-                                                **({'context_window': previous_model['context_window']} if previous_model['context_window'] else {})}
+                                                **({'context_window': previous_model['context_window']} if previous_model['context_window'] else {}),
+                                                # Kept exactly: an effort never set stays unset (PD-NET-003 推理强度).
+                                                **({'reasoning_effort': previous_effort} if previous_effort is not None else {})}
+        first_pick = s['provider'] not in profiles
         stored = profiles.pop(s['provider'], {})
         if 'base_url' not in fields:
             s['base_url'] = stored.get('base_url') or service['url']
@@ -124,9 +135,20 @@ def save_settings(ctx, body):
             s['model'] = stored.get('model') or service['model']
         if 'context_window' not in fields:
             s['context_window'] = stored.get('context_window', 0)
+        if 'reasoning_effort' not in fields:
+            # A stored service keeps its own effort (or none); a first pick starts at the service's preset level
+            # (Claude Sonnet 5.5 · Medium, DeepSeek Flash · High, OpenAI Terra · Medium; HOF-20261122-019).
+            effort = preset_effort(s['provider'], s['model']) if first_pick else stored.get('reasoning_effort')
+            if effort is None or (first_pick and not effort):
+                s.pop('reasoning_effort', None)
+            else:
+                s['reasoning_effort'] = effort
         s['api_key'] = stored.get('key', '')
     if service.get('fixed_url') and s['base_url'] != service['url']:
         raise InvalidInput('此模型服务使用官方接口地址')
+    if fields & {'provider', 'model', 'reasoning_effort'} and s.get('reasoning_effort') and s['reasoning_effort'] not in model_efforts(s['provider'], s['model']):
+        # Only a level the provider documents for this model is saved; nothing is replaced silently.
+        raise InvalidInput(EFFORT_UNSUPPORTED)
     if s['dictionary_provider'] not in DICTIONARY_PROVIDERS:
         raise InvalidInput('查词服务类型无效')
     # The Merriam-Webster key (the only keyed dictionary) is kept with the other per-service keys.

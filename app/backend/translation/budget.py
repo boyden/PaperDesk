@@ -75,6 +75,30 @@ def output_reserve(settings):
     return MODEL_SERVICES.get(settings.get('provider'), {}).get('output_tokens', OUTPUT_RESERVE)
 
 
+# Reasoning effort and the answer reservation of an assistant question (PD-NET-003 推理强度, HOF-20261122-018): every
+# provider here counts reasoning toward the output limit (OpenAI max_completion_tokens "including ... reasoning tokens";
+# Claude "thinking counts toward max_tokens", with max_tokens of at least 64,000 asked for at xhigh / max; DeepSeek's
+# thinking mode defaults to a 64K output cap, 128K at max), so a question reserves room for reasoning and its answer.
+HIGH_EFFORT_RESERVE = 64000
+CLAUDE_RESERVE = 32000
+DEEPSEEK_THINKING_RESERVE, DEEPSEEK_MAX_RESERVE = 32768, 65536
+
+
+def answer_reserve(settings):
+    """max_tokens of an assistant question (and the room it reserves in the window) for the request's own model and
+    reasoning effort (settings['reasoning_effort'], '' = service default). Translation keeps output_reserve."""
+    provider, effort = settings.get('provider'), settings.get('reasoning_effort') or ''
+    model = str(settings.get('model', '')).strip()
+    if provider == 'claude':
+        return HIGH_EFFORT_RESERVE if effort in {'xhigh', 'max'} else CLAUDE_RESERVE
+    if provider == 'openai':
+        return HIGH_EFFORT_RESERVE if effort in {'xhigh', 'max'} else output_reserve(settings)
+    if provider == 'deepseek' and model in MODEL_SERVICES['deepseek'].get('efforts', {}) and effort != 'none':
+        # Thinking is on unless turned off (also with no effort sent: the service default is thinking at High).
+        return DEEPSEEK_MAX_RESERVE if effort == 'max' else DEEPSEEK_THINKING_RESERVE
+    return output_reserve(settings)
+
+
 def estimate_scale(settings):
     """Extra factor on the conservative estimate for a provider whose tokenizer may count more (Claude); 1 otherwise."""
     return MODEL_SERVICES.get(settings.get('provider'), {}).get('estimate_scale', 1.0)

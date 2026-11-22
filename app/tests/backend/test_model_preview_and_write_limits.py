@@ -40,7 +40,7 @@ def test_model_selection_click_exact_scope_and_persisted_completeness(paper, ser
     if remote:
         services.update(provider='compatible', base_url='https://model.example/v1')
     with connect() as c:
-        c.execute('INSERT INTO chats VALUES(?,?,?,?,?)', (uuid.uuid4().hex, paper['id'], 'user', 'UNSELECTED HISTORY', 1))
+        c.execute('INSERT INTO chats(id,paper_id,role,content,created) VALUES(?,?,?,?,?)', (uuid.uuid4().hex, paper['id'], 'user', 'UNSELECTED HISTORY', 1))
     selected = 'Only this selected evidence.\nKeep its line break.'
     body = {'paper_id': paper['id'], 'mode': 'translate_selection', 'page': 1, 'selection': selected,
             'question': 'UNSELECTED QUESTION', 'segments': [{'page': 1, 'quote': selected, 'rects': [[.1, .1, .2, .03]]}]}

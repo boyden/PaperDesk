@@ -90,7 +90,6 @@ button.icon.dismiss{font-size:13px}
 .task .row{margin-top:4px}
 .task>.fine,.task>.reason{margin:2px 0 0 20px}
 button.icon.folder{position:relative;flex:none}
-button.icon.folder .ok-mark{position:absolute;right:1px;bottom:0;padding:0;font-size:11px;line-height:1}
 progress{width:100%;height:4px;margin-top:3px}
 .foot{display:flex;justify-content:space-between;align-items:center;margin-top:6px;padding-top:4px;border-top:1px solid var(--line)}
 .card.list{padding:6px 10px}

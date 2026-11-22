@@ -502,7 +502,8 @@ class TranslationTasks:
                 # Same chat record as a web run: what this run translated, and why the rest did not finish.
                 unfinished = sum(item['status'] in ('failed', 'unknown', 'not_started') and 'result_id' not in item for item in items)
                 reason = '' if error is None else REASONS.get((error.details or {}).get('cause') or error.code, '未完成。')
-                translation_service.record_chat(c, plan['pid'], translation_service.chat_question(plan, work['settings']), translation_service.run_summary(sent, len(sent) + unfinished, reason))
+                translation_service.record_chat(c, plan['pid'], translation_service.chat_question(plan, work['settings']), translation_service.run_summary(sent, len(sent) + unfinished, reason),
+                                                translation_service.chat_kind(plan['mode']))
             self._sync(c, operation_id, status=status, **({'error': error} if error else {}))
         self._write(change)
 

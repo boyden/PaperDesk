@@ -68,8 +68,8 @@ def test_dictionary_lookup_is_single_use_and_retains_real_pronunciation_and_mean
 
 def test_ai_readable_review_contains_all_history_instructions_and_current_content(paper):
     with connect() as c:
-        c.execute('INSERT INTO chats VALUES(?,?,?,?,?)', ('review-user-' + paper['id'], paper['id'], 'user', 'Earlier question', 1))
-        c.execute('INSERT INTO chats VALUES(?,?,?,?,?)', ('review-answer-' + paper['id'], paper['id'], 'assistant', 'Earlier answer', 2))
+        c.execute('INSERT INTO chats(id,paper_id,role,content,created) VALUES(?,?,?,?,?)', ('review-user-' + paper['id'], paper['id'], 'user', 'Earlier question', 1))
+        c.execute('INSERT INTO chats(id,paper_id,role,content,created) VALUES(?,?,?,?,?)', ('review-answer-' + paper['id'], paper['id'], 'assistant', 'Earlier answer', 2))
     settings = backend.ctx.get_settings()
     settings.update(provider='compatible', base_url='https://model.example/v1', model='review-model', api_key='not-in-readable-preview', context_window=32768)
     with patch.object(backend.ctx, 'get_settings', return_value=settings):

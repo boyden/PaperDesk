@@ -32,6 +32,11 @@ def router(ctx):
         # local server (/api/show, model name only), never a remote service (translation/budget.py).
         return budget.window_status(ctx)
 
+    @api.post('/api/ai/models/refresh')
+    async def model_list_refresh(body: dict):
+        # "刷新模型列表" (HOF-20261122-017): one list-models request with that service's saved key, only on this click.
+        return await translation.account_models(ctx, body.get('provider'))
+
     @api.post('/api/ai/preview')
     def ai_preview(body: dict):
         return plans.assistant_preview(ctx, body)

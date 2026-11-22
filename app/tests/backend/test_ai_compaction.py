@@ -67,7 +67,7 @@ def add_history(paper, turns, chars):
     with connect() as c:
         for i in range(turns):
             role = 'user' if i % 2 == 0 else 'assistant'
-            c.execute('INSERT INTO chats VALUES(?,?,?,?,?)', ('h%d-%s' % (i, paper['id']), paper['id'], role, ('turn%d ' % i) * (chars // 6), 10 + i))
+            c.execute('INSERT INTO chats(id,paper_id,role,content,created) VALUES(?,?,?,?,?)', ('h%d-%s' % (i, paper['id']), paper['id'], role, ('turn%d ' % i) * (chars // 6), 10 + i))
 
 
 def chat_count(paper):

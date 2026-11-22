@@ -105,3 +105,13 @@ test('a fully confirmed add closes the pop-over and returns focus to its folder 
   assert.match(save, /F\.failSave\(entry\.state, result\?\.detail/, 'a failure keeps the pop-over, ticks and scroll');
   assert.match(save, /部分未加入/);
 });
+
+test('task rows carry no ✓ next to the folder button; the pop-over still marks confirmed folders (HOF-20261122-020 r2)', () => {
+  const src = readFileSync(new URL('../../extension/popup.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../../extension/popup.css', import.meta.url), 'utf8');
+  const button = src.slice(src.indexOf('function folderButton('), src.indexOf('// Task rows'));
+  assert.doesNotMatch(button, /doneMark\(\)/);
+  assert.match(button, /'aria-label': label/);
+  assert.doesNotMatch(css, /\.folder \.ok-mark/);
+  assert.match(src.slice(src.indexOf('function folderTree('), src.indexOf('function popBody(')), /mode === 'confirmed' && doneMark\(\)/);
+});

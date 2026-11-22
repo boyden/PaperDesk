@@ -435,7 +435,10 @@ function placePop() {
   box.classList.toggle('above', place.above);
 }
 
-/** The folder button of a row: 'choose' before saving (✓ when folders are chosen), 'add' for a finished paper (✓ when it has folders). */
+/**
+ * The folder button of a row: 'choose' before saving, 'add' for a finished paper. No ✓ on the row (HOF-20261122-020 r2):
+ * the pop-over shows the actual folders; the accessible name still says whether there are any.
+ */
 function folderButton(task, mode) {
   const open = pop?.taskId === task.id;
   let has, label;
@@ -450,7 +453,7 @@ function folderButton(task, mode) {
   }
   return el('button', {type: 'button', class: 'icon folder', id: anchorId(task.id), title: label, 'aria-label': label, 'aria-haspopup': 'dialog',
     'aria-expanded': String(open), 'aria-controls': open ? 'folder-pop' : null, disabled: busy && !open, onclick: () => togglePop(task)},
-  icon(has ? 'folder' : 'folderPlus'), has && doneMark());
+  icon(has ? 'folder' : 'folderPlus'));
 }
 
 // Task rows (PD-EXT-002 r21/r23) ---------------------------------------------------------------------------------

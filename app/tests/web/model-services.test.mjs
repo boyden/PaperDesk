@@ -21,16 +21,19 @@ const {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep
 const model_services={
   deepseek:{name:'DeepSeek',url:'https://api.deepseek.com',model:'deepseek-flash',models:['deepseek-flash','deepseek-v4-pro','deepseek-chat','deepseek-reasoner'],fixed_url:true,required_key:true,text_only:true,
     names:{'deepseek-flash':'DeepSeek Flash','deepseek-v4-pro':'DeepSeek Pro','deepseek-chat':'DeepSeek Chat','deepseek-reasoner':'DeepSeek Reasoner'},
-    windows:{'deepseek-chat':131072,'deepseek-reasoner':131072,'deepseek-flash':1048576,'deepseek-v4-pro':1048576},window_source:'DeepSeek 官方文档（2026-11-21 核对）'},
-  openai:{name:'OpenAI',url:'https://api.openai.com/v1',model:'gpt-6.2-astra',models:['gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna'],fixed_url:true,required_key:true,
+    windows:{'deepseek-chat':131072,'deepseek-reasoner':131072,'deepseek-flash':1048576,'deepseek-v4-pro':1048576},window_source:'DeepSeek 官方文档（2026-11-21 核对）',
+    efforts:{'deepseek-flash':['none','low','high','max'],'deepseek-v4-pro':['none','low','high','max']},effort:'high',list_models:'/models'},
+  openai:{name:'OpenAI',url:'https://api.openai.com/v1',model:'gpt-6.1-terra',models:['gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna'],fixed_url:true,required_key:true,
     names:{'gpt-6.2-astra':'GPT-6.2 Astra','gpt-6.2-sol':'GPT-6.2 Sol','gpt-6.1-terra':'GPT-6.1 Terra','gpt-6-luna':'GPT-6 Luna'},
-    windows:{'gpt-6.2-astra':922000,'gpt-6.2-sol':922000,'gpt-6.1-terra':922000,'gpt-6-luna':922000},window_source:'OpenAI 官方文档最大输入（2026-11-21 核对）'},
-  claude:{name:'Claude',url:'https://api.anthropic.com/v1',model:'claude-opus-5-5',protocol:'anthropic',models:['claude-opus-5-5','claude-sonnet-5-5','claude-haiku-5-5'],fixed_url:true,required_key:true,
+    windows:{'gpt-6.2-astra':922000,'gpt-6.2-sol':922000,'gpt-6.1-terra':922000,'gpt-6-luna':922000},window_source:'OpenAI 官方文档最大输入（2026-11-21 核对）',
+    efforts:{'gpt-6.1-terra':['none','low','medium','high','xhigh','max'],'gpt-6-luna':['none','low','medium','high','xhigh','max'],'gpt-6.2-astra':['low','medium','high'],'gpt-6.2-sol':['low','medium','high']},effort:'medium',list_models:'/models'},
+  claude:{name:'Claude',url:'https://api.anthropic.com/v1',model:'claude-sonnet-5-5',protocol:'anthropic',models:['claude-opus-5-5','claude-sonnet-5-5','claude-haiku-5-5'],fixed_url:true,required_key:true,
     names:{'claude-opus-5-5':'Claude Opus 5.5','claude-sonnet-5-5':'Claude Sonnet 5.5','claude-haiku-5-5':'Claude Haiku 5.5'},
-    windows:{'claude-opus-5-5':1000000,'claude-sonnet-5-5':1000000,'claude-haiku-5-5':1000000},window_source:'Anthropic 官方文档（2026-11-21 核对）'},
+    windows:{'claude-opus-5-5':1000000,'claude-sonnet-5-5':1000000,'claude-haiku-5-5':1000000},window_source:'Anthropic 官方文档（2026-11-21 核对）',
+    efforts:Object.fromEntries(['claude-opus-5-5','claude-sonnet-5-5','claude-haiku-5-5'].map(m=>[m,['low','medium','high','xhigh','max']])),effort:'medium',list_models:'/models'},
   ollama:{name:'Ollama',url:'http://127.0.0.1:11434/v1',model:'qwen3-vl:4b'},
   compatible:{name:'其他服务',url:'',model:''}};
-const saved={provider:'compatible',base_url:'https://x/v1',model:'m',context_window:32768,has_key:true,settings_revision:'r',model_services,model_profiles:{}};
+const saved={provider:'compatible',base_url:'https://x/v1',model:'m',context_window:32768,reasoning_effort:'',has_key:true,settings_revision:'r',model_services,model_profiles:{}};
 const render=values=>renderToStaticMarkup(React.createElement(ModelSettings,{initial:{...saved,...values},notify(){}}));
 
 test('the service selector lists every backend service, DeepSeek included, with the saved one selected', () => {
@@ -50,7 +53,9 @@ test('choosing DeepSeek fills the official address and default model, drops a ke
   assert.equal(draft.clear_key,false);
   const patch=settingsEditSubmission(saved,{...draft,api_key:'k'},MODEL_FIELDS);
   // The compatible service's entered window stays with it; DeepSeek uses its preset (HOF-20261121-009).
-  assert.deepEqual(patch.expected_fields,{provider:'compatible',base_url:'https://x/v1',model:'m',context_window:32768});
+  // A first pick of DeepSeek starts at Flash · High (HOF-20261122-019).
+  assert.deepEqual(patch.expected_fields,{provider:'compatible',base_url:'https://x/v1',model:'m',context_window:32768,reasoning_effort:''});
+  assert.equal(patch.reasoning_effort,'high');
   assert.equal(patch.context_window,0);
   assert.equal(patch.provider,'deepseek');
   assert.equal(patch.api_key,'k');
@@ -108,7 +113,7 @@ test('save and clear send only the key fields with the settings revision; an emp
 test('DeepSeek: official address is read-only and not shown as custom; short model names; model ID and text-only under 高级', () => {
   const html=render({provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-chat',has_key:false});
   assert.match(html,/<input required="" readOnly=""[^>]*value="https:\/\/api.deepseek.com"\/>/);
-  assert.match(html,/<label class="field">模型<select><option value="deepseek-flash">DeepSeek Flash<\/option><option value="deepseek-v4-pro">DeepSeek Pro<\/option><option value="deepseek-chat" selected="">DeepSeek Chat<\/option>/);
+  assert.match(html,/<select id="settings-model-select"><optgroup label="常用模型"><option value="deepseek-flash">DeepSeek Flash<\/option><option value="deepseek-v4-pro">DeepSeek Pro<\/option><option value="deepseek-chat" selected="">DeepSeek Chat<\/option>/);
   const advanced=html.match(/<details class="settings-advanced"[^>]*>[\s\S]*?<\/details>/)[0];
   assert.match(advanced,/<p class="fineprint settings-model-id">模型 ID <code>deepseek-chat<\/code><span>（仅接入文本能力）<\/span><\/p>/);
   assert.equal((html.match(/deepseek-chat/g)||[]).length,2,'the option value and the model ID under 高级, nothing else');
@@ -200,11 +205,12 @@ test('the window reported by local Ollama is shown with its source; no manual en
 
 // HOF-20261121-012 r2/r3: OpenAI and Claude have the same setup as DeepSeek: official address preset, a model select, their own key.
 test('OpenAI and Claude: preset official address, a model select with short names, their own key, no text-only note', () => {
-  for(const [provider,url,model,first] of [['openai','https://api.openai.com/v1','gpt-6.2-astra','GPT-6.2 Astra'],['claude','https://api.anthropic.com/v1','claude-opus-5-5','Claude Opus 5.5']]){
+  // A first pick: OpenAI GPT-6.1 Terra · Medium, Claude Sonnet 5.5 · Medium (HOF-20261122-018/019).
+  for(const [provider,url,model,first] of [['openai','https://api.openai.com/v1','gpt-6.1-terra','GPT-6.1 Terra'],['claude','https://api.anthropic.com/v1','claude-sonnet-5-5','Claude Sonnet 5.5']]){
     const draft=modelServiceDraft(saved,{...saved,api_key:'typed-for-compatible'},provider);
-    assert.deepEqual([draft.base_url,draft.model,draft.has_key,draft.api_key],[url,model,false,''],'the key typed for another service is dropped');
+    assert.deepEqual([draft.base_url,draft.model,draft.reasoning_effort,draft.has_key,draft.api_key],[url,model,'medium',false,''],'the key typed for another service is dropped');
     const html=render({provider,base_url:url,model,has_key:false});
-    assert.match(html,new RegExp('<label class="field">模型<select><option value="'+model+'" selected="">'+first.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'</option>'));
+    assert.match(html,new RegExp('<option value="'+model+'" selected="">'+first.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'</option>'));
     assert.match(html,/<input required="" readOnly=""/);
     assert.match(html,new RegExp('模型 ID <code>'+model+'</code></p>'));
     assert.ok(!html.includes('仅接入文本能力'));

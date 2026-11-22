@@ -24,6 +24,10 @@
 .ai-model-item{font-weight:500;white-space:nowrap}
 .ai-model-menu .ai-model-reason{color:#ae5750;flex-shrink:0}
 .ai-model-menu>a.ai-model-settings{border-top:1px solid #eef0f3;border-radius:0 0 5px 5px;margin-top:2px;padding-left:28px;color:#2563eb}
+/* PD-NET-003 推理强度: one compact row of the shown model's levels under the models (HOF-20261122-018). */
+.ai-model-menu .ai-effort-row{display:flex;flex-wrap:wrap;gap:2px;border-top:1px solid #eef0f3;margin-top:2px;padding:4px 4px 2px 24px}
+.ai-model-menu .ai-effort-row [role=menuitemradio]{width:auto;height:24px;padding:0 7px;border-radius:4px;font-size:11px;color:#475569}
+.ai-model-menu .ai-effort-row [role=menuitemradio].active{background:#e8eefc;color:#1d4ed8;font-weight:500}
 .ai-model-status{display:flex;align-items:center;gap:8px;padding:8px;font-size:11px;color:#64748b}
 
 /* HOF-20261121-013: the send button and Enter send at once. HOF-20261122-003: no history control here (Settings). */

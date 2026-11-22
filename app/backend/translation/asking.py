@@ -150,6 +150,8 @@ async def run_plan(ctx, item, plan, run):
             raise UpstreamFailed(where + '失败：' + service.request_failure(s, e).message + '最终问题没有发送。')
         except service.ModelRefused as e:
             raise UpstreamFailed(where + '：' + service.refusal_message(e))
+        except service.ModelOutputExhausted:
+            raise UpstreamFailed(where + '：' + service.OUTPUT_EXHAUSTED + '最终问题没有发送。')
         except (ValueError, KeyError, IndexError, TypeError):
             raise UpstreamFailed(where + '返回为空或格式不符；最终问题没有发送。')
         summaries.append(text)
@@ -184,7 +186,7 @@ async def run_plan(ctx, item, plan, run):
     content = service.answer_content(content, cut, usage, paused, footer, note)
     with ctx.connect() as c:
         save_context(c, item, plan, history_summaries, segment_summaries, truncated, model)
-        service.record_chat(c, item['pid'], item['question'], content)
+        service.record_chat(c, item['pid'], item['question'], content, service.chat_kind(item.get('mode')))
     return {'content': content, 'partial': bool(cut or paused), 'completed': 0 if cut or paused else 1, 'total': 1,
             'mode': item.get('mode'), 'batch': None, 'paper_id': item['pid'], 'source_pages': item['pages'],
             'compaction': {'kind': plan['kind'], 'requests': requests, 'retried': run.retried, 'unverifiable_pages': unverifiable}}

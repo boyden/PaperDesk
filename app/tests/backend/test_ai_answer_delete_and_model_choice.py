@@ -52,7 +52,7 @@ def seed_chat(pid, turns):
     with connect() as c:
         for i, (role, content) in enumerate(turns):
             cid = uuid.uuid4().hex
-            c.execute('INSERT INTO chats VALUES(?,?,?,?,?)', (cid, pid, role, content, now + i))
+            c.execute('INSERT INTO chats(id,paper_id,role,content,created) VALUES(?,?,?,?,?)', (cid, pid, role, content, now + i))
             ids.append(cid)
     return ids
 
@@ -104,7 +104,7 @@ def test_a_picked_model_is_used_for_that_question_only_with_its_own_budget_addre
         local = ask(paper, model_choice={'provider': 'ollama', 'model': 'qwen3-vl:4b'}).json()
         pro = ask(paper, model_choice={'provider': 'deepseek', 'model': 'deepseek-v4-pro'}).json()
         transport.assert_not_called()
-    assert default['payload']['model'] == 'deepseek-flash' and default['model_choice'] == {'provider': 'deepseek', 'model': 'deepseek-flash'}
+    assert default['payload']['model'] == 'deepseek-flash' and default['model_choice'] == {'provider': 'deepseek', 'model': 'deepseek-flash', 'effort': ''}
     assert local['remote'] is False and local['endpoint'] == 'http://127.0.0.1:11434/api/chat' and local['payload']['model'] == 'qwen3-vl:4b'
     assert local['budget']['window'] == 32768 and local['review']['provider_name'] == '本机 Ollama'
     assert pro['payload']['model'] == 'deepseek-v4-pro' and pro['review']['model'] == 'deepseek-v4-pro' and pro['review']['host'] == 'api.deepseek.com'

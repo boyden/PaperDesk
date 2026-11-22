@@ -53,7 +53,9 @@ def save(values, **extra):
 
 
 def deepseek_with_key():
-    assert save({}, api_key='synthetic-deepseek-key').status_code == 200
+    # A DeepSeek user with the service default effort (nothing sent), as every DeepSeek user before PD-NET-003 推理强度;
+    # new installs start on OpenAI (HOF-20261122-018), so DeepSeek is chosen explicitly.
+    assert save({'provider': 'deepseek', 'reasoning_effort': ''}, api_key='synthetic-deepseek-key').status_code == 200
 
 
 def ask(paper, **body):
@@ -78,9 +80,10 @@ def send(token, responses):
 
 # New install, existing users, migration and translation destination.
 
-def test_new_data_directory_defaults_to_deepseek_and_asks_for_a_key_before_any_request(settings_file, paper):
+def test_new_data_directory_defaults_to_openai_terra_medium_and_asks_for_a_key_before_any_request(settings_file, paper):
     public = client.get('/api/settings').json()
-    assert (public['provider'], public['base_url'], public['model'], public['has_key']) == ('deepseek', DEEPSEEK, 'deepseek-flash', False)
+    assert (public['provider'], public['base_url'], public['model'], public['reasoning_effort'], public['has_key']) == (
+        'openai', 'https://api.openai.com/v1', 'gpt-6.1-terra', 'medium', False)
     assert 'context_chars' not in public and 'legacy_context_chars' not in public
     assert public['translation_provider'] == 'microsoft', 'translation keeps its own default; it does not follow the AI default'
     with patch.object(httpx, 'AsyncClient') as transport:
@@ -224,8 +227,8 @@ def test_selection_question_sends_only_the_selection(settings_file, paper):
 
 def test_only_ticked_history_is_sent(settings_file, paper):
     with connect() as c:
-        c.execute('INSERT INTO chats VALUES(?,?,?,?,?)', ('h-user-' + paper['id'], paper['id'], 'user', 'Earlier question', 1))
-        c.execute('INSERT INTO chats VALUES(?,?,?,?,?)', ('h-answer-' + paper['id'], paper['id'], 'assistant', 'Earlier answer', 2))
+        c.execute('INSERT INTO chats(id,paper_id,role,content,created) VALUES(?,?,?,?,?)', ('h-user-' + paper['id'], paper['id'], 'user', 'Earlier question', 1))
+        c.execute('INSERT INTO chats(id,paper_id,role,content,created) VALUES(?,?,?,?,?)', ('h-answer-' + paper['id'], paper['id'], 'assistant', 'Earlier answer', 2))
     deepseek_with_key()
     default = ask(paper).json()
     assert [h['selected'] for h in default['history']] == [True, True]
@@ -421,12 +424,13 @@ def test_native_base_and_shown_context_length_parsing():
     assert budget.ollama_num_ctx(262144, 5000) == 8192 and budget.ollama_num_ctx(10000, 20000) == 10000
 
 
-def test_new_install_default_is_deepseek_flash_and_a_saved_deepseek_chat_is_untouched(settings_file):
-    assert client.get('/api/settings').json()['model'] == 'deepseek-flash'
+def test_new_install_default_is_openai_terra_and_a_saved_deepseek_chat_is_untouched(settings_file):
+    assert client.get('/api/settings').json()['model'] == 'gpt-6.1-terra'
     assert MODEL_SERVICES['deepseek']['windows']['deepseek-chat'] == 131072 and 'deepseek-v4-pro' in MODEL_SERVICES['deepseek']['models']
     settings_file.write_text(json.dumps({'provider': 'deepseek', 'base_url': DEEPSEEK, 'model': 'deepseek-chat', 'api_key': 'synthetic'}))
     public = client.get('/api/settings').json()
-    assert (public['model'], public['has_key']) == ('deepseek-chat', True)
+    assert (public['provider'], public['model'], public['has_key'], public['reasoning_effort']) == ('deepseek', 'deepseek-chat', True, '')
+    assert 'reasoning_effort' not in json.loads(settings_file.read_text()), 'no effort is invented for an existing user'
 
 
 def test_the_paper_record_goes_with_every_question_as_structured_fields():
@@ -438,13 +442,3 @@ def test_the_paper_record_goes_with_every_question_as_structured_fields():
     # Empty fields are left out; a legacy single-string author still shows.
     assert paper_header({'title': 'T', 'authors': 'not json', 'year': '', 'journal': None, 'doi': ''}) == '文献资料：\n标题：T\n作者：not json'
     assert paper_header({'title': 'T', 'authors': '[]'}) == '文献资料：\n标题：T'
-
-
-def test_lookups_and_translations_are_not_sent_as_conversation():
-    from backend.translation.assistant import conversation_turns
-    rows = [{'id': '1', 'role': 'user', 'content': '使用 有道单词查询 查询所选内容'}, {'id': '2', 'role': 'assistant', 'content': '释义…'},
-            {'id': '3', 'role': 'user', 'content': '这篇论文的核心问题是什么？'}, {'id': '4', 'role': 'assistant', 'content': '核心问题是…'},
-            {'id': '5', 'role': 'user', 'content': '翻译第 3 页'}, {'id': '6', 'role': 'assistant', 'content': '译文…'},
-            {'id': '7', 'role': 'user', 'content': '完整翻译当前页面。'}, {'id': '8', 'role': 'assistant', 'content': '译文…'},
-            {'id': '9', 'role': 'user', 'content': '创新点在哪？'}, {'id': '10', 'role': 'assistant', 'content': '创新点…'}]
-    assert [r['id'] for r in conversation_turns(rows)] == ['3', '4', '9', '10']

@@ -44,7 +44,7 @@ def test_a_new_answer_has_one_footer_line_and_the_next_question_sends_history_wi
     with connect() as c:
         c.execute("UPDATE page_text SET text='Recovered text' WHERE paper_id=? AND page=4", (paper['id'],))
         now = time.time() - 50
-        c.executemany('INSERT INTO chats VALUES(?,?,?,?,?)', [
+        c.executemany('INSERT INTO chats(id,paper_id,role,content,created) VALUES(?,?,?,?,?)', [
             (uuid.uuid4().hex, paper['id'], 'user', '旧问题', now),
             (uuid.uuid4().hex, paper['id'], 'assistant', '旧回答\n\n> 回答模型：DeepSeek · deepseek-flash\n>\n> 依据范围：已发送全文 6/6 页', now + 1)])
     preview = ask(paper).json()

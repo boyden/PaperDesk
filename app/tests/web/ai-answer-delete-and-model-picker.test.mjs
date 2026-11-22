@@ -72,10 +72,10 @@ test('an unusable default shows its real state; no entries offer a reload and se
   assert.doesNotMatch(menu,/<small>\{modelIdentity|<small className="ai-model-reason"/,'no standing second line');
 });
 
-test('a choice is sent only when it is not the default, only while listed and usable, as {provider, model}',()=>{
+test('a choice is sent only when it is not the default, only while listed and usable, as {provider, model, effort}',()=>{
   const entries=[flash,pro,ollama];
   assert.deepEqual(modelChoiceField(entries,null),{});
-  assert.deepEqual(modelChoiceField(entries,{provider:'ollama',model:'qwen3-vl:4b'}),{model_choice:{provider:'ollama',model:'qwen3-vl:4b'}});
+  assert.deepEqual(modelChoiceField(entries,{provider:'ollama',model:'qwen3-vl:4b'}),{model_choice:{provider:'ollama',model:'qwen3-vl:4b',effort:''}});
   assert.deepEqual(modelChoiceField(entries,{provider:'compatible',model:'gone'}),{},'a choice no longer listed falls back to the default');
   assert.deepEqual(modelChoiceField([flash,{...pro,available:false}],{provider:'deepseek',model:'deepseek-v4-pro'}),{});
   assert.equal(previewModelChanged({model_choice:{provider:'deepseek',model:'deepseek-flash'}},entries,{provider:'ollama',model:'qwen3-vl:4b'}),true);
@@ -112,7 +112,8 @@ test('suggested and deep-reading questions are sent with the picked model, like 
   const entries=[flash,pro,ollama];
   for(const choice of [null,{provider:'deepseek',model:'deepseek-v4-pro'},{provider:'ollama',model:'qwen3-vl:4b'}]){
     const shown=currentModel(entries,choice),field=modelChoiceField(entries,choice);
-    assert.deepEqual(field.model_choice||{provider:flash.provider,model:flash.model},{provider:shown.provider,model:shown.model});
+    const {effort,...named}=field.model_choice||{provider:flash.provider,model:flash.model};
+    assert.deepEqual(named,{provider:shown.provider,model:shown.model});
   }
 });
 

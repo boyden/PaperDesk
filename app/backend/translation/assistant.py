@@ -21,9 +21,9 @@ from urllib.parse import urlparse
 from backend.shared.errors import Conflict, InvalidInput, NotFound
 from backend.reading import rules as reading_rules
 from backend.reading.pdf import crop_png, outline
-from backend.translation import budget, compaction, context_memory, model_choice
+from backend.translation import budget, chat_kinds, compaction, context_memory, model_choice
 from backend.translation.compaction import page_ranges
-from backend.translation.transports import (LABELS, MODEL_SERVICES, WEB_UNSUPPORTED, model_protocol, model_request,
+from backend.translation.transports import (EFFORT_NAMES, LABELS, MODEL_SERVICES, WEB_UNSUPPORTED, model_protocol, model_request,
                                            web_search_supported)
 
 # The reading assistant's instructions, in the reader's interface language (user decision 2026-11-22: short, one version
@@ -127,20 +127,9 @@ def requested_pages(body, total, chapter_list):
     return 'chapters', pages
 
 
-# Word lookups and translations are kept in the same chats table, under these fixed questions (service.chat_question,
-# plans.py); they and their results are not part of the reading conversation sent as context.
-_NOT_A_QUESTION = re.compile(r'^(使用 .+ 查询所选内容|翻译所选文字|翻译全文|翻译第 \d+ 页|完整翻译.*)$', re.S)
-
-
-def conversation_turns(rows):
-    """The reading conversation in `rows` (oldest first): lookup/translation records and the results after them dropped."""
-    turns, skipping = [], False
-    for r in rows:
-        if r['role'] == 'user':
-            skipping = bool(_NOT_A_QUESTION.match(r['content'].strip()))
-        if not skipping and r['role'] in {'user', 'assistant'}:
-            turns.append(r)
-    return turns
+# The reading conversation sent as context: the chats rows of the AI conversation (chat_kinds.CONVERSATION); word
+# lookups and translations kept in the same table are not part of it.
+CONVERSATION_ROWS = "role IN ('user','assistant') AND " + chat_kinds.CONVERSATION
 
 
 # Every assistant answer ends with one footer line naming the model that wrote it and the scope it was given
@@ -207,8 +196,11 @@ def answer_scope(kind, total, requested, text_pages, missing):
 
 def answer_model_name(s):
     """The model as the answer names it: the service's short model name when it has one ("DeepSeek Flash"), else the
-    model id itself, so the real model is always named."""
-    return MODEL_SERVICES.get(s['provider'], {}).get('names', {}).get(s['model']) or s['model']
+    model id itself, so the real model is always named; followed by the reasoning effort actually sent, when one was
+    ("GPT-6.1 Terra · Medium", PD-NET-003). A service default sends none and names none."""
+    name = MODEL_SERVICES.get(s['provider'], {}).get('names', {}).get(s['model']) or s['model']
+    effort = s.get('reasoning_effort') or ''
+    return name + (' · ' + EFFORT_NAMES[effort] if effort in EFFORT_NAMES else '')
 
 
 def _turn(r):
@@ -219,18 +211,18 @@ def _turn(r):
 def newer_turns(c, pid, snapshot):
     """Every conversation turn after a saved snapshot's boundary, oldest first (HOF-20261122-007): sent verbatim with
     the snapshot's summary until they no longer fit, then merged into the next summary; never a covered message."""
-    rows = c.execute('SELECT id,role,content,created FROM chats WHERE paper_id=? AND created>? ORDER BY created,id',
+    rows = c.execute('SELECT id,role,content,created FROM chats WHERE paper_id=? AND created>? AND ' + CONVERSATION_ROWS + ' ORDER BY created,id',
                      (pid, snapshot['boundary'])).fetchall()
     covered = set(snapshot['covered'])
-    return [_turn(r) for r in conversation_turns([dict(r) for r in rows]) if r['id'] not in covered]
+    return [_turn(r) for r in rows if r['id'] not in covered]
 
 
 def history_turns(ctx, pid, body):
     """(candidates, ticked) of the recent chat turns; every recent turn is ticked unless `history_ids` says otherwise."""
     with ctx.connect() as c:
-        rows = c.execute('SELECT id,role,content,created FROM chats WHERE paper_id=? ORDER BY created DESC LIMIT ?', (pid, HISTORY_TURNS * 20)).fetchall()
-    recent = conversation_turns([dict(r) for r in reversed(rows)])[-HISTORY_TURNS:]
-    candidates = [_turn(r) for r in recent]
+        rows = c.execute('SELECT id,role,content,created FROM chats WHERE paper_id=? AND ' + CONVERSATION_ROWS + ' ORDER BY created DESC, id DESC LIMIT ?',
+                         (pid, HISTORY_TURNS)).fetchall()
+    candidates = [_turn(r) for r in reversed(rows)]
     wanted = body.get('history_ids')
     if wanted is None:
         return candidates, candidates
@@ -257,8 +249,10 @@ def model_call(s, native, system, user_text, max_tokens, window, needed, image_b
         payload = {'model': s['model'], 'messages': [{'role': 'system', 'content': system}, user_message], 'stream': False,
                    'options': {'temperature': 0.2, 'num_predict': max_tokens, 'num_ctx': budget.ollama_num_ctx(window, needed)}}
         return payload, native + '/api/chat', 'ollama'
-    # The selected service's own protocol: Chat Completions, or Claude's Messages API (transports.model_request).
-    payload, endpoint = model_request(s, system, user_text, max_tokens, image_b64, web=web)
+    # The selected service's own protocol: Chat Completions, or Claude's Messages API (transports.model_request), with
+    # the request's reasoning effort: the final answer and every compaction summary of one question send the same one
+    # (PD-NET-003 推理强度). Local Ollama above has no effort control and gets none.
+    payload, endpoint = model_request(s, system, user_text, max_tokens, image_b64, web=web, effort=s.get('reasoning_effort') or '')
     return payload, endpoint, model_protocol(s['provider'])
 
 
@@ -364,7 +358,8 @@ def question_preview(ctx, body, stored):
         task['images'] = [{'src': 'data:image/png;base64,' + image_b64, 'alt': '选中的论文图表'}]
     # Ollama gets its native /api/chat, the one endpoint that takes num_ctx, so its window is the one applied (budget.py).
     native = budget.ollama_native_base(s['base_url']) if s['provider'] == 'ollama' else None
-    reserve = budget.output_reserve(s)
+    # Room for reasoning and the answer of this model at this effort (budget.answer_reserve).
+    reserve = budget.answer_reserve(s)
     # Claude's tokenizer may count more than the estimate; its numbers are scaled up (transports.MODEL_SERVICES).
     scale = budget.estimate_scale(s)
     context_tokens = budget.scaled(sum(budget.estimate_tokens(part['text']) for part in context), scale)
@@ -389,14 +384,15 @@ def question_preview(ctx, body, stored):
     page_tokens = [{'page': n, 'tokens': budget.scaled(budget.estimate_tokens(page_section(n, extracted.get(n, ''))['text']), scale), 'has_text': bool(extracted.get(n, '').strip())}
                    for n in range(1, total + 1)] if kind in {'full', 'pages', 'chapters'} else []
     review = {'complete': True, 'kind': mode, 'service': '本机 Ollama' if not remote and s['provider'] == 'ollama' else 'AI 阅读助手',
-              'provider_name': LABELS.get(s['provider'], s['provider']), 'host': endpoint.hostname, 'model': s['model'], 'billing': remote,
+              'provider_name': LABELS.get(s['provider'], s['provider']), 'host': endpoint.hostname, 'model': s['model'], 'effort': s.get('reasoning_effort') or '', 'billing': remote,
               'sections': [{'label': '回答要求', 'text': system, 'images': []}] + parts, 'web': web}
     response = {'engine': 'ai', 'token': None, 'payload': payload, 'remote': remote, 'has_image': bool(figure),
                 'endpoint': send_to, 'pages': requested, 'total_pages': total,
                 'characters': sum(len(part['text']) for part in context), 'coverage': coverage, 'budget': estimate,
                 'chapters': chapter_list, 'page_tokens': page_tokens, 'scope': body.get('scope') or {'kind': 'full'},
                 'history': [{**h, 'selected': any(t['id'] == h['id'] for t in ticked)} for h in candidates], 'review': review,
-                'model_choice': {'provider': s['provider'], 'model': s['model']}, 'web': web,
+                # The model and reasoning effort this request is bound to ('' = service default, nothing sent).
+                'model_choice': {'provider': s['provider'], 'model': s['model'], 'effort': s.get('reasoning_effort') or ''}, 'web': web,
                 # An ordinary question (no figure) is sent by the input box's one explicit send, no review step
                 # (PD-AI-001 键盘, PD-NET-001); a figure question keeps its image preview and Send (PD-AI-003).
                 'direct': not figure}

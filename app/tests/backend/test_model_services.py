@@ -40,13 +40,18 @@ def test_settings_list_the_services_and_selecting_deepseek_uses_its_official_add
     # HOF-20261121-012: DeepSeek, OpenAI, Claude, Ollama and 其他服务 (the stored id stays `compatible`), in that order.
     assert list(public['model_services']) == ['deepseek', 'openai', 'claude', 'ollama', 'compatible']
     assert public['model_services']['deepseek']['url'] == DEEPSEEK and public['model_profiles'] == {}
-    # A new data directory starts on DeepSeek (PD-NET-003 r1); going to Ollama and back keeps each service's own values.
-    assert (public['provider'], public['base_url'], public['model'], public['has_key']) == ('deepseek', DEEPSEEK, 'deepseek-flash', False)
+    # A new data directory starts on OpenAI GPT-6.1 Terra · Medium (HOF-20261122-018); a first pick of DeepSeek is
+    # DeepSeek Flash · High (HOF-20261122-019); going to Ollama and back keeps each service's own values.
+    assert (public['provider'], public['model'], public['reasoning_effort'], public['has_key']) == ('openai', 'gpt-6.1-terra', 'medium', False)
+    first = save({'provider': 'deepseek'}).json()
+    assert (first['provider'], first['base_url'], first['model'], first['reasoning_effort']) == ('deepseek', DEEPSEEK, 'deepseek-flash', 'high')
+    assert first['model_profiles']['openai']['reasoning_effort'] == 'medium'
     assert save({'provider': 'ollama'}).status_code == 200
+    assert client.get('/api/settings').json()['reasoning_effort'] == '', 'Ollama has no effort control'
     result = save({'provider': 'deepseek'})
     assert result.status_code == 200, result.text
     data = result.json()
-    assert (data['provider'], data['base_url'], data['model'], data['has_key']) == ('deepseek', DEEPSEEK, 'deepseek-flash', False)
+    assert (data['provider'], data['base_url'], data['model'], data['reasoning_effort'], data['has_key']) == ('deepseek', DEEPSEEK, 'deepseek-flash', 'high', False)
     assert data['model_profiles']['ollama'] == {'base_url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'has_key': False}
 
 

@@ -19,17 +19,23 @@ service added. The full model id and service are always part of the entry.
 
 Each entry's `web_search` says whether the service offers 联网搜索 (the input box enables its toggle only then).
 
-A request names its choice as {provider, model}; `chosen_settings` accepts only an entry of this list that is
-usable and returns the settings with that service's own stored address, key and window. The client never sends an
-address or key. The choice applies to that one question; the saved settings and every translation stay as they are."""
+Reasoning effort (PD-NET-003 推理强度, HOF-20261122-018/019): each entry carries `efforts`, the levels the provider
+documents for that model ([] = no control, nothing offered or sent), and `effort`, the level it starts with in a
+reader: the service's saved effort for its saved model, else '' (service default, nothing sent).
+
+A request names its choice as {provider, model} or {provider, model, effort}; `chosen_settings` accepts only an
+entry of this list that is usable and an effort that entry offers ('' or one of `efforts`; left out = the entry's
+`effort`), and returns the settings with that service's own stored address, key and window and the chosen effort.
+The client never sends an address or key. The choice applies to that one question; the saved settings and every
+translation stay as they are."""
 from urllib.parse import urlsplit
 
 from backend.shared.errors import InvalidInput
 from backend.translation import budget
-from backend.translation.transports import LABELS, MODEL_SERVICES
+from backend.translation.transports import EFFORT_UNSUPPORTED, LABELS, MODEL_SERVICES, model_efforts
 
 LOOPBACK = {'localhost', '127.0.0.1', '::1'}
-MODEL_FIELDS = ('provider', 'base_url', 'model', 'api_key', 'context_window')
+MODEL_FIELDS = ('provider', 'base_url', 'model', 'api_key', 'context_window', 'reasoning_effort')
 
 
 def service_profiles(settings):
@@ -38,7 +44,8 @@ def service_profiles(settings):
     for provider, stored in (settings.get('model_profiles') or {}).items():
         if provider in MODEL_SERVICES and provider not in profiles and isinstance(stored, dict):
             profiles[provider] = {'provider': provider, 'base_url': stored.get('base_url', ''), 'model': stored.get('model', ''),
-                                  'api_key': stored.get('key', ''), 'context_window': stored.get('context_window', 0)}
+                                  'api_key': stored.get('key', ''), 'context_window': stored.get('context_window', 0),
+                                  'reasoning_effort': stored.get('reasoning_effort') or ''}
     return profiles
 
 
@@ -91,11 +98,15 @@ def choices(settings):
         short = service.get('short', LABELS.get(provider, provider))
         for model in models:
             name = short if len(models) == 1 else service.get('names', {}).get(model) or short + ' ' + model
+            efforts = model_efforts(provider, model)
+            saved_effort = (profile.get('reasoning_effort') or '') if model == saved else ''
             entries.append({'provider': provider, 'model': model, 'service': LABELS.get(provider, provider), 'short': name,
                             'host': host or '', 'local': local, 'available': not reason, 'reason': reason,
                             'default': default and model == saved,
                             # 联网搜索 is offered only for a service with web tools (DeepSeek, Claude; transports.py).
-                            'web_search': bool(service.get('web_search'))})
+                            'web_search': bool(service.get('web_search')),
+                            # PD-NET-003 推理强度: the documented levels of this model and the one a reader starts with.
+                            'efforts': efforts, 'effort': saved_effort if saved_effort in efforts else ''})
     # Names that would collide (e.g. the same model id under two services) get the service as the one needed
     # distinction (PD-AI-001 模型菜单); every other name stays a single short line.
     counts = {}
@@ -113,12 +124,16 @@ def chosen_settings(settings, choice):
     settings of that service, never from the request."""
     if choice is None:
         return settings
-    if not isinstance(choice, dict) or set(choice) != {'provider', 'model'} or not all(isinstance(choice[k], str) for k in choice):
+    if (not isinstance(choice, dict) or set(choice) not in ({'provider', 'model'}, {'provider', 'model', 'effort'})
+            or not all(isinstance(choice[k], str) for k in choice)):
         raise InvalidInput('所选模型无效，请重新选择')
     entry = next((e for e in choices(settings) if e['provider'] == choice['provider'] and e['model'] == choice['model']), None)
     if entry is None:
         raise InvalidInput('所选模型已不在已配置的模型中，请重新选择或在 设置 → AI 模型 中配置')
     if not entry['available']:
         raise InvalidInput('所选模型暂不可用（' + entry['reason'] + '），请在 设置 → AI 模型 中配置')
+    effort = choice.get('effort', entry['effort'])
+    if effort and effort not in entry['efforts']:
+        raise InvalidInput(EFFORT_UNSUPPORTED)
     profile = service_profiles(settings)[choice['provider']]
-    return {**settings, **profile, 'model': choice['model']}
+    return {**settings, **profile, 'model': choice['model'], 'reasoning_effort': effort}

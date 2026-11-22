@@ -2206,5 +2206,19 @@
   "韦氏词典 Merriam-Webster": "Merriam-Webster",
   "没有找到这个词的释义。": "No definitions found for this word.",
   "韦氏词典不接受此 API 密钥，或该密钥未订阅 Collegiate 词典；请在 设置 → 词典 中检查。": "Merriam-Webster rejected the API key, or it is not subscribed to the Collegiate Dictionary. Check Settings → Dictionary.",
-  "词典返回的内容无法识别，请稍后重试。": "The dictionary returned something unreadable. Try again later."
+  "词典返回的内容无法识别，请稍后重试。": "The dictionary returned something unreadable. Try again later.",
+  "默认": "Default",
+  "不推理": "No reasoning",
+  "推理强度": "Reasoning effort",
+  "服务默认": "Service default",
+  "常用模型": "Common models",
+  "账户中的其他模型": "Other models in your account",
+  "（账户未列出）": " (not listed for your account)",
+  "自定义模型 ID…": "Custom model ID…",
+  "从列表选择": "Choose from list",
+  "刷新模型列表": "Refresh model list",
+  "刷新失败": "Refresh failed",
+  "请先填写并保存 API 密钥，再刷新模型列表。": "Save the API key first, then refresh the model list.",
+  "已读取账户中的 {0} 个模型": "Read {0} models from your account",
+  "账户没有返回模型，列表未改变。": "The account returned no models; the list is unchanged."
 }

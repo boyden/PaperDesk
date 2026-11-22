@@ -28,6 +28,7 @@ from backend.storage import schema as storage_schema
 from backend.storage import schema_upgrades as schema_upgrades
 from backend.translation import jobs as translation_jobs
 from backend.translation import context_memory as translation_context
+from backend.translation import chat_kinds as translation_chat_kinds
 from backend.analysis import figures, references
 from backend.analysis.jobs import AnalysisService
 from backend.translation.transports import ENGINES, LEGACY_MODEL, NEW_INSTALL_MODEL
@@ -90,13 +91,15 @@ class AppContext:
               rects TEXT DEFAULT '[]', color TEXT DEFAULT 'yellow', tags TEXT DEFAULT '[]', created REAL, updated REAL,
               FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
             CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, paper_id TEXT NOT NULL, role TEXT, content TEXT, created REAL,
-              FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
+              kind TEXT DEFAULT NULL, FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);
             ''')
 
             storage_schema.migrate(c)
             translation_jobs.migrate(c)
             # Saved AI context after a compaction (PD-AI-001 compact 后继续对话): derived, rebuilt on demand.
             translation_context.migrate(c)
+            # What each chat row is (HOF-20261122-019 r1): chats.kind added, old rows classified once by evidence only.
+            translation_chat_kinds.migrate(c)
             figures.migrate(c)
             library_records.migrate_short_ids(c)
             # Keywords/affiliations (PD-LIB-017): additive nullable columns, no row rewritten.
@@ -124,8 +127,10 @@ class AppContext:
 
     def get_settings(self):
         stored = json.loads(self.settings_path.read_text()) if self.settings_path.exists() else None
-        # A new data directory starts on DeepSeek; an existing settings file keeps the model values it was always read
-        # with, so upgrading never changes an existing user's AI service or a translation that follows it (PD-NET-003).
+        # A new data directory starts on OpenAI GPT-6.1 Terra · Medium (HOF-20261122-018); an existing settings file keeps
+        # the model values it was always read with, and no reasoning effort is invented for it (absent = service default,
+        # nothing sent), so upgrading never changes an existing user's AI service, its requests or a translation that
+        # follows it (PD-NET-003).
         model = NEW_INSTALL_MODEL if stored is None else LEGACY_MODEL
         defaults = {**model, 'api_key': '',
                     # Window (tokens) the user entered for a model without a trusted preset; 0 = not entered (PD-AI-001).
