@@ -102,8 +102,8 @@ def test_history_is_compacted_first_and_the_paper_is_sent_as_is(settings_file, p
     assert all('END%d' % n in user for n in (1, 2, 3, 5, 6)), 'the paper text is sent as is'
     assert all(within_window(body, 20000) for body in (first, final)) and 'tools' not in first
     content = result.json()['content']
-    assert content.endswith('> 回答依据：small-model · 已发送 5/6 页，第 4 页无可提取文字 · 较早对话已压缩')
-    assert '> 上下文已自动压缩：较早的 4 条对话已由 small-model 摘要后发送，论文内容按原文发送（共 2 次请求）。' in content
+    assert content.endswith('> 回答依据：small-model · 已发送 5/6 页，第 4 页无可提取文字 · 较早对话已摘要')
+    assert '> 压缩详情：较早的 4 条对话由 small-model 摘要；论文内容按原文发送（本次共 2 次请求，其中整理 1 次）。' in content
     assert result.json()['compaction'] == {'kind': 'history', 'requests': 2, 'retried': False, 'unverifiable_pages': []}
     assert chat_count(paper) == before + 2, 'only the question and the answer are saved; summaries are not'
     # The note and the footer never go into later context.
@@ -143,7 +143,7 @@ def test_full_text_is_summarized_in_page_segments_then_answered_with_accurate_co
     for body, segment in zip(sent, item['segments']):
         user = body['messages'][1]['content']
         assert body['messages'][0]['content'] == compaction.COMPACT_SYSTEM and body['max_tokens'] == segment['max_tokens']
-        assert all('END%d' % n in user for n in segment['pages']) and '用户的问题：What is the main result?' in user
+        assert all('END%d' % n in user for n in segment['pages']) and 'What is the main result?' not in user, 'question independent (reusable)'
         assert 'tools' not in body and within_window(body, 16000)
     final = sent[-1]
     assert final['messages'][0]['content'].endswith(compaction.FINAL_PAPER_NOTE) and within_window(final, 16000)
@@ -151,10 +151,10 @@ def test_full_text_is_summarized_in_page_segments_then_answered_with_accurate_co
     assert compaction.PAPER_INTRO in final['messages'][1]['content']
     assert all('[%s摘要]' % s['label'] in final['messages'][1]['content'] for s in item['segments'])
     content = result.json()['content']
-    assert content.endswith('> 回答依据：small-model · 全文 6/6 页（分段压缩）')
+    assert content.endswith('> 回答依据：small-model · 摘要覆盖 6/6 页')
     note = content.split('\n\n')[-2]
-    assert note.startswith('> 上下文已自动压缩：论文正文超出模型窗口，已分 %d 段由 small-model 摘要后再回答' % plan['segments'])
-    assert '未直接读取全部原文' in note and '共 %d 次请求' % plan['requests'] in note
+    assert note.startswith('> 压缩详情：论文正文分 %d 段由 small-model 摘要' % plan['segments'])
+    assert '未直接读取全部原文' in note and '本次共 %d 次请求，其中整理 %d 次' % (plan['requests'], plan['segments']) in note
     assert '回答中的第 9 页不在摘要的页码标记中，无法核验。' in note, 'a cited page no summary marks is flagged'
     assert result.json()['compaction']['unverifiable_pages'] == [9]
 
@@ -172,8 +172,9 @@ def test_missing_pages_stay_listed_and_a_long_single_page_is_split_into_marked_p
                for s in segments)
     system, user = compaction.final_request(item['material'], item['compaction'], [], ['摘要'] * len(segments))
     assert '[第 4 页：无可提取文字]' in user
-    assert compaction.scope_label('已发送 5/6 页，第 4 页无可提取文字', item['compaction']) == '已发送 5/6 页，第 4 页无可提取文字（分段压缩）'
-    assert compaction.scope_label('第 3–5 页（2/6 页，第 4 页无可提取文字）', item['compaction']) == '第 3–5 页（2/6 页，第 4 页无可提取文字，分段压缩）'
+    assert compaction.scope_label('已发送 5/6 页，第 4 页无可提取文字', item['compaction']) == '摘要覆盖 5/6 页，第 4 页无可提取文字'
+    assert compaction.scope_label('第 3–5 页（2/6 页，第 4 页无可提取文字）', item['compaction']) == '第 3–5 页（摘要覆盖 2/6 页，第 4 页无可提取文字）'
+    assert compaction.scope_label('全文 6/6 页', item['compaction'], incomplete=True) == '摘要覆盖 6/6 页 · 摘要可能不完整'
 
 
 def test_a_long_selection_is_compacted_without_widening_to_the_paper(settings_file, paper):
@@ -186,7 +187,7 @@ def test_a_long_selection_is_compacted_without_widening_to_the_paper(settings_fi
     result, session = run(preview['token'], [reply('选区摘要 [第 2 页]')] * (count - 1) + [reply('回答 [第 2 页]')])
     assert result.status_code == 200, result.text
     assert not any('END1' in body['messages'][1]['content'] for body in bodies(session)), 'never other pages'
-    assert result.json()['content'].endswith('> 回答依据：small-model · 选区（第 2 页，分段压缩）')
+    assert result.json()['content'].endswith('> 回答依据：small-model · 选区摘要（第 2 页）')
 
 
 def test_ollama_compaction_uses_its_native_endpoint_with_num_ctx_within_the_window(settings_file, paper):
@@ -270,7 +271,7 @@ def test_a_clear_too_long_rejection_is_compacted_and_retried_once(settings_file,
     assert result.status_code == 200, result.text
     assert session.post.call_count == 1 + retry_plan['requests']
     assert all(within_window(body, retry_plan['window']) for body in bodies(session)[1:])
-    assert '其中包括超长后的一次自动重试' in result.json()['content'] and result.json()['compaction']['retried'] is True
+    assert '包括超长后的一次自动重试' in result.json()['content'] and result.json()['compaction']['retried'] is True
     # A second "too long" after the retry ends the run: no third attempt.
     preview = ask(paper).json()
     responses = [reply('', status=400, error=reason)] + [reply('摘要')] * (retry_plan['requests'] - 1) + [reply('', status=400, error=reason), reply('never')]
@@ -338,7 +339,8 @@ def test_cancel_stops_the_run_saves_nothing_and_says_what_was_sent(settings_file
 def test_cited_pages_and_unverifiable_pages():
     assert compaction.cited_pages('见 [第 3 页]、第 5–7 页 和 第12页') == {3, 5, 6, 7, 12}
     assert compaction.unverifiable_pages('[第 3 页] [第 40 页] [第 2 页]', ['摘要 [第 2–3 页]'], 30) == [40]
-    assert assistant.strip_answer_footer('答\n\n> 上下文已自动压缩：x\n\n> 回答依据：m · 全文 1/1 页（分段压缩）') == '答'
+    assert assistant.strip_answer_footer('答\n\n> 上下文已自动压缩：x\n\n> 回答依据：m · 全文 1/1 页（分段压缩）') == '答', 'old form'
+    assert assistant.strip_answer_footer('答\n\n> 压缩详情：x\n\n> 回答依据：m · 摘要覆盖 1/1 页') == '答'
 
 
 def test_compaction_starts_at_ninety_percent_of_the_window():

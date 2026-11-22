@@ -11,7 +11,12 @@ is saved for a cancelled run; a final request already sent may still be processe
 Retries: a provider's clear "too long" rejection (service.context_too_long: the request was refused, not processed) is
 followed by at most one compaction re-plan and its requests; any other failure, a
 timeout or a lost connection (result unknown) ends the run without resending. The re-plan's window is at most
-RETRY_SHRINK of the rejected request's size (its input plus answer reservation): the provider's real window is smaller."""
+RETRY_SHRINK of the rejected request's size (its input plus answer reservation): the provider's real window is smaller.
+
+Saved context (HOF-20261122-007, context_memory.py): only when the whole question succeeded, in the transaction that
+records the answer, a run that summarized conversation saves its summary as the paper's snapshot (over the version its
+preview read, so a newer snapshot is never overwritten), and a run that summarized page segments saves them under the
+sections' content key. A failure or cancel saves nothing and leaves the earlier records as they were."""
 import asyncio
 import re
 import time
@@ -19,7 +24,7 @@ import time
 import httpx
 
 from backend.shared.errors import Conflict, InvalidInput, UpstreamFailed
-from backend.translation import assistant, compaction, service
+from backend.translation import assistant, compaction, context_memory, service
 from backend.translation.assistant import model_call
 
 
@@ -44,6 +49,8 @@ class Run:
         self.final_sent, self.retried, self.task, self.started = False, False, None, time.time()
         # Requests this run sent to the service (summaries, finals, the one retry), for the answer's note.
         self.sent = self.last_size = 0
+        # Summary requests among them (the answer's details line).
+        self.summaries = 0
 
     def view(self):
         return {'paper_id': self.paper_id, 'phase': self.phase, 'done': self.done, 'total': self.total,
@@ -125,10 +132,12 @@ async def run_plan(ctx, item, plan, run):
     s, m = item['settings'], item['material']
     steps = plan['history_steps'] + plan['segments']
     summaries, truncated = [], []
+    run.summaries = 0
     for index, step in enumerate(steps):
         run.phase, run.done = 'compact', index
         where = '整理上下文的第 %d/%d 次请求（%s）' % (index + 1, len(steps), step['label'])
         run.sent += 1
+        run.summaries += 1
         run.last_size = compaction.request_tokens(compaction.COMPACT_SYSTEM, step['text'], m['scale']) + step['max_tokens']
         try:
             text, cut = await _summarize(s, m, step, plan)
@@ -150,6 +159,10 @@ async def run_plan(ctx, item, plan, run):
     run.done = len(steps)
     history_summaries = summaries[:len(plan['history_steps'])]
     segment_summaries = summaries[len(plan['history_steps']):]
+    if plan['cached']:
+        # Saved summaries of exactly these sections (context_memory.paper_key); a cut one keeps its warning.
+        segment_summaries = [segment['text'] for segment in plan['cached']]
+        truncated += [segment['label'] for segment in plan['cached'] if segment.get('truncated')]
     system, user = compaction.final_request(m, plan, history_summaries, segment_summaries)
     needed = compaction.request_tokens(system, user, m['scale'])
     if needed + m['reserve'] > plan['window']:
@@ -165,11 +178,37 @@ async def run_plan(ctx, item, plan, run):
     model, scope = item['answer_parts']
     requests = run.sent
     unverifiable = compaction.unverifiable_pages(content, segment_summaries, m['total']) if plan['kind'] == 'paper' else []
-    note = compaction.note(plan, model, requests, run.retried, unverifiable, truncated)
-    footer = assistant.ANSWER_FOOTER + '%s · %s' % (model, compaction.scope_label(scope, plan))
+    snapshot = m.get('snapshot') or {}
+    note = compaction.note(plan, model, requests, run.retried, unverifiable, truncated, run.summaries,
+                           snapshot if plan['prefix_used'] else None, (m.get('paper_cache') or {}).get('model', ''))
+    footer = assistant.ANSWER_FOOTER + '%s · %s' % (model, compaction.scope_label(scope, plan, bool(truncated)))
     content = service.answer_content(content, cut, usage, paused, footer, note)
     with ctx.connect() as c:
+        save_context(c, item, plan, history_summaries, segment_summaries, truncated, model)
         service.record_chat(c, item['pid'], item['question'], content)
     return {'content': content, 'partial': bool(cut or paused), 'completed': 0 if cut or paused else 1, 'total': 1,
             'mode': item.get('mode'), 'batch': None, 'paper_id': item['pid'], 'source_pages': item['pages'],
             'compaction': {'kind': plan['kind'], 'requests': requests, 'retried': run.retried, 'unverifiable_pages': unverifiable}}
+
+
+def save_context(c, item, plan, history_summaries, segment_summaries, truncated, model):
+    """Inside the transaction recording the answer: the new conversation snapshot and the new page-segment summaries
+    of this run (context_memory.py). Returns {'snapshot': saved?, 'paper': saved?}."""
+    m, pid = item['material'], item['pid']
+    saved = {'snapshot': False, 'paper': False}
+    if plan['history_steps'] and m.get('snapshot_allowed'):
+        history = m['history']
+        summarized = history[:len(history) - plan['keep']]
+        snapshot = m.get('snapshot') or {}
+        covered = (list(snapshot.get('covered') or []) if plan['prefix_used'] else []) + [t['id'] for t in summarized]
+        boundary = summarized[-1]['created'] if summarized else snapshot.get('boundary')
+        if covered and boundary is not None:
+            saved['snapshot'] = context_memory.save_snapshot(c, pid, snapshot.get('version'), '\n\n'.join(t.strip() for t in history_summaries),
+                                                             covered, boundary, model)
+    if plan['segments'] and m.get('paper_key'):
+        cut = set(truncated)
+        context_memory.save_paper_summary(c, pid, m['paper_key'], m.get('pdf_sha256'), [
+            {'label': s['label'], 'pages': s['pages'], 'text': text, 'truncated': s['label'] in cut}
+            for s, text in zip(plan['segments'], segment_summaries)], model)
+        saved['paper'] = True
+    return saved

@@ -45,6 +45,11 @@
 .ai-scope-actions .btn{min-height:26px;display:inline-flex;align-items:center;gap:4px}
 /* HOF-20261121-014: one model · scope line under an answer; it wraps in a narrow panel instead of being cut. */
 .chat-answer-meta{margin:6px 0 0;font-size:10px;line-height:1.5;color:#7a889c;overflow-wrap:anywhere}
+/* HOF-20261122-006: a compacted answer's details stay folded under one small 详情 control below the meta line. */
+.chat-answer-details{margin:2px 0 0;font-size:10px;line-height:1.5;color:#7a889c}
+.chat-answer-details>summary{cursor:pointer;width:max-content;list-style-position:inside}
+.chat-answer-details>summary:focus-visible{outline:2px solid #4a7bd0;outline-offset:1px;border-radius:2px}
+.chat-answer-details>p{margin:2px 0 0;overflow-wrap:anywhere}
 /* HOF-20261121-013 r2: a just-sent question shows at once; a failed one keeps its text, reason, retry and edit. */
 .chat-pending-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .chat-pending-selection{margin:0 0 4px;font-size:10px;color:#64748b;overflow-wrap:anywhere}

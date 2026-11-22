@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 from backend.shared.errors import Conflict, InvalidInput, NotFound
 from backend.reading import rules as reading_rules
 from backend.reading.pdf import crop_png, outline
-from backend.translation import budget, compaction, model_choice
+from backend.translation import budget, compaction, context_memory, model_choice
 from backend.translation.compaction import page_ranges
 from backend.translation.transports import (LABELS, MODEL_SERVICES, WEB_UNSUPPORTED, model_protocol, model_request,
                                            web_search_supported)
@@ -183,13 +183,26 @@ def answer_model_name(s):
     return MODEL_SERVICES.get(s['provider'], {}).get('names', {}).get(s['model']) or s['model']
 
 
+def _turn(r):
+    return {'id': r['id'], 'role': r['role'], 'created': r['created'],
+            'text': (strip_answer_footer(r['content']) if r['role'] == 'assistant' else r['content'])[:HISTORY_CHARS]}
+
+
+def newer_turns(c, pid, snapshot):
+    """Every conversation turn after a saved snapshot's boundary, oldest first (HOF-20261122-007): sent verbatim with
+    the snapshot's summary until they no longer fit, then merged into the next summary; never a covered message."""
+    rows = c.execute('SELECT id,role,content,created FROM chats WHERE paper_id=? AND created>? ORDER BY created,id',
+                     (pid, snapshot['boundary'])).fetchall()
+    covered = set(snapshot['covered'])
+    return [_turn(r) for r in conversation_turns([dict(r) for r in rows]) if r['id'] not in covered]
+
+
 def history_turns(ctx, pid, body):
     """(candidates, ticked) of the recent chat turns; every recent turn is ticked unless `history_ids` says otherwise."""
     with ctx.connect() as c:
-        rows = c.execute('SELECT id,role,content FROM chats WHERE paper_id=? ORDER BY created DESC LIMIT ?', (pid, HISTORY_TURNS * 20)).fetchall()
+        rows = c.execute('SELECT id,role,content,created FROM chats WHERE paper_id=? ORDER BY created DESC LIMIT ?', (pid, HISTORY_TURNS * 20)).fetchall()
     recent = conversation_turns([dict(r) for r in reversed(rows)])[-HISTORY_TURNS:]
-    candidates = [{'id': r['id'], 'role': r['role'],
-                   'text': (strip_answer_footer(r['content']) if r['role'] == 'assistant' else r['content'])[:HISTORY_CHARS]} for r in recent]
+    candidates = [_turn(r) for r in recent]
     wanted = body.get('history_ids')
     if wanted is None:
         return candidates, candidates
@@ -295,10 +308,23 @@ def question_preview(ctx, body, stored):
     # Inputs are checked first; then a missing key or window stops here, before any request (PD-NET-003).
     budget.require_model_ready(s)
     window, window_source = budget.require_window(ctx, s)
-    candidates, ticked = history_turns(ctx, pid, body) if mode == 'chat' and not figure else ([], [])
+    # PD-AI-001 compact 后继续对话 (HOF-20261122-007): with history on (no explicit `history_ids`), a valid saved
+    # snapshot of this paper's conversation replaces the turns it covers: its summary, then every turn after it.
+    # History off (`history_ids: []`) sends no conversation and neither reads nor changes the snapshot.
+    snapshot_allowed = mode == 'chat' and not figure and body.get('history_ids') is None
+    snapshot = None
+    if snapshot_allowed:
+        with ctx.connect() as c:
+            snapshot = context_memory.snapshot(c, pid)
+            if snapshot and snapshot['valid']:
+                candidates = ticked = newer_turns(c, pid, snapshot)
+    if not (snapshot and snapshot['valid']):
+        candidates, ticked = history_turns(ctx, pid, body) if mode == 'chat' and not figure else ([], [])
+    prefix = snapshot['summary'] if snapshot and snapshot['valid'] else None
     header = {'label': '文献资料', 'text': paper_header(p), 'images': []}
-    history = [{'label': '此前的问题' if h['role'] == 'user' else '此前的回答', 'text': ('此前的问题：' if h['role'] == 'user' else '此前的回答：') + h['text'],
-                'images': [], 'group': 'history', 'history_id': h['id']} for h in ticked]
+    history = ([{'label': '此前对话摘要', 'text': compaction.HISTORY_INTRO + '\n' + prefix.strip(), 'images': [], 'group': 'history'}] if prefix else []) + [
+        {'label': '此前的问题' if h['role'] == 'user' else '此前的回答', 'text': ('此前的问题：' if h['role'] == 'user' else '此前的回答：') + h['text'],
+         'images': [], 'group': 'history', 'history_id': h['id']} for h in ticked]
     task = {'label': '这次的问题', 'text': '任务：' + question, 'images': []}
     parts = [header] + context + history + [task]
     user_text = '\n\n'.join(part['text'] for part in parts)
@@ -348,13 +374,24 @@ def question_preview(ctx, body, stored):
     material = None if figure else {
         'system': system, 'header': header['text'], 'task': task['text'], 'question': question,
         'sections': [{'page': part['page'], 'text': part['text'], 'empty': bool(part.get('empty'))} for part in context],
-        'history': [{'id': h['id'], 'role': h['role'], 'text': part['text']} for h, part in zip(ticked, history)],
+        'history': [{'id': h['id'], 'role': h['role'], 'created': h['created'], 'text': part['text']}
+                    for h, part in zip(ticked, history[1:] if prefix else history)],
         'missing': missing, 'total': total, 'window': limit, 'reserve': reserve, 'scale': scale, 'native': native, 'web': web,
-        'output_extra': max(0, reserve - budget.OUTPUT_RESERVE)}
+        'output_extra': max(0, reserve - budget.OUTPUT_RESERVE),
+        # Saved context (context_memory.py): the conversation summary sent instead of the turns it covers, the version
+        # a new snapshot may replace, and the content key of these page sections' saved summaries.
+        'prefix': prefix, 'snapshot_allowed': snapshot_allowed,
+        'snapshot': ({'version': snapshot['version'], 'covered': snapshot['covered'] if prefix else [], 'boundary': snapshot['boundary'],
+                      'model': snapshot['model']} if snapshot else {'version': None, 'covered': []}),
+        'paper_key': context_memory.paper_key(p.get('sha256'), [[s['page'], s['text']] for s in context]) if kind in {'full', 'pages', 'chapters'} else None,
+        'pdf_sha256': p.get('sha256'), 'paper_cache': None}
     plan = None
     if not fits:
         if material is None:
             return None, response
+        if material['paper_key']:
+            with ctx.connect() as c:
+                material['paper_cache'] = context_memory.paper_summary(c, pid, material['paper_key'])
         try:
             plan = compaction.plan(material)
         except InvalidInput as reason:
@@ -368,7 +405,11 @@ def question_preview(ctx, body, stored):
             # The run sends exactly this payload: with web tools iff the preview had 联网搜索 on.
             'web': web,
             # The answer keeps the model that wrote it and the scope it was given, as one line (answer_scope).
-            'answer_footer': ANSWER_FOOTER + '%s · %s' % (answer_model_name(s), answer_scope(kind, total, requested, text_pages, missing)),
+            'answer_footer': ANSWER_FOOTER + '%s · %s' % (answer_model_name(s), answer_scope(kind, total, requested, text_pages, missing)
+                                                          + (' · ' + compaction.CONVERSATION_SUMMARIZED if prefix else '')),
+            # Sent as one request with the saved conversation summary: the answer says so (HOF-20261122-006/007).
+            'answer_note': compaction.reuse_note(material['snapshot']) if prefix else '',
+            'covered_ids': material['snapshot']['covered'] if material else [],
             'answer_parts': [answer_model_name(s), answer_scope(kind, total, requested, text_pages, missing)],
             # A local Ollama's wait grows with the reviewed input (service.local_model_timeout).
             'budget': {'input_tokens': estimate['input_tokens']},
@@ -379,18 +420,20 @@ def question_preview(ctx, body, stored):
 def require_history_current(ctx, item):
     """Refuse a reviewed question whose ticked history lost a turn since the preview (a deleted answer): the
     snapshot no longer matches the chat, so it is previewed again rather than sent (PD-AI-001 删除单条回答)."""
-    wanted = item.get('history_ids') or []
+    wanted = list(item.get('history_ids') or []) + list(item.get('covered_ids') or [])
     if not wanted:
         return
     with ctx.connect() as c:
-        found = {r['id'] for r in c.execute('SELECT id FROM chats WHERE paper_id=? AND id IN (%s)' % ','.join('?' * len(wanted)), (item['pid'], *wanted))}
+        found = {r['id'] for r in c.execute('SELECT id FROM chats WHERE paper_id=? AND id IN (SELECT value FROM json_each(?))', (item['pid'], json.dumps(wanted)))}
+    # A message the saved conversation summary covers counts too: its text must not be sent through the old summary.
     if found != set(wanted):
         raise Conflict('预览中的聊天记录已有回答被删除，请重新预览')
 
 
 def delete_answer(ctx, pid, cid):
     """Delete exactly one assistant answer of this paper (PD-AI-001 删除单条回答); the question before it, other
-    answers, translations and saved notes stay. A prepared preview whose history ticked it becomes invalid."""
+    answers, translations and saved notes stay. A prepared preview whose history ticked it, or whose saved
+    conversation summary covers it, becomes invalid, and so does that saved summary."""
     ctx.paper(pid)
     with ctx.lock, ctx.connect() as c:
         row = c.execute('SELECT role FROM chats WHERE paper_id=? AND id=?', (pid, cid)).fetchone()
@@ -399,7 +442,10 @@ def delete_answer(ctx, pid, cid):
         if row['role'] != 'assistant':
             raise InvalidInput('只能删除阅读助手的回答')
         c.execute('DELETE FROM chats WHERE paper_id=? AND id=? AND role=?', (pid, cid, 'assistant'))
+        # A saved conversation summary that covers it is removed with it (HOF-20261122-007); the next question that
+        # does not fit compacts the remaining conversation again.
+        context_memory.invalidate(c, pid, cid)
     for token, item in list(ctx.previews.items()):
-        if cid in (item.get('history_ids') or ()):
+        if cid in (item.get('history_ids') or ()) or cid in (item.get('covered_ids') or ()):
             ctx.previews.pop(token, None)
     return {'ok': True, 'id': cid}

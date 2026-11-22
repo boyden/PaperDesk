@@ -524,7 +524,8 @@ async def run_model_single(ctx, item, token, retry_too_long=False):
     translating = item.get('mode', '').startswith('translate')
     timeout = answer_timeout(item, (item.get('budget') or {}).get('input_tokens'))
     content, truncated, usage, paused = await send_answer(s, unit, bool(item.get('web')), timeout, translating, retry_too_long)
-    content = answer_content(content, truncated, usage, paused, item.get('answer_footer'))
+    # An ordinary question sent with the saved conversation summary carries its details line (answer_note).
+    content = answer_content(content, truncated, usage, paused, item.get('answer_footer'), item.get('answer_note', ''))
     with ctx.connect() as c:
         record_chat(c, item['pid'], item['question'], content)
     if translating:

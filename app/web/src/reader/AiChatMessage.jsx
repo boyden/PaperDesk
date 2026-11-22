@@ -1,7 +1,8 @@
 // One message of the AI reading assistant. An assistant answer has a delete control at its top (PD-AI-001 删除单条
 // 回答, HOF-20261121-010): shown on hover or keyboard focus, always visible on touch screens; a short confirmation
 // says only this answer is deleted; a failure keeps the answer and offers a retry. Saving as a note is unchanged.
-// Below the answer, `meta` is its one model · scope line (PD-AI-001 回答信息, HOF-20261121-014, aiAnswerFooter.js).
+// Below the answer, `meta` is its one model · scope line (PD-AI-001 回答信息, HOF-20261121-014, aiAnswerFooter.js);
+// a compacted answer's `details` (process, segments, request counts, retries) open on demand under 详情 (HOF-20261122-006).
 import React,{useEffect,useRef,useState} from 'react';
 import {LoaderCircle,NotebookPen,Pencil,RotateCcw,Trash2,X} from 'lucide-react';
 import {tr} from '../shared/i18n';
@@ -16,7 +17,7 @@ export function openAnswerLink(event,open=(url)=>window.open(url,'_blank','noope
   event.preventDefault();open(href);return true;
 }
 
-export function AiChatMessage({message,meta='',onSave,onDelete,disabled=false,children}){
+export function AiChatMessage({message,meta='',details='',onSave,onDelete,disabled=false,children}){
   const assistant=message.role==='assistant';
   const [confirming,setConfirming]=useState(false),[deleting,setDeleting]=useState(false),[error,setError]=useState('');
   const trigger=useRef(null),cancelButton=useRef(null);
@@ -41,6 +42,7 @@ export function AiChatMessage({message,meta='',onSave,onDelete,disabled=false,ch
     </div>}
     {children}
     {assistant&&meta&&<p className="chat-answer-meta">{meta}</p>}
+    {assistant&&details&&<details className="chat-answer-details"><summary>{tr('详情')}</summary><p>{details}</p></details>}
     {assistant&&<button type="button" className="chat-save" onClick={onSave}><NotebookPen size={13}/>{tr('存为笔记')}</button>}
   </div>;
 }

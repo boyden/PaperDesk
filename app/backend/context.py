@@ -27,6 +27,7 @@ from backend.settings import service as settings_service
 from backend.storage import schema as storage_schema
 from backend.storage import schema_upgrades as schema_upgrades
 from backend.translation import jobs as translation_jobs
+from backend.translation import context_memory as translation_context
 from backend.analysis import figures, references
 from backend.analysis.jobs import AnalysisService
 from backend.translation.transports import ENGINES, LEGACY_MODEL, NEW_INSTALL_MODEL
@@ -94,6 +95,8 @@ class AppContext:
 
             storage_schema.migrate(c)
             translation_jobs.migrate(c)
+            # Saved AI context after a compaction (PD-AI-001 compact 后继续对话): derived, rebuilt on demand.
+            translation_context.migrate(c)
             figures.migrate(c)
             library_records.migrate_short_ids(c)
             # Keywords/affiliations (PD-LIB-017): additive nullable columns, no row rewritten.

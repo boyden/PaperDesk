@@ -27,14 +27,14 @@ const entries=[{provider:'deepseek',model:'deepseek-flash',service:'DeepSeek',sh
 
 test('a new answer footer becomes one unlabeled line; the body keeps the model\'s own quoted lines',()=>{
   const content='答案正文\n\n> 模型自己的引用\n\n> 回答依据：DeepSeek Flash · 全文 45/45 页';
-  assert.deepEqual(answerFooter(content,entries),{body:'答案正文\n\n> 模型自己的引用',meta:'DeepSeek Flash · 全文 45/45 页'});
-  assert.deepEqual(answerFooter('只有正文\n\n> 普通引用'),{body:'只有正文\n\n> 普通引用',meta:''});
-  assert.deepEqual(answerFooter('正文\n\n> 回答依据：qwen3-vl:4b · 第 3–5 页（2/45 页，第 4 页无可提取文字）'),{body:'正文',meta:'qwen3-vl:4b · 第 3–5 页（2/45 页，第 4 页无可提取文字）'});
+  assert.deepEqual(answerFooter(content,entries),{body:'答案正文\n\n> 模型自己的引用',meta:'DeepSeek Flash · 全文 45/45 页',details:''});
+  assert.deepEqual(answerFooter('只有正文\n\n> 普通引用'),{body:'只有正文\n\n> 普通引用',meta:'',details:''});
+  assert.deepEqual(answerFooter('正文\n\n> 回答依据：qwen3-vl:4b · 第 3–5 页（2/45 页，第 4 页无可提取文字）'),{body:'正文',meta:'qwen3-vl:4b · 第 3–5 页（2/45 页，第 4 页无可提取文字）',details:''});
 });
 test('an old two-line footer is shown as the same single line, without labels, and stored text is untouched',()=>{
   const old='旧答案\n\n> 回答模型：DeepSeek · deepseek-flash\n>\n> 依据范围：已发送全文 45/45 页';
   const frozen=Object.freeze({content:old});
-  assert.deepEqual(answerFooter(frozen.content,entries),{body:'旧答案',meta:'DeepSeek Flash · 全文 45/45 页'});
+  assert.deepEqual(answerFooter(frozen.content,entries),{body:'旧答案',meta:'DeepSeek Flash · 全文 45/45 页',details:''});
   assert.equal(frozen.content,old);
   assert.equal(answerFooter('旧\n\n> 回答模型：本机 Ollama · qwen3-vl:4b\n>\n> 依据范围：已发送 3/6 页；第 4 页无可提取文字，未计为已发送',entries).meta,'qwen3-vl:4b · 已发送 3/6 页；第 4 页无可提取文字，未计为已发送','partial scope and missing pages stay as recorded; a service-only short name is replaced by the real model');
   assert.equal(answerFooter('旧\n\n> 回答模型：OpenAI · gpt-unknown').meta,'gpt-unknown');
