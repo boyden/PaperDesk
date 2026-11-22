@@ -3,7 +3,7 @@ import {AnalysisStatus,AnalysisWaitHint} from './AnalysisStatus';
 import {saveInlineFields} from '../library/inlinePaperEdit.js';
 import {InlineField} from '../library/InlineEdit.jsx';
 import {noteEditSubmission} from '../notes/noteEditSubmission';
-import {tr,useLanguage} from '../shared/i18n';
+import {tr,useLanguage,getLanguage} from '../shared/i18n';
 import {readerOpeningCollapse,readerPanelLayout,readerPanelResizeBounds,readReaderLayout,readReaderWidths,saveReaderLayout,saveReaderWidth,READER_WIDTHS_KEY,actionableResume} from './readerPanelLayout';
 import {ReaderPanelResizer} from './ReaderPanelResizer';
 import {ReaderExportMenu} from './ReaderExportMenu';
@@ -286,7 +286,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
     const source=retry?{page:retry.body.page,segments:retry.body.segments}:{page:text&&selection?.quote===text?selection.page:text&&text===aiSelection?aiSelectionPage:page,segments:selection?.quote===text?selection.segments:[]};
     // HOF-20261122-003: the per-browser preference of Settings → AI 模型, read at each send (on unless turned off).
     const includeHistory=readIncludeHistory(localStorage);
-    const body={...(engine?{translation_provider:engine}:{}),...(task?{}:modelChoiceField(aiModels,modelChoice)),...(ordinary?{history_ids:includeHistory?undefined:[],...(scope?{scope}:{}),...(retry?(retry.body.web?{web:true}:{}):webSearchField(webSearch,webState))}:{}),paper_id:p.id,page:source.page,question:q,mode,selection:text,segments:source.segments,figure:task?null:figure};
+    const body={...(engine?{translation_provider:engine}:{}),...(task?{}:{ui_language:getLanguage()}),...(task?{}:modelChoiceField(aiModels,modelChoice)),...(ordinary?{history_ids:includeHistory?undefined:[],...(scope?{scope}:{}),...(retry?(retry.body.web?{web:true}:{}):webSearchField(webSearch,webState))}:{}),paper_id:p.id,page:source.page,question:q,mode,selection:text,segments:source.segments,figure:task?null:figure};
     if(ordinary){try{await askOrdinary(q,text,body,retry);}finally{asking.current=false;setAiBusy(false);}return;}
     try {
       const preview=await api(task?'/translation/preview':'/ai/preview',json(body));

@@ -133,7 +133,7 @@ class AppContext:
                     # Stored configuration of every AI model service other than the selected one (PD-NET-003).
                     'model_profiles': {},
                     'translation_provider': 'microsoft', 'translation_url': ENGINES['microsoft']['url'], 'translation_keys': {}, 'translation_target': 'zh',
-                    'dictionary_provider': 'microsoft', 'selection_action': 'translate'}
+                    'dictionary_provider': 'microsoft', 'selection_action': 'translate', 'ai_instructions': ''}
         if stored is not None:
             # The pre-r1 character limit is no longer a budget: it is kept, renamed, never deleted (HOF-20261121-009).
             if 'context_chars' in stored:

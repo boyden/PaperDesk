@@ -67,6 +67,27 @@ export function modelNextStep(s,status=null){
 /** HOF-20261122-003 (PD-AI-001 对话上下文): whether questions send the paper's recent conversation. The same per-browser
  *  preference the reader reads at each send (shared/aiHistoryPreference.js): unset is on, a saved choice is kept; a
  *  change applies at once and is not part of the model form's Save. Also says what automatic compaction costs. */
+/** PD-AI-001 自定义指令: the user's standing instructions for the reading assistant, appended after its default system
+ *  prompt on every question (saved with the settings, at most 2000 characters; empty adds nothing). */
+export const AI_INSTRUCTIONS_MAX=2000;
+export function AiInstructionsSettings({notify}){
+  const [saved,setSaved]=useState(null),[draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  useEffect(()=>{let live=true;api('/settings').then(s=>{if(!live)return;const value=s.ai_instructions||'';setSaved(value);setDraft(value);}).catch(e=>live&&setError(e.message||tr('读取设置失败')));return()=>{live=false;};},[]);
+  const dirty=saved!==null&&draft.trim()!==saved;
+  async function save(){
+    if(!dirty||busy)return;setBusy(true);setError('');
+    try{const s=await api('/settings',json({ai_instructions:draft,expected_fields:{ai_instructions:saved}},'PUT'));const value=s.ai_instructions||'';setSaved(value);setDraft(value);notify?.(tr('自定义指令已保存'));}
+    catch(e){setError(e.message||tr('保存失败'));}
+    finally{setBusy(false);}
+  }
+  return <section className="settings-card settings-ai-instructions"><div className="section-heading"><div><h3>{tr('自定义指令')}</h3></div></div>
+    <textarea value={draft} maxLength={AI_INSTRUCTIONS_MAX} rows={4} disabled={saved===null} aria-label={tr('自定义指令')} placeholder={tr('例如：我的方向是计算病理；回答简短，跳过基础概念。')} onChange={e=>setDraft(e.target.value)}/>
+    <p className="fineprint">{tr('附加在 AI 阅读助手的默认说明之后，用于所有论文；不改变引用页码、资料不当作指令等规则。')} {draft.length}/{AI_INSTRUCTIONS_MAX}</p>
+    {error&&<p className="error" role="alert">{error}</p>}
+    <div className="settings-actions"><button type="button" className="primary" disabled={!dirty||busy} onClick={save}>{busy?tr('保存中…'):tr('保存')}</button></div>
+  </section>;
+}
+
 export function AiContextSettings({notify,storage=globalThis.localStorage}){
   const [on,setOn]=useState(()=>readIncludeHistory(storage));
   function change(next){
@@ -123,6 +144,7 @@ export function ModelSettings({notify,onRegisterDraft,initial=null,initialWindow
         <button className="btn primary" disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{tr('保存')}</button>
       </form></section>
     <AiContextSettings notify={notify}/>
+    <AiInstructionsSettings notify={notify}/>
     {/* Local-model install steps are on demand (PD-GEN-009 r6, HOF-20261120-015); the next step above points here. */}
     <details className="settings-card setup-guide settings-help"><summary>{tr("第一次使用本地 AI？")}</summary><ol><li>{tr("安装并启动 Ollama。")}</li><li>{tr("在终端运行 ")}<code>ollama pull qwen3-vl:4b</code>{tr("，或选择适合你电脑的模型。")}</li><li>{tr("将模型名称填入上方设置。")}</li></ol><p className="fineprint">{tr("首次下载模型需要网络和磁盘空间。模型未启动时，网站会明确提示连接失败。")}</p></details>
   </>;

@@ -2169,5 +2169,11 @@
   "内容超过模型窗口约 90% 时自动压缩：先由当前模型摘要较早的对话，仍放不下时把论文分段摘要后再回答。每段多 1 次请求（每个问题最多 16 次整理请求加 1 次回答），远程服务按用量计费；摘要可能遗漏细节，回答会注明。": "When the content passes about 90% of the model window it is compacted automatically: the current model first summarizes earlier conversation, and if it still does not fit, summarizes the paper in segments before answering. Each segment is one extra request (at most 16 compaction requests plus 1 answer per question); remote services bill by usage. Summaries may miss details, and the answer says so.",
   "核心问题": "Core question",
   "方法与结论": "Methods & findings",
-  "局限": "Limitations"
+  "局限": "Limitations",
+  "自定义指令": "Custom instructions",
+  "自定义指令已保存": "Custom instructions saved",
+  "例如：我的方向是计算病理；回答简短，跳过基础概念。": "For example: my field is computational pathology; keep answers short and skip the basics.",
+  "附加在 AI 阅读助手的默认说明之后，用于所有论文；不改变引用页码、资料不当作指令等规则。": "Added after the reading assistant's default instructions for every paper; it does not change rules such as citing pages or treating material as non-instructions.",
+  "保存失败": "Save failed",
+  "读取设置失败": "Could not load settings"
 }

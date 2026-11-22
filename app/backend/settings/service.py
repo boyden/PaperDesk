@@ -33,7 +33,7 @@ from backend.translation.transports import (DICTIONARY_PROVIDERS, ENGINES, MODEL
 
 
 SETTINGS_EDIT_FIELDS = {'provider', 'base_url', 'model', 'context_window', 'translation_provider',
-                        'translation_url', 'translation_target', 'dictionary_provider', 'selection_action'}
+                        'translation_url', 'translation_target', 'dictionary_provider', 'selection_action', 'ai_instructions'}
 SETTINGS_CREDENTIAL_FIELDS = {'api_key', 'clear_key', 'translation_key', 'clear_translation_key'}
 
 
@@ -91,6 +91,11 @@ def save_settings(ctx, body):
             return value
         if not isinstance(value, str):
             raise InvalidInput('设置值格式无效')
+        if field == 'ai_instructions':
+            # The reading assistant's custom instructions (PD-AI-001), appended after its default system prompt.
+            value = value.strip()
+            if len(value) > 2000:
+                raise InvalidInput('自定义指令最多 2000 字')
         return value
     conflicts = [field for field in fields if normalized(field, expected[field]) != normalized(field, s.get(field))]
     if conflicts:
