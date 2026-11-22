@@ -16,3 +16,10 @@ export function panStep(direction,clientWidth){
   const width=Number(clientWidth)>0?Number(clientWidth):0,sign=Math.sign(Number(direction)||0);
   return sign?sign*Math.max(1,Math.round(width*.25)):0;
 }
+
+// PD-RDR-004: the rotate button turns this reader's view a quarter clockwise; the fourth turn is the PDF's own
+// orientation again. Kept in reader memory only: never saved with the paper, progress or browser storage.
+export function nextViewRotation(rotation){
+  const turns=Math.round(Number(rotation)/90);
+  return Number.isFinite(turns)?(((turns+1)%4)+4)%4*90:90;
+}

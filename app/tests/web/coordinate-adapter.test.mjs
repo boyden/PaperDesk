@@ -51,3 +51,24 @@ test('multiple accumulated excerpts on one page share one overlay note identity'
   const note={id:'multi',page:1,segments:[{page:1,rects:[[.1,.2,.3,.04]]},{page:1,rects:[[.5,.6,.2,.04]]},{page:2,rects:[[.1,.1,.1,.1]]}]};
   const result=notesForPage([note],1);assert.equal(result.length,1);assert.equal(result[0].rects.length,2);assert.equal(note.segments.length,3);
 });
+
+// HOF-20261122-021 / PD-RDR-004: the temporary reader view rotation is added on top of a page's own /Rotate.
+// The DOM-only helpers must agree with real PDF.js viewports for every combination.
+for(const rotation of [0,90,180,270])test(`view rotation helpers match PDF.js on a page with /Rotate ${rotation}`,async()=>{
+  const {storedPointToView,viewPointToStored,storedRectToView,viewRectToStored}=await import('../../web/src/viewer/CoordinateAdapter.js');
+  const task=getDocument({data:pdf(rotation,1)});
+  try {
+    const page=await (await task.promise).getPage(1);
+    const nativeViewport=page.getViewport({scale:1,rotation:page.rotate});
+    for(const view of [0,90,180,270]){
+      const adapter=new CoordinateAdapter({nativeViewport,viewport:page.getViewport({scale:1.7,rotation:(page.rotate+view)%360})});
+      for(const point of [[.13,.27],[0,0],[1,.5],[.9,.95]]){
+        near(storedPointToView(point,view),adapter.storedPointToDisplay(point));
+        near(viewPointToStored(storedPointToView(point,view),view),point);
+      }
+      const rect=[.13,.27,.25,.06];
+      near(storedRectToView(rect,view),adapter.storedRectToDisplay(rect));
+      near(viewRectToStored(storedRectToView(rect,view),view),rect);
+    }
+  } finally {await task.destroy();}
+});

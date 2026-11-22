@@ -37,6 +37,44 @@ export function clientRectToNormalized(rect, bounds) {
 export function normalizedRectStyle(rect) {
   return {left:`${rect[0]*100}%`,top:`${rect[1]*100}%`,width:`${rect[2]*100}%`,height:`${rect[3]*100}%`};
 }
+/* Reader view rotation (PD-RDR-004) is a temporary whole-view turn added on top
+ * of each page's own /Rotate. Stored coordinates never include it: within a
+ * page's unit square the view turn is a pure clockwise rotation, so these
+ * helpers convert between stored and on-screen normalized points without the
+ * PDF.js page object. The controller marks its scroll container with
+ * data-view-rotation; DOM-only consumers read it from there. */
+export function normalizeViewRotation(value) {
+  const turns = Math.round(Number(value) / 90);
+  return Number.isFinite(turns) ? ((turns % 4) + 4) % 4 * 90 : 0;
+}
+export function viewRotationOf(element) {
+  return normalizeViewRotation(element?.closest?.('[data-view-rotation]')?.dataset?.viewRotation || 0);
+}
+export function rotateNormalizedPoint([x,y], rotation) {
+  switch (normalizeViewRotation(rotation)) {
+    case 90: return [1-y,x];
+    case 180: return [1-x,1-y];
+    case 270: return [y,1-x];
+    default: return [x,y];
+  }
+}
+export const storedPointToView = (point, rotation) => rotateNormalizedPoint(point, rotation);
+export const viewPointToStored = (point, rotation) => rotateNormalizedPoint(point, 360 - normalizeViewRotation(rotation));
+export const storedRectToView = (rect, rotation) => transformRect(rect, p => storedPointToView(p, rotation));
+export const viewRectToStored = (rect, rotation) => transformRect(rect, p => viewPointToStored(p, rotation));
+/** Screen rectangle of a stored rect on a rendered page element (selection card/toolbar anchors). */
+export function storedRectToPageClient(rect, pageElement) {
+  const bounds = pageContentBounds(pageElement), [x,y,w,h] = storedRectToView(rect, viewRotationOf(pageElement));
+  return {left:bounds.left+x*bounds.width, top:bounds.top+y*bounds.height, right:bounds.left+(x+w)*bounds.width, bottom:bounds.top+(y+h)*bounds.height};
+}
+/** Vertical on-screen page fraction for a jump. `x` absent means a page-level jump: page top, except that a 180° view
+ * still mirrors a known stored offset. */
+export function viewFractionForJump({fraction = 0, x}, rotation) {
+  const turn = normalizeViewRotation(rotation);
+  if (!turn) return fraction;
+  if (Number.isFinite(x)) return storedPointToView([x, fraction], turn)[1];
+  return turn === 180 && fraction > 0 ? 1 - fraction : 0;
+}
 function transformRect(rect, transform) {
   const [x,y,w,h] = rect;
   const points = [[x,y],[x+w,y],[x,y+h],[x+w,y+h]].map(transform);

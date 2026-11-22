@@ -10,10 +10,11 @@ import './viewer-host.css';
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 /** React owns these containers; PDF.js exclusively owns their page descendants. */
-export const PdfViewerHost = forwardRef(function PdfViewerHost({pid, initialPage = 1, initialOffset = 0, zoom = 100,
+export const PdfViewerHost = forwardRef(function PdfViewerHost({pid, initialPage = 1, initialOffset = 0, zoom = 100, rotation = 0,
   onController, onReady, onPage, onError, onReadingActivity, onZoom, className = ''}, ref) {
   const container = useRef(null), viewerElement = useRef(null), controller = useRef(null);
-  const callbacks = useRef({});
+  const callbacks = useRef({}), latestRotation = useRef(rotation);
+  latestRotation.current = rotation;
   const [progress,setProgress]=useState(null),[slow,setSlow]=useState(false);
   callbacks.current = {onZoom, onController, onReady, onPage, onError, onReadingActivity};
   const [error, setError] = useState(''), [loading, setLoading] = useState(true), [attempt, setAttempt] = useState(0);
@@ -24,7 +25,7 @@ export const PdfViewerHost = forwardRef(function PdfViewerHost({pid, initialPage
     setError(''); setLoading(true);setProgress(null);setSlow(false);
     const slowTimer=setTimeout(()=>setSlow(true),15000);
     let instance;
-    try { instance = new PdfViewerController({container: container.current, viewerElement: viewerElement.current, zoom,
+    try { instance = new PdfViewerController({container: container.current, viewerElement: viewerElement.current, zoom, rotation: latestRotation.current,
       onProgress: setProgress, onZoom: value => callbacks.current.onZoom?.(value),
       onReady: doc => { clearTimeout(slowTimer);setLoading(false); callbacks.current.onReady?.(doc); },
       onPage: page => callbacks.current.onPage?.(page),
@@ -40,6 +41,8 @@ export const PdfViewerHost = forwardRef(function PdfViewerHost({pid, initialPage
   }, [pid, attempt]);
   // A gesture already applied its zoom and reported it; skip the echo of the same value.
   useEffect(() => { if (controller.current && controller.current.zoom !== zoom) controller.current.setZoom(zoom); }, [zoom]);
+  // PD-RDR-004: the reader's temporary view rotation; a reopened controller starts from the same in-memory value.
+  useEffect(() => { controller.current?.setRotation(rotation); }, [rotation]);
   return <div className={`paperdesk-viewer-host ${className}`} data-viewer-engine="pdfjs-viewer">
     <div ref={container} className="paperdesk-viewer-scroll pdf-scroll" tabIndex={0} aria-label={tr("PDF 连续阅读区")}>
       <div ref={viewerElement} className="pdfViewer" />

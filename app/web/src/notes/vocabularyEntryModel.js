@@ -2,17 +2,18 @@
 // phonetics and meanings come only from the stored content; anything not safely recognised is
 // shown as the original text.
 import {isOldFileAnchor,OLD_FILE_REASON} from './noteAnchorModel.js';
-import {dictionaryPhonetic,dictionarySections} from '../shared/requestPreviewActions.js';
+import {dictionaryPronunciations,dictionarySections} from '../shared/requestPreviewActions.js';
 import {vocabularyContext} from './noteReviewModel.js';
 
 export function vocabularyEntry(note={}){
   const term=String(note.quote||note.word||'').trim();
   const content=String(note.content||'').trim();
   const sections=dictionarySections(content);
-  // Merriam-Webster's own notation is named as such, never as IPA; its audio address is not shown.
-  const phonetics=sections.pronunciation.map(line=>{const phonetic=dictionaryPhonetic(line);return phonetic&&{label:phonetic.label==='韦氏'?'韦氏音标':phonetic.label,notation:phonetic.notation};}).filter(Boolean);
+  // Merriam-Webster's own notation is named as such, never as IPA, with its part of speech when the result names one;
+  // an old note's lone fragment line joins its group; audio addresses are not shown.
+  const phonetics=dictionaryPronunciations(sections.pronunciation).map(line=>({label:line.label==='韦氏'?'韦氏音标':line.label,notation:(line.pos?line.pos+' ':'')+line.notation}));
   // Recognised only when the paragraphs are exactly phonetics, meanings and word forms.
-  const recognised=phonetics.length===sections.pronunciation.length&&(phonetics.length>0||sections.wordForms.length>0)&&!/^#|^>|^```/m.test(content);
+  const recognised=(phonetics.length>0||sections.wordForms.length>0)&&!/^#|^>|^```/m.test(content);
   if(!recognised){
     return {term,phonetics:[],text:content,raw:true,wordForms:[]};
   }

@@ -1,6 +1,6 @@
 import {tr} from '../shared/i18n';
 import React,{useLayoutEffect,useRef,useState} from 'react';
-import {pageContentBounds} from '../viewer/CoordinateAdapter';
+import {storedRectToPageClient} from '../viewer/CoordinateAdapter';
 import {placeSelectionToolbar} from './selectionToolbarGeometry';
 import './reader-navigation-controls.css';
 
@@ -22,8 +22,9 @@ export function SelectionToolbar({selection,containerRef,hidden=false,children})
       // Fall back to any visible segment when its page has scrolled away.
       for(const segment of [...segments].reverse()){
         const element=scroller.querySelector(`.page[data-page-number="${Number(segment.page)}"]`);
-        if(!element)continue;const page=pageContentBounds(element);
-        const visible=(segment.rects||[]).map(([x,y,w,h])=>({left:page.left+x*page.width,top:page.top+y*page.height,right:page.left+(x+w)*page.width,bottom:page.top+(y+h)*page.height})).filter(rect=>rect.right>bounds.left&&rect.left<bounds.right&&rect.bottom>bounds.top&&rect.top<bounds.bottom);
+        if(!element)continue;
+        // Stored rects, placed through the reader's view rotation (PD-RDR-004).
+        const visible=(segment.rects||[]).map(rect=>storedRectToPageClient(rect,element)).filter(rect=>rect.right>bounds.left&&rect.left<bounds.right&&rect.bottom>bounds.top&&rect.top<bounds.bottom);
         if(visible.length){anchor={left:Math.min(...visible.map(r=>r.left)),top:Math.min(...visible.map(r=>r.top)),right:Math.max(...visible.map(r=>r.right)),bottom:Math.max(...visible.map(r=>r.bottom))};break;}
       }
       const maxWidth=Math.max(0,bounds.right-bounds.left-16);

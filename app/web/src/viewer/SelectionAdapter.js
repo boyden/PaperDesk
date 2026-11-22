@@ -1,4 +1,4 @@
-import {clientRectToNormalized, pageContentBounds} from './CoordinateAdapter.js';
+import {clientRectToNormalized, pageContentBounds, viewRectToStored, viewRotationOf} from './CoordinateAdapter.js';
 import {referenceLinkAtTextOffset} from './ReaderBridge.js';
 
 const textLayerFor = node => (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.('.textLayer');
@@ -94,7 +94,8 @@ export function selectionSegments(container, selection = container.ownerDocument
     const layer = page.querySelector('.textLayer');
     if (!layer) continue;
     if (!Array.from({length:selection.rangeCount}, (_, index) => selection.getRangeAt(index)).some(range => range.intersectsNode(layer))) continue;
-    const bounds = pageContentBounds(page), model = textModel(layer);
+    // Segment rects are stored coordinates: undo the reader's temporary view rotation (PD-RDR-004).
+    const bounds = pageContentBounds(page), model = textModel(layer), rotation = viewRotationOf(page);
     const rects = [], quotes = [];
     for (let index = 0; index < selection.rangeCount; index++) {
       const range = selection.getRangeAt(index);
@@ -107,7 +108,8 @@ export function selectionSegments(container, selection = container.ownerDocument
         first = first === null ? start : Math.min(first, start);
         last = last === null ? end : Math.max(last, end);
         for (const rect of piece.getClientRects()) {
-          const normalized = clientRectToNormalized(textItemRect(rect, entry.node), bounds);
+          const visible = clientRectToNormalized(textItemRect(rect, entry.node), bounds);
+          const normalized = visible && (rotation ? viewRectToStored(visible, rotation) : visible);
           if (normalized && !rects.some(old => old.every((n, i) => Math.abs(n-normalized[i]) < 0.000001))) rects.push(normalized);
         }
       }

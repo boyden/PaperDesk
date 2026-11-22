@@ -126,9 +126,11 @@ export function placeSelectionTranslation(anchor,bounds,size={},toolbar){
   const gap=12,margin=Math.min(12,(bounds.right-bounds.left)/4,(bounds.bottom-bounds.top)/4);
   const area={left:bounds.left+margin,top:bounds.top+margin,right:bounds.right-margin,bottom:bounds.bottom-margin};
   const availableWidth=area.right-area.left,availableHeight=area.bottom-area.top;
-  const minWidth=Math.min(280,availableWidth),minHeight=Math.min(180,availableHeight);
   const requestedWidth=Number.isFinite(size.width)&&size.width>0?size.width:360;
   const requestedHeight=Number.isFinite(size.height)&&size.height>0?size.height:320;
+  // A card shorter than 180 px (its content height) needs only its own height in a slot; a taller one may shrink
+  // to 180 above the selection before trying below.
+  const minWidth=Math.min(280,availableWidth),minHeight=Math.min(180,availableHeight,requestedHeight);
   // Explicit sizes may be remembered manual preferences. Natural card sizes are
   // capped by the caller; a constrained placement never changes that preference.
   const width=Math.max(minWidth,Math.min(requestedWidth,availableWidth));

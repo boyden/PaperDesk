@@ -10,7 +10,8 @@ from test_reader_details import paper, clean_added_records
 from test_model_preview_and_write_limits import services
 from backend import app as backend
 from backend.translation.transports import (ENGINES, LookupFailed, build_request, free_dictionary_result,
-                                           merriam_webster_audio_url, merriam_webster_result, with_credentials)
+                                           merriam_webster_audio_url, merriam_webster_pronunciations, merriam_webster_result,
+                                           with_credentials)
 from test_dictionary_interactions import REAL_GET_SETTINGS
 
 FREE = [{'word': 'intensity', 'phonetics': [{'text': '/ɪnˈtɛnsɪti/', 'audio': 'https://x/intensity-uk.mp3'},
@@ -57,9 +58,59 @@ def test_merriam_webster_audio_url_follows_the_official_subdirectory_rule(audio,
 def test_merriam_webster_pronunciation_keeps_mw_notation_and_its_audio_never_as_ipa():
     entry = {**MW[0], 'hwi': {'hw': 'in*ten*si*ty', 'prs': [{'mw': 'in-ˈten(t)-sə-tē', 'sound': {'audio': 'intens05', 'ref': 'c', 'stat': '1'}},
                                                            {'mw': 'in-ˈten-sə-tē'}, {'sound': {'audio': 'intens06'}}]}}
-    lines = merriam_webster_result([entry], 'intensity').split('\n\n')[:2]
-    assert lines == ['韦氏 \\in-ˈten(t)-sə-tē\\ ' + MW_AUDIO + 'i/intens05.mp3', '韦氏 \\in-ˈten-sə-tē\\']
-    assert not any('/' + 'in-' in line or line.startswith('音标') for line in lines)
+    lines = merriam_webster_result([entry], 'intensity').split('\n\n')
+    # One group; the audio list maps to the variants in order and the variant without sound gets '-', not intens05/06.
+    assert lines[0] == '韦氏 \\in-ˈten(t)-sə-tē, in-ˈten-sə-tē\\ ' + MW_AUDIO + 'i/intens05.mp3 -'
+    assert lines[1].startswith('noun\n') and not any(line.startswith(('音标', '韦氏 \\in-ˈten-sə-tē')) for line in lines)
+    assert 'IPA' not in lines[0] and '/in-' not in lines[0]
+
+
+# HOF-20261122-015 r3: the official JSON data format's pajama example, verbatim (hwi.prs with two sound objects).
+PAJAMA = {'meta': {'id': 'pajama', 'stems': ['pajama', 'pajamas']}, 'hwi': {'hw': 'pa*ja*ma', 'prs': [
+    {'mw': 'p\u0259-\u02c8j\u00e4-m\u0259', 'sound': {'audio': 'pajama02', 'ref': 'c', 'stat': '1'}},
+    {'mw': '-\u02c8ja-', 'sound': {'audio': 'pajama01', 'ref': 'c', 'stat': '1'}}]},
+    'fl': 'noun', 'shortdef': ['a loose suit for sleeping or lounging']}
+
+
+def test_pajama_official_example_is_one_group_with_each_variant_keeping_its_own_audio():
+    line = merriam_webster_result([PAJAMA], 'pajama').split('\n\n')[0]
+    assert line == '韦氏 \\pə-ˈjä-mə, -ˈja-\\ ' + MW_AUDIO + 'p/pajama02.mp3 ' + MW_AUDIO + 'p/pajama01.mp3'
+    assert merriam_webster_pronunciations(PAJAMA['hwi']['prs']) == (
+        '\\pə-ˈjä-mə, -ˈja-\\', [MW_AUDIO + 'p/pajama02.mp3', MW_AUDIO + 'p/pajama01.mp3'])
+
+
+def test_neutrophil_like_truncated_variant_stays_with_the_full_pronunciation():
+    # Assumed structure (no real response was fetched): a full pronunciation with sound, then a truncated variant
+    # without sound, the same shape as the documented pajama example.
+    entry = {'meta': {'id': 'neutrophil', 'stems': ['neutrophil', 'neutrophils']}, 'fl': 'noun',
+             'hwi': {'hw': 'neu*tro*phil', 'prs': [{'mw': 'ˈnü-trə-ˌfil', 'sound': {'audio': 'neutro01'}}, {'mw': 'ˈnyü-'}]},
+             'shortdef': ['a granulocyte that is the chief phagocytic white blood cell']}
+    lines = merriam_webster_result([entry], 'neutrophil').split('\n\n')
+    assert lines[0] == '韦氏 \\ˈnü-trə-ˌfil, ˈnyü-\\ ' + MW_AUDIO + 'n/neutro01.mp3 -'
+    assert not any(line.startswith('韦氏 \\ˈnyü-') for line in lines), 'the fragment is never a line of its own'
+
+
+def test_pronunciations_without_audio_have_no_audio_list_and_labels_and_pun_follow_the_format():
+    assert merriam_webster_pronunciations([{'mw': 'ˈrüt'}, {'mw': 'ˈrau̇t'}]) == ('\\ˈrüt, ˈrau̇t\\', [])
+    labelled = [{'mw': 'ˈrüt', 'pun': ';'}, {'l': 'also', 'mw': 'ˈrau̇t', 'l2': 'chiefly British', 'sound': {'audio': 'route02'}}]
+    assert merriam_webster_pronunciations(labelled) == ('\\ˈrüt; also ˈrau̇t chiefly British\\', ['-', MW_AUDIO + 'r/route02.mp3'])
+    assert merriam_webster_pronunciations([{'sound': {'audio': 'x0001'}}, 'bad']) == ('', [])
+    assert merriam_webster_pronunciations(None) == ('', [])
+
+
+def test_several_entries_keep_their_own_group_named_by_part_of_speech():
+    noun = {'meta': {'id': 'record:1', 'stems': ['record']}, 'fl': 'noun', 'hwi': {'hw': 'rec*ord', 'prs': [
+        {'mw': 'ˈre-kərd', 'sound': {'audio': 'record01'}}, {'mw': 'ˈre-ˌkȯrd'}]}, 'shortdef': ['something that records']}
+    verb = {'meta': {'id': 'record:2', 'stems': ['record']}, 'fl': 'verb', 'hwi': {'hw': 're*cord', 'prs': [
+        {'mw': 'ri-ˈkȯrd', 'sound': {'audio': 'record02'}}]}, 'shortdef': ['to set down in writing']}
+    lines = merriam_webster_result([noun, verb], 'record').split('\n\n')
+    assert lines[:2] == ['韦氏 noun \\ˈre-kərd, ˈre-ˌkȯrd\\ ' + MW_AUDIO + 'r/record01.mp3 -',
+                         '韦氏 verb \\ri-ˈkȯrd\\ ' + MW_AUDIO + 'r/record02.mp3']
+    same = {**verb, 'hwi': noun['hwi']}
+    assert merriam_webster_result([noun, same], 'record').split('\n\n')[0] == '韦氏 \\ˈre-kərd, ˈre-ˌkȯrd\\ ' + MW_AUDIO + 'r/record01.mp3 -', \
+        'one shared group needs no part of speech'
+    assert merriam_webster_result([noun, {**verb, 'hwi': {'hw': 're*cord'}}], 'record').split('\n\n')[0].startswith('韦氏 \\ˈre-kərd'), \
+        'an entry without prs adds no line'
 
 
 def test_merriam_webster_suggestions_are_offered_when_word_unknown():

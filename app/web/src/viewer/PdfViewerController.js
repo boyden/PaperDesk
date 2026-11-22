@@ -1,6 +1,6 @@
 import {getDocument, AnnotationMode, AnnotationEditorType} from 'pdfjs-dist/build/pdf.mjs';
 import {PDFViewer, EventBus, PDFLinkService, PDFFindController, DownloadManager, LinkTarget} from 'pdfjs-dist/web/pdf_viewer.mjs';
-import {pageContentBounds, pageNumberToIndex, pageIndexToNumber} from './CoordinateAdapter.js';
+import {pageContentBounds, pageNumberToIndex, pageIndexToNumber, normalizeViewRotation, storedPointToView, viewPointToStored, viewFractionForJump} from './CoordinateAdapter.js';
 import {adaptDocumentTextLayers} from './TextLayerAdapter.js';
 import {wheelZoomKind, gestureZoomStep, anchoredScroll, roundZoom} from './GestureZoom.js';
 
@@ -11,7 +11,7 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, Number(value) || 
 
 /** Owns one official PDF.js viewer. All business-facing page numbers are 1-based. */
 export class PdfViewerController {
-  constructor({container, viewerElement, zoom = 100, onPage, onReady, onError, onProgress, onReadingActivity, onZoom, loadTimeout = 60000, dependencies = {}}) {
+  constructor({container, viewerElement, zoom = 100, rotation = 0, onPage, onReady, onError, onProgress, onReadingActivity, onZoom, loadTimeout = 60000, dependencies = {}}) {
     const api = {PDFViewer, EventBus, PDFLinkService, PDFFindController, DownloadManager, getDocument, ...dependencies};
     this.container = container;
     this.viewerElement = viewerElement;
@@ -23,6 +23,10 @@ export class PdfViewerController {
     this.onZoom = onZoom;
     this.loadTimeout = loadTimeout;
     this.zoom = roundZoom(clamp(zoom, 25, 400));
+    // Temporary whole-view rotation (PD-RDR-004): memory only, never written to the PDF or reading progress.
+    this.rotation = normalizeViewRotation(rotation);
+    this.rotationAnchor = null;
+    container.dataset.viewRotation = String(this.rotation);
     this.ready = false;
     this.gesture = null;
     this.gestureSteps = null;
@@ -119,6 +123,7 @@ export class PdfViewerController {
       this.viewer.setDocument(doc);
       await wait(Promise.race([initialized, this.viewer.pagesPromise]));
       if (!this.isCurrent(generation)) return;
+      if (this.rotation) this.viewer.pagesRotation = this.rotation;
       this.applyZoom();
       // All placeholder sizes must be resolved before restoring an offset. A
       // late change in an earlier page's height must not move the saved anchor.
@@ -197,6 +202,52 @@ export class PdfViewerController {
     this.schedulePosition();
   }
 
+  // One reader-wide turn on top of each page's own /Rotate. Fit width refits to the turned page, the zoom
+  // percentage stays, and the current page keeps the same content point at the view centre. Turning again
+  // without scrolling reuses that point, so four turns land where the reader started (fit width may rescale when the
+  // current page's size differs from the page the view was last fitted to, as for any zoom change).
+  setRotation(rotation) {
+    const next = normalizeViewRotation(rotation);
+    if (next === this.rotation) return;
+    const kept = this.rotationAnchor, scrolled = !kept || kept.top !== this.container.scrollTop || kept.left !== this.container.scrollLeft;
+    const anchor = this.ready ? (scrolled ? this.centerAnchor() : kept.anchor) : null;
+    this.rotation = next;
+    this.container.dataset.viewRotation = String(next);
+    this.rotationAnchor = null;
+    if (!this.ready) return;
+    this.ready = false;
+    this.viewer.pagesRotation = next;
+    this.applyZoom(anchor?.page);
+    if (anchor) this.centerOn(anchor);
+    this.viewer.update();
+    this.ready = true;
+    if (anchor) this.rotationAnchor = {anchor, top: this.container.scrollTop, left: this.container.scrollLeft};
+    this.schedulePosition();
+  }
+
+  // The stored point of the current page that sits at the view centre (clamped onto that page).
+  centerAnchor() {
+    const position = this.position();
+    if (!position) return null;
+    const bounds = pageContentBounds(this.getPageView(position.page).div), root = this.container.getBoundingClientRect();
+    const view = [clamp((root.left + root.width / 2 - bounds.left) / Math.max(1, bounds.width), 0, 1),
+      clamp((root.top + root.height / 2 - bounds.top) / Math.max(1, bounds.height), 0, 1)];
+    return {page: position.page, point: viewPointToStored(view, this.rotation)};
+  }
+
+  centerOn({page, point}) {
+    const view = this.getPageView(page);
+    if (!view) return;
+    this.viewer.scrollPageIntoView({pageNumber: page});
+    const [x, y] = storedPointToView(point, this.rotation), bounds = pageContentBounds(view.div), root = this.container.getBoundingClientRect();
+    // Never let the page top pass below the reading line: the page number must not change with a turn.
+    const pageAtLine = this.container.scrollTop + bounds.top - root.top - 24;
+    this.container.scrollTop = Math.max(0, pageAtLine, this.container.scrollTop + bounds.top - root.top + y * bounds.height - root.height / 2);
+    // A page that fits across is centred whole; a wider one keeps the anchor point in the middle.
+    const across = bounds.width <= this.container.clientWidth ? .5 : x;
+    this.container.scrollLeft = Math.max(0, this.container.scrollLeft + bounds.left - root.left + across * bounds.width - root.width / 2);
+  }
+
   onWheel(event) {
     if (this.disposed || !wheelZoomKind(event) || event.target?.closest?.(GESTURE_IGNORE)) return;
     event.preventDefault();
@@ -233,25 +284,27 @@ export class PdfViewerController {
     this.schedulePosition();
   }
 
-  scrollToPosition({page, fraction = 0}) {
+  // `fraction` (and optional `x`) are stored page coordinates; the view rotation decides where they are on screen.
+  scrollToPosition({page, fraction = 0, x}) {
     const number = clamp(Math.round(page) || 1, 1, this.viewer.pagesCount || 1);
     const view = this.getPageView(number);
     if (!view) return;
     this.viewer.scrollPageIntoView({pageNumber: number});
     const bounds = pageContentBounds(view.div), root = this.container.getBoundingClientRect();
-    const top = this.container.scrollTop + bounds.top - root.top + clamp(fraction, 0, .999) * bounds.height - 24;
+    const onScreen = viewFractionForJump({fraction: clamp(fraction, 0, .999), x}, this.rotation);
+    const top = this.container.scrollTop + bounds.top - root.top + clamp(onScreen, 0, .999) * bounds.height - 24;
     this.container.scrollTop = Math.max(0, top);
     this.viewer.update();
   }
 
-  async jumpTo(page, fraction = 0) {
-    if (!this.ready) { this.pendingPosition = {page, fraction}; return; }
+  async jumpTo(page, fraction = 0, x) {
+    if (!this.ready) { this.pendingPosition = {page, fraction, x}; return; }
     const generation = this.generation;
     const number = await this.ensurePage(page);
     if (!this.isCurrent(generation)) return;
     this.ready = false;
     this.applyZoom(number);
-    this.scrollToPosition({page: number, fraction});
+    this.scrollToPosition({page: number, fraction, x});
     this.ready = true;
     this.schedulePosition();
   }
@@ -267,7 +320,13 @@ export class PdfViewerController {
       else high = mid - 1;
     }
     const bounds = pageContentBounds(this.viewer.getPageView(low).div);
-    return {page: pageIndexToNumber(low), fraction: clamp((y - bounds.top) / Math.max(1, bounds.height), 0, .999)};
+    const fraction = clamp((y - bounds.top) / Math.max(1, bounds.height), 0, .999);
+    if (!this.rotation) return {page: pageIndexToNumber(low), fraction};
+    // Rotated: report the stored point at the reading line (view centre horizontally), so saved progress and
+    // zoom anchors stay in the PDF's own orientation.
+    const across = Number.isFinite(bounds.left) && bounds.width > 0 ? clamp((root.left + root.width / 2 - bounds.left) / bounds.width, 0, 1) : .5;
+    const [x, stored] = viewPointToStored([across, fraction], this.rotation);
+    return {page: pageIndexToNumber(low), fraction: clamp(stored, 0, .999), x: clamp(x, 0, 1)};
   }
 
   // This method is deliberately absent from scroll/render/zoom/restore paths.

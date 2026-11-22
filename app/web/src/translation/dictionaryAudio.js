@@ -1,4 +1,4 @@
-import {MW_AUDIO_URL} from '../shared/requestPreviewActions.js';
+import {dictionaryAudioSource} from '../shared/requestPreviewActions.js';
 
 // Dictionary audio (PD-STC-006): the browser fetches the file only inside play(), after a click; nothing is
 // preloaded, cached by PaperDesk or replaced by another voice. Shared by the card and history like the local
@@ -6,7 +6,7 @@ import {MW_AUDIO_URL} from '../shared/requestPreviewActions.js';
 export function createDictionaryAudio(Audio){
   let current=null;
   return {play(url,onState=()=>{}){
-    if(!MW_AUDIO_URL.test(String(url||''))||!Audio)throw Error('没有可用的词典原声');
+    if(!dictionaryAudioSource(url)||!Audio)throw Error('没有可用的词典原声');
     current?.stop();
     const audio=new Audio();
     const handle={stop(){if(current!==handle)return;current=null;audio.pause();audio.removeAttribute?.('src');onState('idle');}};

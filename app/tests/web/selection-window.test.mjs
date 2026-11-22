@@ -10,7 +10,7 @@ test('eight resize directions hold their opposite edges and stop before inversio
     if(!edge.includes('e'))assert.equal(r.left+r.width,base.left+base.width);
     if(!edge.includes('s'))assert.equal(r.top+r.height,base.top+base.height);
     const small=changeSelectionWindow(base,edge,edge.includes('w')?500:-500,edge.includes('n')?500:-500,bounds);
-    assert.ok(small.width>=280&&small.height>=180);
+    assert.ok(small.width>=280&&small.height>=96,'no fixed 180 px floor; the header and a line stay (PD-STC-004)');assert.equal(small.height,edge==='e'||edge==='w'?base.height:96);
     const large=changeSelectionWindow(base,edge,edge.includes('w')?-5000:5000,edge.includes('n')?-5000:5000,bounds);
     assert.ok(large.left>=112&&large.top>=92&&large.left+large.width<=1088&&large.top+large.height<=768);
   }
@@ -44,7 +44,7 @@ test('default card widths: dictionary 320, selection translation 360; a saved ma
   assert.equal(defaultSelectionWidth(false),360);
   const {readFileSync}=await import('node:fs');
   const source=readFileSync(new URL('../../web/src/translation/SelectionTranslation.jsx',import.meta.url),'utf8');
-  assert.match(source,/model\.size\|\|\(model\.manual\?\.width\?model\.manual:null\)\|\|\{width:defaultSelectionWidth\(dictionary\)/);
+  assert.match(source,/model\.size\|\|\{width:model\.manual\?\.width\|\|defaultSelectionWidth\(dictionary\)/);
   const css=readFileSync(new URL('../../web/src/translation/selection-translation.css',import.meta.url),'utf8');
   assert.match(css,/\.selection-translation-card\.dictionary-card\{width:320px\}/);
 });

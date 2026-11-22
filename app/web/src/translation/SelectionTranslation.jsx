@@ -10,7 +10,7 @@ import {DictionaryResult} from './DictionaryResult';
 import {dictionaryCopyText} from '../shared/requestPreviewActions';
 import {dictionaryMenuPosition} from './dictionaryMenuModel';
 import {selectionSaveReason,selectionSourceSnapshot} from './selectionCardModel';
-import {pageContentBounds} from '../viewer/CoordinateAdapter';
+import {storedRectToPageClient} from '../viewer/CoordinateAdapter';
 import {api,json,Markdown} from '../shared/ui';
 import {createSelectionNoteSaver,placeSelectionTranslation,remainingSelection,combineSelectionResults,selectionAttemptState,selectionNote,snapshotSelection,startSelectionTranslation} from './selectionTranslation.js';
 import './selection-translation.css';
@@ -47,7 +47,7 @@ function SelectionCardMore({presentation,maximized,onMaximize,onReset,onPanel,so
 
 export function SelectionCardHeader({dictionary,sourceEngine,dictionaryEngines={},service='',presentation='card',maximized=false,hidden=false,text='',working=false,partial=false,saveState='',saved=false,onSelect,onCopy,onSave,onClose,onMaximize,onReset,onPanel,sourceOpen=false,onSource}){
   const reason=selectionSaveReason({working,text,partial,saving:saveState==='saving'}),copyDisabled=!text.trim(),saveLabel=saved?tr('已保存，可编辑笔记'):dictionary?tr('存入生词笔记'):tr('加入摘录笔记'),serviceName=service||tr('来源未知');
-  return <><span className="selection-type-icon" aria-hidden="true">{dictionary?<BookOpen size={16}/>:<Languages size={16}/>}</span><div className="selection-source-slot">{dictionary?<DictionaryMenu compact engines={dictionaryEngines} selected={sourceEngine} disabled={hidden||saveState==='saving'} disabledReason={saveState==='saving'?tr('正在保存…'):''} label={tr('切换词典')} onSelect={onSelect}/>:<ActionHint label={serviceName}><span className="selection-service" tabIndex={0}>{serviceName}</span></ActionHint>}</div><span className="selection-header-drag-space" aria-hidden="true"/>
+  return <><span className="selection-type-icon" aria-hidden="true">{dictionary?<BookOpen size={16}/>:<Languages size={16}/>}</span><div className="selection-source-slot">{dictionary?<DictionaryMenu engines={dictionaryEngines} selected={sourceEngine} disabled={hidden||saveState==='saving'} disabledReason={saveState==='saving'?tr('正在保存…'):''} label={tr('切换词典')} onSelect={onSelect}/>:<ActionHint label={serviceName}><span className="selection-service" tabIndex={0}>{serviceName}</span></ActionHint>}</div><span className="selection-header-drag-space" aria-hidden="true"/>
     <ActionHint label={tr('复制')} disabled={copyDisabled} reason={copyDisabled?tr('还没有可复制的结果'):''}><button type="button" className="selection-card-icon" aria-label={tr('复制')} disabled={copyDisabled} onClick={onCopy}><Copy size={16}/></button></ActionHint>
     <ActionHint label={saveLabel} disabled={!!reason} reason={reason}><button type="button" className={'selection-card-icon'+(saved?' is-saved':'')} aria-label={saveLabel} disabled={!!reason} onClick={onSave}>{saveState==='saving'?<LoaderCircle size={16} className="spin"/>:saved?<Check size={16}/>:<NotebookPen size={16}/>}</button></ActionHint>
     <SelectionCardMore presentation={presentation} maximized={maximized} onMaximize={onMaximize} onReset={onReset} onPanel={onPanel} sourceOpen={sourceOpen} onSource={onSource} hidden={hidden}/>
@@ -64,7 +64,7 @@ export function canHandleSelectionEscape(event,hidden,surface){
 }
 
 // One lifecycle and one anchor for dictionary, manual and automatic translation.
-export function SelectionTranslation({paperId,paperTitle,selection,mode='translate_selection',engine,delay=400,onClose,onSave,onComplete,containerRef,guardRef,hidden=false,presentation='card',panelTarget,onPanel,onReveal,dictionaryEngines={},onDictionarySuccess,startImmediately=true,defaultServiceLabel,onEditNote,onLocate,onSwitchMode,switchReason='',initialManual=null}){
+export function SelectionTranslation({paperId,paperTitle,selection,mode='translate_selection',engine,delay=400,onClose,onSave,onComplete,containerRef,guardRef,hidden=false,presentation='card',panelTarget,onPanel,onReveal,dictionaryEngines={},onDictionarySuccess,startImmediately=true,defaultServiceLabel,onEditNote,onLocate}){
   const snapshot=useMemo(()=>snapshotSelection(selection),[selection.key]);
   const source=useMemo(()=>selectionSourceSnapshot(paperTitle,selection),[selection.key]);
   const [state,setState]=useState(()=>({status:startImmediately?'waiting':'idle'})),[attempt,setAttempt]=useState({count:0,selection:null,previous:null}),[editing,setEditing]=useState(false),[draft,setDraft]=useState(''),[saveState,setSaveState]=useState(''),[message,setMessage]=useState(''),[position,setPosition]=useState(null);
@@ -72,7 +72,7 @@ export function SelectionTranslation({paperId,paperTitle,selection,mode='transla
   useLayoutEffect(()=>setSourceOpen(false),[paperId,selection.key,mode]);
   const savedTokens=useRef(new Map());
   const node=useRef(null),request=useRef(null),callbacks=useRef({onClose,onSave,onComplete}),saver=useRef(createSelectionNoteSaver()),saving=useRef(false),alive=useRef(true);
-  const [windowModel,setWindowModel]=useState(()=>({manual:initialManual,size:readSelectionWindowSize(),maximized:false})),[leavePending,setLeavePending]=useState(false);
+  const [windowModel,setWindowModel]=useState(()=>({manual:null,size:readSelectionWindowSize(),maximized:false})),[leavePending,setLeavePending]=useState(false);
   const geometry=useRef(windowModel),gesture=useRef(null),boundsRef=useRef(null),baseline=useRef(''),leaveAction=useRef(null),guard=useRef(null);
   geometry.current=windowModel;
   callbacks.current={onClose,onSave,onComplete,onDictionarySuccess};
@@ -106,22 +106,24 @@ export function SelectionTranslation({paperId,paperTitle,selection,mode='transla
       const bounds={left:Math.max(view?.offsetLeft||0,r.left),top:Math.max(view?.offsetTop||0,r.top),right:Math.min((view?.offsetLeft||0)+(view?.width||window.innerWidth),r.right),bottom:Math.min((view?.offsetTop||0)+(view?.height||window.innerHeight),r.bottom,controls?.top||r.bottom)};
       let anchor=null;
       for(const segment of [...snapshot.segments].reverse()){
-        const element=scroller.querySelector(`.page[data-page-number="${Number(segment.page)}"]`);if(!element)continue;const page=pageContentBounds(element);
-        const rects=(segment.rects||[]).map(([x,y,w,h])=>({left:page.left+x*page.width,top:page.top+y*page.height,right:page.left+(x+w)*page.width,bottom:page.top+(y+h)*page.height})).filter(r=>r.bottom>bounds.top&&r.top<bounds.bottom&&r.right>bounds.left&&r.left<bounds.right);
+        // Stored rects are in the PDF's own page coordinates; map them through the current view rotation.
+        const element=scroller.querySelector(`.page[data-page-number="${Number(segment.page)}"]`);if(!element)continue;
+        const rects=(segment.rects||[]).map(rect=>storedRectToPageClient(rect,element)).filter(r=>r.bottom>bounds.top&&r.top<bounds.bottom&&r.right>bounds.left&&r.left<bounds.right);
         if(rects.length){anchor={left:Math.min(...rects.map(r=>r.left)),top:Math.min(...rects.map(r=>r.top)),right:Math.max(...rects.map(r=>r.right)),bottom:Math.max(...rects.map(r=>r.bottom))};break;}
       }
       const work=root.querySelector('.reader-body')?.getBoundingClientRect()||root.getBoundingClientRect();
       const manualBounds={left:Math.max(view?.offsetLeft||0,work.left),top:Math.max(view?.offsetTop||0,work.top),right:Math.min((view?.offsetLeft||0)+(view?.width||window.innerWidth),work.right),bottom:Math.min((view?.offsetTop||0)+(view?.height||window.innerHeight),controls?.top||work.bottom,work.bottom)};
       boundsRef.current=manualBounds;
-      const naturalHeight=Math.min(480,Math.max(180,(node.current.querySelector('header')?.offsetHeight||0)+(node.current.querySelector('.selection-translation-content')?.scrollHeight||0)+(node.current.querySelector('footer')?.offsetHeight||0)+2));
-      const model=geometry.current,size=model.size||(model.manual?.width?model.manual:null)||{width:defaultSelectionWidth(dictionary),height:naturalHeight};
+      // PD-STC-004/006: without a manual size the card is as tall as its content (header + content + border), up to 480.
+      const naturalHeight=Math.min(480,(node.current.querySelector('header')?.offsetHeight||0)+(node.current.querySelector('.selection-translation-content')?.scrollHeight||0)+2);
+      // Only a resize fixes the size; a moved card keeps its spot (and width) while its height still follows the content.
+      const model=geometry.current,size=model.size||{width:model.manual?.width||defaultSelectionWidth(dictionary),height:naturalHeight};
       let next;
       if(presentation==='panel')next={position:'relative',left:0,top:0,width:'100%',height:'auto',maxHeight:'none'};
       else if(model.maximized){const b=windowArea(manualBounds);next={left:b.left,top:b.top,width:b.right-b.left,height:b.bottom-b.top};}
       else if(model.manual)next=fitSelectionWindow({...model.manual,...size},manualBounds);
       else next=scroller.classList.contains('selecting-text')?null:placeSelectionTranslation(anchor,bounds,{width:size.width,height:model.size?.height||naturalHeight});
       if(next&&model.size&&presentation!=='panel'&&!model.maximized&&!model.manual)next={...next,height:Math.min(model.size.height,next.maxHeight)};
-      if(next&&presentation==='card'&&!model.maximized)next={...next,minHeight:Math.min(180,next.maxHeight||next.height||180)};
       setPosition(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next);
     };
     const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(update);};
@@ -155,14 +157,9 @@ export function SelectionTranslation({paperId,paperTitle,selection,mode='transla
   }
   function resetWindow(){gesture.current=null;writeSelectionWindowSize(null);setWindowModel({manual:null,size:null,maximized:false});}
   function toggleMaximize(){gesture.current=null;const current=geometry.current,rect=!current.maximized&&!current.size?node.current?.getBoundingClientRect():null,next={...current,...(rect?{size:{width:rect.width,height:rect.height}}:{}),maximized:!current.maximized};geometry.current=next;setWindowModel(next);}
-  function selectDictionary(value){
-    // Freeze this card's current size for the same word before switching source.
-    // Do not persist a temporary viewport clamp over the user's saved preference.
-    if(presentation==='card'&&!geometry.current.maximized&&!geometry.current.size&&node.current){const rect=node.current.getBoundingClientRect(),next={...geometry.current,size:{width:rect.width,height:rect.height}};geometry.current=next;setWindowModel(next);}
-    request.current?.select(value);
-  }
-  // Explicit mode correction: guard an edited draft first, then hand over the selection (and a moved card's spot, not its size).
-  function switchMode(){if(saving.current)return;guard.current(()=>{const manual=geometry.current.manual;onSwitchMode?.(dictionary?'translate_selection':'dictionary',manual?{left:manual.left,top:manual.top}:null);});}
+  // Another dictionary for the same word keeps the card's position and any size the user set; an unresized card
+  // refits to the new result (PD-STC-006).
+  function selectDictionary(value){request.current?.select(value);}
   function retry(){if(dictionary){request.current?.retry();return;}guard.current(()=>{setEditing(false);setDraft('');setMessage('');setAttempt(previous=>({count:previous.count+1,engine:state.logicalEngine||engine,expectedIdentity:state.partial?state.requestIdentity:undefined,selection:state.partial?remainingSelection(snapshot,state):previous.selection,previous:state.partial?state:previous.previous}));});}
   async function save(){
     if(saving.current)return false;if(saved)return true;saving.current=true;setSaveState('saving');setMessage('');
@@ -183,7 +180,6 @@ export function SelectionTranslation({paperId,paperTitle,selection,mode='transla
       {failure&&<div className="selection-translation-error"><p role="alert">{state.switchError?tr('新来源查询失败，仍显示原来源结果')+' · ':''}{failure.error}</p>{failure.recoverable&&<button className="btn small" onClick={()=>request.current?.read()}><RefreshCw size={13}/>{tr('重新读取结果')}</button>}<button className="btn small" onClick={retry}><RefreshCw size={13}/>{failure.recoverable?tr('重新执行（可能重复调用）'):tr('重试')}</button>{failure.recoverable&&<p>{tr('服务可能已经执行，重新执行可能产生重复调用。')}</p>}</div>}
       {state.partial&&<p className="selection-translation-partial" role="alert">{tr('译文未完整返回。')} {state.completed}/{state.total}{state.pending?.length>0&&<button onClick={retry}>{tr('重试缺失段落')}</button>}</p>}
       {state.content&&<>{!dictionary&&<div className="selection-translation-edit-action"><button disabled={saved||saveState==='saving'} onClick={()=>{if(editing)setState(value=>({...value,content:draft}));else setDraft(state.content);setEditing(!editing);}}><Pencil size={12}/>{editing?tr('完成'):tr('编辑译文')}</button></div>}{editing?<textarea disabled={saveState==='saving'} aria-label={tr('编辑选区译文')} className="selection-translation-editor" value={draft} onChange={e=>setDraft(e.target.value)}/>:<div className="selection-translation-result">{dictionary?<DictionaryResult text={state.content} word={snapshot.quote} active={!concealed&&!working}/>:<Markdown text={state.content}/>}</div>}</>}
-      {onSwitchMode&&<div className="selection-mode-switch"><ActionHint label={dictionary?tr('翻译此内容'):tr('改为查词')} disabled={!!switchReason||saveState==='saving'} reason={saveState==='saving'?tr('正在保存…'):switchReason}><button type="button" className="btn small" disabled={!!switchReason||saveState==='saving'} onClick={switchMode}>{dictionary?<Languages size={13} aria-hidden="true"/>:<BookOpen size={13} aria-hidden="true"/>}{dictionary?tr('翻译此内容'):tr('改为查词')}</button></ActionHint></div>}
       {message&&<p role="status">{tr(message)}</p>}
       {dirty&&<p className="fineprint">{tr('未保存的修改')}</p>}
       {leavePending&&<div className="selection-draft-confirm" role="alertdialog" aria-label={tr('未保存的修改')}><p>{tr('有未保存的修改，离开前如何处理？')}</p><button className="btn small primary" disabled={working||state.partial||!text.trim()||saving.current} onClick={()=>finishLeaving(true)}>{tr('保存并离开')}</button><button className="btn small" disabled={saving.current} onClick={()=>finishLeaving(false)}>{tr('放弃修改')}</button><button className="btn small" onClick={()=>{leaveAction.current=null;setLeavePending(false);}}>{tr('继续编辑')}</button>{state.partial&&<p>{tr('译文不完整，请重新翻译后保存')}</p>}</div>}

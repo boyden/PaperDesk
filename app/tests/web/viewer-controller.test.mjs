@@ -26,10 +26,10 @@ function fixture() {
   globalThis.requestAnimationFrame=fn=>{const id=nextFrame++;frames.set(id,fn);return id;};
   globalThis.cancelAnimationFrame=id=>frames.delete(id);
   globalThis.ResizeObserver=class {constructor(fn){this.callback=fn;}observe(){}disconnect(){this.disconnected=true;}};
-  const container=Object.assign(new EventTarget(),{clientWidth:600,scrollTop:0,getBoundingClientRect:()=>({top:0,left:0,width:600,height:500}),focus(){},scrollBy(){}});
+  const container=Object.assign(new EventTarget(),{dataset:{},clientWidth:600,scrollTop:0,getBoundingClientRect:()=>({top:0,left:0,width:600,height:500}),focus(){},scrollBy(){}});
   class Viewer {
     constructor(options){Object.assign(this,options);this.documents=[];this.pagesCount=0;this.currentScale=1;this.currentPageNumber=1;this.renderingQueue={onIdle:()=>{}};this.l10n={destroy:async()=>{this.l10nDestroyed=true;}};}
-    setDocument(doc){this.documents.push(doc);this.pdfDocument=doc;this.pagesCount=doc?.numPages||0;this.views=Array.from({length:this.pagesCount},(_,index)=>({pdfPage:doc.pageLoaded?{}:null,setPdfPage(page){this.pdfPage=page;},div:{getBoundingClientRect:()=>({top:24+index*(800*this.currentScale+20)-container.scrollTop,height:800*this.currentScale,width:(doc.widths?.[index]||600)*this.currentScale}),querySelector:selector=>selector.includes('canvasWrapper')?{getBoundingClientRect:()=>({top:24+index*(800*this.currentScale+20)-container.scrollTop,height:800*this.currentScale,width:(doc.widths?.[index]||600)*this.currentScale})}:null}}));this.pagesPromise=doc?.pagesReady?.promise||Promise.resolve();if(doc&&!doc.noInit)queueMicrotask(()=>this.eventBus.dispatch('pagesinit',{}));}
+    setDocument(doc){this.documents.push(doc);this.pdfDocument=doc;this.pagesCount=doc?.numPages||0;this.views=Array.from({length:this.pagesCount},(_,index)=>({pdfPage:doc.pageLoaded?{}:null,setPdfPage(page){this.pdfPage=page;},div:{getBoundingClientRect:()=>({left:0,top:24+index*(800*this.currentScale+20)-container.scrollTop,height:800*this.currentScale,width:(doc.widths?.[index]||600)*this.currentScale}),querySelector:selector=>selector.includes('canvasWrapper')?{getBoundingClientRect:()=>({left:0,top:24+index*(800*this.currentScale+20)-container.scrollTop,height:800*this.currentScale,width:(doc.widths?.[index]||600)*this.currentScale})}:null}}));this.pagesPromise=doc?.pagesReady?.promise||Promise.resolve();if(doc&&!doc.noInit)queueMicrotask(()=>this.eventBus.dispatch('pagesinit',{}));}
     set currentScaleValue(value){this.scaleValue=value;if(value==='page-width')this.currentScale=container.clientWidth/(this.pdfDocument?.widths?.[this.currentPageNumber-1]||600);}
     getPageView(index){return this.views[index];}
     scrollPageIntoView({pageNumber}){this.lastScrollPage=pageNumber;}
@@ -254,5 +254,43 @@ test('disposing a viewer cancels an in-flight exact-hit selection and its late n
     const native=nativeFindCursor(f,{defer:true}),selecting=f.controller.goToSearchResult({page:1,matchIndex:2});
     await f.controller.dispose();assert.equal(await selecting,false);
     native.pending.shift()();await ticks();assert.equal(native.commands.length,1);
+  }finally{await f.cleanup();}
+});
+
+// HOF-20261122-021 / PD-RDR-004: the reader-wide view rotation goes through PDF.js pagesRotation, refits width,
+// keeps the page, reports stored coordinates and returns exactly after four turns without scrolling.
+test('view rotation refits, keeps the page, reports stored positions and four turns restore the view',async()=>{
+  const f=fixture();try{
+    Object.assign(f.container,{scrollLeft:0,clientHeight:500,scrollHeight:5000});
+    const loading=f.controller.load('paper',{page:3,fraction:.25});f.tasks[0].resolve(f.doc());await ticks();await f.frame();await loading;
+    assert.equal(f.container.dataset.viewRotation,'0');
+    const start=f.controller.container.scrollTop,before=f.controller.position();
+    const turns=[];
+    for(const rotation of [90,180,270,0]){
+      f.controller.viewer.scaleValue=null;f.controller.setRotation(rotation);
+      turns.push([f.controller.viewer.pagesRotation,f.container.dataset.viewRotation,f.controller.viewer.scaleValue,f.controller.position().page]);
+    }
+    assert.deepEqual(turns,[[90,'90','page-width',3],[180,'180','page-width',3],[270,'270','page-width',3],[0,'0','page-width',3]]);
+    assert.ok(Math.abs(f.container.scrollTop-start)<1e-6,'four turns without scrolling land where the reader started');
+    assert.ok(Math.abs(f.controller.position().fraction-before.fraction)<1e-9);
+    // At 180° the reading line's stored offset is mirrored, and x is reported for jumps/zoom anchors.
+    f.controller.setRotation(180);const turned=f.controller.position();
+    assert.equal(turned.page,3);assert.ok(Number.isFinite(turned.x));
+    const top=f.container.getBoundingClientRect().top+24,page=f.controller.getPageView(3).div.getBoundingClientRect();
+    assert.ok(Math.abs(turned.fraction-(1-(top-page.top)/page.height))<1e-9);
+    // Manual zoom percentage survives a turn; jumps take stored coordinates.
+    f.controller.setZoom(150);f.controller.setRotation(270);assert.equal(f.controller.zoom,150);assert.equal(f.controller.viewer.currentScale,1.5);
+    await f.controller.jumpTo(2,.4,.1);const jumped=f.controller.position();assert.equal(jumped.page,2);
+    assert.ok(Math.abs(jumped.x-.1)<1e-6,'the stored x of the target sits on the reading line at 270°');
+    assert.deepEqual(f.activities,[],'rotation is not reading activity');
+  }finally{await f.cleanup();}
+});
+
+test('a rotation chosen before the document is ready is applied when it loads; same value is a no-op',async()=>{
+  const f=fixture();try{
+    f.controller.setRotation(90);assert.equal(f.container.dataset.viewRotation,'90');assert.equal(f.controller.viewer.pagesRotation,undefined);
+    const loading=f.controller.load('paper',{page:1,fraction:0});f.tasks[0].resolve(f.doc());await ticks();await f.frame();await loading;
+    assert.equal(f.controller.viewer.pagesRotation,90);
+    f.controller.viewer.pagesRotation='untouched';f.controller.setRotation(450);assert.equal(f.controller.viewer.pagesRotation,'untouched');
   }finally{await f.cleanup();}
 });

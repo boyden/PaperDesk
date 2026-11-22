@@ -39,22 +39,61 @@ export async function runSelectionTranslation(preview,send,{signal}={}){
   return send(preview.engine==='translation'?'/translation/run':'/ai/run',{token:preview.token,action:'translate_selection'},signal);
 }
 
-// Merriam-Webster audio as the backend writes it (transports.merriam_webster_audio_url); the page's CSP media-src
-// allows only this host, and nothing else in a result is ever played.
-export const MW_AUDIO_URL=/^https:\/\/media\.merriam-webster\.com\/audio\/prons\/en\/us\/mp3\/(?:bix|gg|number|[A-Za-z])\/[A-Za-z0-9_-]+\.mp3$/;
-const PHONETIC_LINE=/^(?:(英|美|音标)\s*\/([^\n]+)\/|(韦氏)\s*\\([^\n\\]+)\\(?:\s+(\S+))?)$/;
+// Dictionary audio as the backend writes it (transports.merriam_webster_audio_url / youdao_audio_url): Merriam-Webster's
+// official files and Youdao's UK (type=1) / US (type=2) dictvoice address. The page's CSP media-src allows only these
+// hosts, and nothing else in a result is ever played.
+const MW_AUDIO=/^https:\/\/media\.merriam-webster\.com\/audio\/prons\/en\/us\/mp3\/(?:bix|gg|number|[A-Za-z])\/[A-Za-z0-9_-]+\.mp3$/;
+const YOUDAO_AUDIO=/^https:\/\/dict\.youdao\.com\/dictvoice\?audio=[A-Za-z0-9%._~-]+&type=([12])$/;
+export function dictionaryAudioSource(url){
+  const value=String(url||'');
+  return MW_AUDIO.test(value)?'merriam_webster':YOUDAO_AUDIO.test(value)?'youdao':'';
+}
+const SLASH_LINE=/^(英|美|音标)\s*\/([^\n]+?)\/(?:\s+(\S+))?$/,MW_LINE=/^(韦氏)(?:\s+([^\\\n]+?))?\s*\\([^\n\\]+)\\((?:\s+\S+)*)$/;
+const YOUDAO_TYPE={'英':'1','美':'2'};
+const mwNotation=variants=>'\\'+variants.map((v,i)=>(i?v.sep+' ':'')+v.text).join('')+'\\';
 
-// One pronunciation paragraph: 英/美/音标 lines carry IPA between slashes; 韦氏 lines carry Merriam-Webster's own
-// notation between backslashes (never IPA) and, optionally, that pronunciation's official audio URL.
+// One pronunciation paragraph. 英/美/音标 lines carry IPA between slashes and, for Youdao's UK/US, that accent's audio.
+// 韦氏 lines carry one Merriam-Webster pronunciation group between backslashes (never IPA), optionally named by part
+// of speech, then one audio token per variant in order (its URL, or "-" for none); a variant never gets another's
+// audio, and a group whose tokens do not match its variants plays nothing. Old history lines (one variant, at most one
+// URL) read the same way. `text` is the line without audio, for copies and notes.
 export function dictionaryPhonetic(line=''){
-  const match=PHONETIC_LINE.exec(String(line).trim());
-  if(!match||match[5]&&!MW_AUDIO_URL.test(match[5]))return null;
-  return match[1]?{label:match[1],notation:'/'+match[2]+'/',audio:''}:{label:match[3],notation:'\\'+match[4]+'\\',audio:match[5]||''};
+  const value=String(line).trim(),slash=SLASH_LINE.exec(value);
+  if(slash){
+    const [,label,ipa,audio='']=slash,type=YOUDAO_AUDIO.exec(audio)?.[1];
+    if(audio&&type!==YOUDAO_TYPE[label])return null;
+    const notation='/'+ipa+'/';
+    return {label,pos:'',notation,text:label+' '+notation,variants:[{text:ipa,sep:'',audio}]};
+  }
+  const mw=MW_LINE.exec(value);if(!mw)return null;
+  const [,label,pos='',inner,rest]=mw,tokens=rest.trim()?rest.trim().split(/\s+/):[];
+  if(tokens.some(token=>token!=='-'&&dictionaryAudioSource(token)!=='merriam_webster'))return null;
+  const pieces=inner.trim().split(/([,;]) /),variants=[];
+  for(let i=0;i<pieces.length;i+=2)variants.push({text:pieces[i].trim(),sep:i?pieces[i-1]:'',audio:''});
+  if(tokens.length===variants.length)variants.forEach((variant,i)=>{variant.audio=tokens[i]==='-'?'':tokens[i];});
+  const notation='\\'+inner.trim()+'\\';
+  return {label,pos:pos.trim(),notation,text:label+' '+(pos.trim()?pos.trim()+' ':'')+notation,variants};
+}
+
+// Pronunciation groups for display. A history line written before groups existed (one Merriam-Webster variant per
+// line, no part of speech) that is only a fragment such as `ˈnyü-` joins the line before it, so it is never shown as
+// a complete pronunciation; nothing stored is rewritten.
+export function dictionaryPronunciations(paragraphs=[]){
+  const groups=[];
+  for(const paragraph of paragraphs){
+    const line=dictionaryPhonetic(paragraph);if(!line)continue;
+    const previous=groups.at(-1),fragment=line.label==='韦氏'&&!line.pos&&line.variants.length===1&&/^-|-$/.test(line.variants[0].text);
+    if(fragment&&previous?.label==='韦氏'&&!previous.pos){
+      const variants=[...previous.variants,{...line.variants[0],sep:','}],notation=mwNotation(variants);
+      groups[groups.length-1]={...previous,variants,notation,text:previous.label+' '+notation};
+    }else groups.push(line);
+  }
+  return groups;
 }
 
 // Copied text keeps the pronunciation but not the audio address.
 export function dictionaryCopyText(text=''){
-  return String(text).split(/(\n\s*\n)/).map(part=>{const phonetic=dictionaryPhonetic(part);return phonetic?.audio?phonetic.label+' '+phonetic.notation:part;}).join('');
+  return String(text).split(/(\n\s*\n)/).map(part=>dictionaryPhonetic(part)?.text??part).join('');
 }
 
 export function dictionarySections(text=''){

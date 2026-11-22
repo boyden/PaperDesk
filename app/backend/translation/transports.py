@@ -3,7 +3,7 @@
 Credentials are injected only after request approval; availability never probes a provider."""
 import re
 from copy import deepcopy
-from urllib.parse import quote, urlparse
+from urllib.parse import parse_qs, quote, unquote_plus, urlparse
 
 
 from backend.shared.errors import DomainError, InvalidInput
@@ -469,6 +469,21 @@ def text_list(value):
     raise ValueError('Unexpected translation format')
 
 
+# Youdao UK (type=1) / US (type=2) pronunciation audio. The user chose this unofficial address (HOF-20261122-015 r2);
+# the browser fetches it only when the reader clicks play.
+YOUDAO_AUDIO_BASE = 'https://dict.youdao.com/dictvoice'
+
+
+def youdao_audio_url(value, kind):
+    """The dictvoice URL for one jsonapi `ukspeech` / `usspeech` value (`evidence&type=1`): the word before the first
+    `&`, URL-encoded, with this accent's type. '' when there is no word or the value names the other accent."""
+    word, _, rest = str(value or '').partition('&')
+    word = unquote_plus(word).strip()
+    if not word or len(word) > 100 or parse_qs(rest).get('type', [str(kind)]) != [str(kind)]:
+        return ''
+    return YOUDAO_AUDIO_BASE + '?audio=' + quote(word, safe='') + '&type=' + str(kind)
+
+
 def dictionary_result(data):
     meanings, pronunciation, forms = [], [], []
     for language in ('ec', 'ce'):
@@ -476,9 +491,14 @@ def dictionary_result(data):
         if isinstance(words, dict):
             words = [words]
         for word in words:
-            for field, label in (('ukphone', '英'), ('usphone', '美')):
+            phrase = word.get('return-phrase') if isinstance(word.get('return-phrase'), dict) else {}
+            phrase = phrase.get('l') if isinstance(phrase.get('l'), dict) else {}
+            phrase = phrase.get('i') if isinstance(phrase.get('i'), str) else ''
+            for field, speech, label, kind in (('ukphone', 'ukspeech', '英', 1), ('usphone', 'usspeech', '美', 2)):
                 if word.get(field):
-                    pronunciation.append(label + ' /' + word[field] + '/')
+                    # The speech value is the headword plus its type; without one, the headword gives the same address.
+                    url = youdao_audio_url(word.get(speech) or phrase, kind) if language == 'ec' else ''
+                    pronunciation.append(label + ' /' + word[field] + '/' + (' ' + url if url else ''))
             if not (word.get('ukphone') or word.get('usphone')) and word.get('phone'):
                 pronunciation.append('音标 /' + word['phone'] + '/')
             for entry in word.get('wfs', []):
@@ -561,14 +581,47 @@ def merriam_webster_audio_url(audio):
     return MW_AUDIO_BASE + folder + '/' + name + '.mp3'
 
 
-def merriam_webster_pronunciation(pr):
-    """One `prs` item as a result line: Merriam-Webster's own notation between backslashes (as MW prints it, never
-    labelled IPA) under the label 韦氏, followed by its audio URL when the entry has one."""
-    notation = str(pr.get('mw') or '').replace('\\', '').strip()
-    if not notation:
-        return ''
-    url = merriam_webster_audio_url((pr.get('sound') or {}).get('audio') if isinstance(pr.get('sound'), dict) else '')
-    return '韦氏 \\' + notation + '\\' + (' ' + url if url else '')
+def merriam_webster_pronunciations(prs):
+    """One `prs` array (one headword's pronunciation group) as Merriam-Webster prints it: every pronunciation inside a
+    single pair of backslashes, objects separated by the `pun` punctuation plus a space (a comma when there is none),
+    labels `l` / `l2` before / after their pronunciation. A truncated variant such as pajama's `-ˈja-` therefore stays
+    with the full one, never shown as a complete pronunciation on its own. Never labelled IPA.
+
+    Returns (notation, audio): `audio` has one entry per pronunciation in order, its official URL or '-' when that
+    pronunciation has no sound, so a variant never gets another variant's audio; empty when none has sound."""
+    parts, audio, previous_pun = [], [], ''
+    for pr in prs or []:
+        if not isinstance(pr, dict):
+            continue
+        notation = str(pr.get('mw') or '').replace('\\', '').strip()
+        if not notation:
+            continue
+        labels = [str(pr.get(key) or '').replace('\\', '').strip() for key in ('l', 'l2')]
+        text = ' '.join(value for value in (labels[0], notation, labels[1]) if value)
+        pun = str(pr.get('pun') or '').strip()
+        if parts:
+            parts.append((previous_pun or pun or ',') + ' ')
+        parts.append(text)
+        previous_pun = pun
+        sound = pr.get('sound') if isinstance(pr.get('sound'), dict) else {}
+        audio.append(merriam_webster_audio_url(sound.get('audio')) or '-')
+    if not parts:
+        return '', []
+    return '\\' + ''.join(parts) + '\\', audio if any(url != '-' for url in audio) else []
+
+
+def merriam_webster_pronunciation_lines(groups):
+    """Result lines `韦氏 [part of speech] \\notation\\ [audio …]`, one per distinct headword pronunciation group.
+    The entry's part of speech is named only when several groups are shown, so each stays with its entry."""
+    merged = {}
+    for pos, notation, audio in groups:
+        if not notation:
+            continue
+        body = notation + ''.join(' ' + url for url in audio)
+        names = merged.setdefault(body, [])
+        if pos and pos not in names:
+            names.append(pos)
+    return ['韦氏 ' + (', '.join(names) + ' ' if len(merged) > 1 and names else '') + body for body, names in merged.items()]
 
 
 def merriam_webster_result(data, word=''):
@@ -582,13 +635,11 @@ def merriam_webster_result(data, word=''):
     key = word.strip().lower()
     head = lambda e: str(e.get('hwi', {}).get('hw') or '').replace('*', '').lower()
     exact = [e for e in entries if key and (head(e) == key or key in [str(x).lower() for x in e.get('meta', {}).get('stems', [])])]
-    pronunciation, meanings, forms = [], [], []
+    groups, meanings, forms = [], [], []
     for entry in (exact or entries)[:4]:
-        for pr in entry.get('hwi', {}).get('prs') or []:
-            line = merriam_webster_pronunciation(pr) if isinstance(pr, dict) else ''
-            if line:
-                pronunciation.append(line)
-        pos, definitions = str(entry.get('fl') or '').strip(), [str(d).strip() for d in entry.get('shortdef') or [] if str(d).strip()]
+        pos = str(entry.get('fl') or '').replace('\\', '').strip()
+        groups.append((pos, *merriam_webster_pronunciations((entry.get('hwi') or {}).get('prs'))))
+        definitions = [str(d).strip() for d in entry.get('shortdef') or [] if str(d).strip()]
         if definitions:
             meanings.append((pos + '\n' if pos else '') + '\n'.join('%d. %s' % (i + 1, d) for i, d in enumerate(definitions)))
         for form in entry.get('ins') or []:
@@ -597,7 +648,7 @@ def merriam_webster_result(data, word=''):
                 forms.append((str(form.get('il') or '').strip() + ' ' + value).strip())
     if not meanings:
         raise LookupFailed(NOT_FOUND)
-    sections = list(dict.fromkeys(pronunciation)) + list(dict.fromkeys(meanings))
+    sections = merriam_webster_pronunciation_lines(groups) + list(dict.fromkeys(meanings))
     if forms:
         sections.append('词形变化：\n' + '\n'.join(dict.fromkeys(forms)))
     return '\n\n'.join(sections)

@@ -26,13 +26,13 @@ test('a disabled hint has one focusable outer anchor exposing the reason and no 
   assert.equal((html.match(/tabindex="0"/g)||[]).length,1);assert.match(html,/role="button" aria-disabled="true" aria-label="查词 · 模型尚未配置"/);
   assert.match(html,/<button[^>]*disabled=""[^>]*tabindex="-1"[^>]*aria-hidden="true"/);assert.equal(visibleText(html),'');
 });
-test('result source context retains readable service text and locality',()=>{
+test('result source context shows the readable service name without a local/online tag (PD-STC-002)',()=>{
   const html=render(DictionaryMenu,{...base,selected:'local'});
-  assert.equal(buttons(html).length,1);assert.equal(visibleText(html),'本机词典 · 本机');assert.match(html,/dictionary-menu-source-button/);
+  assert.equal(buttons(html).length,1);assert.equal(visibleText(html),'本机词典');assert.doesNotMatch(html,/联网|本机"|本机</);assert.match(html,/dictionary-menu-source-button/);
 });
 test('English result source menu retains readable text',()=>{
   setLanguage('en');try{
-    const source=render(DictionaryMenu,base);assert.equal(visibleText(source),'Youdao Dictionary · Remote');
+    const source=render(DictionaryMenu,base);assert.equal(visibleText(source),'Youdao Dictionary');assert.doesNotMatch(source,/Remote|Local/);
   }finally{setLanguage('zh');}
 });
 test('hint geometry flips below a top anchor and clamps at viewport edges and visual offsets',()=>{

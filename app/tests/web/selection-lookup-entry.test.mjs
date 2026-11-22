@@ -97,27 +97,25 @@ test('toolbar has seven icons in PD-SEL-006 order, with the merged entry between
   assert.match(bar,/onActivate=\{intent=>openSelectionCard\(intent==='dictionary'\?'dictionary':'translate_selection'\)\}/);
 });
 
-const card={paperId:'synthetic',paperTitle:'Synthetic paper',engine:'youdao',containerRef:{current:{}},onClose:never,onSave:never,dictionaryEngines:dictionaries,onSwitchMode:never};
+const card={paperId:'synthetic',paperTitle:'Synthetic paper',engine:'youdao',containerRef:{current:{}},onClose:never,onSave:never,dictionaryEngines:dictionaries};
 const short={key:'one',quote:'robustness',page:2,segments:[{page:2,quote:'robustness',rects:[]}]};
-test('result card offers the explicit switch to the other mode; rendering switches nothing',()=>{
-  const dictionary=render(SelectionTranslation,{...card,selection:short,mode:'dictionary'});
-  assert.match(dictionary,/selection-mode-switch/);assert.match(dictionary,/翻译此内容/);assert.match(dictionary,/lucide-languages/);
-  const translation=render(SelectionTranslation,{...card,selection:short,mode:'translate_selection',startImmediately:false});
-  assert.match(translation,/改为查词/);assert.doesNotMatch(translation,/翻译此内容/);
-  const blocked=render(SelectionTranslation,{...card,selection:short,mode:'translate_selection',startImmediately:false,switchReason:'查词用于单词或短语'});
-  const switchHtml=blocked.slice(blocked.indexOf('selection-mode-switch'));assert.match(switchHtml,/disabled=""/);assert.match(switchHtml,/查词用于单词或短语/);
-  assert.doesNotMatch(render(SelectionTranslation,{...card,onSwitchMode:undefined,selection:short,mode:'dictionary'}),/selection-mode-switch/);
-});
-test('a switch is one new task with the other default service, guarded, keeping a moved spot but not the size',()=>{
-  const page=readFileSync(new URL('../../web/src/reader/ReaderPage.jsx',import.meta.url),'utf8');
-  assert.match(page,/function switchSelectionMode\(mode,manual\)\{if\(!selection\|\|selectionRequest\?\.key!==selection\.key\)return;setSelectionRequest\(\{key:selection\.key,mode,presentation:'card',engine:mode==='dictionary'\?lookupEngine:readerSettings\?\.translation_provider,manual\}\);\}/);
-  assert.match(page,/key=\{selection\.key\+selectionMode\+\(selectionRequest\.engine\|\|''\)\}/,'a new mode remounts one card, whose mount performs the one request');
+// HOF-20261122-022 (PD-STC-006): no Translate on the lookup card, no Look up on the translation card, and no space kept.
+test('result cards carry no mode switch or its placeholder',()=>{
+  for(const mode of ['dictionary','translate_selection']){
+    const html=render(SelectionTranslation,{...card,selection:short,mode,startImmediately:false});
+    assert.doesNotMatch(html,/selection-mode-switch|翻译此内容|改为查词|Look up/);
+  }
   const source=readFileSync(new URL('../../web/src/translation/SelectionTranslation.jsx',import.meta.url),'utf8');
-  assert.match(source,/guard\.current\(\(\)=>\{const manual=geometry\.current\.manual;onSwitchMode\?\.\(dictionary\?'translate_selection':'dictionary',manual\?\{left:manual\.left,top:manual\.top\}:null\);\}\)/);
+  assert.doesNotMatch(source,/onSwitchMode|switchReason|initialManual|selection-mode-switch/);
+  const page=readFileSync(new URL('../../web/src/reader/ReaderPage.jsx',import.meta.url),'utf8');
+  assert.doesNotMatch(page,/switchSelectionMode|selectionSwitchReason|onSwitchMode/);
+  assert.match(page,/key=\{selection\.key\+selectionMode\+\(selectionRequest\.engine\|\|''\)\}/,'a new mode still remounts one card, whose mount performs the one request');
+  const css=readFileSync(new URL('../../web/src/translation/selection-translation.css',import.meta.url),'utf8');
+  assert.doesNotMatch(css,/selection-mode-switch/);
 });
 test('card width follows the mode (320 lookup / 360 translation) unless the user resized',()=>{
   assert.equal(defaultSelectionWidth(true),320);assert.equal(defaultSelectionWidth(false),360);
   const source=readFileSync(new URL('../../web/src/translation/SelectionTranslation.jsx',import.meta.url),'utf8');
-  assert.match(source,/size=model\.size\|\|\(model\.manual\?\.width\?model\.manual:null\)\|\|\{width:defaultSelectionWidth\(dictionary\),height:naturalHeight\}/);
-  assert.match(source,/manual:initialManual,size:readSelectionWindowSize\(\)/);
+  assert.match(source,/size=model\.size\|\|\{width:model\.manual\?\.width\|\|defaultSelectionWidth\(dictionary\),height:naturalHeight\}/);
+  assert.match(source,/manual:null,size:readSelectionWindowSize\(\)/);
 });

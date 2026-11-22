@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {createDictionaryAudio} from '../../web/src/translation/dictionaryAudio.js';
-import {dictionaryCopyText,dictionaryPhonetic,dictionarySections} from '../../web/src/shared/requestPreviewActions.js';
+import {dictionaryAudioSource,dictionaryCopyText,dictionaryPhonetic,dictionaryPronunciations,dictionarySections} from '../../web/src/shared/requestPreviewActions.js';
 import {historyNoteContent} from '../../web/src/translation/translationHistoryModel.js';
 
 // HOF-20261122-015 / HOF-20261122-014 (PD-STC-006): Merriam-Webster audio plays only on click, stops on every exit,
@@ -27,15 +27,53 @@ const built=await build({stdin:{contents:"export {DictionaryResult} from './tran
 const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(require,module,module.exports);
 const {DictionaryResult,TranslationHistory}=module.exports;
 
+const MWP='https://media.merriam-webster.com/audio/prons/en/us/mp3/p/';
+const YD='https://dict.youdao.com/dictvoice?audio=';
 test('the result line keeps Merriam-Webster notation and its official audio; anything else is not playable audio',()=>{
-  assert.deepEqual(dictionaryPhonetic('韦氏 \\in-ˈten(t)-sə-tē\\ '+MW),{label:'韦氏',notation:'\\in-ˈten(t)-sə-tē\\',audio:MW});
-  assert.deepEqual(dictionaryPhonetic('韦氏 \\in-ˈten-sə-tē\\'),{label:'韦氏',notation:'\\in-ˈten-sə-tē\\',audio:''});
-  for(const url of ['https://example.com/a.mp3','http://media.merriam-webster.com/audio/prons/en/us/mp3/i/a.mp3','https://media.merriam-webster.com/audio/prons/en/us/mp3/i/../x.mp3'])
+  assert.deepEqual(dictionaryPhonetic('韦氏 \\in-ˈten(t)-sə-tē\\ '+MW),{label:'韦氏',pos:'',notation:'\\in-ˈten(t)-sə-tē\\',text:'韦氏 \\in-ˈten(t)-sə-tē\\',variants:[{text:'in-ˈten(t)-sə-tē',sep:'',audio:MW}]});
+  assert.deepEqual(dictionaryPhonetic('韦氏 \\in-ˈten-sə-tē\\').variants,[{text:'in-ˈten-sə-tē',sep:'',audio:''}]);
+  for(const url of ['https://example.com/a.mp3','http://media.merriam-webster.com/audio/prons/en/us/mp3/i/a.mp3','https://media.merriam-webster.com/audio/prons/en/us/mp3/i/../x.mp3',YD+'a&type=1'])
     assert.equal(dictionaryPhonetic('韦氏 \\a\\ '+url),null,url);
-  assert.deepEqual(dictionaryPhonetic('美 /a/'),{label:'美',notation:'/a/',audio:''});
+  assert.deepEqual(dictionaryPhonetic('美 /a/'),{label:'美',pos:'',notation:'/a/',text:'美 /a/',variants:[{text:'a',sep:'',audio:''}]});
   const text='韦氏 \\in-ˈten(t)-sə-tē\\ '+MW+'\n\nnoun\n1. extreme degree of strength';
   assert.deepEqual(dictionarySections(text).pronunciation,['韦氏 \\in-ˈten(t)-sə-tē\\ '+MW]);
   assert.equal(dictionaryCopyText(text),'韦氏 \\in-ˈten(t)-sə-tē\\\n\nnoun\n1. extreme degree of strength','copy keeps the pronunciation, not the address');
+  assert.equal(dictionaryAudioSource(MW),'merriam_webster');assert.equal(dictionaryAudioSource(YD+'take%20off&type=2'),'youdao');
+  for(const url of [YD+'a&type=3',YD+'a b&type=1','http://dict.youdao.com/dictvoice?audio=a&type=1',YD+'a&type=1&x=1','https://dict.youdao.com.evil/dictvoice?audio=a&type=1',''])assert.equal(dictionaryAudioSource(url),'',url);
+});
+
+// HOF-20261122-015 r3: one Merriam-Webster group per line, the official pajama example and an assumed neutrophil shape.
+test('a Merriam-Webster group keeps its variants together, each with only its own audio',()=>{
+  const pajama=dictionaryPhonetic('韦氏 \\pə-ˈjä-mə, -ˈja-\\ '+MWP+'pajama02.mp3 '+MWP+'pajama01.mp3');
+  assert.equal(pajama.notation,'\\pə-ˈjä-mə, -ˈja-\\');
+  assert.deepEqual(pajama.variants,[{text:'pə-ˈjä-mə',sep:'',audio:MWP+'pajama02.mp3'},{text:'-ˈja-',sep:',',audio:MWP+'pajama01.mp3'}]);
+  const neutrophil=dictionaryPhonetic('韦氏 \\ˈnü-trə-ˌfil, ˈnyü-\\ https://media.merriam-webster.com/audio/prons/en/us/mp3/n/neutro01.mp3 -');
+  assert.deepEqual(neutrophil.variants.map(v=>v.audio),['https://media.merriam-webster.com/audio/prons/en/us/mp3/n/neutro01.mp3',''],'the fragment never borrows the full pronunciation\'s audio');
+  const verb=dictionaryPhonetic('韦氏 verb \\ri-ˈkȯrd\\ '+MW);assert.equal(verb.pos,'verb');assert.equal(verb.text,'韦氏 verb \\ri-ˈkȯrd\\');
+  const labelled=dictionaryPhonetic('韦氏 \\ˈrüt; also ˈrau̇t chiefly British\\ - '+MW);
+  assert.deepEqual(labelled.variants,[{text:'ˈrüt',sep:'',audio:''},{text:'also ˈrau̇t chiefly British',sep:';',audio:MW}]);
+  assert.deepEqual(dictionaryPhonetic('韦氏 \\a, b\\ '+MW).variants.map(v=>v.audio),['',''],'tokens that do not match the variants play nothing');
+  assert.equal(dictionaryCopyText('韦氏 \\pə-ˈjä-mə, -ˈja-\\ '+MWP+'pajama02.mp3 '+MWP+'pajama01.mp3\n\nnoun'),'韦氏 \\pə-ˈjä-mə, -ˈja-\\\n\nnoun');
+  assert.equal(historyNoteContent({mode:'dictionary',translated:'韦氏 noun \\ˈre-kərd, ˈre-ˌkȯrd\\ '+MW+' -\n\nnoun\n1. x'}),'韦氏 noun \\ˈre-kərd, ˈre-ˌkȯrd\\\n\nnoun\n1. x');
+});
+
+test('old history lines (one variant per line) still read, and a lone fragment joins the line before it',()=>{
+  const old=['韦氏 \\ˈnü-trə-ˌfil\\ '+MW,'韦氏 \\ˈnyü-\\'];
+  const [group,...rest]=dictionaryPronunciations(old);assert.equal(rest.length,0);
+  assert.equal(group.notation,'\\ˈnü-trə-ˌfil, ˈnyü-\\');assert.deepEqual(group.variants.map(v=>v.audio),[MW,'']);
+  assert.equal(dictionaryPronunciations(['韦氏 \\in-ˈten(t)-sə-tē\\','韦氏 \\in-ˈten-sə-tē\\']).length,2,'two complete old lines stay two lines');
+  assert.equal(dictionaryPronunciations(['韦氏 noun \\ˈre-kərd\\','韦氏 verb \\ri-ˈkȯrd-\\']).length,2,'new groups named by part of speech never merge');
+  assert.equal(dictionaryPronunciations(['英 /a/','韦氏 \\-ˈja-\\']).length,2);
+  assert.equal(dictionaryCopyText(old.join('\n\n')),'韦氏 \\ˈnü-trə-ˌfil\\\n\n韦氏 \\ˈnyü-\\','stored text is copied as stored, without addresses');
+});
+
+// HOF-20261122-015 r2: Youdao UK/US audio rides on its own accent's line only.
+test('Youdao UK/US lines accept only their own accent\'s dictvoice address, and copies drop it',()=>{
+  assert.deepEqual(dictionaryPhonetic('英 /ˈevɪdəns/ '+YD+'evidence&type=1').variants,[{text:'ˈevɪdəns',sep:'',audio:YD+'evidence&type=1'}]);
+  assert.equal(dictionaryPhonetic('美 /ˈevɪdəns/ '+YD+'evidence&type=2').variants[0].audio,YD+'evidence&type=2');
+  for(const line of ['英 /a/ '+YD+'a&type=2','美 /a/ '+YD+'a&type=1','音标 /a/ '+YD+'a&type=1','英 /a/ '+MW,'英 /a/ https://example.com/a.mp3'])assert.equal(dictionaryPhonetic(line),null,line);
+  assert.equal(dictionaryCopyText('英 /ˈevɪdəns/ '+YD+'evidence&type=1\n\n美 /ˈevɪdəns/ '+YD+'evidence&type=2\n\nn. 证据'),'英 /ˈevɪdəns/\n\n美 /ˈevɪdəns/\n\nn. 证据');
+  assert.deepEqual(dictionaryPhonetic('英 /a/b/').variants[0].text,'a/b','an IPA with a slash still reads');
 });
 
 test('the audio player fetches nothing until play, plays only the official address, and each handle stops only itself',async()=>{
@@ -128,14 +166,49 @@ test('Youdao-style UK/US lines keep their explicit local-speech buttons and neve
   }finally{h.destroy();}
 }));
 
-test('compact lookup sizes (PD-STC-006, HOF-20261122-014) with no fixed heights or colour blocks',()=>{
+test('a pajama-style group shows one pair of backslashes and a button per sounded variant, each playing only its own file',()=>withWindow(()=>{
+  audios.length=0;voices.splice(0,voices.length,US);
+  const h=lifecycle(DictionaryResult,{text:'韦氏 \\pə-ˈjä-mə, -ˈja-\\ '+MWP+'pajama02.mp3 '+MWP+'pajama01.mp3\n\nnoun\n1. a loose suit',word:'pajama',active:true});
+  try{
+    h.render();let tree=h.render();const rows=nodes(tree,node=>node.props?.className==='dictionary-phonetic');
+    assert.equal(rows.length,1,'one line for the group');assert.equal(text(rows[0]).replace('韦氏音标',''),'\\pə-ˈjä-mə, -ˈja-\\');
+    let buttons=speakers(tree);assert.equal(buttons.length,2);assert.match(buttons[1].props['aria-label'],/-ˈja-/);
+    buttons[1].props.onClick();assert.equal(audios.at(-1).src,MWP+'pajama01.mp3');
+    tree=h.render();buttons=speakers(tree);assert.deepEqual(buttons.map(b=>b.props['aria-pressed']),[false,true],'only the played variant is pressed');
+    buttons[0].props.onClick();assert.equal(audios.at(-1).src,MWP+'pajama02.mp3');assert.equal(audios.at(-2).paused,true,'one playback at a time');
+  }finally{h.destroy();}
+  const n=lifecycle(DictionaryResult,{text:'韦氏 \\ˈnü-trə-ˌfil, ˈnyü-\\ '+MW+' -\n\nnoun',word:'neutrophil',active:true});
+  try{
+    n.render();const tree=n.render(),buttons=speakers(tree);assert.equal(buttons.length,1,'the fragment has no button of its own');
+    assert.match(buttons[0].props['aria-label'],/ˈnü-trə-ˌfil/);assert.ok(text(tree).includes('\\ˈnü-trə-ˌfil'));assert.ok(text(tree).includes(', ˈnyü-\\'));
+  }finally{n.destroy();}
+  const old=lifecycle(DictionaryResult,{text:'韦氏 \\ˈnü-trə-ˌfil\\ '+MW+'\n\n韦氏 \\ˈnyü-\\\n\nnoun',word:'neutrophil',active:true});
+  try{old.render();const tree=old.render();assert.equal(nodes(tree,node=>node.props?.className==='dictionary-phonetic').length,1,'an old fragment line joins its group');assert.equal(speakers(tree).length,1);}finally{old.destroy();}
+  const entries=lifecycle(DictionaryResult,{text:'韦氏 noun \\ˈre-kərd\\\n\n韦氏 verb \\ri-ˈkȯrd\\\n\nnoun',word:'record',active:true});
+  try{entries.render();const tree=entries.render();assert.deepEqual(nodes(tree,node=>node.props?.className==='dictionary-pos').map(text),['noun','verb']);}finally{entries.destroy();}
+}));
+
+test('Youdao audio plays its own accent on click, names Youdao as the source, and a failure offers that accent\'s local voice',()=>withWindow(()=>{
+  audios.length=0;spoken.length=0;const GB={lang:'en-GB',localService:true};voices.splice(0,voices.length,GB,US);
+  const h=lifecycle(DictionaryResult,{text:'英 /ˈevɪdəns/ '+YD+'evidence&type=1\n\n美 /ˈevɪdəns/ '+YD+'evidence&type=2\n\nn. 证据',word:'evidence',active:true});
+  try{
+    h.render();let tree=h.render();const buttons=speakers(tree);assert.equal(buttons.length,2,'one audio button per accent, no parallel local one');
+    assert.ok(!text(tree).includes('dictvoice'));assert.equal(audios.length,0,'nothing is prefetched');
+    assert.deepEqual(nodes(tree,node=>node.props?.reason&&node.props.children?.props?.className==='dictionary-speak').map(node=>node.props.reason),['单击后从有道词典获取原声','单击后从有道词典获取原声']);
+    buttons[0].props.onClick();assert.equal(audios[0].src,YD+'evidence&type=1');assert.equal(spoken.length,0);
+    audios[0].onerror();tree=h.render();assert.deepEqual(alerts(tree),['词典原声无法播放改用本机朗读']);assert.equal(spoken.length,0,'no silent fallback');
+    choice(tree).props.onClick();assert.equal(spoken[0].voice,GB,'the UK line falls back to a UK voice only when chosen');
+  }finally{h.destroy();}
+}));
+
+test('compact lookup sizes (PD-STC-006, HOF-20261122-022) with no fixed heights or colour blocks',()=>{
   const css=readFileSync(new URL('../../web/src/translation/dictionary-result.css',import.meta.url),'utf8');
   const jsx=readFileSync(new URL('../../web/src/translation/DictionaryResult.jsx',import.meta.url),'utf8');
   assert.match(css,/\.dictionary-card \.selection-translation-content\{padding:10px 12px\}/);
-  assert.match(css,/\.dictionary-card \.dictionary-query\{margin:0 0 6px;font-size:16px;line-height:22px;font-weight:600\}/);
-  assert.match(css,/div\.dictionary-result \.markdown\{font-size:13px;line-height:19px\}/);
-  assert.match(css,/div\.dictionary-result \.markdown p,div\.dictionary-result \.markdown ul,div\.dictionary-result \.markdown ol\{margin:0 0 6px\}/);
-  assert.match(css,/\.dictionary-accent\{font-size:11px;/);assert.match(css,/\.dictionary-ipa\{font:13px\/19px /);
+  assert.match(css,/\.dictionary-card \.dictionary-query\{margin:0 0 4px;font-size:14px;line-height:20px;font-weight:600\}/);
+  assert.match(css,/div\.dictionary-result \.markdown\{font-size:12px;line-height:18px\}/);
+  assert.match(css,/div\.dictionary-result \.markdown p,div\.dictionary-result \.markdown ul,div\.dictionary-result \.markdown ol\{margin:0 0 4px\}/);
+  assert.match(css,/\.dictionary-accent\{font-size:11px;/);assert.match(css,/\.dictionary-ipa\{font:12px\/18px /);
   assert.match(css,/\.dictionary-speak\{[^}]*width:28px;height:28px;min-width:28px;min-height:28px/);assert.match(css,/\.dictionary-speak svg\{width:16px;height:16px\}/);
   assert.match(css,/\.dictionary-pronunciations\{display:flex;flex-wrap:wrap;/,'UK/US side by side, wrapping when narrow');
   assert.doesNotMatch(css,/\.dictionary-(?:phonetic|pronunciations|ipa)\{[^}]*(?:background|[^-]width:\d|[^-]height:\d)/);

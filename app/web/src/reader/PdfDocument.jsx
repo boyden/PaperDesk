@@ -10,7 +10,7 @@ export {Drawing} from '../viewer/OverlayManager';
 
 /** Compatibility boundary: existing reader business props never enter PDF.js. */
 export const PdfDocument=forwardRef(function PdfDocument(props,ref){
-  const {pid,initialPage,initialOffset=0,zoom,notes,figures,references=[],search='',onSearchResults,
+  const {pid,initialPage,initialOffset=0,zoom,rotation=0,notes,figures,references=[],search='',onSearchResults,
     cropMode,drawTool,markColor,selection,panMode=false,onClearSelection,onPage,onLayout,onSelection,
     onCrop,onFigure,onLink,onBlank,onDraw,onNote,onReadingActivity,onZoom,flash}=props;
   const [controller,setController]=useState(null),[ready,setReady]=useState(0);
@@ -68,7 +68,7 @@ export const PdfDocument=forwardRef(function PdfDocument(props,ref){
     // PD-RDR-009: a pan button moves a quarter of the visible document width.
     panStep:direction=>controller?.panBy(panStep(direction,controller.container.clientWidth)),search:query=>bridge.current?.search(query),
     goToSearchResult:result=>bridge.current?.goToSearchResult(result),findAgain:previous=>bridge.current?.findAgain(previous)}),[controller]);
-  return <><PdfViewerHost pid={pid} initialPage={initialPage} initialOffset={initialOffset} zoom={zoom} onZoom={onZoom}
+  return <><PdfViewerHost pid={pid} initialPage={initialPage} initialOffset={initialOffset} zoom={zoom} rotation={rotation} onZoom={onZoom}
     onController={setController} onReady={onReady} onPage={onPage} onReadingActivity={onReadingActivity}/>
     <OverlayManager {...{controller,notes,figures,selection,flash,cropMode,drawTool,markColor,panMode}}
       onCrop={value=>{controller?.readingActivity('annotation');onCrop?.(value);}}
