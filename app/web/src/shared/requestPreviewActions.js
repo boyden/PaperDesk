@@ -11,6 +11,14 @@ export async function runReviewedRequest(preview,send,{approval='',signal}={}){
   return send(preview.engine==='translation'?'/translation/run':'/ai/run',{token:preview.token,approval:preview.remote?approval:''},signal);
 }
 
+// HOF-20261121-013 (PD-AI-001, PD-NET-001): an ordinary AI question's one explicit send (button or Enter). The backend
+// planned it from the same body (scope, model, budget) and marked it `direct`; this sends that planned token once
+// with the question's own action, never a Send approval. A figure question is not direct and keeps its reviewed Send.
+export async function runAskedQuestion(preview,send,{signal}={}){
+  if(!preview?.token||preview.engine!=='ai'||preview.direct!==true)throw new Error('请重新发送这个问题。');
+  return send('/ai/run',{token:preview.token,action:'ask'},signal);
+}
+
 // The selection toolbar's 查词 click is the lookup action. It is separate from
 // the confirmation flow for sending a full translation or AI request.
 export async function runDictionaryLookup(preview,send,{signal}={}){

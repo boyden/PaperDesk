@@ -72,7 +72,7 @@ def send(token, responses):
         session = AsyncMock()
         session.post.side_effect = responses
         transport.return_value.__aenter__.return_value = session
-        result = client.post('/api/ai/run', json={'token': token, 'approval': 'Send'})
+        result = client.post('/api/ai/run', json={'token': token, 'action': 'ask'})
     return result, session
 
 
@@ -260,7 +260,7 @@ def test_server_context_too_long_error_is_shown_as_is_and_not_resent(settings_fi
     detail = result.json()['detail']
     assert reason in detail and '未自动重发' in detail
     assert session.post.call_count == 1
-    assert client.post('/api/ai/run', json={'token': preview['token'], 'approval': 'Send'}).status_code == 400, 'one use'
+    assert client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'}).status_code == 400, 'one use'
 
 
 def test_unavailable_model_error_points_to_choosing_a_model_without_switching(settings_file, paper):
@@ -351,7 +351,7 @@ def test_users_ollama_setup_needs_no_manual_window_and_sends_native_chat_with_nu
         session = AsyncMock()
         session.post.return_value = native
         model.return_value.__aenter__.return_value = session
-        result = client.post('/api/ai/run', json={'token': preview['token']})
+        result = client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'})
     assert result.status_code == 200, result.text
     assert session.post.call_args.args[0] == OLLAMA + '/api/chat' and session.post.call_args.kwargs['json'] == preview['payload']
     assert result.json()['content'].startswith('本机回答')
@@ -402,7 +402,7 @@ def test_ollama_truncated_answer_is_marked(settings_file, paper, probe):
         session = AsyncMock()
         session.post.return_value = cut
         model.return_value.__aenter__.return_value = session
-        result = client.post('/api/ai/run', json={'token': preview['token']})
+        result = client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'})
     assert result.status_code == 200 and result.json()['partial'] is True
 
 

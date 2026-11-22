@@ -146,7 +146,7 @@ def test_settings_change_still_invalidates_a_preview_made_with_a_picked_model(se
     data['model_profiles']['ollama']['context_window'] = 65536
     settings_file.write_text(json.dumps(data))
     with patch.object(httpx, 'AsyncClient') as transport:
-        stale = client.post('/api/ai/run', json={'token': preview['token']})
+        stale = client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'})
         transport.assert_not_called()
     assert stale.status_code == 403 and '重新预览' in stale.json()['detail']
 
@@ -194,7 +194,7 @@ def test_later_history_excludes_the_deleted_answer_and_a_prepared_preview_with_i
     assert [h['id'] for h in preview['history']] == [q1, a1] and preview['token']
     assert client.delete('/api/papers/%s/chats/%s' % (paper['id'], a1)).status_code == 200
     with patch.object(httpx, 'AsyncClient') as transport:
-        stale = client.post('/api/ai/run', json={'token': preview['token'], 'approval': 'Send'})
+        stale = client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'})
         transport.assert_not_called()
     assert stale.status_code == 400 and '重新' in stale.json()['detail']
     again = ask(paper).json()
@@ -215,7 +215,7 @@ def test_a_run_whose_ticked_history_lost_a_turn_is_refused_before_any_request(se
     with connect() as c:  # removed outside the delete endpoint, so the prepared token is still remembered
         c.execute('DELETE FROM chats WHERE id=?', (a1,))
     with patch.object(httpx, 'AsyncClient') as transport:
-        stale = client.post('/api/ai/run', json={'token': preview['token'], 'approval': 'Send'})
+        stale = client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'})
         transport.assert_not_called()
     assert stale.status_code == 409 and '重新预览' in stale.json()['detail']
 

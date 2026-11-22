@@ -1,5 +1,7 @@
-// PD-AI-001 / PD-NET-001 (HOF-20261121-009): what the AI question preview shows before Send. The backend decides
-// the scope, the token budget and whether a token exists; these helpers only describe it and plan a narrower scope.
+// PD-AI-001 / PD-NET-001 (HOF-20261121-009, HOF-20261121-013): how a question's scope and budget are described — in a
+// figure question's preview before Send, and in the input box's over-budget scope prompt (reader/AiScopePrompt.jsx).
+// The backend decides the scope, the token budget and whether a token exists; these helpers only describe it and
+// plan a narrower scope.
 import {tr} from '../shared/i18n.js';
 
 /** True for an assistant question preview (not a translation or dictionary task). */
@@ -44,9 +46,4 @@ export function scopeEstimate(preview,scope){
   const pages=scopePages(scope,preview?.chapters||[],preview?.total_pages||0),tokens=new Map((preview?.page_tokens||[]).map(p=>[p.page,p.tokens]));
   const total=pages.reduce((sum,page)=>sum+(tokens.get(page)||0),0);
   return {pages,tokens:total,fits:pages.length>0&&total<=(preview?.budget?.available||0)};
-}
-
-/** Ticked history ids after toggling one turn. */
-export function toggledHistory(history=[],id){
-  return history.filter(h=>h.id===id?!h.selected:h.selected).map(h=>h.id);
 }

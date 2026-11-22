@@ -77,7 +77,7 @@ test('A13/A19: the top bar has one View menu with appearance, full screen and sh
   assert.match(page,/\[data-reader-view-menu-open="true"\]/,'reader shortcuts pause while the menu is open');
   assert.match(page,/\{help&&<Modal title=\{tr\("阅读快捷键"\)\}/);
   const en=JSON.parse(read('shared/locales/en.json'));
-  for(const key of ['视图','外观','深色','退出全屏','撤销','重做','标注工具','建议问题','展开图注','围绕这篇论文提问；回答依据本文并附页码线索…'])assert.ok(en[key],key);
+  for(const key of ['视图','外观','深色','退出全屏','撤销','重做','标注工具','建议问题','展开图注','就全文提问；Enter 发送，Shift+Enter 换行','就所选内容提问；Enter 发送，Shift+Enter 换行'])assert.ok(en[key],key);
   for(const gone of ['切换背景','阅读背景','↶ 撤销','↷ 重做','一起读懂这篇论文','模型服务可在设置中更换。','识别详情','展开图注与详情'])assert.equal(en[gone],undefined,gone);
 });
 
@@ -91,7 +91,8 @@ test('A12: the AI tab has no intro block; the hint is the placeholder and sugges
   const page=read('reader/ReaderPage.jsx'),ai=page.slice(page.indexOf("<div hidden={tab!=='ai'}"),page.indexOf('</aside>'));
   assert.doesNotMatch(page+read('app/style.css')+read('reader/reader.css'),/ai-intro|ai-orb|prompt-grid/);
   assert.match(ai,/^<div hidden=\{tab!=='ai'\} inert=\{tab!=='ai'\}><AiSuggestions chatting=\{messages\.length>0\}/);
-  assert.match(ai,/placeholder=\{tr\("围绕这篇论文提问；回答依据本文并附页码线索…"\)\}/);
+  // HOF-20261121-013: the placeholder names the scope and the shortcut (Enter sends, Shift+Enter breaks the line).
+  assert.match(ai,/placeholder=\{aiSelection\?tr\("就所选内容提问；Enter 发送，Shift\+Enter 换行"\):tr\("就全文提问；Enter 发送，Shift\+Enter 换行"\)\}/);
 });
 
 test('A15: the selection toolbar keeps the seven PD-SEL-006 icons in order, gear included',()=>{

@@ -37,7 +37,8 @@ def stored(settings_file):
 
 def test_settings_list_the_services_and_selecting_deepseek_uses_its_official_address_and_model(settings_file):
     public = client.get('/api/settings').json()
-    assert set(public['model_services']) == {'ollama', 'compatible', 'deepseek'}
+    # HOF-20261121-012: DeepSeek, OpenAI, Claude, Ollama and 其他服务 (the stored id stays `compatible`), in that order.
+    assert list(public['model_services']) == ['deepseek', 'openai', 'claude', 'ollama', 'compatible']
     assert public['model_services']['deepseek']['url'] == DEEPSEEK and public['model_profiles'] == {}
     # A new data directory starts on DeepSeek (PD-NET-003 r1); going to Ollama and back keeps each service's own values.
     assert (public['provider'], public['base_url'], public['model'], public['has_key']) == ('deepseek', DEEPSEEK, 'deepseek-flash', False)
@@ -142,7 +143,7 @@ def test_ai_question_goes_to_deepseek_with_its_key_only_after_send(settings_file
         transport.return_value.__aenter__.return_value = session
         assert client.post('/api/ai/run', json={'token': preview['token']}).status_code == 403
         assert session.post.call_count == 0
-        result = client.post('/api/ai/run', json={'token': preview['token'], 'approval': 'Send'})
+        result = client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'})
         assert result.status_code == 200, result.text
         assert session.post.call_count == 1
         call = session.post.call_args
@@ -186,6 +187,6 @@ def test_a_preview_made_before_switching_service_is_not_sent_to_the_new_one(sett
     preview = client.post('/api/ai/preview', json={'paper_id': paper['id'], 'question': 'Q', 'mode': 'chat'}).json()
     deepseek_with_key()
     with patch.object(httpx, 'AsyncClient') as transport:
-        result = client.post('/api/ai/run', json={'token': preview['token'], 'approval': 'Send'})
+        result = client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'})
         transport.assert_not_called()
     assert result.status_code == 403 and '服务设置已变化' in result.json()['detail']

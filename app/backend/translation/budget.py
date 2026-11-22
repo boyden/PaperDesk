@@ -32,6 +32,8 @@ from backend.translation.transports import MODEL_SERVICES, MODEL_WINDOW_RANGE
 
 TOKEN_METHOD = ('估算：英文等 ASCII 字符 0.3 token/字符、中日韩字符 0.6 token/字符（DeepSeek 官方经验值），'
                 '其他符号 1 token/字符，再加 20% 安全余量；不是官方 tokenizer，实际计费以服务返回为准。')
+# Claude's tokenizer differs and is not available offline; its estimate is multiplied by estimate_scale.
+CLAUDE_TOKEN_NOTE = 'Claude 的 tokenizer 与此不同，估算另加 25% 余量，仍可能有误差。'
 SAFETY = 1.2
 # The answer reservation equals the max_tokens every assistant request asks for.
 OUTPUT_RESERVE = 8192
@@ -57,6 +59,21 @@ def estimate_tokens(text):
         else:
             other += 1
     return math.ceil((ascii_count * 0.3 + wide * 0.6 + other) * SAFETY)
+
+
+def output_reserve(settings):
+    """Answer tokens an assistant question asks for and reserves in the window: the service's own (OpenAI's documented
+    reasoning reserve) or OUTPUT_RESERVE."""
+    return MODEL_SERVICES.get(settings.get('provider'), {}).get('output_tokens', OUTPUT_RESERVE)
+
+
+def estimate_scale(settings):
+    """Extra factor on the conservative estimate for a provider whose tokenizer may count more (Claude); 1 otherwise."""
+    return MODEL_SERVICES.get(settings.get('provider'), {}).get('estimate_scale', 1.0)
+
+
+def scaled(tokens, scale):
+    return tokens if scale == 1.0 else math.ceil(tokens * scale)
 
 
 def model_window(settings):

@@ -1,4 +1,4 @@
-// PD-NET-003 / HOF-20261120-009: AI model service selection (Ollama, custom OpenAI-compatible, DeepSeek) on the model page.
+// PD-NET-003 / HOF-20261120-009, HOF-20261121-012: AI model service selection (DeepSeek, OpenAI, Claude, Ollama, 其他服务) on the model page.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
@@ -12,22 +12,32 @@ import {settingsEditSubmission} from '../../web/src/shared/settingsEditModel.js'
 const require=createRequire(new URL('../../package.json',import.meta.url));
 const store={};
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=String(v);}}});
-const entry=`export {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,modelWindowPreset,detectedWindow,MODEL_FIELDS} from './settings/ModelSettings.jsx';`;
+const entry=`export {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,modelWindowPreset,detectedWindow,modelOptions,modelOptionLabel,MODEL_FIELDS} from './settings/ModelSettings.jsx';`;
 const built=await build({stdin:{contents:entry,resolveDir:fileURLToPath(new URL('../../web/src/',import.meta.url)),loader:'js'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty','.jsx':'jsx'},jsx:'transform',logLevel:'silent'});
 const mod={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(require,mod,mod.exports);
-const {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,modelWindowPreset,detectedWindow,MODEL_FIELDS}=mod.exports;
+const {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,modelWindowPreset,detectedWindow,modelOptions,modelOptionLabel,MODEL_FIELDS}=mod.exports;
 
+// The shape of the backend's MODEL_SERVICES (translation/transports.py), in its order.
 const model_services={
-  ollama:{name:'Ollama · 本地模型',url:'http://127.0.0.1:11434/v1',model:'qwen3-vl:4b'},
-  compatible:{name:'OpenAI 兼容服务',url:'',model:''},
-  deepseek:{name:'DeepSeek',url:'https://api.deepseek.com',model:'deepseek-flash',models:['deepseek-flash','deepseek-chat','deepseek-reasoner','deepseek-v4-pro'],fixed_url:true,required_key:true,text_only:true,
-    windows:{'deepseek-chat':131072,'deepseek-reasoner':131072,'deepseek-flash':1048576,'deepseek-v4-pro':1048576},window_source:'DeepSeek 官方文档（2026-11-21 核对）'}};
+  deepseek:{name:'DeepSeek',url:'https://api.deepseek.com',model:'deepseek-flash',models:['deepseek-flash','deepseek-v4-pro','deepseek-chat','deepseek-reasoner'],fixed_url:true,required_key:true,text_only:true,
+    names:{'deepseek-flash':'DeepSeek Flash','deepseek-v4-pro':'DeepSeek Pro','deepseek-chat':'DeepSeek Chat','deepseek-reasoner':'DeepSeek Reasoner'},
+    windows:{'deepseek-chat':131072,'deepseek-reasoner':131072,'deepseek-flash':1048576,'deepseek-v4-pro':1048576},window_source:'DeepSeek 官方文档（2026-11-21 核对）'},
+  openai:{name:'OpenAI',url:'https://api.openai.com/v1',model:'gpt-6.2-astra',models:['gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna'],fixed_url:true,required_key:true,
+    names:{'gpt-6.2-astra':'GPT-6.2 Astra','gpt-6.2-sol':'GPT-6.2 Sol','gpt-6.1-terra':'GPT-6.1 Terra','gpt-6-luna':'GPT-6 Luna'},
+    windows:{'gpt-6.2-astra':922000,'gpt-6.2-sol':922000,'gpt-6.1-terra':922000,'gpt-6-luna':922000},window_source:'OpenAI 官方文档最大输入（2026-11-21 核对）'},
+  claude:{name:'Claude',url:'https://api.anthropic.com/v1',model:'claude-opus-5-5',protocol:'anthropic',models:['claude-opus-5-5','claude-sonnet-5-5','claude-haiku-5-5'],fixed_url:true,required_key:true,
+    names:{'claude-opus-5-5':'Claude Opus 5.5','claude-sonnet-5-5':'Claude Sonnet 5.5','claude-haiku-5-5':'Claude Haiku 5.5'},
+    windows:{'claude-opus-5-5':1000000,'claude-sonnet-5-5':1000000,'claude-haiku-5-5':1000000},window_source:'Anthropic 官方文档（2026-11-21 核对）'},
+  ollama:{name:'Ollama',url:'http://127.0.0.1:11434/v1',model:'qwen3-vl:4b'},
+  compatible:{name:'其他服务',url:'',model:''}};
 const saved={provider:'compatible',base_url:'https://x/v1',model:'m',context_window:32768,has_key:true,settings_revision:'r',model_services,model_profiles:{}};
 const render=values=>renderToStaticMarkup(React.createElement(ModelSettings,{initial:{...saved,...values},notify(){}}));
 
 test('the service selector lists every backend service, DeepSeek included, with the saved one selected', () => {
   const html=render({});
-  for(const name of ['Ollama · 本地模型','OpenAI 兼容服务','DeepSeek'])assert.ok(html.includes(`>${name}</option>`),name);
+  const names=[...html.matchAll(/<option value="(deepseek|openai|claude|ollama|compatible)"[^>]*>([^<]+)<\/option>/g)].map(m=>m[2]);
+  assert.deepEqual(names,['DeepSeek','OpenAI','Claude','Ollama','其他服务'],'plain service names, no implementation terms (HOF-20261121-012 r1)');
+  assert.ok(!/兼容|compatible service/i.test(names.join(' ')));
   assert.match(html,/<option value="compatible" selected="">/);
 });
 
@@ -91,7 +101,7 @@ test('save and clear send only the key fields with the settings revision; an emp
 test('DeepSeek: official address is read-only and not shown as custom; models suggested; remote billing and text-only stated', () => {
   const html=render({provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-chat',has_key:false});
   assert.match(html,/<input required="" readOnly=""[^>]*value="https:\/\/api.deepseek.com"\/>/);
-  assert.match(html,/<datalist id="model-service-models"><option value="deepseek-flash"><\/option><option value="deepseek-chat"><\/option><option value="deepseek-reasoner"><\/option><option value="deepseek-v4-pro"><\/option><\/datalist>/);
+  assert.match(html,/<label class="field">模型<select><option value="deepseek-flash">DeepSeek Flash · deepseek-flash<\/option><option value="deepseek-v4-pro">DeepSeek Pro · deepseek-v4-pro<\/option><option value="deepseek-chat" selected="">DeepSeek Chat · deepseek-chat<\/option>/);
   assert.match(html,/远程服务，按 API 用量计费；使用官方接口地址，仅接入文本能力。/);
   assert.equal(modelAdvanced({provider:'deepseek',base_url:'https://api.deepseek.com',model_services}).custom.length,0);
   const custom=render({});
@@ -142,4 +152,23 @@ test('the window reported by local Ollama is shown with its source; no manual en
   assert.match(source,/api\('\/ai\/model-window'\)/);
   const en=JSON.parse(readFileSync(new URL('../../web/src/shared/locales/en.json',import.meta.url),'utf8'));
   for(const key of ['模型窗口（token，可选覆盖）','留空使用检测到的窗口','本机 Ollama 报告（/api/show）','提问时向 Ollama 明确设置所需上下文（num_ctx），不超过此窗口；填写后以填写值为准。'])assert.ok(en[key],key);
+});
+
+// HOF-20261121-012 r2/r3: OpenAI and Claude have the same setup as DeepSeek: official address preset, a model select, their own key.
+test('OpenAI and Claude: preset official address, a model select with short names, their own key, no text-only note', () => {
+  for(const [provider,url,model,first] of [['openai','https://api.openai.com/v1','gpt-6.2-astra','GPT-6.2 Astra · gpt-6.2-astra'],['claude','https://api.anthropic.com/v1','claude-opus-5-5','Claude Opus 5.5 · claude-opus-5-5']]){
+    const draft=modelServiceDraft(saved,{...saved,api_key:'typed-for-compatible'},provider);
+    assert.deepEqual([draft.base_url,draft.model,draft.has_key,draft.api_key],[url,model,false,''],'the key typed for another service is dropped');
+    const html=render({provider,base_url:url,model,has_key:false});
+    assert.match(html,new RegExp('<label class="field">模型<select><option value="'+model+'" selected="">'+first.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'</option>'));
+    assert.match(html,/<input required="" readOnly=""/);
+    assert.match(html,/远程服务，按 API 用量计费；使用官方接口地址。/);
+    assert.ok(!html.includes('仅接入文本能力'));
+    assert.match(html,/尚未保存 API 密钥/);assert.match(html,/下一步：填写 API 密钥后保存。/);
+  }
+  assert.deepEqual(modelOptions(model_services.openai,'gpt-legacy'),['gpt-legacy','gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna'],'a saved model outside the list stays selectable');
+  assert.equal(modelOptionLabel(model_services.openai,'gpt-legacy'),'gpt-legacy');
+  const stored={...saved,model_profiles:{claude:{base_url:'https://api.anthropic.com/v1',model:'claude-haiku-5-5',has_key:true}}};
+  const back=modelServiceDraft(stored,stored,'claude');
+  assert.deepEqual([back.model,back.has_key],['claude-haiku-5-5',true],'each service keeps its own model and key state');
 });

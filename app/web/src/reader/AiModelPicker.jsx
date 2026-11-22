@@ -1,7 +1,8 @@
-// PD-AI-001 模型选择 (HOF-20261121-011 r1-r3): lower-left of the AI input box, the short model name and an arrow
-// (e.g. "DeepSeek", shown in full, no "current model" label). The menu lists the configured, usable models with
-// their full identity and links to the AI model settings. Choosing applies to this reader's next questions only
-// and sends no request.
+// PD-AI-001 模型选择 (HOF-20261121-011 r1-r4): lower-left of the AI input box, the short model name and an arrow
+// (e.g. "DeepSeek", shown in full, no "current model" label). The menu opens below the button when there is room and
+// lists the configured, usable models one line each (the model's short name, a check on the current one); the full
+// identity (service, model id, address) is on hover/focus, and "管理模型…" opens the AI model settings. Choosing
+// applies to this reader's next questions only and sends no request.
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {AlertCircle,Check,ChevronDown} from 'lucide-react';
@@ -10,13 +11,17 @@ import {tr} from '../shared/i18n';
 import {MODEL_SETTINGS_PATH,currentModel,modelIdentity,modelShortName} from './aiModelChoice.js';
 import './ai-chat.css';
 
-/** Where the menu goes: above the trigger (the input box sits at the bottom of the panel), else below; kept on screen. */
+/** Where the menu goes (PD-AI-001 模型菜单, HOF-20261121-011 r4): below the trigger when it fits, else above when that
+ *  fits, else on the side with more room with a max height so the menu scrolls and every item, "管理模型…" included,
+ *  stays reachable; always inside the viewport. */
 export function modelMenuPosition(anchor,size,viewport){
-  const margin=8,width=Math.min(size.width,viewport.width-margin*2);
+  const margin=8,gap=4,width=Math.min(size.width,viewport.width-margin*2);
   const left=Math.max(margin,Math.min(anchor.left,viewport.width-margin-width));
-  const above=anchor.top-size.height-4,below=anchor.bottom+4;
-  const top=above>=margin?above:Math.min(below,Math.max(margin,viewport.height-margin-size.height));
-  return {left,top,maxWidth:viewport.width-margin*2};
+  const spaceBelow=viewport.height-margin-(anchor.bottom+gap),spaceAbove=anchor.top-gap-margin;
+  if(size.height<=spaceBelow)return {left,top:anchor.bottom+gap,maxWidth:viewport.width-margin*2,maxHeight:null};
+  if(size.height<=spaceAbove)return {left,top:anchor.top-gap-size.height,maxWidth:viewport.width-margin*2,maxHeight:null};
+  const below=spaceBelow>=spaceAbove,maxHeight=Math.max(64,below?spaceBelow:spaceAbove);
+  return {left,top:below?anchor.bottom+gap:Math.max(margin,anchor.top-gap-maxHeight),maxWidth:viewport.width-margin*2,maxHeight};
 }
 
 export function AiModelPicker({entries=[],choice=null,onChoose,loading=false,loadError='',onReload,disabled=false}){
@@ -36,10 +41,12 @@ export function AiModelPicker({entries=[],choice=null,onChoose,loading=false,loa
   useEffect(()=>{
     if(!open)return;
     const outside=event=>{if(!button.current?.contains(event.target)&&!menu.current?.contains(event.target))close(false);};
-    document.addEventListener('pointerdown',outside,true);return()=>document.removeEventListener('pointerdown',outside,true);
+    // One Escape closes the menu even while an item's identity hint is showing (the hint listens on document capture).
+    const escape=event=>{if(event.key!=='Escape'||event.isComposing)return;event.preventDefault();event.stopPropagation();close();};
+    document.addEventListener('pointerdown',outside,true);window.addEventListener('keydown',escape,true);
+    return()=>{document.removeEventListener('pointerdown',outside,true);window.removeEventListener('keydown',escape,true);};
   },[open]);
   function keys(event){
-    if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();close();return;}
     if(event.key==='Tab'){close(false);return;}
     if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
     event.preventDefault();event.stopPropagation();
@@ -52,12 +59,13 @@ export function AiModelPicker({entries=[],choice=null,onChoose,loading=false,loa
       onClick={()=>open?close():setOpen(true)} onKeyDown={event=>{if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();setOpen(true);}}}>
       {current&&!current.available&&<AlertCircle size={12} aria-hidden="true"/>}<span className="ai-model-name">{short||'…'}</span><ChevronDown size={12} aria-hidden="true"/></button></ActionHint>
     {open&&createPortal(<div ref={menu} id={id} role="menu" aria-label={tr('选择模型')} className="ai-model-menu" onKeyDown={keys}
-      style={position?{left:position.left,top:position.top,maxWidth:position.maxWidth,visibility:'visible'}:{left:0,top:0,visibility:'hidden'}}>
+      style={position?{left:position.left,top:position.top,maxWidth:position.maxWidth,...(position.maxHeight?{maxHeight:position.maxHeight}:{}),visibility:'visible'}:{left:0,top:0,visibility:'hidden'}}>
       {!entries.length&&<p className="ai-model-status" role={loadError?'alert':'status'}>{loadError||tr(loading?'正在读取模型…':'还没有可用的模型')}{loadError&&onReload&&<button type="button" className="btn small" onClick={onReload}>{tr('重试')}</button>}</p>}
       {entries.map(entry=>{const checked=!!current&&entry.provider===current.provider&&entry.model===current.model;
-        return <button key={entry.provider+'\u0000'+entry.model} type="button" role="menuitemradio" aria-checked={checked} disabled={!entry.available} title={modelIdentity(entry)} onClick={()=>choose(entry)}>
+        const full=[modelIdentity(entry),entry.available?'':tr(entry.reason)].filter(Boolean).join(' · ');
+        return <ActionHint key={entry.provider+'\u0000'+entry.model} label={full}><button type="button" role="menuitemradio" aria-checked={checked} disabled={!entry.available} aria-label={modelShortName(entry)+'（'+full+'）'} onClick={()=>choose(entry)}>
           {checked?<Check size={14} aria-hidden="true"/>:<span className="ai-model-check-spacer"/>}
-          <span className="ai-model-item"><strong>{modelShortName(entry)}</strong><small>{modelIdentity(entry)}</small>{!entry.available&&<small className="ai-model-reason">{tr(entry.reason)}</small>}</span></button>;})}
+          <span className="ai-model-item">{modelShortName(entry)}</span>{!entry.available&&<AlertCircle size={12} className="ai-model-reason" aria-hidden="true"/>}</button></ActionHint>;})}
       <a role="menuitem" className="ai-model-settings" href={MODEL_SETTINGS_PATH} target="_blank" rel="noopener noreferrer" onClick={()=>close(false)}>{tr('管理模型…')}</a>
     </div>,document.body)}
   </>;

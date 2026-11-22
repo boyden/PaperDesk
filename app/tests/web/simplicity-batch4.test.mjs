@@ -110,7 +110,8 @@ test('A26: the model page keeps the next step and key state; the privacy note is
   const html=renderToStaticMarkup(React.createElement(ModelSettings,{initial:settings,notify(){}}));
   assert.match(html,/<h3>AI 模型<\/h3><\/div><\/div><form/,'no subtitle under the title');
   assert.match(html,/class="settings-key-state" data-configured="true">已保存 API 密钥/);
-  assert.match(html,/<p class="fineprint settings-model-privacy">远程请求先展示完整内容，点 Send 确认后才发送；密钥只保存在本机。<\/p>/);
+  // HOF-20261121-013: an AI question is sent by its send button or Enter; billing and key storage stay stated in one line.
+  assert.match(html,/<p class="fineprint settings-model-privacy">AI 提问点发送或按 Enter 即发出，远程服务按用量计费；密钥只保存在本机。<\/p>/);
   assert.doesNotMatch(html,/info-box|无需模型即可使用/);
 });
 

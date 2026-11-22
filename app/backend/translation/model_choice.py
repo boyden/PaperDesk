@@ -6,15 +6,16 @@ request, no provider probe):
 - The services are the selected AI service (`provider`, `base_url`, `model`, `api_key`, `context_window`) and every
   other service stored in `model_profiles` (each keeps one address, model, key and window, PD-NET-003).
 - A service is usable when it has a model name, a valid address (https, or http only to a loopback address), its key
-  when the service requires one (DeepSeek), and a context window: a trusted preset, a window the user entered, or
+  when the service requires one (DeepSeek, OpenAI, Claude), and a context window: a trusted preset, a window the user entered, or
   a local (loopback) Ollama, whose window is read from that Ollama when a question is previewed (budget.py).
-- A usable service offers its saved model; a usable service with `offered` presets (DeepSeek) also offers those.
+- A usable service offers its saved model; a usable service with `offered` presets (DeepSeek, OpenAI, Claude) also offers those.
 - The selected service is always listed, even when not usable, with its real reason (missing key or window), so the
   picker shows the actual state instead of a fake choice; another service that is not usable is not listed.
 
-Short names: the service's short name ("DeepSeek", "Ollama", "兼容 API"); when one service offers more than one
-model, each also gets the model's short name ("DeepSeek Flash", "DeepSeek Pro"), from the service's preset short
-names, else the model id itself. The full model id and service are always part of the entry.
+Short names: the service's short name ("DeepSeek", "OpenAI", "Claude", "Ollama", "其他服务"); when one service offers
+more than one model, each gets the model's own short name from the service's presets ("DeepSeek Flash",
+"GPT-6.2 Astra", "Claude Opus 5.5"), else the service name and the model id. Names that would still collide get the
+service added. The full model id and service are always part of the entry.
 
 A request names its choice as {provider, model}; `chosen_settings` accepts only an entry of this list that is
 usable and returns the settings with that service's own stored address, key and window. The client never sends an
@@ -87,10 +88,18 @@ def choices(settings):
         host, local = address(profile['base_url'])
         short = service.get('short', LABELS.get(provider, provider))
         for model in models:
-            name = short if len(models) == 1 else short + ' ' + service.get('short_names', {}).get(model, model)
+            name = short if len(models) == 1 else service.get('names', {}).get(model) or short + ' ' + model
             entries.append({'provider': provider, 'model': model, 'service': LABELS.get(provider, provider), 'short': name,
                             'host': host or '', 'local': local, 'available': not reason, 'reason': reason,
                             'default': default and model == saved})
+    # Names that would collide (e.g. the same model id under two services) get the service as the one needed
+    # distinction (PD-AI-001 模型菜单); every other name stays a single short line.
+    counts = {}
+    for entry in entries:
+        counts[entry['short']] = counts.get(entry['short'], 0) + 1
+    for entry in entries:
+        if counts[entry['short']] > 1:
+            entry['short'] += ' · ' + entry['service']
     return entries
 
 

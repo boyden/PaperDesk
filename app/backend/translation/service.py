@@ -19,7 +19,8 @@ import uuid
 import httpx
 
 from backend.shared.errors import InvalidInput, NotFound, UpstreamFailed, UpstreamTimeout
-from backend.translation.transports import ENGINES, LABELS, parse_response, with_credentials
+from backend.translation.transports import (ENGINES, LABELS, ModelRefused, model_answer, model_endpoint, model_headers, parse_response,
+                                           with_credentials)
 
 MODES = {'dictionary', 'translate_selection', 'translate_page', 'translate_full', 'unknown'}
 
@@ -232,6 +233,21 @@ LOCAL_TIMEOUT_CAP = 1800
 
 def local_model_timeout(input_tokens):
     return min(LOCAL_TIMEOUT_CAP, max(MODEL_TIMEOUT, 120 + int(input_tokens or 0) // 40 + 300))
+
+
+# A remote service reads a long paper much faster, but a whole-paper question to a 1M-token window can still take
+# minutes before a non-streamed answer arrives (and reasoning models think first): 5 min + 1 s per 1,000 input
+# tokens, at most 20 min. The answer is never resent automatically when the wait runs out.
+REMOTE_TIMEOUT_CAP = 1200
+
+
+def remote_model_timeout(input_tokens):
+    return min(REMOTE_TIMEOUT_CAP, 300 + int(input_tokens or 0) // 1000)
+
+
+def refusal_message(exc):
+    category = str(exc.args[0]) if exc.args and exc.args[0] else ''
+    return 'Claude 拒绝了这个请求%s；未自动重试，可换个问法或换用其他模型' % ('（类别：' + category + '）' if category else '')
 TRUNCATED_NOTE = '\n\n> 模型输出达到长度限制，以上内容可能不完整。请缩小范围后继续。'
 
 
@@ -260,7 +276,7 @@ async def send_unit(client, settings, unit):
         response = await client.request(method, settings['translation_url'], **request)
         response.raise_for_status()
         return html.unescape(parse_response(provider, response.json())), False
-    headers = {'Authorization': 'Bearer ' + settings['api_key']} if settings['api_key'] else {}
+    headers = model_headers(settings)
     if unit.get('transport') == 'ollama':
         # An assistant question to Ollama's native /api/chat with an explicit num_ctx (translation/budget.py).
         response = await client.post(unit['endpoint'], headers=headers, json=unit['request'])
@@ -270,13 +286,10 @@ async def send_unit(client, settings, unit):
         if not isinstance(content, str) or not content.strip():
             raise ValueError('empty model response')
         return content, data.get('done_reason') == 'length'
-    response = await client.post(settings['base_url'].rstrip('/') + '/chat/completions', headers=headers, json=unit['request'])
+    # Chat Completions or Claude's Messages API, by the selected service's protocol (transports.model_request).
+    response = await client.post(model_endpoint(settings), headers=headers, json=unit['request'])
     response.raise_for_status()
-    choice = response.json()['choices'][0]
-    content = choice['message']['content']
-    if not isinstance(content, str) or not content.strip():
-        raise ValueError('empty model response')
-    return content, choice.get('finish_reason') == 'length'
+    return model_answer(settings['provider'], response.json())
 
 
 def save_result(c, item, settings, batch, unit, translated, truncated=False, result_id=None):
@@ -355,16 +368,20 @@ def assistant_failure(e, settings):
     """PD-AI-001 / PD-NET-003: the real reason of a failed assistant request with the next step; never retried."""
     status, detail = e.response.status_code, upstream_detail(e.response, settings)
     lowered = detail.lower()
-    if any(word in lowered for word in ('context', 'maximum', 'too long', 'token')) and status in {400, 413, 422}:
-        hint = '内容超过模型实际窗口；未自动重发，请缩小页码范围或章节后重新预览。'
+    if status == 413 or any(word in lowered for word in ('context', 'maximum', 'too long', 'token')) and status in {400, 422}:
+        hint = '内容超过模型实际窗口；未自动重发，请缩小页码范围或章节后再发送。'
     elif status in {400, 404} and 'model' in lowered:
         hint = '指定模型不可用；请在 设置 → AI 模型 中选择可用的模型，不会自动改用其他模型。'
     elif status == 401:
         hint = '请在 设置 → AI 模型 中检查 API 密钥。'
     elif status == 402:
         hint = '服务账户余额不足。'
+    elif status == 403:
+        hint = '此密钥没有使用该模型或接口的权限，请在服务商控制台检查。'
     elif status == 429:
         hint = '请求过于频繁或额度受限，请稍后重试。'
+    elif status in {500, 502, 503, 529}:
+        hint = '服务暂时不可用或过载，请稍后手动重试；未自动重发。'
     else:
         hint = '请检查模型名称、密钥或服务额度。'
     return UpstreamFailed('模型服务返回 HTTP %d%s。%s' % (status, '：' + detail if detail else '', hint))
@@ -379,7 +396,9 @@ async def run_model_single(ctx, item, token):
     unit = plan_units(item)[0]
     translating = item.get('mode', '').startswith('translate')
     local = unit.get('transport') == 'ollama'
-    timeout = local_model_timeout((item.get('budget') or {}).get('input_tokens')) if local else None
+    input_tokens = (item.get('budget') or {}).get('input_tokens')
+    # Assistant questions wait in proportion to their reviewed input (local Ollama or remote); translation keeps MODEL_TIMEOUT.
+    timeout = local_model_timeout(input_tokens) if local else remote_model_timeout(input_tokens) if input_tokens is not None else None
     try:
         async with provider_client(unit['kind'], timeout=timeout) as client:
             content, truncated = await send_unit(client, s, unit)
@@ -396,8 +415,10 @@ async def run_model_single(ctx, item, token):
         if not translating:
             raise assistant_failure(e, s)
         raise UpstreamFailed('模型服务返回 HTTP ' + str(e.response.status_code) + '，请检查模型名称、密钥或服务额度')
+    except ModelRefused as e:
+        raise UpstreamFailed(refusal_message(e))
     except (ValueError, KeyError, IndexError, TypeError):
-        raise UpstreamFailed('模型返回格式不兼容 OpenAI Chat Completions')
+        raise UpstreamFailed('模型返回为空或格式不符合所选服务的接口（%s）' % ('Claude Messages API' if s.get('provider') == 'claude' else 'OpenAI Chat Completions'))
     # The answer keeps the model that wrote it, whatever the reader picks later (HOF-20261121-011).
     footer = [line for line in ('回答模型：' + item['answer_model'] if item.get('answer_model') else '',
                                 '依据范围：' + item['answer_note'] if item.get('answer_note') else '') if line]
@@ -430,6 +451,8 @@ async def run_model_requests(ctx, item, token):
                 error = where + '模型服务返回 HTTP ' + str(e.response.status_code) + '，请检查模型名称、密钥或服务额度。'
             except httpx.RequestError:
                 error = where + '模型请求中断，请稍后重试。'
+            except ModelRefused as e:
+                error = where + refusal_message(e) + '。'
             except (ValueError, KeyError, IndexError, TypeError):
                 error = where + '模型返回为空或格式不兼容 OpenAI Chat Completions。'
             else:

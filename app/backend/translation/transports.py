@@ -10,7 +10,7 @@ from backend.shared.errors import DomainError, InvalidInput
 
 # Display names of every translation and model service, shown in settings and the translation history.
 LABELS = {'microsoft': '微软翻译', 'youdao_dict': '有道词典', 'youdao': '有道翻译',
-          'ollama': '本机 Ollama', 'compatible': '兼容模型 API', 'deepseek': 'DeepSeek', 'openai': 'OpenAI API',
+          'ollama': '本机 Ollama', 'compatible': '其他服务', 'deepseek': 'DeepSeek', 'openai': 'OpenAI', 'claude': 'Claude',
           'tencent': '腾讯翻译', 'baidu': '百度翻译', 'deepl': 'DeepL'}
 
 ENGINES = {
@@ -26,20 +26,23 @@ ENGINES = {
     'google': {'name': 'Google Cloud 官方 API', 'url': 'https://translation.googleapis.com/language/translate/v2', 'key_label': 'API 密钥', 'required_key': True, 'custom_url': True},
 }
 
-# AI model services (PD-NET-003): the AI assistant and the "current AI service" translation use the selected one.
-# Each is an OpenAI-compatible /chat/completions endpoint. A fixed_url service always uses its official address;
-# text_only marks a service whose image input is not verified, so figure questions are refused rather than assumed.
-# `short` is the name the AI input box's model picker shows (HOF-20261121-011); `offered` lists the models of a
-# service with a saved key that the picker offers besides the saved one, and `short_names` tells them apart.
+# AI model services (PD-NET-003, HOF-20261121-012): the AI assistant and the "current AI service" translation use the
+# selected one. Listed in the order the settings page offers them. Each names its request protocol: `openai` (Chat
+# Completions, the default) or `anthropic` (Claude Messages API, plain HTTP). A fixed_url service always uses its
+# official address; text_only marks a service whose image input is not connected, so figure questions are refused.
+# `short` is the name the AI input box's model picker shows (HOF-20261121-011); `offered` lists the models of a usable
+# service that the picker offers besides the saved one, and `names` gives each a short, distinct one-line name.
+# `windows` are trusted context windows (tokens) per model, `output_tokens` the answer reservation an assistant
+# question asks for (budget.output_reserve), `estimate_scale` how much more the conservative estimate is multiplied
+# for a provider whose tokenizer may count more than the DeepSeek rule of thumb (budget.py).
 MODEL_SERVICES = {
-    'ollama': {'name': 'Ollama · 本地模型', 'url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'short': 'Ollama'},
-    'compatible': {'name': 'OpenAI 兼容服务', 'url': '', 'model': '', 'short': '兼容 API'},
     'deepseek': {'name': 'DeepSeek', 'url': 'https://api.deepseek.com', 'model': 'deepseek-flash', 'short': 'DeepSeek',
-                 'models': ['deepseek-flash', 'deepseek-chat', 'deepseek-reasoner', 'deepseek-v4-pro'],
+                 'models': ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-chat', 'deepseek-reasoner'],
                  # The two current models of the docs read on 2026-11-21; deepseek-chat / deepseek-reasoner were
                  # announced for retirement, so the picker offers them only when one is the saved model.
                  'offered': ['deepseek-flash', 'deepseek-v4-pro'],
-                 'short_names': {'deepseek-flash': 'Flash', 'deepseek-v4-pro': 'Pro', 'deepseek-chat': 'Chat', 'deepseek-reasoner': 'Reasoner'},
+                 'names': {'deepseek-flash': 'DeepSeek Flash', 'deepseek-v4-pro': 'DeepSeek Pro',
+                           'deepseek-chat': 'DeepSeek Chat', 'deepseek-reasoner': 'DeepSeek Reasoner'},
                  # Trusted context windows (tokens) per model name, checked against DeepSeek's public API docs on
                  # 2026-11-21 (HOF-20261121-009): deepseek-chat / deepseek-reasoner keep their documented 128K window
                  # (V3.1 release note; during the announced retirement they are routed to a larger-window model, so
@@ -50,7 +53,113 @@ MODEL_SERVICES = {
                              'deepseek-flash': 1048576, 'deepseek-v4-pro': 1048576},
                  'window_source': 'DeepSeek 官方文档（2026-11-21 核对）',
                  'fixed_url': True, 'required_key': True, 'text_only': True},
+    # OpenAI (HOF-20261121-012 r2): the four "Flagship models" of developers.openai.com/api/docs/models and their model
+    # pages, read on 2026-11-21: each supports v1/chat/completions and text + image input, has a 1,050,000-token
+    # context window with "Maximum input tokens: 922,000" and 128,000 max output tokens; the page recommends
+    # gpt-6.2-astra "if you're not sure where to start". The window kept here is the documented maximum input
+    # (922,000), so a question never exceeds it. Chat Completions documents max_tokens as deprecated in favour of
+    # max_completion_tokens, which also counts reasoning tokens; OpenAI's reasoning guide recommends reserving at least
+    # 25,000 tokens for reasoning and output, hence output_tokens. temperature and reasoning_effort are not sent (the
+    # pages do not confirm temperature support; gpt-6.2-sol rejects reasoning effort "none").
+    'openai': {'name': 'OpenAI', 'url': 'https://api.openai.com/v1', 'model': 'gpt-6.2-astra', 'short': 'OpenAI',
+               'models': ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'],
+               'offered': ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'],
+               'names': {'gpt-6.2-astra': 'GPT-6.2 Astra', 'gpt-6.2-sol': 'GPT-6.2 Sol', 'gpt-6.1-terra': 'GPT-6.1 Terra',
+                         'gpt-6-luna': 'GPT-6 Luna'},
+               'windows': {'gpt-6.2-astra': 922000, 'gpt-6.2-sol': 922000, 'gpt-6.1-terra': 922000, 'gpt-6-luna': 922000},
+               'window_source': 'OpenAI 官方文档最大输入（2026-11-21 核对）',
+               'output_tokens': 25000, 'fixed_url': True, 'required_key': True},
+    # Claude (HOF-20261121-012 r3): the Messages API over plain HTTP (POST <url>/messages with x-api-key and
+    # anthropic-version; no temperature/top_p/top_k), per Anthropic's API reference as given on 2026-11-21: each model
+    # has a 1,000,000-token context window and 128,000 max output tokens; claude-opus-5-5 is the default. Claude's
+    # tokenizer differs from the DeepSeek rule of thumb and is not available offline (its count_tokens endpoint would
+    # send the paper before the user sends), so the estimate gets an extra 25% (estimate_scale).
+    'claude': {'name': 'Claude', 'url': 'https://api.anthropic.com/v1', 'model': 'claude-opus-5-5', 'short': 'Claude',
+               'protocol': 'anthropic',
+               'models': ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+               'offered': ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+               'names': {'claude-opus-5-5': 'Claude Opus 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-haiku-5-5': 'Claude Haiku 5.5'},
+               'windows': {'claude-opus-5-5': 1000000, 'claude-sonnet-5-5': 1000000, 'claude-haiku-5-5': 1000000},
+               'window_source': 'Anthropic 官方文档（2026-11-21 核对）',
+               'estimate_scale': 1.25, 'fixed_url': True, 'required_key': True},
+    'ollama': {'name': 'Ollama', 'url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'short': 'Ollama'},
+    # "其他服务 / Other services" (HOF-20261121-012 r1): any OpenAI-compatible endpoint the user enters; the stored id
+    # stays `compatible`, so existing configurations keep their address, model, key and window.
+    'compatible': {'name': '其他服务', 'url': '', 'model': '', 'short': '其他服务'},
 }
+
+# Claude Messages API version header (Anthropic API reference, 2026-11-21).
+ANTHROPIC_VERSION = '2026-10-21'
+
+
+def model_protocol(provider):
+    """'anthropic' for Claude's Messages API, else 'openai' (Chat Completions, also Ollama's /v1 and other services)."""
+    return MODEL_SERVICES.get(provider, {}).get('protocol', 'openai')
+
+
+def model_endpoint(settings):
+    """The request URL of the selected service's protocol (credentials are never part of it)."""
+    base = str(settings.get('base_url', '')).rstrip('/')
+    return base + ('/messages' if model_protocol(settings.get('provider')) == 'anthropic' else '/chat/completions')
+
+
+def model_request(settings, system, text, max_tokens, image_b64='', extra=None):
+    """(payload, endpoint) of one model request in the selected service's own protocol, without credentials.
+
+    - Claude: {model, max_tokens, system, messages:[one user message]}; an image block comes before the text block;
+      no temperature/top_p/top_k and no assistant prefill.
+    - OpenAI: Chat Completions with max_completion_tokens (max_tokens is deprecated there) and no temperature.
+    - Ollama /v1 and other services: Chat Completions as before (temperature 0.2, max_tokens, plus `extra`)."""
+    provider = settings.get('provider')
+    if model_protocol(provider) == 'anthropic':
+        content = ([{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': image_b64}},
+                    {'type': 'text', 'text': text}] if image_b64 else text)
+        payload = {'model': settings['model'], 'max_tokens': max_tokens, 'system': system,
+                   'messages': [{'role': 'user', 'content': content}]}
+        return payload, model_endpoint(settings)
+    content = ([{'type': 'text', 'text': text}, {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + image_b64}}]
+               if image_b64 else text)
+    payload = {'model': settings['model'], 'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': content}]}
+    if provider == 'openai':
+        payload['max_completion_tokens'] = max_tokens
+    else:
+        payload.update({'temperature': 0.2, 'max_tokens': max_tokens, **(extra or {})})
+    return payload, model_endpoint(settings)
+
+
+def model_headers(settings):
+    """Request headers with the service's credentials; added only when a reviewed request is sent."""
+    key = settings.get('api_key') or ''
+    if model_protocol(settings.get('provider')) == 'anthropic':
+        return {'x-api-key': key, 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json'}
+    return {'Authorization': 'Bearer ' + key} if key else {}
+
+
+class ModelRefused(Exception):
+    """The model declined the request (Claude stop_reason "refusal"); shown as such and never retried."""
+
+
+def model_answer(provider, data):
+    """(text, truncated) of a model response in the service's protocol; ValueError/KeyError on an empty or unknown
+    shape, ModelRefused when Claude declined. Claude: only `text` blocks count (thinking blocks are ignored)."""
+    if model_protocol(provider) == 'anthropic':
+        if data.get('stop_reason') == 'refusal':
+            details = data.get('stop_details')
+            category = details.get('category') if isinstance(details, dict) else None
+            raise ModelRefused(category if isinstance(category, str) else '')
+        blocks = data['content']
+        if not isinstance(blocks, list):
+            raise ValueError('unexpected content')
+        content = ''.join(b.get('text') or '' for b in blocks if isinstance(b, dict) and b.get('type') == 'text')
+        if not content.strip():
+            raise ValueError('empty model response')
+        return content, data.get('stop_reason') == 'max_tokens'
+    choice = data['choices'][0]
+    content = choice['message']['content']
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError('empty model response')
+    return content, choice.get('finish_reason') == 'length'
+
 
 # Range of a model window (tokens) a user may enter for a model without a trusted preset (PD-NET-004).
 MODEL_WINDOW_RANGE = (2048, 10_000_000)

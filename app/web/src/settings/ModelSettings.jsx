@@ -1,7 +1,8 @@
 // AI 模型 page (PD-GEN-009): only the model connection and the local-model help. It saves only MODEL_FIELDS
 // and reports whether it holds unsaved edits. PD-NET-004: the address sits under "高级". PD-AI-001 (HOF-20261121-009):
 // no character limit; a model without a trusted window preset asks for its window in tokens.
-// PD-NET-003: the services come from the backend (`model_services`); each keeps its own address, model and key.
+// PD-NET-003: the services come from the backend (`model_services`: DeepSeek, OpenAI, Claude, Ollama, 其他服务); each
+// keeps its own address, model and key; a cloud service shows its official address as a preset and a model select.
 import React,{useState,useEffect,useLayoutEffect,useRef} from 'react';
 import {LoaderCircle} from 'lucide-react';
 import {tr} from '../shared/i18n';
@@ -20,6 +21,16 @@ export function modelServiceDraft(baseline,draft,id){
   const preset=draft.model_services?.[id]||{};
   const stored=id===baseline.provider?{base_url:baseline.base_url,model:baseline.model,has_key:baseline.has_key,context_window:baseline.context_window}:draft.model_profiles?.[id];
   return {...draft,provider:id,base_url:stored?.base_url||preset.url||'',model:stored?.model||preset.model||'',context_window:id===baseline.provider?baseline.context_window:(stored?.context_window||0),has_key:!!stored?.has_key,api_key:'',clear_key:false};
+}
+/** HOF-20261121-012 r2/r3: a cloud service offers its connected models; a saved model outside the list stays selectable. */
+export function modelOptions(service,model){
+  const list=service?.models||[],saved=String(model||'').trim();
+  return saved&&!list.includes(saved)?[saved,...list]:list;
+}
+/** One line per model: its short name and the exact model id (e.g. "Claude Opus 5.5 · claude-opus-5-5"). */
+export function modelOptionLabel(service,model){
+  const name=service?.names?.[model];
+  return name?name+' · '+model:model;
 }
 /** The key field is shown for every service that uses one, and for any service that already holds a saved key. */
 export const modelKeyShown=s=>s.provider!=='ollama'||!!s.has_key;
@@ -73,9 +84,9 @@ export function ModelSettings({notify,onRegisterDraft,initial=null,initialWindow
     <section className="settings-card"><div className="section-heading"><div><h3>{tr("AI 模型")}</h3></div></div>
       <form onSubmit={e=>{e.preventDefault();save();}} onInvalidCapture={()=>setAdvancedOpen(true)}>
         <label className="field">{tr("模型服务")}<select value={s.provider} onChange={e=>setS(modelServiceDraft(baseline.current,s,e.target.value))}>{Object.entries(services).map(([id,value])=><option key={id} value={id}>{tr(value.name)}</option>)}{!services[s.provider]&&<option value={s.provider}>{s.provider}</option>}</select></label>
-        {service.fixed_url&&<p className="settings-next">{tr("远程服务，按 API 用量计费；使用官方接口地址，仅接入文本能力。")}</p>}
-        <label className="field">{tr("模型名称")}<input required value={s.model} list={service.models?'model-service-models':undefined} onChange={e=>set('model',e.target.value)}/></label>
-        {service.models&&<datalist id="model-service-models">{service.models.map(name=><option key={name} value={name}/>)}</datalist>}
+        {service.fixed_url&&<p className="settings-next">{service.text_only?tr("远程服务，按 API 用量计费；使用官方接口地址，仅接入文本能力。"):tr("远程服务，按 API 用量计费；使用官方接口地址。")}</p>}
+        {service.models?<label className="field">{tr("模型")}<select value={s.model} onChange={e=>set('model',e.target.value)}>{modelOptions(service,s.model).map(name=><option key={name} value={name}>{modelOptionLabel(service,name)}</option>)}</select></label>
+          :<label className="field">{tr("模型名称")}<input required value={s.model} onChange={e=>set('model',e.target.value)}/></label>}
         {modelKeyShown(s)&&<>
           <label className="field">{tr("API 密钥")}<input type="password" autoComplete="off" value={s.api_key||''} onChange={e=>set('api_key',e.target.value)} placeholder={s.has_key?tr("留空保留现有密钥"):s.provider==='ollama'?tr("本地 Ollama 通常不需要密钥"):tr("粘贴 API 密钥")}/></label>
           <p className="settings-key-state" data-configured={s.has_key?'true':'false'}>{keyState}</p>
@@ -89,7 +100,7 @@ export function ModelSettings({notify,onRegisterDraft,initial=null,initialWindow
           <label className="field">{tr("API 地址")}<input required value={s.base_url} readOnly={!!service.fixed_url} onChange={e=>set('base_url',e.target.value)} placeholder={tr("https://你的模型服务/v1")}/></label>
         </SettingsAdvanced>
         {/* QA A26: the privacy note is one line of small text; the next step and the key state above stay. */}
-        <p className="fineprint settings-model-privacy">{tr("远程请求先展示完整内容，点 Send 确认后才发送；密钥只保存在本机。")}</p>
+        <p className="fineprint settings-model-privacy">{tr("AI 提问点发送或按 Enter 即发出，远程服务按用量计费；密钥只保存在本机。")}</p>
         <button className="btn primary" disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{tr('保存')}</button>
       </form></section>
     {/* Local-model install steps are on demand (PD-GEN-009 r6, HOF-20261120-015); the next step above points here. */}

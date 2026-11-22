@@ -1,6 +1,7 @@
 // HOF-20261121-010 r1 (delete one assistant answer) and HOF-20261121-011 r1-r3 (the AI input box's model picker),
 // PD-AI-001: the picker shows the short name in full with an arrow and no label; the menu shows every model's full
-// identity and a settings link; switching keeps the draft, sends nothing and drops an old preview.
+// identity on hover/focus (r4: one line per model, opening below) and a settings link; switching keeps the draft,
+// sends nothing and drops an old preview.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -48,7 +49,7 @@ test('same-service models have distinct short names; the full id, service and ho
   assert.equal(modelIdentity(ollama),'本机 Ollama · qwen3-vl:4b · 本机');
   setLanguage('en');
   assert.equal(modelIdentity(ollama),'Local Ollama · qwen3-vl:4b · Local');
-  assert.equal(modelShortName({...ollama,short:'兼容 API'}),'Compatible API');
+  assert.equal(modelShortName({...ollama,short:'其他服务'}),'Other services');
   assert.match(picker({entries:[single]}),/aria-label="Choose model: DeepSeek \(DeepSeek · deepseek-flash · api\.deepseek\.com\)"/);
   setLanguage('zh');
 });
@@ -64,8 +65,10 @@ test('an unusable default shows its real state; no entries offer a reload and se
   const menu=read('reader/AiModelPicker.jsx');
   assert.match(menu,/role="menuitemradio" aria-checked=\{checked\} disabled=\{!entry\.available\}/);
   assert.match(menu,/<a role="menuitem" className="ai-model-settings" href=\{MODEL_SETTINGS_PATH\} target="_blank"/);
-  assert.match(menu,/title=\{modelIdentity\(entry\)\}/,'each menu item names the full model id and service');
-  assert.match(menu,/<small>\{modelIdentity\(entry\)\}<\/small>/);
+  // r4: one line per model; the full identity (and an unusable entry's reason) is on hover/focus and in its accessible name.
+  assert.match(menu,/<ActionHint key=\{[^}]+\} label=\{full\}><button type="button" role="menuitemradio"[^>]*aria-label=\{modelShortName\(entry\)\+'（'\+full\+'）'\}/);
+  assert.match(menu,/<span className="ai-model-item">\{modelShortName\(entry\)\}<\/span>/);
+  assert.doesNotMatch(menu,/<small>\{modelIdentity|<small className="ai-model-reason"/,'no standing second line');
 });
 
 test('a choice is sent only when it is not the default, only while listed and usable, as {provider, model}',()=>{
@@ -85,7 +88,8 @@ test('switching keeps the draft, sends nothing, drops a question preview; transl
   assert.match(choose,/setModelChoice\(choice\)/);
   assert.match(choose,/setRequestPreview\(current=>current\?\.model_choice\?null:current\)/);
   assert.ok(!/setQuestion|api\(|fetch\(/.test(choose),'no draft change and no request');
-  assert.match(page,/mode\.startsWith\('translate'\)\|\|mode==='dictionary'\?\{\}:modelChoiceField\(aiModels,modelChoice\)/);
+  assert.match(page,/const task=mode\.startsWith\('translate'\)\|\|mode==='dictionary'/);
+  assert.match(page,/\.\.\.\(task\?\{\}:modelChoiceField\(aiModels,modelChoice\)\)/);
   assert.match(page,/useState\(null\),aiModels=readerSettings\?\.ai_models\|\|\[\]/,'kept in memory: reopening the reader returns to the default');
   assert.ok(!/localStorage[^\n]*modelChoice|modelChoice[^\n]*localStorage/.test(page));
   assert.match(page,/<AiModelPicker entries=\{aiModels\}/);
@@ -93,10 +97,17 @@ test('switching keeps the draft, sends nothing, drops a question preview; transl
   assert.ok(!('基于本文 · 可核对原文' in en));
 });
 
-test('menu placement: above the input box when there is room, kept inside a narrow viewport',()=>{
-  assert.deepEqual(modelMenuPosition({left:40,top:600,bottom:628},{width:240,height:160},{width:1200,height:800}),{left:40,top:436,maxWidth:1184});
+test('menu placement (r4): below the button when it fits, above only when below lacks room, else scrolls inside the viewport',()=>{
+  assert.deepEqual(modelMenuPosition({left:40,top:400,bottom:428},{width:240,height:160},{width:1200,height:800}),{left:40,top:432,maxWidth:1184,maxHeight:null},'below first');
+  assert.deepEqual(modelMenuPosition({left:40,top:700,bottom:728},{width:240,height:160},{width:1200,height:800}),{left:40,top:536,maxWidth:1184,maxHeight:null},'above when below has no room');
   const narrow=modelMenuPosition({left:250,top:120,bottom:148},{width:240,height:160},{width:300,height:700});
-  assert.equal(narrow.left,52);assert.equal(narrow.top,152);
+  assert.equal(narrow.left,52);assert.equal(narrow.top,152);assert.equal(narrow.maxHeight,null);
+  const cramped=modelMenuPosition({left:10,top:150,bottom:178},{width:200,height:400},{width:320,height:420});
+  assert.equal(cramped.top,182);assert.equal(cramped.maxHeight,230,'the larger side, scrolling, with every item reachable');
+  const low=modelMenuPosition({left:10,top:300,bottom:328},{width:200,height:400},{width:320,height:420});
+  assert.equal(low.maxHeight,288);assert.equal(low.top,8,'above, from the top margin, when that side is larger');
+  const css=read('reader/ai-chat.css');
+  assert.match(css,/\.ai-model-menu \[role=menuitemradio\],\.ai-model-menu>a\{[^}]*height:30px;white-space:nowrap/,'each option is a single line');
 });
 
 test('each assistant answer has a delete control at its top with an accessible name; a question has none',()=>{
@@ -127,7 +138,7 @@ test('delete asks first, deletes only through the endpoint, keeps the answer on 
   const page=read('reader/ReaderPage.jsx');
   assert.match(page,/api\('\/papers\/'\+p\.id\+'\/chats\/'\+encodeURIComponent\(id\),\{method:'DELETE'\}\)/);
   assert.match(page,/const stale=requestPreview\?\.history\?\.some\(h=>h\.id===id&&h\.selected\);\s*if\(stale\)setRequestPreview\(null\);/);
-  for(const key of ['删除这条回答','只删除这条回答？问题、其他回答和已存笔记保留。','删除失败，回答仍保留：','已删除这条回答','已删除这条回答；包含它的预览已失效，请重新预览','选择模型','管理模型…','正在读取模型…','还没有可用的模型','尚未配置 API 密钥','需要在设置中填写模型窗口','兼容 API'])
+  for(const key of ['删除这条回答','只删除这条回答？问题、其他回答和已存笔记保留。','删除失败，回答仍保留：','已删除这条回答','已删除这条回答；包含它的预览已失效，请重新预览','选择模型','管理模型…','正在读取模型…','还没有可用的模型','尚未配置 API 密钥','需要在设置中填写模型窗口','其他服务'])
     assert.ok(en[key],'English for '+key);
 });
 

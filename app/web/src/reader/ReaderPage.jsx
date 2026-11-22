@@ -17,7 +17,7 @@ import {layoutNeedsGuard} from './mcpReaderLink';
 import {figureContext as createFigureContext,resolveFigureContext} from './figureContext';
 import {NoteEditor} from '../notes/NoteEditor.jsx';
 import React,{useState,useEffect,useLayoutEffect,useRef,useCallback,useMemo} from 'react';
-import {NotebookPen,Settings,FileText,X,Sparkles,PanelLeftOpen,PanelLeftClose,PanelRightClose,PanelRightOpen,Highlighter,Quote,Languages,ScanLine,Image,Link,Send,LoaderCircle,Pencil,ArrowLeft,ShieldCheck,Copy,Pin,Maximize2,Search} from 'lucide-react';
+import {NotebookPen,Settings,FileText,X,Sparkles,PanelLeftOpen,PanelLeftClose,PanelRightClose,PanelRightOpen,Highlighter,Quote,Languages,ScanLine,Image,Link,Send,LoaderCircle,Pencil,ArrowLeft,ShieldCheck,Copy,Pin,Maximize2,Search,History} from 'lucide-react';
 import {PdfDocument} from './PdfDocument';
 import {createReadingProgressSession} from './readingProgressSession';
 import {FigureViewer} from './FigureViewer';
@@ -33,8 +33,10 @@ import {isLongSelection,mergeSelection} from '../shared/selectionActions';
 import {UserRequestPreview} from '../translation/UserRequestPreview';
 import {AiChatMessage} from './AiChatMessage';
 import {AiModelPicker} from './AiModelPicker';
-import {modelChoiceField,previewModelChanged} from './aiModelChoice.js';
-import {runReviewedRequest} from '../shared/requestPreviewActions';
+import {currentModel,modelChoiceField,previewModelChanged} from './aiModelChoice.js';
+import {AiScopePrompt} from './AiScopePrompt';
+import {questionKeyAction} from './questionKeys.js';
+import {runAskedQuestion,runReviewedRequest} from '../shared/requestPreviewActions';
 import {ReferencePopup,ReferencePopover,ReferenceRow} from './ReferenceCards';
 import {parseReferenceLabels} from '../shared/referenceLinks';
 import {copyPaperLink} from '../shared/paperRoutes';
@@ -98,8 +100,13 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
   const [searchFocus,setSearchFocus]=useState(0);
   const [messages, setMessages] = useState([]), [question, setQuestion] = useState(''), [aiBusy, setAiBusy] = useState(false), [requestPreview, setRequestPreview] = useState(null), [aiSelection, setAiSelection] = useState('');
   // PD-AI-001 模型选择: this reader's model for its next questions; null = the settings default, kept in memory only.
-  const [modelChoice,setModelChoice]=useState(null),aiModels=readerSettings?.ai_models||[];
+  const [modelChoice,setModelChoice]=useState(null),aiModels=readerSettings?.ai_models||[],currentAiModel=currentModel(aiModels,modelChoice);
+  // HOF-20261121-013: one send at a time (a held Enter or a double click never sends twice); the over-budget scope
+  // choice of the last question; earlier turns go with a question only when the reader turns this on (PD-AI-001 保存与退出).
+  const asking=useRef(false),[scopePrompt,setScopePrompt]=useState(null),[includeHistory,setIncludeHistory]=useState(false);
   const [aiFigure, setAiFigure] = useState(null);
+  // PD-AI-001 键盘: no send while empty, while a request runs, or while the chosen model is not configured.
+  const sendBlocked=aiBusy?tr('正在等待模型回应'):!question.trim()?tr('请输入问题'):currentAiModel&&!currentAiModel.available&&!aiFigure?tr(currentAiModel.reason):'';
   const [closingReader,setClosingReader]=useState(false);
   const [panMode,setPanMode]=useState(false),[panRange,setPanRange]=useState({left:false,right:false});
   const [figureCapture,setFigureCapture]=useState(undefined),[figureEdit,setFigureEdit]=useState(null),[figuresLoading,setFiguresLoading]=useState(true);
@@ -245,28 +252,38 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
     setPin(figure);
     compose({page:figure.page,rects:[figure.rect],quote:'',kind:'screenshot'},'screenshot');
   }
-  async function ask(mode = 'chat', q = question, text = aiSelection, anchor=null, engine=null) {
+  // HOF-20261121-013: an ordinary question (no figure) is sent by the send button or Enter, once, with no preview
+  // dialog; only a scope that does not fit the model shows the inline chapter/page choice. A figure question and the
+  // translations keep their previews (PD-AI-003, PD-NET-001).
+  async function ask(mode = 'chat', q = question, text = aiSelection, anchor=null, engine=null, scope=null) {
     if(mode==='translate_selection'){openSelectionCard(mode,'panel',engine);return;}
     setDismissedTranslation(selection?.key||'');
-    if (!q.trim()||aiBusy) return;
+    if (!q.trim()||aiBusy||asking.current) return;
     if(mode==='dictionary'&&(!text?.trim()||text.trim().length>200||text.trim().split(/\s+/).length>8)){notify(tr("选择一个单词或短语"));return;}
-    setAiBusy(true);
-    const body={...(engine?{translation_provider:engine}:{}),...(mode.startsWith('translate')||mode==='dictionary'?{}:modelChoiceField(aiModels,modelChoice)),paper_id:p.id,page:text&&selection?.quote===text?selection.page:text&&text===aiSelection?aiSelectionPage:page,question:q,mode,selection:text,segments:selection?.quote===text?selection.segments:[],figure:mode==='dictionary'||mode.startsWith('translate')?null:aiFigure};
+    const task=mode.startsWith('translate')||mode==='dictionary',ordinary=!task&&!aiFigure;
+    if(ordinary&&currentAiModel&&!currentAiModel.available){notify(tr(currentAiModel.reason));return;}
+    asking.current=true;setAiBusy(true);
+    const body={...(engine?{translation_provider:engine}:{}),...(task?{}:modelChoiceField(aiModels,modelChoice)),...(ordinary?{history_ids:includeHistory?undefined:[],...(scope?{scope}:{})}:{}),paper_id:p.id,page:text&&selection?.quote===text?selection.page:text&&text===aiSelection?aiSelectionPage:page,question:q,mode,selection:text,segments:selection?.quote===text?selection.segments:[],figure:task?null:aiFigure};
     try {
-      const preview=await api(mode.startsWith('translate')||mode==='dictionary'?'/translation/preview':'/ai/preview',json(body));
+      const preview=await api(task?'/translation/preview':'/ai/preview',json(body));
       const prepared={...preview,mode,queryBody:body,anchor,sourceSelection:selection?.quote===text?selection:null};
       if(mode!=='dictionary'){setSide(true);changeTab(mode.startsWith('translate')?'translation':'ai');}
-      // A question that does not fit the model window has no token: show its numbers and scope choices even for a local model (PD-AI-001).
+      if(preview.direct){
+        // PD-AI-001 放不下: no token means the scope does not fit; nothing is sent until the user narrows it.
+        if(!preview.token){setScopePrompt(prepared);return;}
+        setScopePrompt(null);
+        await runAskedQuestion(prepared,(path,request)=>api(path,json(request)));
+        setMessages(await api('/papers/'+p.id+'/chats'));setQuestion('');setAiSelection('');
+        return;
+      }
       if(!preview.remote&&mode!=='dictionary'&&preview.token)await runPreview(prepared);else setRequestPreview(prepared);
-    } catch(e){notify(e.message);}finally{setAiBusy(false);}
+    } catch(e){notify(e.message);}finally{asking.current=false;setAiBusy(false);}
   }
-  // PD-AI-001: narrow the scope or change the ticked history; a new preview (new token) replaces the old one, nothing is sent.
-  async function rescopePreview(changes){
-    const current=requestPreview;if(!current?.queryBody||aiBusy)return;
-    setAiBusy(true);
-    const body={...current.queryBody,...changes};
-    try{const preview=await api('/ai/preview',json(body));setRequestPreview({...current,...preview,queryBody:body});}
-    catch(e){notify(e.message);}finally{setAiBusy(false);}
+  // Enter sends, Shift+Enter breaks the line; Enter that confirms an IME composition or a held key's repeat never sends.
+  function questionKeyDown(event){
+    const action=questionKeyAction(event);
+    if(action==='send'||action==='repeat')event.preventDefault();
+    if(action==='send')ask();
   }
   async function runPreview(preview){
     setAiBusy(true);setRequestPreview(null);
@@ -274,7 +291,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
     catch(e){notify(e.message);}finally{setAiBusy(false);}
   }
   // HOF-20261121-011: switching keeps the draft, sends nothing and drops a question preview made for the old model.
-  function chooseModel(choice){setModelChoice(choice);setRequestPreview(current=>current?.model_choice?null:current);}
+  function chooseModel(choice){setModelChoice(choice);setRequestPreview(current=>current?.model_choice?null:current);setScopePrompt(null);}
   useEffect(()=>{if(previewModelChanged(requestPreview,aiModels,modelChoice))setRequestPreview(null);},[readerSettings]);
   // HOF-20261121-010: delete one answer; a prepared preview whose history ticked it is no longer valid.
   async function deleteAnswer(id){
@@ -394,7 +411,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
         <div hidden={tab!=='figures'} inert={tab!=='figures'}><FigureCatalog pid={p.id} pdfSha={pdfSha} figures={catalog} loading={figuresLoading} analysis={analysisState.figures} onRetry={()=>retryAnalysis('figures')} onFigure={setFigureView} onLocate={go} onPin={setPin} onCapture={captureFigure} reload={loadFigures} notify={notify}/></div>
         {tab==='references'&&<><div className="side-heading"><h3>{tr("参考文献 ")}<small>{refs.items.length}</small></h3></div><AnalysisStatus state={analysisState.references} running={tr("正在识别参考文献…")} onRetry={()=>retryAnalysis('references')}/><div className="reference-rows">{refs.items.map(r=><ReferenceRow key={r.id||r.label} item={r} onLocate={locateReference} notify={notify} onDetails={item=>setReferenceView([item])}/>)}</div>{!refs.items.length&&!analysisState.references&&<SideEmpty text={tr("尚未识别出参考文献")}><button className="btn small" disabled={!p.pages} onClick={()=>go(p.pages)}>{tr("跳到文末")}</button><button className="btn small" onClick={()=>{setSearch('References');openSearch();}}><Search size={14}/>{tr("搜索 References")}</button></SideEmpty>}</>}
 
-        <div hidden={tab!=='ai'} inert={tab!=='ai'}><AiSuggestions chatting={messages.length>0} notes={notes} page={page} compose={compose} ask={ask} busy={aiBusy}/>{messages.map(m => <AiChatMessage key={m.id} message={m} onSave={() => compose({ page, content: m.content, kind: 'summary' }, 'summary')} onDelete={deleteAnswer}><Markdown text={m.content} /></AiChatMessage>)}{aiBusy && <div className="ai-working"><LoaderCircle size={17} className="spin" />{tr(" 正在等待模型回应…")}</div>}<div className="question-box">{aiFigure && <div className="context-chip"><Image size={12} /><span>{tr("已附上第 ")}{aiFigure.page}{tr(" 页图表 · 需要视觉模型")}</span><button onClick={() => setAiFigure(null)}><X size={12} /></button></div>}{aiSelection && <div className="context-chip"><Quote size={12} /><span>{aiSelection.slice(0, 75)}</span><button onClick={() => setAiSelection('')}><X size={12} /></button></div>}<textarea value={question} onChange={e => setQuestion(e.target.value)} placeholder={tr("围绕这篇论文提问；回答依据本文并附页码线索…")} rows="3" /><footer><AiModelPicker entries={aiModels} choice={modelChoice} onChoose={chooseModel} loading={readerSettingsBusy} loadError={readerSettingsError} onReload={()=>refreshReaderSettings().catch(()=>{})}/><button disabled={aiBusy || !question.trim()} onClick={() => ask()} title={tr("预览问题")}><Send size={16} /></button></footer></div></div>
+        <div hidden={tab!=='ai'} inert={tab!=='ai'}><AiSuggestions chatting={messages.length>0} notes={notes} page={page} compose={compose} ask={ask} busy={aiBusy}/>{messages.map(m => <AiChatMessage key={m.id} message={m} onSave={() => compose({ page, content: m.content, kind: 'summary' }, 'summary')} onDelete={deleteAnswer}><Markdown text={m.content} /></AiChatMessage>)}{aiBusy && <div className="ai-working"><LoaderCircle size={17} className="spin" />{tr(" 正在等待模型回应…")}</div>}<div className="question-box">{aiFigure && <div className="context-chip"><Image size={12} /><span>{tr("已附上第 ")}{aiFigure.page}{tr(" 页图表 · 需要视觉模型")}</span><button onClick={() => setAiFigure(null)}><X size={12} /></button></div>}{aiSelection && <div className="context-chip"><Quote size={12} /><span>{aiSelection.slice(0, 75)}</span><button onClick={() => setAiSelection('')}><X size={12} /></button></div>}{scopePrompt&&<AiScopePrompt key={scopePrompt.token||JSON.stringify([scopePrompt.scope,scopePrompt.budget?.available])} preview={scopePrompt} busy={aiBusy} onCancel={()=>setScopePrompt(null)} onSend={scope=>ask('chat',question,aiSelection,null,null,scope)}/>}<textarea value={question} onChange={e => setQuestion(e.target.value)} onKeyDown={questionKeyDown} aria-keyshortcuts="Enter" placeholder={aiSelection?tr("就所选内容提问；Enter 发送，Shift+Enter 换行"):tr("就全文提问；Enter 发送，Shift+Enter 换行")} rows="3" /><footer><AiModelPicker entries={aiModels} choice={modelChoice} onChoose={chooseModel} loading={readerSettingsBusy} loadError={readerSettingsError} onReload={()=>refreshReaderSettings().catch(()=>{})}/>{messages.length>0&&<ActionHint label={includeHistory?tr("附带最近的对话：开"):tr("附带最近的对话：关")}><button type="button" className={'ai-history-toggle'+(includeHistory?' active':'')} aria-pressed={includeHistory} aria-label={tr("附带最近的对话")} onClick={()=>setIncludeHistory(v=>!v)}><History size={14}/></button></ActionHint>}<ActionHint label={tr("发送（Enter）")} reason={sendBlocked} disabled={!!sendBlocked}><button className="ai-send" onClick={() => ask()} aria-label={tr("发送")}><Send size={16} /></button></ActionHint></footer></div></div>
       </div>{tab==='notes'&&<footer className="reader-side-footer"><ShieldCheck size={12} />{tr(" 笔记自动保存在本机")}</footer>}</aside>
     </div>
     {figureEdit&&<FigureRegionEditor pid={p.id} pdfSha={pdfSha} figures={figures} figure={figureEdit} onClose={()=>setFigureEdit(null)} onSaved={async()=>{try{await loadFigures();}catch{notify(tr('图表已保存，但列表暂未刷新。'));}setFigureEdit(null);changeTab('figures');setSide(true);}}/>}
@@ -404,7 +421,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
     {referenceCard&&<ReferencePopover items={referenceCard.items} anchor={referenceCard.anchor} onClose={()=>setReferenceCard(null)} onLocate={locateReference} notify={notify}/>}{referenceView&&<ReferencePopup items={referenceView} onClose={()=>setReferenceView(null)} onLocate={locateReference} notify={notify}/>}
     {help&&<Modal title={tr("阅读快捷键")} onClose={()=>setHelp(false)}><dl className="shortcut-list"><dt>Page Up / Down、← / →</dt><dd>{tr("上一页 / 下一页")}</dd><dt>Home / End</dt><dd>{tr("文档首尾")}</dd><dt>{tr("Ctrl / Cmd + 追加选区")}</dt><dd>{tr("选择多个片段，可跨页")}</dd><dt>Ctrl / Cmd + Z</dt><dd>{tr("撤销最近的笔记或标注操作")}</dd><dt>Ctrl / Cmd + Shift + Z</dt><dd>{tr("重做；输入框使用文字编辑器原生撤销")}</dd><dt>Ctrl / Cmd + F</dt><dd>{tr('打开文内搜索')}</dd><dt>Alt / Option + Q / W</dt><dd>{tr('切换左 / 右侧栏')}</dd><dt>Alt / Option + 0</dt><dd>{tr('适合宽度')}</dd><dt>Alt / Option + R</dt><dd>{tr("截图框选")}</dd><dt>{tr("双击 PDF 空白 / 笔记空白")}</dt><dd>{tr("在当前页写自由笔记")}</dd><dt>Esc</dt><dd>{tr("关闭浮窗 / 退出绘制")}</dd></dl></Modal>}
     {selectionMode&&<SelectionTranslation key={selection.key+selectionMode+(selectionRequest.engine||'')} engine={selectionRequest.engine} startImmediately={!selectionRequest.automatic} defaultServiceLabel={readerSettings?.translation_engines?.[readerSettings?.translation_provider]?.name} dictionaryEngines={readerSettings?.dictionary_engines||{}} onDictionarySuccess={value=>{setLookupEngine(value);setSelectionRequest(current=>current?.key===selection.key&&current.mode==='dictionary'?{...current,taskEngine:value}:current);}} onEditNote={editSavedNote} presentation={selectionRequest.presentation||'card'} panelTarget={translationSlot} onPanel={moveSelectionToPanel} onReveal={()=>{setCropMode(false);setDrawTool('');setPanMode(false);if(selectionRequest.presentation==='panel'){changeTab('translation');setSide(true);}}} guardRef={selectionGuard} hidden={(drawerOpen&&selectionRequest.presentation!=='panel')||!selectionCardVisible||(selectionRequest.presentation==='panel'&&(tab!=='translation'||!sideVisible))} paperId={p.id} paperTitle={p.title} onLocate={segment=>{if(!Number.isInteger(segment?.page)||segment.page<1||segment.page>p.pages){notify(tr('来源页码未知'));return;}go(segment.page,segment.rects?.[0]?.[1]||0);if(segment.rects?.length){setFlash({page:segment.page,rects:segment.rects});clearTimeout(flashTimer.current);flashTimer.current=setTimeout(()=>setFlash(null),2200);}else notify(tr('仅定位到来源页'));}} selection={selection} mode={selectionMode} delay={0} initialManual={selectionRequest.manual} switchReason={selectionSwitchReason(selectionMode==='dictionary'?'translate_selection':'dictionary')} onSwitchMode={switchSelectionMode} containerRef={readerRef} onClose={dismissSelectionCard} onSave={saveSelectionTranslation} onComplete={result=>{if(result.logicalEngine)setSelectionRequest(current=>current?.key===selection.key&&current.mode===selectionMode?{...current,taskEngine:result.logicalEngine}:current);return loadTranslations();}}/>}
-    {requestPreview&&<UserRequestPreview preview={requestPreview} onSend={()=>runPreview(requestPreview)} onRescope={requestPreview.engine==='ai'&&!requestPreview.mode?.startsWith('translate')?rescopePreview:undefined} onClose={()=>setRequestPreview(null)} busy={aiBusy}/>}
+    {requestPreview&&<UserRequestPreview preview={requestPreview} onSend={()=>runPreview(requestPreview)} onClose={()=>setRequestPreview(null)} busy={aiBusy}/>}
 
   </div>;
 }

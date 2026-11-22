@@ -106,7 +106,7 @@ def test_request_origin_guards():
     assert client.get('/api/library', headers={'sec-fetch-site': 'cross-site'}).status_code == 403
 
 
-def test_remote_ai_requires_review_and_key_is_never_returned():
+def test_remote_ai_question_runs_on_its_explicit_send_and_key_is_never_returned():
     pid = client.get('/api/library').json()['papers'][0]['id']
     s = update_settings(client, {'provider': 'compatible', 'base_url': 'https://example.com/v1', 'model': 'test-model', 'context_window': 32768, 'api_key': 'test-private-secret'})
     assert s.status_code == 200
@@ -116,16 +116,18 @@ def test_remote_ai_requires_review_and_key_is_never_returned():
     assert preview['pages'] == [1, 2, 3]
     assert 'test-private-secret' not in json.dumps(preview)
     assert client.post('/api/ai/run', json={'token': preview['token']}).status_code == 403
-    # No real remote request: verify the approval gate, request body, and history.
+    # HOF-20261121-013: an ordinary question runs on its one explicit send (action 'ask'), never on a bare token or
+    # a Send approval. No real remote request: verify the gate, request body, and history.
+    assert client.post('/api/ai/run', json={'token': preview['token'], 'approval': 'Send'}).status_code == 403
     response = type('FakeResponse', (), {'raise_for_status': lambda self: None, 'json': lambda self: {'choices': [{'message': {'content': 'Grounded answer [第 1 页]'}, 'finish_reason': 'stop'}]}})()
     with patch('httpx.AsyncClient') as mock:
         session = AsyncMock()
         session.post.return_value = response
         mock.return_value.__aenter__.return_value = session
-        result = client.post('/api/ai/run', json={'token': preview['token'], 'approval': 'Send'})
+        result = client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'})
         assert result.status_code == 200, result.text
         assert session.post.call_args.kwargs['json'] == preview['payload']
-    assert client.post('/api/ai/run', json={'token': preview['token'], 'approval': 'Send'}).status_code == 400
+    assert client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'}).status_code == 400
     assert len(client.get(f'/api/papers/{pid}/chats').json()) == 2
     update_settings(client, {'provider': 'ollama', 'base_url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3:8b', 'context_window': 32768, 'clear_key': True})
     assert not client.get('/api/settings').json()['has_key']
