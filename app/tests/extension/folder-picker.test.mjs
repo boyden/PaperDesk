@@ -80,7 +80,8 @@ test('the choice before saving starts from the user\'s earlier ticks, drops vani
 test('the pop-over may close only when PaperDesk confirms every folder that save asked for (HOF-20261122-016)', () => {
   const sent = startSave(toggle(toggle(openPicker('t1', read('p1', ['a'])), 'b'), 'c'));
   assert.equal(allAdded(sent, {ok: true, ...read('p1', ['a', 'b', 'c'])}), true);
-  assert.equal(allAdded(sent, {ok: true, ...read('p1', ['a', 'b'])}), false, 'c not confirmed: stays open');
+  assert.equal(allAdded(sent, {ok: true, ...read('p1', ['a', 'b'])}), false, 'c still exists but not confirmed: stays open');
+  assert.equal(allAdded(sent, {ok: true, ...read('p1', ['a', 'b'], folders.filter(folder => folder.id !== 'c'))}), true, 'c deleted meanwhile: nothing to retry, closes');
   assert.equal(allAdded(sent, {ok: true, ...read('p2', ['a', 'b', 'c'])}), false, 'an answer about another paper');
   assert.equal(allAdded(sent, {ok: false, error: 'offline'}), false);
   assert.equal(allAdded(sent, undefined), false);

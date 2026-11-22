@@ -82,10 +82,14 @@ export function applyRead(picker, read) {
   return {...picker, folders: read.folders, confirmed: [...read.folder_ids], pending: picker.pending.filter(id => !ids.has(id) && known.has(id)), status: 'idle', error: ''};
 }
 
-/** True when PaperDesk's answer to a save confirms every folder that save asked for (the pop-over may then close). */
+/**
+ * True when PaperDesk's answer to a save leaves nothing to retry: every folder that save asked for is now confirmed or
+ * no longer exists (deleted meanwhile). The pop-over then closes (HOF-20261122-016).
+ */
 export function allAdded(sent, read) {
-  return Boolean(read?.ok && read.paper && read.paper.id === sent.paperId && Array.isArray(read.folder_ids)
-    && sent.pending.every(id => read.folder_ids.includes(id)));
+  if (!read?.ok || read.paper?.id !== sent.paperId || !Array.isArray(read.folder_ids) || !Array.isArray(read.folders)) return false;
+  const ids = new Set(read.folder_ids), known = new Set(read.folders.map(folder => folder.id));
+  return sent.pending.every(id => ids.has(id) || !known.has(id));
 }
 
 /** Confirmed folders with their full paths, for the "已在 N 个文件夹" line. */

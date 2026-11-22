@@ -288,7 +288,7 @@ async function savePop(task) {
   const result = await send({type: 'addFolders', id: task.id, folderIds: sent.pending});
   if (pop !== entry || !entry.state) return;
   if (F.allAdded(sent, result)) {
-    // Every chosen folder confirmed by PaperDesk: the pop-over closes and the keyboard returns to its folder button;
+    // Every chosen folder confirmed by PaperDesk (or deleted meanwhile, nothing to retry): the pop-over closes and the keyboard returns to its folder button;
     // opening it again reads the membership afresh (HOF-20261122-016).
     rememberRead(task, result);
     render();
@@ -296,7 +296,7 @@ async function savePop(task) {
     return;
   }
   if (result?.ok && result.paper?.id === sent.paperId) {
-    // PaperDesk answered but did not confirm every chosen folder (e.g. one was deleted meanwhile): stay open, say so.
+    // PaperDesk answered but left an existing chosen folder unconfirmed: stay open with it ticked for a retry.
     entry.state = F.failSave(F.applyRead(entry.state, result), t('部分未加入'));
     rememberRead(task, result);
     render();
