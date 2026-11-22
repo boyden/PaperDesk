@@ -4,7 +4,7 @@ Glue only: previews are planned in translation/plans.py and runs are sent and re
 module keeps the web entry's own checks (preview token, settings fingerprint, explicit action or Send approval)."""
 from fastapi import APIRouter, HTTPException
 
-from backend.translation import budget
+from backend.translation import assistant, budget
 from backend.translation import jobs as translation_jobs
 from backend.translation import plans
 from backend.translation import service as translation
@@ -16,6 +16,11 @@ def router(ctx):
     @api.get('/api/papers/{pid}/chats')
     def chats(pid: str):
         return translation.chats(ctx, pid)
+
+    @api.delete('/api/papers/{pid}/chats/{cid}')
+    def delete_answer(pid: str, cid: str):
+        # One assistant answer of this paper only (PD-AI-001 删除单条回答); previews that ticked it become invalid.
+        return assistant.delete_answer(ctx, pid, cid)
 
     @api.get('/api/papers/{pid}/translations')
     def translations(pid: str):
@@ -41,6 +46,7 @@ def router(ctx):
         if item['remote'] and not selected_action and body.get('approval') not in {'Send', 'I approve submission'}:
             raise HTTPException(403, '请查看完整内容后点击 Send，才能发送到远程服务')
         ctx.previews.pop(body['token'], None)
+        assistant.require_history_current(ctx, item)
         if 'requests' in item:
             return await translation.run_model_requests(ctx, item, body['token'])
         return await translation.run_model_single(ctx, item, body['token'])

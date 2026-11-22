@@ -41,7 +41,7 @@ export function UserRequestPreview({preview,onSend,onClose,onRescope,busy=false}
   const narrowable=question&&['full','pages','chapters'].includes(preview.coverage?.kind)&&onRescope;
   const history=question&&onRescope?id=>onRescope({history_ids:toggledHistory(preview.history,id)}):null;
   return <Modal title={title} onClose={onClose} wide><div className="user-request-preview">
-    <p className="user-request-service">{tr(review?.service||"阅读助手")}{review?.model&&<span> · {review.model}</span>}{preview.remote&&review?.host&&<small>{review.host}</small>}</p>
+    <p className="user-request-service">{tr(review?.provider_name||review?.service||"阅读助手")}{review?.model&&<span> · {review.model}</span>}{preview.remote&&review?.host&&<small>{review.host}</small>}</p>
     <p className="user-request-explanation">{preview.remote?tr("以下内容将交给此服务处理。核对后点击 Send。"):tr("这些内容将在本机处理。")}{translation&&review?.target&&tr` 译为${review.target}。`}</p>
     {review?.requests>1&&<p className="user-request-explanation">{tr`按模型上下文分为 ${review.requests} 次请求，下方逐一列出；只发送这些请求。`}</p>}
     {question&&<div className="user-request-summary">

@@ -27,6 +27,7 @@ from urllib.parse import urlparse
 
 from backend.shared.errors import Conflict, InvalidInput, OperationFailed, PreconditionFailed
 from backend.settings import restore as restore_library
+from backend.translation import model_choice
 from backend.translation.transports import (DICTIONARY_PROVIDERS, ENGINES, MODEL_SERVICES, MODEL_WINDOW_RANGE, dictionary_engines,
                                            service_availability)
 
@@ -39,6 +40,8 @@ SETTINGS_CREDENTIAL_FIELDS = {'api_key', 'clear_key', 'translation_key', 'clear_
 def read_settings(ctx):
     s = ctx.get_settings()
     s.setdefault('settings_revision', '')
+    # The AI input box's model picker (HOF-20261121-011): configured, usable models only, from saved settings.
+    s['ai_models'] = model_choice.choices(s)
     s['translation_engines'] = {provider: {**engine, **service_availability(s, provider)} for provider, engine in ENGINES.items()}
     s['dictionary_engines'] = dictionary_engines(s)
     s['has_key'] = bool(s.pop('api_key', ''))

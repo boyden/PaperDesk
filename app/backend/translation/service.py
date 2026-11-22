@@ -223,6 +223,15 @@ def save_translation(c, pid, page, original, translated, provider, batch, partia
 
 
 ENGINE_TIMEOUT, MODEL_TIMEOUT = 90, 180
+# A local Ollama answers a whole paper only after reading all of it (measured on an M4 Pro with a 4B model: about 260
+# prompt tokens per second, so ~42K tokens take ~160 s before the first answer token), and /api/chat replies at the
+# end. Its wait therefore grows with the reviewed input: 2 min + 1 s per 40 input tokens + 5 min for the answer,
+# at most 30 min. Remote services keep MODEL_TIMEOUT.
+LOCAL_TIMEOUT_CAP = 1800
+
+
+def local_model_timeout(input_tokens):
+    return min(LOCAL_TIMEOUT_CAP, max(MODEL_TIMEOUT, 120 + int(input_tokens or 0) // 40 + 300))
 TRUNCATED_NOTE = '\n\n> 模型输出达到长度限制，以上内容可能不完整。请缩小范围后继续。'
 
 
@@ -236,9 +245,10 @@ def plan_units(item):
              'endpoint': item.get('endpoint'), 'transport': item.get('transport', 'openai')}]
 
 
-def provider_client(kind, transport=None):
+def provider_client(kind, transport=None, timeout=None):
     """HTTP client of one run; never takes proxy settings from the environment."""
-    return httpx.AsyncClient(timeout=ENGINE_TIMEOUT if kind == 'engine' else MODEL_TIMEOUT, trust_env=False, **({'transport': transport} if transport else {}))
+    timeout = timeout or (ENGINE_TIMEOUT if kind == 'engine' else MODEL_TIMEOUT)
+    return httpx.AsyncClient(timeout=timeout, trust_env=False, **({'transport': transport} if transport else {}))
 
 
 async def send_unit(client, settings, unit):
@@ -368,23 +378,31 @@ async def run_model_single(ctx, item, token):
     s = item['settings']
     unit = plan_units(item)[0]
     translating = item.get('mode', '').startswith('translate')
+    local = unit.get('transport') == 'ollama'
+    timeout = local_model_timeout((item.get('budget') or {}).get('input_tokens')) if local else None
     try:
-        async with provider_client(unit['kind']) as client:
+        async with provider_client(unit['kind'], timeout=timeout) as client:
             content, truncated = await send_unit(client, s, unit)
             if truncated:
                 content += TRUNCATED_NOTE
     except httpx.ConnectError:
         raise UpstreamFailed('无法连接模型。请先启动 Ollama 并下载所选模型，或在设置中填写可用的兼容服务。')
     except httpx.TimeoutException:
-        raise UpstreamTimeout('模型响应超时；可缩小上下文或更换模型')
+        raise UpstreamTimeout('模型响应超时（等待 %d 秒）；可缩小范围或更换模型，未自动重发' % (timeout or MODEL_TIMEOUT))
+    except (httpx.RemoteProtocolError, httpx.ReadError):
+        # The model service dropped the connection mid-answer (restarted, crashed or ran out of memory).
+        raise UpstreamFailed('模型服务在回答前断开了连接（可能已重启或内存不足）；未自动重发，可缩小范围后重试')
     except httpx.HTTPStatusError as e:
         if not translating:
             raise assistant_failure(e, s)
         raise UpstreamFailed('模型服务返回 HTTP ' + str(e.response.status_code) + '，请检查模型名称、密钥或服务额度')
     except (ValueError, KeyError, IndexError, TypeError):
         raise UpstreamFailed('模型返回格式不兼容 OpenAI Chat Completions')
-    if item.get('answer_note'):
-        content += '\n\n> 依据范围：' + item['answer_note']
+    # The answer keeps the model that wrote it, whatever the reader picks later (HOF-20261121-011).
+    footer = [line for line in ('回答模型：' + item['answer_model'] if item.get('answer_model') else '',
+                                '依据范围：' + item['answer_note'] if item.get('answer_note') else '') if line]
+    if footer:
+        content += '\n\n' + '\n>\n'.join('> ' + line for line in footer)
     with ctx.connect() as c:
         record_chat(c, item['pid'], item['question'], content)
     if translating:

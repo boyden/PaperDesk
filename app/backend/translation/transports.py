@@ -29,11 +29,17 @@ ENGINES = {
 # AI model services (PD-NET-003): the AI assistant and the "current AI service" translation use the selected one.
 # Each is an OpenAI-compatible /chat/completions endpoint. A fixed_url service always uses its official address;
 # text_only marks a service whose image input is not verified, so figure questions are refused rather than assumed.
+# `short` is the name the AI input box's model picker shows (HOF-20261121-011); `offered` lists the models of a
+# service with a saved key that the picker offers besides the saved one, and `short_names` tells them apart.
 MODEL_SERVICES = {
-    'ollama': {'name': 'Ollama · 本地模型', 'url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b'},
-    'compatible': {'name': 'OpenAI 兼容服务', 'url': '', 'model': ''},
-    'deepseek': {'name': 'DeepSeek', 'url': 'https://api.deepseek.com', 'model': 'deepseek-flash',
+    'ollama': {'name': 'Ollama · 本地模型', 'url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'short': 'Ollama'},
+    'compatible': {'name': 'OpenAI 兼容服务', 'url': '', 'model': '', 'short': '兼容 API'},
+    'deepseek': {'name': 'DeepSeek', 'url': 'https://api.deepseek.com', 'model': 'deepseek-flash', 'short': 'DeepSeek',
                  'models': ['deepseek-flash', 'deepseek-chat', 'deepseek-reasoner', 'deepseek-v4-pro'],
+                 # The two current models of the docs read on 2026-11-21; deepseek-chat / deepseek-reasoner were
+                 # announced for retirement, so the picker offers them only when one is the saved model.
+                 'offered': ['deepseek-flash', 'deepseek-v4-pro'],
+                 'short_names': {'deepseek-flash': 'Flash', 'deepseek-v4-pro': 'Pro', 'deepseek-chat': 'Chat', 'deepseek-reasoner': 'Reasoner'},
                  # Trusted context windows (tokens) per model name, checked against DeepSeek's public API docs on
                  # 2026-11-21 (HOF-20261121-009): deepseek-chat / deepseek-reasoner keep their documented 128K window
                  # (V3.1 release note; during the announced retirement they are routed to a larger-window model, so

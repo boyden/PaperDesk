@@ -330,6 +330,9 @@ def assistant_preview(ctx, body):
     p = ctx.paper(pid)
     s = ctx.get_settings()
     mode = body.get('mode', 'chat')
+    if isinstance(mode, str) and mode.startswith('translate') and body.get('model_choice') is not None:
+        # The input box's model choice is for questions only; translation keeps its own source (HOF-20261121-011).
+        raise InvalidInput('模型选择只用于 AI 提问，翻译沿用翻译设置')
     if mode == 'translate_selection':
         if body.get('figure'):
             raise InvalidInput('选区翻译只处理选中的文字')
@@ -340,9 +343,10 @@ def assistant_preview(ctx, body):
     if mode in {'translate_page', 'translate_full'}:
         item, response = model_document_plan(ctx, pid, p, s, mode, body)
         return response | {'token': remember(ctx, item)}
-    item, response = assistant.question_preview(ctx, body)
+    item, response = assistant.question_preview(ctx, body, s)
     if item is None:
         # The asked scope does not fit the model window: no token, so nothing can be sent (PD-AI-001 放不下).
         return response
-    item['settings_fingerprint'] = settings_fingerprint(item['settings'])
+    # Fingerprint of the saved settings, not of the picked model: changing settings still invalidates the preview.
+    item['settings_fingerprint'] = settings_fingerprint(s)
     return response | {'token': remember(ctx, item)}
