@@ -435,3 +435,13 @@ def test_the_paper_record_goes_with_every_question_as_structured_fields():
     # Empty fields are left out; a legacy single-string author still shows.
     assert paper_header({'title': 'T', 'authors': 'not json', 'year': '', 'journal': None, 'doi': ''}) == '文献资料：\n标题：T\n作者：not json'
     assert paper_header({'title': 'T', 'authors': '[]'}) == '文献资料：\n标题：T'
+
+
+def test_lookups_and_translations_are_not_sent_as_conversation():
+    from backend.translation.assistant import conversation_turns
+    rows = [{'id': '1', 'role': 'user', 'content': '使用 有道单词查询 查询所选内容'}, {'id': '2', 'role': 'assistant', 'content': '释义…'},
+            {'id': '3', 'role': 'user', 'content': '这篇论文的核心问题是什么？'}, {'id': '4', 'role': 'assistant', 'content': '核心问题是…'},
+            {'id': '5', 'role': 'user', 'content': '翻译第 3 页'}, {'id': '6', 'role': 'assistant', 'content': '译文…'},
+            {'id': '7', 'role': 'user', 'content': '完整翻译当前页面。'}, {'id': '8', 'role': 'assistant', 'content': '译文…'},
+            {'id': '9', 'role': 'user', 'content': '创新点在哪？'}, {'id': '10', 'role': 'assistant', 'content': '创新点…'}]
+    assert [r['id'] for r in conversation_turns(rows)] == ['3', '4', '9', '10']

@@ -52,9 +52,12 @@ test('an ordinary question runs straight after its plan with the ask action; no 
   assert.ok(ask.indexOf('if(preview.direct)')<ask.indexOf('setRequestPreview(prepared)'),'only a non-direct task reaches the preview dialog');
   assert.match(ask,/if\(!preview\.remote&&mode!=='dictionary'&&preview\.token\)await runPreview\(prepared\);else setRequestPreview\(prepared\);/,'figure and translation paths unchanged');
   assert.doesNotMatch(page,/rescopePreview|onRescope/);
-  // Earlier turns go along only when the reader turns them on (PD-AI-001 保存与退出).
+  // Follow-ups keep context: recent turns go along by default; the reader can turn this off (remembered per browser).
   assert.match(ask,/history_ids:includeHistory\?undefined:\[\]/);
   assert.match(page,/aria-pressed=\{includeHistory\}/);
+  assert.match(page,/useState\(readIncludeHistory\)/);
+  assert.match(page,/function readIncludeHistory\(\)\{try\{return localStorage\.getItem\(INCLUDE_HISTORY_KEY\)!=='0';\}catch\{return true;\}\}/,'on unless turned off');
+  assert.match(page,/saveIncludeHistory\(next\)/);
 });
 
 test('runAskedQuestion sends the planned token once with action ask; figure and translation actions stay as they were',async()=>{

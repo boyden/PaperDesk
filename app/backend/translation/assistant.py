@@ -94,11 +94,28 @@ def requested_pages(body, total, chapter_list):
     return 'chapters', pages
 
 
+# Word lookups and translations are kept in the same chats table, under these fixed questions (service.chat_question,
+# plans.py); they and their results are not part of the reading conversation sent as context.
+_NOT_A_QUESTION = re.compile(r'^(使用 .+ 查询所选内容|翻译所选文字|翻译全文|翻译第 \d+ 页|完整翻译.*)$', re.S)
+
+
+def conversation_turns(rows):
+    """The reading conversation in `rows` (oldest first): lookup/translation records and the results after them dropped."""
+    turns, skipping = [], False
+    for r in rows:
+        if r['role'] == 'user':
+            skipping = bool(_NOT_A_QUESTION.match(r['content'].strip()))
+        if not skipping and r['role'] in {'user', 'assistant'}:
+            turns.append(r)
+    return turns
+
+
 def history_turns(ctx, pid, body):
     """(candidates, ticked) of the recent chat turns; every recent turn is ticked unless `history_ids` says otherwise."""
     with ctx.connect() as c:
-        rows = c.execute('SELECT id,role,content FROM chats WHERE paper_id=? ORDER BY created DESC LIMIT ?', (pid, HISTORY_TURNS)).fetchall()
-    candidates = [{'id': r['id'], 'role': r['role'], 'text': r['content'][:HISTORY_CHARS]} for r in reversed(rows) if r['role'] in {'user', 'assistant'}]
+        rows = c.execute('SELECT id,role,content FROM chats WHERE paper_id=? ORDER BY created DESC LIMIT ?', (pid, HISTORY_TURNS * 20)).fetchall()
+    recent = conversation_turns([dict(r) for r in reversed(rows)])[-HISTORY_TURNS:]
+    candidates = [{'id': r['id'], 'role': r['role'], 'text': r['content'][:HISTORY_CHARS]} for r in recent]
     wanted = body.get('history_ids')
     if wanted is None:
         return candidates, candidates
