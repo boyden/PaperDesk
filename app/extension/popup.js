@@ -287,8 +287,17 @@ async function savePop(task) {
   drawPop();
   const result = await send({type: 'addFolders', id: task.id, folderIds: sent.pending});
   if (pop !== entry || !entry.state) return;
+  if (F.allAdded(sent, result)) {
+    // Every chosen folder confirmed by PaperDesk: the pop-over closes and the keyboard returns to its folder button;
+    // opening it again reads the membership afresh (HOF-20261122-016).
+    rememberRead(task, result);
+    render();
+    closePop(true);
+    return;
+  }
   if (result?.ok && result.paper?.id === sent.paperId) {
-    entry.state = F.applyRead(entry.state, result);
+    // PaperDesk answered but did not confirm every chosen folder (e.g. one was deleted meanwhile): stay open, say so.
+    entry.state = F.failSave(F.applyRead(entry.state, result), t('部分文件夹未能加入，其余已加入。'));
     rememberRead(task, result);
     render();
   } else {

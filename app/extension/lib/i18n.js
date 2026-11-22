@@ -46,6 +46,7 @@ const EN = {
   '已加入': 'Added', '待加入': 'To be added', '已在 {0} 个文件夹': 'In {0} folder(s)', '加入 {0} 个文件夹': 'Add to {0} folder(s)', '重试加入 {0} 个文件夹': 'Retry adding to {0} folder(s)',
   '正在加入…': 'Adding…', '搜索文件夹': 'Search folders', '没有匹配的文件夹。': 'No matching folders.', 'PaperDesk中还没有文件夹，请先在文献库创建。': 'PaperDesk has no folders yet; create one in the library first.',
   '读取文件夹失败': 'Could not read folders', '加入失败，未改变已有文件夹，你的选择已保留，可重试。': 'Adding failed. Existing folders are unchanged and your choices are kept; you can retry.',
+  '部分文件夹未能加入，其余已加入。': 'Some folders could not be added; the others were added.',
   '已加入的文件夹需在文献库中移出。': 'Remove a paper from a folder in the library.', '展开': 'Expand', '收起': 'Collapse',
   // save with folder choice (PD-EXT-001 r18)
   // compact rows (r23): the short save button (its full name stays as the accessible name) and the row's cancel ✕

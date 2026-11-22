@@ -95,3 +95,13 @@ test('popup source: the pop-over lives in its own layer, takes focus, closes on 
   assert.match(css, /\.popover\{position:fixed/);
   assert.match(css, /\.ftree\{[^}]*overflow-y:auto/);
 });
+
+test('a fully confirmed add closes the pop-over and returns focus to its folder button; a failure keeps it open (HOF-20261122-016)', () => {
+  const src = readFileSync(new URL('../../extension/popup.js', import.meta.url), 'utf8');
+  const save = src.slice(src.indexOf('async function savePop('), src.indexOf('const doneMark'));
+  const ok = save.slice(save.indexOf('if (F.allAdded(sent, result))'));
+  assert.ok(ok.indexOf('render()') < ok.indexOf('closePop(true)'), 'the row is redrawn first, then the keyboard goes back to the new button');
+  assert.match(ok, /closePop\(true\);\s*return;/);
+  assert.match(save, /F\.failSave\(entry\.state, result\?\.detail/, 'a failure keeps the pop-over, ticks and scroll');
+  assert.match(save, /部分文件夹未能加入/);
+});

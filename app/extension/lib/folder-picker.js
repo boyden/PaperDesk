@@ -82,6 +82,12 @@ export function applyRead(picker, read) {
   return {...picker, folders: read.folders, confirmed: [...read.folder_ids], pending: picker.pending.filter(id => !ids.has(id) && known.has(id)), status: 'idle', error: ''};
 }
 
+/** True when PaperDesk's answer to a save confirms every folder that save asked for (the pop-over may then close). */
+export function allAdded(sent, read) {
+  return Boolean(read?.ok && read.paper && read.paper.id === sent.paperId && Array.isArray(read.folder_ids)
+    && sent.pending.every(id => read.folder_ids.includes(id)));
+}
+
 /** Confirmed folders with their full paths, for the "已在 N 个文件夹" line. */
 export function confirmedFolders(picker) {
   const rows = new Map(treeRows(picker.folders).map(row => [row.id, row]));

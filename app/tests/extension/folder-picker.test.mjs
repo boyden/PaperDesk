@@ -1,7 +1,7 @@
 // Folder selection model (PD-EXT-002): confirmed vs pending vs failed, read-only confirmed rows, two tasks never mix.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyRead, canSubmit, confirmedFolders, failSave, openPicker, rowState, startSave, toggle, treeRows, visibleRows} from '../../extension/lib/folder-picker.js';
+import {allAdded, applyRead, canSubmit, confirmedFolders, failSave, openPicker, rowState, startSave, toggle, treeRows, visibleRows} from '../../extension/lib/folder-picker.js';
 
 const folders = [
   {id: 'a', name: 'A', parent_id: null}, {id: 'b', name: 'B', parent_id: null}, {id: 'c', name: 'C', parent_id: 'b'},
@@ -75,4 +75,13 @@ test('the choice before saving starts from the user\'s earlier ticks, drops vani
   assert.equal(F.toggle(ticked, 'unknown'), ticked);
   assert.equal(F.rowState(ticked, 'a'), 'pending');
   assert.deepEqual(F.choicePicker('t1', [], []).pending, []);
+});
+
+test('the pop-over may close only when PaperDesk confirms every folder that save asked for (HOF-20261122-016)', () => {
+  const sent = startSave(toggle(toggle(openPicker('t1', read('p1', ['a'])), 'b'), 'c'));
+  assert.equal(allAdded(sent, {ok: true, ...read('p1', ['a', 'b', 'c'])}), true);
+  assert.equal(allAdded(sent, {ok: true, ...read('p1', ['a', 'b'])}), false, 'c not confirmed: stays open');
+  assert.equal(allAdded(sent, {ok: true, ...read('p2', ['a', 'b', 'c'])}), false, 'an answer about another paper');
+  assert.equal(allAdded(sent, {ok: false, error: 'offline'}), false);
+  assert.equal(allAdded(sent, undefined), false);
 });
