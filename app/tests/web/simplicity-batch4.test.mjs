@@ -97,21 +97,23 @@ test('A24/A25: list reloads exist only as 重试 after a failed or stale read',(
   }
   assert.match(mcp,/setError\(tr\('操作已完成，但列表刷新失败；请重新载入，勿重复创建。'\)\);setReloadNeeded\(true\);/);
   assert.match(mcp,/if\(reason\.message===tr\('MCP连接已在其他入口修改，请重新载入'\)\)setReloadNeeded\(true\);/);
-  assert.match(ext,/<div className="extension-connection-line"><strong title=\{connection\.name\}>\{connection\.name\}<\/strong>[^]*extension-state[^]*最近导入：/,'one line: name · status · last import');
-  assert.match(ext,/<details className="extension-connection-more"><summary>\{tr\('详情'\)\}<\/summary>[^]*扩展ID：[^]*配对时间：[^]*累计新增论文：/);
-  assert.match(ext,/<button type="button" className="btn primary"[^>]*>[^]*\{tr\('生成配对码'\)\}/);
-  for(const key of ['允许 AI 连接','如何安装','详情','尚无连接。'])assert.ok(en[key],key);
-  for(const key of ['MCP已启用','MCP未启用','启用MCP','关闭全部MCP连接','重新载入','尚无扩展连接。','安装扩展（Chrome桌面版）'])assert.equal(en[key],undefined,key);
+  // HOF-20261122-010: one compact row per browser (name · status · 管理); its facts, permissions and revoke open on demand.
+  assert.match(ext,/<div className="extension-connection-line"><strong title=\{connection\.name\}>\{browserLabel\(connection\.name\)\}<\/strong>\{hint&&<code className="extension-id-hint"[^}]*\}>\{hint\}<\/code>\}<span className="extension-state is-connected">\{tr\('已连接'\)\}<\/span>\s*<button[^>]*aria-expanded=\{expanded\} aria-controls=\{'extension-detail-'\+id\}/);
+  assert.match(ext,/<div id=\{'extension-detail-'\+id\} className="extension-connection-detail">[^]*扩展版本[^]*最近导入[^]*累计新增论文[^]*配对时间[^]*扩展ID[^]*<Permissions manifest=\{manifest\}\/>/);
+  assert.match(ext,/generate\(true,'生成配对码'\)/);
+  for(const key of ['允许 AI 连接','安装指南','详情','尚无连接。'])assert.ok(en[key],key);
+  for(const key of ['MCP已启用','MCP未启用','启用MCP','关闭全部MCP连接','重新载入','尚无扩展连接。','安装扩展（Chrome桌面版）','如何安装','最近导入：'])assert.equal(en[key],undefined,key);
 });
 
-test('A26: the model page keeps the next step and key state; the privacy note is one small line',async()=>{
+test('A26: the model page keeps the next step and key state; billing is one small line with details on demand',async()=>{
   const {ModelSettings}=await component('settings/ModelSettings.jsx');
   const settings={provider:'compatible',base_url:'https://x/v1',model:'m',context_window:32768,has_key:true,settings_revision:'r',model_services:{}};
   const html=renderToStaticMarkup(React.createElement(ModelSettings,{initial:settings,notify(){}}));
   assert.match(html,/<h3>AI 模型<\/h3><\/div><\/div><form/,'no subtitle under the title');
-  assert.match(html,/class="settings-key-state" data-configured="true">已保存 API 密钥/);
-  // HOF-20261121-013: an AI question is sent by its send button or Enter; billing and key storage stay stated in one line.
-  assert.match(html,/<p class="fineprint settings-model-privacy">AI 提问点发送或按 Enter 即发出，远程服务按用量计费；密钥只保存在本机。<\/p>/);
+  assert.match(html,/class="settings-key-state" data-configured="true"><span>已保存 API 密钥/);
+  // HOF-20261121-013 / HOF-20261122-009: sending, billing and key storage are stated under one short cost line.
+  assert.match(html,/<details class="settings-cost"><summary>远程服务按用量计费，联网搜索和自动压缩可能产生额外费用<\/summary><ul><li>AI 提问点发送或按 Enter 即发出；密钥只保存在本机，不会显示或导出。<\/li>/);
+  assert.equal((html.match(/class="settings-card/g)||[]).length,2,'the model form and the local-model help');
   assert.doesNotMatch(html,/info-box|无需模型即可使用/);
 });
 

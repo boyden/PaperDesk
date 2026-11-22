@@ -39,7 +39,9 @@ test('usable only for a model with web tools and never for a figure question',()
   assert.deepEqual(webSearchField(true,webSearchState(claude)),{web:true});
   assert.deepEqual(webSearchField(false,webSearchState(claude)),{},'off: the body has no web field, as before');
   assert.deepEqual(webSearchField(true,webSearchState({web_search:false})),{},'on but unsupported: nothing is sent');
-  for(const key of ['当前模型不支持联网搜索','图表提问不使用联网搜索','联网搜索','联网搜索：开','联网搜索：关','联网搜索（DeepSeek、Claude）会使回答更慢；Claude 的搜索按次计费，DeepSeek 只按模型用量计费。'])assert.ok(en[key],key);
+  for(const key of ['当前模型不支持联网搜索','图表提问不使用联网搜索','联网搜索','联网搜索：开','联网搜索：关','联网搜索会使回答更慢，部分服务另按搜索次数计费；价格以服务商当前说明为准。'])assert.ok(en[key],key);
+  // HOF-20261122-009: no fixed per-provider price rule in the settings text.
+  assert.equal(en['联网搜索（DeepSeek、Claude）会使回答更慢；Claude 的搜索按次计费，DeepSeek 只按模型用量计费。'],undefined);
 });
 
 test('the reader sends web only with ordinary questions; the toggle is the only one in the input footer',()=>{

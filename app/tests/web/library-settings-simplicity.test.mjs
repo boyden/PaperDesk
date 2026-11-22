@@ -97,9 +97,9 @@ test('settings forms save with one word; three forms stay separate',()=>{
   const extension=read('settings/ExtensionSettings.jsx');
   assert.match(extension,/“PaperDesk Importer”列出你在允许的网站上打开或下载的PDF，由你选择保存到文献库。/);
   assert.doesNotMatch(extension,/自动导入/,'no automatic import (HOF-20261119-001 r18)');
-  // QA A25: 生成配对码 is the main action, before the install steps, which stay closed under 如何安装.
-  assert.ok(extension.indexOf('生成配对码')<extension.indexOf("<details className=\"extension-install\">"));
-  assert.match(extension,/<details className="extension-install">\n\s*<summary>\{tr\('如何安装'\)\}<\/summary>/);
+  // QA A25 / HOF-20261122-010: 生成配对码 is the main action, before the install steps, which stay closed under 安装指南.
+  assert.ok(extension.indexOf("generate(true,'生成配对码')")<extension.indexOf("<details className=\"extension-install\">"));
+  assert.match(extension,/<details className="extension-install">\n\s*<summary>\{tr\('安装指南'\)\}<\/summary>/);
   assert.doesNotMatch(extension,/下一步：按下方步骤安装扩展|extension-install" open|tr\('重新载入'\)|尚无扩展连接/);
 });
 

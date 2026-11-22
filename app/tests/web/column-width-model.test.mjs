@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {COLUMN_MIN,RESIZABLE_COLUMNS,clampWidth,readColumnWidths,writeColumnWidths,defaultTitleWidth,frozenWidths,resizeColumn,resetColumn,tableWidth,displayWidths,dragStartWidths,keyboardWidth,WIDTH_STORAGE_KEY} from '../../web/src/library/columnWidthModel.js';
+import {COLUMN_MIN,RESIZABLE_COLUMNS,clampWidth,readColumnWidths,writeColumnWidths,defaultTitleWidth,frozenWidths,resizeColumn,resetColumn,tableWidth,displayWidths,dragStartWidths,fillColumn,keyboardWidth,WIDTH_STORAGE_KEY} from '../../web/src/library/columnWidthModel.js';
 
 test('minimum widths follow PD-LIB-006 and stop instead of reversing or hiding', () => {
   assert.deepEqual(COLUMN_MIN,{title:280,tags:120,authors:160,year:88,journal:160,quartile:88,impact:88,importance:128,status:88,date:88});
@@ -41,26 +41,36 @@ test('single-column reset uses the adaptive default for the current width and ke
   assert.equal(displayWidths({},visible,1400).title,defaultTitleWidth(1400,visible),'an unstored title shows the adaptive default');
 });
 
-test('r33: leftover container width goes to the title for display only; wider totals keep stored widths', () => {
+test('HOF-20261122-008: leftover goes to an unset title; once the title is set it goes to the actions column', () => {
   const visible=['title','tags','authors','date'];
+  const adaptive={tags:150,authors:200,date:128};
+  const storedAdaptive=tableWidth(adaptive,visible);
+  assert.equal(fillColumn(adaptive),'title');
+  const filled=displayWidths(adaptive,visible,1500);
+  assert.deepEqual(filled,{title:280+(1500-storedAdaptive),tags:150,authors:200,date:128,actions:40},'unset title fills from its minimum');
+  // Continuity before the title is set: widening another column shrinks the displayed title 1:1 down to its minimum.
+  for(const dx of [0,50,1500-storedAdaptive,1500-storedAdaptive+40]){
+    assert.equal(displayWidths(resizeColumn(adaptive,'tags',150+dx),visible,1500).title,Math.max(280,280+(1500-storedAdaptive)-dx));
+  }
   const saved={title:400,tags:150,authors:200,date:128};
   const stored=tableWidth(saved,visible);
   assert.equal(stored,400+150+200+128+34+40);
+  assert.equal(fillColumn(saved),'actions');
   const wide=displayWidths(saved,visible,1500);
-  assert.deepEqual(wide,{title:400+(1500-stored),tags:150,authors:200,date:128});
-  assert.equal(Object.values(wide).reduce((a,b)=>a+b,0)+34+40,1500,'display total equals the container: actions on the right edge');
+  assert.deepEqual(wide,{title:400,tags:150,authors:200,date:128,actions:40+(1500-stored)},'a set title keeps its real width; the leftover is empty actions space');
+  assert.equal(Object.values(wide).reduce((a,b)=>a+b,0)+34,1500,'display total equals the container: actions on the right edge');
   assert.deepEqual(saved,{title:400,tags:150,authors:200,date:128},'display never writes back');
-  assert.deepEqual(displayWidths(saved,visible,stored),saved,'exactly full: no change');
-  assert.deepEqual(displayWidths(saved,visible,600),saved,'narrower container: stored widths, the table scrolls');
-  assert.equal(displayWidths({tags:150},visible,1500).title,1500-(150+160+104+34+40),'unstored title fills from its minimum');
-  // Continuity: widening another column while filled shrinks the displayed title 1:1 until the stored width.
-  for(const dx of [0,50,100,1500-stored,1500-stored+40]){
-    const d=displayWidths(resizeColumn(saved,'tags',150+dx),visible,1500);
-    assert.equal(d.title,Math.max(400,400+(1500-stored)-dx));
+  assert.deepEqual(displayWidths(saved,visible,stored),{...saved,actions:40},'exactly full: no change');
+  assert.deepEqual(displayWidths(saved,visible,600),{...saved,actions:40},'narrower container: stored widths, the table scrolls');
+  // Narrowing a set title to its minimum: the displayed title follows the stored value step by step, never snaps back.
+  for(const width of [400,360,300,281,280,200]){
+    const d=displayWidths(resizeColumn(saved,'title',width),visible,1500);
+    assert.equal(d.title,Math.max(280,width));
+    assert.equal(d.tags,150);assert.equal(d.authors,200);assert.equal(d.date,128);
   }
 });
 
-test('r33: manual changes store only the changed column; a title change starts from its displayed edge', () => {
+test('manual changes store only the changed column; a first title change starts from its displayed edge', () => {
   const visible=['title','tags','authors','year'];
   const measured={title:900.4,tags:120,authors:160,year:88};
   const first=dragStartWidths({},measured,visible,'tags',1302);
@@ -68,7 +78,7 @@ test('r33: manual changes store only the changed column; a title change starts f
   assert.equal(displayWidths(first,visible,1302).title,1302-(120+160+88+34+40),'no jump on the first change');
   const title=dragStartWidths({tags:200},measured,visible,'title',1302);
   assert.equal(title.title,1302-(200+160+88+34+40),'title starts from the displayed width');
-  assert.equal(dragStartWidths({title:300,tags:200},measured,visible,'title',2000).title,2000-(200+160+88+34+40));
+  assert.equal(dragStartWidths({title:300,tags:200},measured,visible,'title',2000).title,300,'a set title starts from its real (stored) width, not a filled one');
   assert.equal(dragStartWidths({title:300,tags:200},measured,visible,'tags',2000).title,300,'a saved title is kept as is');
   assert.equal(dragStartWidths({title:1200},measured,visible,'title',800).title,1200,'overflowing title starts from its stored width');
 });

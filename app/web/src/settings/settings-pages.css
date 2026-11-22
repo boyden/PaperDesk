@@ -22,8 +22,8 @@
 .settings-advanced-custom{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:10px;color:#64748b;overflow-wrap:anywhere}
 .settings-advanced-custom code{font-size:10px;padding:1px 4px;background:#f1f2f3;border-radius:3px}
 .settings-advanced .field:first-of-type{margin-top:12px}
-.settings-key-state{font-size:11px;line-height:1.6;color:#475569;margin:-8px 0 12px}
-.settings-key-state[data-configured="true"]{color:#15803d}
+.settings-key-state{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:11px;line-height:1.6;color:#475569;margin:-8px 0 12px}
+.settings-key-state[data-configured="true"]>span{color:#15803d}
 /* On-demand help (how to use, install steps): collapsed under a short summary after the controls (PD-GEN-009 r6). */
 .settings-help{margin:16px 0 0;border-top:1px solid #e5e6e7;padding-top:12px}.settings-help>summary{cursor:pointer;font-size:12px;font-weight:550;color:#475569;width:fit-content;max-width:100%}.settings-help>summary:focus-visible{outline:2px solid var(--brand-focus);outline-offset:3px}.settings-help>p{margin:8px 0 0;font-size:12px;line-height:1.7;color:#64748b}
 /* QA A21: the General page has one setting, so no card; its select is as wide as its options. */
@@ -33,4 +33,12 @@
 .data-actions{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin:12px 0}
 .data-actions>.restore-backup{display:contents}
 .data-actions>.restore-backup>:not(button){flex-basis:100%}
-.settings-ai-instructions-field{margin:0}.settings-ai-instructions-field textarea{min-height:76px}.settings-ai-instructions-note{display:flex;justify-content:space-between;gap:12px;margin:8px 0 0}.settings-ai-instructions-count{flex:none;font-variant-numeric:tabular-nums}
+/* HOF-20261122-009: the model form is one card. The history preference and the collapsed custom instructions sit in
+   the basic area under the same Save; billing is one summary line with its details on demand. */
+.settings-ai-context{margin:16px 0 0}.settings-ai-context .fineprint{margin:2px 0 0 23px;line-height:1.6}
+.settings-ai-instructions>summary .settings-ai-instructions-state{font-weight:400;color:#64748b}
+.settings-ai-instructions-field{margin:8px 0 0}.settings-ai-instructions-field textarea{min-height:76px}.settings-help>p.settings-ai-instructions-note{display:flex;justify-content:space-between;gap:12px;margin:8px 0 0;font-size:10px;line-height:1.7}.settings-ai-instructions-count{flex:none;font-variant-numeric:tabular-nums}
+.settings-model-id{margin:12px 0 0;overflow-wrap:anywhere}.settings-model-id code{font-size:10px;padding:1px 4px;background:#f1f2f3;border-radius:3px}
+.settings-advanced .settings-model-window{margin:8px 0 0}
+.settings-cost{margin:0 0 16px;font-size:10px;line-height:1.7;color:#64748b}.settings-cost>summary{cursor:pointer;width:fit-content;max-width:100%}.settings-cost>summary:focus-visible{outline:2px solid var(--brand-focus);outline-offset:3px}.settings-cost ul{margin:6px 0 0;padding-left:18px}
+.settings-save-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.settings-save-result{margin:0;flex:1 1 220px;line-height:1.6}

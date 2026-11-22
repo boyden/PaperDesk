@@ -77,6 +77,9 @@
 /* Column resizing (PD-LIB-006): adaptive table until the first manual width, then fixed widths with internal scroll. */
 .paper-table:not(.custom-widths){min-width:100%}
 .paper-table.custom-widths{max-width:none}
+/* After the user sets the title, leftover width is empty space in the actions column (HOF-20261122-008); its
+   button keeps the 7 px right inset it has in the 40 px column. */
+.paper-table.fill-actions .pt-actions{text-align:right;padding-right:7px}
 .paper-table thead th{position:sticky}
 .paper-table thead th .col-resizer{position:absolute;top:0;right:-4px;z-index:3;width:8px;height:100%;cursor:col-resize;touch-action:none}
 .paper-table thead th .col-resizer::after{content:'';position:absolute;top:30%;bottom:30%;left:3px;width:1px;background:#d5dbe3}

@@ -12,10 +12,10 @@ import {settingsEditSubmission} from '../../web/src/shared/settingsEditModel.js'
 const require=createRequire(new URL('../../package.json',import.meta.url));
 const store={};
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=String(v);}}});
-const entry=`export {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,modelWindowPreset,detectedWindow,modelOptions,modelOptionLabel,MODEL_FIELDS} from './settings/ModelSettings.jsx';`;
+const entry=`export {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,modelWindowPreset,detectedWindow,modelOptions,modelOptionLabel,MODEL_FIELDS,aiSettingsSubmission,aiSaveResult} from './settings/ModelSettings.jsx';`;
 const built=await build({stdin:{contents:entry,resolveDir:fileURLToPath(new URL('../../web/src/',import.meta.url)),loader:'js'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty','.jsx':'jsx'},jsx:'transform',logLevel:'silent'});
 const mod={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(require,mod,mod.exports);
-const {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,modelWindowPreset,detectedWindow,modelOptions,modelOptionLabel,MODEL_FIELDS}=mod.exports;
+const {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,modelWindowPreset,detectedWindow,modelOptions,modelOptionLabel,MODEL_FIELDS,aiSettingsSubmission,aiSaveResult}=mod.exports;
 
 // The shape of the backend's MODEL_SERVICES (translation/transports.py), in its order.
 const model_services={
@@ -79,16 +79,23 @@ test('password field only when needed: always for remote services, for Ollama on
   assert.ok(!/type="password"[^>]*value="[^"]+"/.test(deepseek),'the key is never echoed');
 });
 
-test('configured and not-configured states; clearing is offered only for a saved key', () => {
+// HOF-20261122-009: the saved-key state appears once (with its clear option); a missing key is said once, by the next step.
+test('configured and not-configured states; the key state is shown once; clearing is offered only for a saved key', () => {
   const missing=render({provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-chat',has_key:false});
-  assert.match(missing,/data-configured="false">尚未保存 API 密钥/);
-  assert.ok(!missing.includes('清除已保存的密钥'));
-  assert.match(missing,/下一步：填写 API 密钥后保存。/);
+  assert.ok(!missing.includes('settings-key-state')&&!missing.includes('API 密钥</span>'));
+  assert.ok(!missing.includes('> 清除</label>'));
+  assert.equal((missing.match(/API 密钥后保存/g)||[]).length,1);
+  assert.match(missing,/placeholder="粘贴 API 密钥"/);
   const configured=render({provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-chat',has_key:true});
-  assert.match(configured,/data-configured="true">已保存 API 密钥/);
-  assert.match(configured,/placeholder="留空保留现有密钥"/);
-  assert.ok(configured.includes('清除已保存的密钥'));
-  assert.match(modelNextStep({provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-chat',model_services,has_key:true,clear_key:true}),/清除/);
+  assert.match(configured,/<p class="settings-key-state" data-configured="true"><span>已保存 API 密钥<\/span><label class="checkbox"><input type="checkbox"\/> 清除<\/label><\/p>/);
+  assert.equal((configured.match(/已保存/g)||[]).length,1,'said once: no second line or placeholder repeating it');
+  assert.match(configured,/placeholder="输入新密钥以替换"/);
+  const base={provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-chat',model_services,has_key:true};
+  assert.equal(modelNextStep({...base,clear_key:true}),'保存后将清除此服务已保存的密钥。');
+  assert.equal(modelNextStep({...base,api_key:'new'}),'保存后将替换此服务已保存的密钥。');
+  assert.equal(modelNextStep(base),'');
+  const clearing=render({...base,clear_key:true});
+  assert.match(clearing,/<input type="password" autoComplete="off" disabled=""/,'a key cannot be typed while clearing');
 });
 
 test('save and clear send only the key fields with the settings revision; an empty key keeps the stored one', () => {
@@ -98,15 +105,52 @@ test('save and clear send only the key fields with the settings revision; an emp
   assert.deepEqual(settingsEditSubmission(ds,{...ds,clear_key:true},MODEL_FIELDS),{clear_key:true,expected_revision:'r'});
 });
 
-test('DeepSeek: official address is read-only and not shown as custom; models suggested; remote billing and text-only stated', () => {
+test('DeepSeek: official address is read-only and not shown as custom; short model names; model ID and text-only under 高级', () => {
   const html=render({provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-chat',has_key:false});
   assert.match(html,/<input required="" readOnly=""[^>]*value="https:\/\/api.deepseek.com"\/>/);
-  assert.match(html,/<label class="field">模型<select><option value="deepseek-flash">DeepSeek Flash · deepseek-flash<\/option><option value="deepseek-v4-pro">DeepSeek Pro · deepseek-v4-pro<\/option><option value="deepseek-chat" selected="">DeepSeek Chat · deepseek-chat<\/option>/);
-  assert.match(html,/远程服务，按 API 用量计费；使用官方接口地址，仅接入文本能力。/);
+  assert.match(html,/<label class="field">模型<select><option value="deepseek-flash">DeepSeek Flash<\/option><option value="deepseek-v4-pro">DeepSeek Pro<\/option><option value="deepseek-chat" selected="">DeepSeek Chat<\/option>/);
+  const advanced=html.match(/<details class="settings-advanced"[^>]*>[\s\S]*?<\/details>/)[0];
+  assert.match(advanced,/<p class="fineprint settings-model-id">模型 ID <code>deepseek-chat<\/code><span>（仅接入文本能力）<\/span><\/p>/);
+  assert.equal((html.match(/deepseek-chat/g)||[]).length,2,'the option value and the model ID under 高级, nothing else');
   assert.equal(modelAdvanced({provider:'deepseek',base_url:'https://api.deepseek.com',model_services}).custom.length,0);
   const custom=render({});
   assert.ok(!custom.includes('readOnly'),'a custom service address stays editable');
-  assert.ok(!custom.includes('远程服务，按 API 用量计费'));
+  assert.ok(!custom.includes('settings-model-id'),'a typed model name is its own ID');
+});
+
+// HOF-20261122-009: billing, web search and compaction costs are one short line with details on demand.
+test('one cost line with details on demand; no fixed per-provider price rule; no token or compaction text in the basic area', () => {
+  for(const values of [{},{provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-flash'},{provider:'claude',base_url:'https://api.anthropic.com/v1',model:'claude-opus-5-5'}]){
+    const html=render(values);
+    assert.match(html,/<details class="settings-cost"><summary>远程服务按用量计费，联网搜索和自动压缩可能产生额外费用<\/summary><ul>/);
+    assert.equal((html.match(/计费/g)||[]).length,2,'the summary and one detail line');
+    assert.doesNotMatch(html,/只按模型用量计费|Claude 的搜索按次计费/);
+    const basic=html.slice(0,html.indexOf('<details class="settings-advanced"'));
+    assert.doesNotMatch(basic.replace(/<details class="settings-help settings-ai-instructions"[\s\S]*?<\/details>/,''),/token|压缩|90%/);
+  }
+});
+
+test('the server part of the one Save carries the custom instructions as stored (trimmed) with the model fields', () => {
+  const base={...saved,ai_instructions:'Be brief.'};
+  assert.deepEqual(aiSettingsSubmission(base,{...base,ai_instructions:'  Be brief.  '}),{},'whitespace only is not an edit');
+  assert.deepEqual(aiSettingsSubmission({...saved},{...saved,ai_instructions:''}),{},'a settings file without the field is empty');
+  // A key replaced or cleared alone carries expected_fields {} with the revision (the backend rejects it otherwise).
+  assert.deepEqual(aiSettingsSubmission(base,{...base,api_key:'new'}),{api_key:'new',expected_fields:{},expected_revision:'r'});
+  assert.deepEqual(aiSettingsSubmission(base,{...base,clear_key:true}),{clear_key:true,expected_fields:{},expected_revision:'r'});
+  assert.deepEqual(aiSettingsSubmission(base,{...base,api_key:'new',model:'m2'}).expected_fields,{model:'m'});
+  assert.deepEqual(aiSettingsSubmission(base,{...base,ai_instructions:' Short. ',model:'m2'}),{model:'m2',ai_instructions:'Short.',expected_fields:{model:'m',ai_instructions:'Be brief.'}});
+});
+
+test('the Save result says exactly what was and was not saved',()=>{
+  assert.deepEqual(aiSaveResult({server:'saved',history:'saved',historyActual:false}),{ok:true,text:'AI 设置已保存'});
+  assert.deepEqual(aiSaveResult({server:'unchanged',history:'saved',historyActual:true}),{ok:true,text:'AI 设置已保存'});
+  assert.deepEqual(aiSaveResult({server:'failed',history:'unchanged',error:'设置版本已变化',historyActual:true}),{ok:false,text:'未保存：设置版本已变化'});
+  // A server failure stops before the browser preference is written: both stay unsaved, the real one is named.
+  assert.deepEqual(aiSaveResult({server:'failed',history:'skipped',error:'boom',historyActual:false}),{ok:false,text:'未保存：boom。对话上下文偏好也未保存，当前仍为：不附带对话。'});
+  const source=readFileSync(new URL('../../web/src/settings/ModelSettings.jsx',import.meta.url),'utf8');
+  assert.match(source,/if\(historyChanged&&server==='failed'\)historyState='skipped';\s*else if\(historyChanged\)\{\s*const stored=saveIncludeHistory/,'the browser is written only after the server part succeeded');
+  assert.equal(aiSaveResult({server:'saved',history:'failed',historyActual:true}).text,'模型设置已保存；对话上下文偏好未保存（浏览器不允许保存），当前仍为：附带最近对话。');
+  assert.equal(aiSaveResult({server:'unchanged',history:'failed',historyActual:false}).text,'对话上下文偏好未保存（浏览器不允许保存），当前仍为：不附带对话。');
 });
 
 // HOF-20261121-009 r1 (PD-AI-001, PD-NET-004): no character limit; a model window in tokens only where no trusted preset exists.
@@ -121,8 +165,8 @@ test('no character limit field; DeepSeek models show their preset window; other 
   assert.equal(modelWindowPreset({provider:'deepseek',model:'deepseek-unlisted',model_services}),null);
   const local=render({provider:'ollama',base_url:'http://127.0.0.1:11434/v1',model:'qwen3-vl:4b',has_key:false,context_window:0});
   assert.match(local,/模型窗口（token）<input type="number" min="2048"/);
-  assert.match(local,/下一步：填写此模型的模型窗口（token）后保存。/);
-  assert.equal(modelNextStep({...saved,context_window:1000}),'下一步：填写此模型的模型窗口（token）后保存。','out of range counts as missing');
+  assert.match(local,/下一步：在“高级”中填写此模型的模型窗口（token）后保存。/);
+  assert.equal(modelNextStep({...saved,context_window:1000}),'下一步：在“高级”中填写此模型的模型窗口（token）后保存。','out of range counts as missing');
   assert.equal(modelNextStep(saved),'');
   const patch=settingsEditSubmission(saved,{...saved,context_window:65536},MODEL_FIELDS);
   assert.deepEqual(patch,{context_window:65536,expected_fields:{context_window:32768}});
@@ -145,7 +189,7 @@ test('the window reported by local Ollama is shown with its source; no manual en
   assert.ok(!html.includes('下一步：填写此模型的模型窗口'),'no manual entry needed');
   assert.match(html,/下一步：确认 Ollama 已运行/);
   assert.equal(detectedWindow({...ollama,model:'other'},status),null,'a draft of another model does not reuse it');
-  assert.equal(modelNextStep(ollama,null),'下一步：填写此模型的模型窗口（token）后保存。','unreachable or nothing reported: enter it');
+  assert.equal(modelNextStep(ollama,null),'下一步：在“高级”中填写此模型的模型窗口（token）后保存。','unreachable or nothing reported: enter it');
   const flash=render({provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-flash',has_key:true});
   assert.match(flash,/模型窗口：1,048,576 token/);
   const source=readFileSync(new URL('../../web/src/settings/ModelSettings.jsx',import.meta.url),'utf8');
@@ -156,15 +200,15 @@ test('the window reported by local Ollama is shown with its source; no manual en
 
 // HOF-20261121-012 r2/r3: OpenAI and Claude have the same setup as DeepSeek: official address preset, a model select, their own key.
 test('OpenAI and Claude: preset official address, a model select with short names, their own key, no text-only note', () => {
-  for(const [provider,url,model,first] of [['openai','https://api.openai.com/v1','gpt-6.2-astra','GPT-6.2 Astra · gpt-6.2-astra'],['claude','https://api.anthropic.com/v1','claude-opus-5-5','Claude Opus 5.5 · claude-opus-5-5']]){
+  for(const [provider,url,model,first] of [['openai','https://api.openai.com/v1','gpt-6.2-astra','GPT-6.2 Astra'],['claude','https://api.anthropic.com/v1','claude-opus-5-5','Claude Opus 5.5']]){
     const draft=modelServiceDraft(saved,{...saved,api_key:'typed-for-compatible'},provider);
     assert.deepEqual([draft.base_url,draft.model,draft.has_key,draft.api_key],[url,model,false,''],'the key typed for another service is dropped');
     const html=render({provider,base_url:url,model,has_key:false});
     assert.match(html,new RegExp('<label class="field">模型<select><option value="'+model+'" selected="">'+first.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'</option>'));
     assert.match(html,/<input required="" readOnly=""/);
-    assert.match(html,/远程服务，按 API 用量计费；使用官方接口地址。/);
+    assert.match(html,new RegExp('模型 ID <code>'+model+'</code></p>'));
     assert.ok(!html.includes('仅接入文本能力'));
-    assert.match(html,/尚未保存 API 密钥/);assert.match(html,/下一步：填写 API 密钥后保存。/);
+    assert.match(html,/下一步：填写 API 密钥后保存。/);
   }
   assert.deepEqual(modelOptions(model_services.openai,'gpt-legacy'),['gpt-legacy','gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna'],'a saved model outside the list stays selectable');
   assert.equal(modelOptionLabel(model_services.openai,'gpt-legacy'),'gpt-legacy');

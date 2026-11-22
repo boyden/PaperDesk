@@ -75,10 +75,16 @@ test('paper table offers a direct status selector beside the title without chang
   assert.match(html,/aria-label="阅读状态 · Synthetic paper"/);assert.match(html,/href="\/papers\/abcdef" target="_blank"/);
   assert.equal((html.match(/type="checkbox"/g)||[]).length,2);assert.equal((html.match(/<select/g)||[]).length,1);
 });
-test('r33: custom widths fill the container through the title column without a stored fill',()=>{
+test('custom widths fill the container through the title until it is set, then through the actions column',()=>{
   const paper={id:'abcdef',status:'unread',title:'Synthetic paper',tags:[]};
-  const html=render(PaperTable,{rows:[paper],selected:[],setSelected(){},sort:'title',dir:'asc',onSort(){},columnWidths:{title:300,tags:150},onColumnWidths(){}});
-  assert.match(html,/class="paper-table[^"]*custom-widths[^"]*" style="width:max\(100%, \d+px\)"/);
-  assert.match(html,/<col class="c-title"\/>/,'title col stays auto so it takes the leftover');
-  assert.match(html,/<col class="c-tags" style="width:150px"\/>/);
+  const props={rows:[paper],selected:[],setSelected(){},sort:'title',dir:'asc',onSort(){},onColumnWidths(){}};
+  const unset=render(PaperTable,{...props,columnWidths:{tags:150}});
+  assert.match(unset,/class="paper-table[^"]*custom-widths[^"]*" style="width:max\(100%, \d+px\)"/);
+  assert.match(unset,/<col class="c-title"\/>/,'unset title col stays auto so it takes the leftover');
+  assert.match(unset,/<col class="c-actions"\/>/);assert.doesNotMatch(unset,/fill-actions/);
+  const set=render(PaperTable,{...props,columnWidths:{title:300,tags:150}});
+  assert.match(set,/<col class="c-title" style="width:300px"\/>/,'a set title shows exactly its stored width');
+  assert.match(set,/<col class="c-tags" style="width:150px"\/>/);
+  assert.match(set,/<col class="c-actions" style="width:auto"\/>/,'the actions column takes the leftover');
+  assert.match(set,/class="paper-table[^"]*fill-actions/);
 });

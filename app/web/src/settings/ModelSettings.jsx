@@ -1,7 +1,9 @@
 // AI 模型 page (PD-GEN-009): only the model connection and the local-model help. It saves only MODEL_FIELDS
 // and reports whether it holds unsaved edits. PD-NET-004: the address sits under "高级". PD-AI-001 (HOF-20261121-009):
 // no character limit; a model without a trusted window preset asks for its window in tokens.
-// HOF-20261122-003: the 对话上下文 card holds the per-browser "send recent conversation" preference (AiContextSettings).
+// HOF-20261122-009 (PD-NET-003 模型设置精简): one form, one Save. The basic area is service, model, API key, the
+// per-browser "send recent conversation" preference (HOF-20261122-003) and the custom instructions; the address, model
+// ID and window sit under "高级"; billing is one line with details on demand.
 // PD-NET-003: the services come from the backend (`model_services`: DeepSeek, OpenAI, Claude, Ollama, 其他服务); each
 // keeps its own address, model and key; a cloud service shows its official address as a preset and a model select.
 import React,{useState,useEffect,useLayoutEffect,useRef} from 'react';
@@ -29,10 +31,9 @@ export function modelOptions(service,model){
   const list=service?.models||[],saved=String(model||'').trim();
   return saved&&!list.includes(saved)?[saved,...list]:list;
 }
-/** One line per model: its short name and the exact model id (e.g. "Claude Opus 5.5 · claude-opus-5-5"). */
+/** HOF-20261122-009: one short name per model (e.g. "Claude Opus 5.5"); the exact model id is under "高级". */
 export function modelOptionLabel(service,model){
-  const name=service?.names?.[model];
-  return name?name+' · '+model:model;
+  return service?.names?.[model]||model;
 }
 /** The key field is shown for every service that uses one, and for any service that already holds a saved key. */
 export const modelKeyShown=s=>s.provider!=='ollama'||!!s.has_key;
@@ -57,96 +58,127 @@ export function detectedWindow(s,status){
 /** The one next step shown under the model; empty when nothing needs doing (PD-GEN-009). */
 export function modelNextStep(s,status=null){
   if(!String(s.base_url||'').trim())return tr('下一步：在“高级”中填写模型服务的 API 地址。');
-  if(!modelWindowPreset(s)&&!windowValid(Number(s.context_window))&&!detectedWindow(s,status))return tr('下一步：填写此模型的模型窗口（token）后保存。');
+  if(!modelWindowPreset(s)&&!windowValid(Number(s.context_window))&&!detectedWindow(s,status))return tr('下一步：在“高级”中填写此模型的模型窗口（token）后保存。');
   if(s.provider==='ollama')return tr('下一步：确认 Ollama 已运行并已下载此模型，见下方“第一次使用本地 AI？”。');
   if(!s.has_key&&!String(s.api_key||'').trim())return tr('下一步：填写 API 密钥后保存。');
   if(s.clear_key)return tr('保存后将清除此服务已保存的密钥。');
+  if(s.has_key&&String(s.api_key||'').trim())return tr('保存后将替换此服务已保存的密钥。');
   return '';
 }
 
-/** HOF-20261122-003 (PD-AI-001 对话上下文): whether questions send the paper's recent conversation. The same per-browser
- *  preference the reader reads at each send (shared/aiHistoryPreference.js): unset is on, a saved choice is kept; a
- *  change applies at once and is not part of the model form's Save. Also says what automatic compaction costs. */
 /** PD-AI-001 自定义指令: the user's standing instructions for the reading assistant, appended after its default system
- *  prompt on every question (saved with the settings, at most 2000 characters; empty adds nothing). */
+ *  prompt on every question (a server setting, at most 2000 characters; empty adds nothing). HOF-20261122-009: edited in
+ *  the model form under its one Save, collapsed unless it holds unsaved text. */
 export const AI_INSTRUCTIONS_MAX=2000;
-export function AiInstructionsSettings({notify}){
-  const [saved,setSaved]=useState(null),[draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
-  useEffect(()=>{let live=true;api('/settings').then(s=>{if(!live)return;const value=s.ai_instructions||'';setSaved(value);setDraft(value);}).catch(e=>live&&setError(e.message||tr('读取设置失败')));return()=>{live=false;};},[]);
-  const dirty=saved!==null&&draft.trim()!==saved;
-  async function save(){
-    if(!dirty||busy)return;setBusy(true);setError('');
-    try{const s=await api('/settings',json({ai_instructions:draft,expected_fields:{ai_instructions:saved}},'PUT'));const value=s.ai_instructions||'';setSaved(value);setDraft(value);notify?.(tr('自定义指令已保存'));}
-    catch(e){setError(e.message||tr('保存失败'));}
-    finally{setBusy(false);}
-  }
-  return <section className="settings-card settings-ai-instructions"><div className="section-heading"><div><h3>{tr('自定义指令')}</h3></div></div>
-    <label className="field settings-ai-instructions-field">
-      <textarea value={draft} maxLength={AI_INSTRUCTIONS_MAX} rows={3} disabled={saved===null} aria-label={tr('自定义指令')} placeholder={tr('例如：我的方向是计算病理；回答简短，跳过基础概念。')} onChange={e=>setDraft(e.target.value)}/>
-    </label>
-    <p className="fineprint settings-ai-instructions-note"><span>{tr('附加在 AI 阅读助手的默认说明之后，用于所有论文；不改变引用页码、资料不当作指令等规则。')}</span><span className="settings-ai-instructions-count">{draft.length}/{AI_INSTRUCTIONS_MAX}</span></p>
-    {error&&<p className="fineprint text-danger" role="alert">{error}</p>}
-    <button type="button" className="btn primary" disabled={!dirty||busy} onClick={save}>{busy&&<LoaderCircle size={16} className="spin"/>}{busy?tr('保存中…'):tr('保存')}</button>
-  </section>;
+/** The server fields this page saves: the model connection plus the custom instructions, in one PUT (one transaction). */
+export const AI_FORM_FIELDS=[...MODEL_FIELDS,'ai_instructions'];
+const instructions=v=>String(v??'').trim();
+/** The PUT body for the server part of this page: only user edits, the instructions compared as the server stores them
+ *  (trimmed), with the exact values the form displayed (expected_fields) and the settings revision for a key change. */
+export function aiSettingsSubmission(baseline,draft){
+  const base={...baseline,ai_instructions:instructions(baseline.ai_instructions)};
+  const patch=settingsEditSubmission(base,{...draft,ai_instructions:instructions(draft.ai_instructions)},AI_FORM_FIELDS);
+  // The backend requires expected_fields on every write: {} when only the key is replaced or cleared.
+  if('expected_revision' in patch&&!patch.expected_fields)patch.expected_fields={};
+  return patch;
+}
+const onOff=on=>on?tr('附带最近对话'):tr('不附带对话');
+/** HOF-20261122-009: the result line of the one Save, which writes the server settings first and then this browser's
+ *  history preference. `server`: 'saved' | 'failed' | 'unchanged'; `history`: the same or 'skipped' (not written
+ *  because the server part failed); `error`: the server's message;
+ *  `historyActual`: the preference the reader will really use. A server failure stops before the browser is written,
+ *  so "browser saved, server not" cannot happen; every failure says what was and was not saved. */
+export function aiSaveResult({server,history,error='',historyActual}){
+  if(server==='failed')return {ok:false,text:history==='unchanged'?tr`未保存：${error}`:tr`未保存：${error}。对话上下文偏好也未保存，当前仍为：${onOff(historyActual)}。`};
+  if(history==='failed')return {ok:false,text:server==='saved'?tr`模型设置已保存；对话上下文偏好未保存（浏览器不允许保存），当前仍为：${onOff(historyActual)}。`:tr`对话上下文偏好未保存（浏览器不允许保存），当前仍为：${onOff(historyActual)}。`};
+  return {ok:true,text:tr('AI 设置已保存')};
 }
 
-export function AiContextSettings({notify,storage=globalThis.localStorage}){
-  const [on,setOn]=useState(()=>readIncludeHistory(storage));
-  function change(next){
-    if(!saveIncludeHistory(storage,next)){notify?.(tr('浏览器不允许保存此设置'));return;}
-    setOn(next);notify?.(next?tr('之后的提问会附带最近的对话'):tr('之后的提问不再附带此前的对话'));
-  }
-  return <section className="settings-card settings-ai-context"><div className="section-heading"><div><h3>{tr('对话上下文')}</h3></div></div>
-    <label className="checkbox"><input type="checkbox" checked={on} onChange={e=>change(e.target.checked)}/>{tr(' 提问时附带本篇最近的对话（最多 6 条）')}</label>
-    <p className="fineprint">{tr('只保存在当前浏览器，立即生效；关闭后只发送论文内容和本次问题。')}</p>
-    <p className="fineprint">{tr('内容超过模型窗口约 90% 时自动压缩：先由当前模型摘要较早的对话，仍放不下时把论文分段摘要后再回答。每段多 1 次请求（每个问题最多 16 次整理请求加 1 次回答），远程服务按用量计费；摘要可能遗漏细节，回答会注明。')}</p>
-  </section>;
-}
-
-export function ModelSettings({notify,onRegisterDraft,initial=null,initialWindow=null}){
+export function ModelSettings({notify,onRegisterDraft,initial=null,initialWindow=null,storage=globalThis.localStorage}){
   // `initial`/`initialWindow` only seed the form (used by render tests); the page itself always loads from the server.
   const [s,setS]=useState(initial),[saving,setSaving]=useState(false),[advancedOpen,setAdvancedOpen]=useState(false),[windowStatus,setWindowStatus]=useState(initialWindow),baseline=useRef(initial),latest=useRef({dirty:false,save:async()=>true});
+  // HOF-20261122-003: the per-browser history preference (the reader reads it at each send). Saved value and draft;
+  // the draft takes effect only when the one Save stores it.
+  const [historySaved,setHistorySaved]=useState(()=>readIncludeHistory(storage)),[history,setHistory]=useState(historySaved);
+  const [result,setResult]=useState(null),[instructionsOpen,setInstructionsOpen]=useState(false);
   // The saved model's window and its source; for local Ollama the backend reads it from the local server.
   const loadWindow=value=>{if(!modelWindowPreset(value))api('/ai/model-window').then(setWindowStatus).catch(()=>setWindowStatus(null));};
   useEffect(()=>{if(initial)return;api('/settings').then(value=>{baseline.current=value;setS(value);loadWindow(value);}).catch(e=>notify(e.message));},[]);
   async function save(){
     if(saving||!s)return false;
-    setSaving(true);
-    try{const actual=await api('/settings',json(settingsEditSubmission(baseline.current,s,MODEL_FIELDS),'PUT'));baseline.current=actual;setS(actual);loadWindow(actual);notify(tr("模型设置已保存"));return true;}
-    catch(e){setAdvancedOpen(true);notify(e.message);return false;}
-    finally{setSaving(false);}
+    const patch=aiSettingsSubmission(baseline.current,s),historyChanged=history!==historySaved;
+    if(!draftDirty(patch)&&!historyChanged)return true;
+    setSaving(true);setResult(null);
+    let server='unchanged',historyState='unchanged',error='',historyActual=historySaved;
+    try{
+      if(draftDirty(patch)){
+        try{const actual=await api('/settings',json(patch,'PUT'));baseline.current=actual;setS(actual);loadWindow(actual);server='saved';}
+        catch(e){server='failed';error=e.message||tr('保存失败');setAdvancedOpen(true);}
+      }
+      if(historyChanged&&server==='failed')historyState='skipped';
+      else if(historyChanged){
+        const stored=saveIncludeHistory(storage,history);
+        historyActual=readIncludeHistory(storage);
+        historyState=stored&&historyActual===history?'saved':'failed';
+        setHistorySaved(historyActual);
+      }
+      const outcome=aiSaveResult({server,history:historyState,error,historyActual});
+      // Success is a short notice; a failure stays under the Save button until the next edit.
+      if(outcome.ok)notify(outcome.text);else setResult(outcome);
+      return outcome.ok;
+    }finally{setSaving(false);}
   }
-  latest.current={dirty:!!s&&draftDirty(settingsEditSubmission(baseline.current,s,MODEL_FIELDS)),save};
+  const dirty=!!s&&(draftDirty(aiSettingsSubmission(baseline.current,s))||history!==historySaved);
+  latest.current={dirty,save};
   useLayoutEffect(()=>{onRegisterDraft?.('model',{dirty:()=>latest.current.dirty,save:()=>latest.current.save()});return()=>onRegisterDraft?.('model',null);},[onRegisterDraft]);
   if(!s)return <div className="loading"><LoaderCircle className="spin"/>{tr(" 加载设置")}</div>;
-  const set=(k,v)=>setS({...s,[k]:v}),advanced=modelAdvanced(s),services=s.model_services||{},service=services[s.provider]||{},windowPreset=modelWindowPreset(s),detected=detectedWindow(s,windowStatus);
-  const keyState=s.has_key?tr('已保存 API 密钥'):tr('尚未保存 API 密钥');
+  const edit=next=>{setResult(null);setS(next);},set=(k,v)=>edit({...s,[k]:v});
+  const advanced=modelAdvanced(s),services=s.model_services||{},service=services[s.provider]||{},windowPreset=modelWindowPreset(s),detected=detectedWindow(s,windowStatus),next=modelNextStep(s,windowStatus);
+  const instructionsDraft=s.ai_instructions??'',instructionsSaved=instructions(baseline.current?.ai_instructions);
+  const instructionsDirty=instructions(instructionsDraft)!==instructionsSaved;
   return <>
     <section className="settings-card"><div className="section-heading"><div><h3>{tr("AI 模型")}</h3></div></div>
       <form onSubmit={e=>{e.preventDefault();save();}} onInvalidCapture={()=>setAdvancedOpen(true)}>
-        <label className="field">{tr("模型服务")}<select value={s.provider} onChange={e=>setS(modelServiceDraft(baseline.current,s,e.target.value))}>{Object.entries(services).map(([id,value])=><option key={id} value={id}>{tr(value.name)}</option>)}{!services[s.provider]&&<option value={s.provider}>{s.provider}</option>}</select></label>
-        {service.fixed_url&&<p className="settings-next">{service.text_only?tr("远程服务，按 API 用量计费；使用官方接口地址，仅接入文本能力。"):tr("远程服务，按 API 用量计费；使用官方接口地址。")}</p>}
+        <label className="field">{tr("模型服务")}<select value={s.provider} onChange={e=>edit(modelServiceDraft(baseline.current,s,e.target.value))}>{Object.entries(services).map(([id,value])=><option key={id} value={id}>{tr(value.name)}</option>)}{!services[s.provider]&&<option value={s.provider}>{s.provider}</option>}</select></label>
         {service.models?<label className="field">{tr("模型")}<select value={s.model} onChange={e=>set('model',e.target.value)}>{modelOptions(service,s.model).map(name=><option key={name} value={name}>{modelOptionLabel(service,name)}</option>)}</select></label>
           :<label className="field">{tr("模型名称")}<input required value={s.model} onChange={e=>set('model',e.target.value)}/></label>}
         {modelKeyShown(s)&&<>
-          <label className="field">{tr("API 密钥")}<input type="password" autoComplete="off" value={s.api_key||''} onChange={e=>set('api_key',e.target.value)} placeholder={s.has_key?tr("留空保留现有密钥"):s.provider==='ollama'?tr("本地 Ollama 通常不需要密钥"):tr("粘贴 API 密钥")}/></label>
-          <p className="settings-key-state" data-configured={s.has_key?'true':'false'}>{keyState}</p>
-          {s.has_key&&<label className="checkbox"><input type="checkbox" checked={s.clear_key||false} onChange={e=>set('clear_key',e.target.checked)}/>{tr(" 清除已保存的密钥")}</label>}
+          <label className="field">{tr("API 密钥")}<input type="password" autoComplete="off" value={s.api_key||''} disabled={!!s.clear_key} onChange={e=>set('api_key',e.target.value)} placeholder={s.has_key?tr("输入新密钥以替换"):s.provider==='ollama'?tr("本地 Ollama 通常不需要密钥"):tr("粘贴 API 密钥")}/></label>
+          {/* The saved-key state appears once: here, with its clear option; a missing key is the next step below. */}
+          {s.has_key&&<p className="settings-key-state" data-configured="true"><span>{tr('已保存 API 密钥')}</span><label className="checkbox"><input type="checkbox" checked={s.clear_key||false} onChange={e=>edit({...s,clear_key:e.target.checked,api_key:''})}/>{tr(" 清除")}</label></p>}
         </>}
-        {windowPreset?<p className="fineprint settings-model-window">{tr`模型窗口：${windowPreset.tokens.toLocaleString('en-US')} token（${tr(windowPreset.source)}）`}</p>
-          :<>{detected&&<p className="fineprint settings-model-window">{tr`模型窗口：${detected.tokens.toLocaleString('en-US')} token（${tr(detected.label)}）`}</p>}
-            <label className="field">{detected?tr("模型窗口（token，可选覆盖）"):tr("模型窗口（token）")}<input type="number" min="2048" max="10000000" step="1" value={s.context_window||''} placeholder={detected?tr("留空使用检测到的窗口"):undefined} onChange={e=>set('context_window',e.target.value===''?0:Number(e.target.value))} aria-describedby="model-window-help"/><span id="model-window-help" className="fineprint">{detected?tr("提问时向 Ollama 明确设置所需上下文（num_ctx），不超过此窗口；填写后以填写值为准。"):tr("此模型没有可信的窗口预设，请填写服务实际可用的上下文 token 数；提问时按它估算能否发送全文。")}</span></label></>}
-        {modelNextStep(s,windowStatus)&&<p className="settings-next">{modelNextStep(s,windowStatus)}</p>}
+        {next&&<p className="settings-next">{next}</p>}
+        <div className="settings-ai-context">
+          <label className="checkbox"><input type="checkbox" checked={history} onChange={e=>{setResult(null);setHistory(e.target.checked);}}/>{tr(' 提问时附带本篇最近的对话（最多 6 条）')}</label>
+          <p className="fineprint">{tr('只保存在当前浏览器；关闭后只发送论文内容和本次问题。')}</p>
+        </div>
+        <details className="settings-help settings-ai-instructions" open={instructionsOpen||instructionsDirty} onToggle={e=>setInstructionsOpen(e.currentTarget.open)}>
+          <summary>{tr('自定义指令')}{instructionsSaved&&<span className="settings-ai-instructions-state">{tr(' · 已设置')}</span>}</summary>
+          <label className="field settings-ai-instructions-field">
+            <textarea value={instructionsDraft} maxLength={AI_INSTRUCTIONS_MAX} rows={3} aria-label={tr('自定义指令')} placeholder={tr('例如：我的方向是计算病理；回答简短，跳过基础概念。')} onChange={e=>set('ai_instructions',e.target.value)}/>
+          </label>
+          <p className="fineprint settings-ai-instructions-note"><span>{tr('附加在 AI 阅读助手的默认说明之后，用于所有论文；不改变引用页码、资料不当作指令等规则。')}</span><span className="settings-ai-instructions-count">{instructionsDraft.length}/{AI_INSTRUCTIONS_MAX}</span></p>
+        </details>
         <SettingsAdvanced open={advancedOpen} attention={advanced.attention} custom={advanced.custom} onToggle={setAdvancedOpen}>
           <label className="field">{tr("API 地址")}<input required value={s.base_url} readOnly={!!service.fixed_url} onChange={e=>set('base_url',e.target.value)} placeholder={tr("https://你的模型服务/v1")}/></label>
+          {service.models&&<p className="fineprint settings-model-id">{tr('模型 ID')} <code>{s.model}</code>{service.text_only&&<span>{tr('（仅接入文本能力）')}</span>}</p>}
+          {windowPreset?<p className="fineprint settings-model-window">{tr`模型窗口：${windowPreset.tokens.toLocaleString('en-US')} token（${tr(windowPreset.source)}）`}</p>
+            :<>{detected&&<p className="fineprint settings-model-window">{tr`模型窗口：${detected.tokens.toLocaleString('en-US')} token（${tr(detected.label)}）`}</p>}
+              <label className="field">{detected?tr("模型窗口（token，可选覆盖）"):tr("模型窗口（token）")}<input type="number" min="2048" max="10000000" step="1" value={s.context_window||''} placeholder={detected?tr("留空使用检测到的窗口"):undefined} onChange={e=>set('context_window',e.target.value===''?0:Number(e.target.value))} aria-describedby="model-window-help"/><span id="model-window-help" className="fineprint">{detected?tr("提问时向 Ollama 明确设置所需上下文（num_ctx），不超过此窗口；填写后以填写值为准。"):tr("此模型没有可信的窗口预设，请填写服务实际可用的上下文 token 数；提问时按它估算能否发送全文。")}</span></label></>}
         </SettingsAdvanced>
-        {/* QA A26: the privacy note is one line of small text; the next step and the key state above stay. */}
-        <p className="fineprint settings-model-privacy">{tr("AI 提问点发送或按 Enter 即发出，远程服务按用量计费；密钥只保存在本机。")}</p>
-        <p className="fineprint settings-model-privacy">{tr("联网搜索（DeepSeek、Claude）会使回答更慢；Claude 的搜索按次计费，DeepSeek 只按模型用量计费。")}</p>
-        <button className="btn primary" disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{tr('保存')}</button>
+        {/* Billing, web search and compaction costs: one short line, the details on demand (no fixed price rules). */}
+        <details className="settings-cost"><summary>{tr('远程服务按用量计费，联网搜索和自动压缩可能产生额外费用')}</summary>
+          <ul>
+            <li>{tr('AI 提问点发送或按 Enter 即发出；密钥只保存在本机，不会显示或导出。')}</li>
+            <li>{tr('联网搜索会使回答更慢，部分服务另按搜索次数计费；价格以服务商当前说明为准。')}</li>
+            <li>{tr('内容超过模型窗口时会先由当前模型摘要较早的对话或论文分段，每个问题最多多出 16 次请求；摘要可能遗漏细节，回答会注明。')}</li>
+          </ul>
+        </details>
+        <div className="settings-save-row">
+          <button className="btn primary" disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{tr('保存')}</button>
+          {result&&<p className="fineprint settings-save-result text-danger" role="alert">{result.text}</p>}
+        </div>
       </form></section>
-    <AiContextSettings notify={notify}/>
-    <AiInstructionsSettings notify={notify}/>
     {/* Local-model install steps are on demand (PD-GEN-009 r6, HOF-20261120-015); the next step above points here. */}
     <details className="settings-card setup-guide settings-help"><summary>{tr("第一次使用本地 AI？")}</summary><ol><li>{tr("安装并启动 Ollama。")}</li><li>{tr("在终端运行 ")}<code>ollama pull qwen3-vl:4b</code>{tr("，或选择适合你电脑的模型。")}</li><li>{tr("将模型名称填入上方设置。")}</li></ol><p className="fineprint">{tr("首次下载模型需要网络和磁盘空间。模型未启动时，网站会明确提示连接失败。")}</p></details>
   </>;

@@ -87,7 +87,7 @@ test('every new label has an English entry; the character limit label is gone; p
   const keys=['全文 {0}/{1} 页','覆盖 {0}/{1} 页','；第 {0} 页无可提取文字，不计为已发送','估算输入约 {0} token；模型窗口 {1} token，预留回答 {2} token，正文可用 {3} token',
     '内容放不下：共 {0} 页，正文约 {1} token，可用 {2} token，超出 {3} token。请选择页码范围或章节后重新预览；不会自动删减或发送。','起始页','结束页','目录章节',
     '当前页','展开查看全部发送内容','收起发送内容','远程服务按 API 用量计费，以服务实际返回的 token 为准。',method,'模型窗口（token）','模型窗口：{0} token（{1}）',
-    '下一步：填写此模型的模型窗口（token）后保存。','此模型没有可信的窗口预设，请先在 设置 → AI 模型 中填写模型窗口（token）','尚未配置 DeepSeek API 密钥，请先在 设置 → AI 模型 中填写'];
+    '下一步：在“高级”中填写此模型的模型窗口（token）后保存。','此模型没有可信的窗口预设，请先在 设置 → AI 模型 中填写模型窗口（token）','尚未配置 DeepSeek API 密钥，请先在 设置 → AI 模型 中填写'];
   for(const key of keys)assert.ok(en[key],key);
   assert.equal(en['上下文上限（字符）'],undefined);
   for(const gone of ['发送范围','按此范围重新预览','预览问题'])assert.equal(en[gone],undefined,gone);

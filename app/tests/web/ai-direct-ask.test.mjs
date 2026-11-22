@@ -104,7 +104,7 @@ test('over budget: one concise line, chapters and a page range, the covered page
 test('every new label has an English entry; removed labels are gone',()=>{
   for(const key of ['就全文提问；Enter 发送，Shift+Enter 换行','就所选内容提问；Enter 发送，Shift+Enter 换行','发送（Enter）','发送','正在等待模型回应',
     '选择发送范围','全文超出当前模型的容量，请选择章节或页码范围后发送。','所选范围超出当前模型的容量，请选择章节或页码范围后发送。','将发送 {0}/{1} 页',
-    '，可能仍超出','按此范围发送','其他服务','模型','远程服务，按 API 用量计费；使用官方接口地址。','AI 提问点发送或按 Enter 即发出，远程服务按用量计费；密钥只保存在本机。',
+    '，可能仍超出','按此范围发送','其他服务','模型','远程服务按用量计费，联网搜索和自动压缩可能产生额外费用','AI 提问点发送或按 Enter 即发出；密钥只保存在本机，不会显示或导出。',
     'Claude 拒绝了这个请求（类别：{0}）；未自动重试，可换个问法或换用其他模型','模型返回为空或格式不符合所选服务的接口（{0}）'])assert.ok(en[key],key);
   for(const gone of ['附带最近的对话','附带最近的对话：开','附带最近的对话：关','预览问题','围绕这篇论文提问；回答依据本文并附页码线索…','兼容 API','OpenAI 兼容服务','Ollama · 本地模型','模型返回格式不兼容 OpenAI Chat Completions'])assert.equal(en[gone],undefined,gone);
 });

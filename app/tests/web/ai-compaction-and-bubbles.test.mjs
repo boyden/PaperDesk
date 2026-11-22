@@ -18,11 +18,11 @@ const storage={getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=String(v);}};
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:storage});
 const entry=`export {AiChatMessage,AiPendingQuestion} from './reader/AiChatMessage.jsx';export * from './reader/aiPendingAsk.js';
 export {overCapacityLine} from './reader/AiScopePrompt.jsx';export {runAskedQuestion} from './shared/requestPreviewActions.js';
-export {AiContextSettings,ModelSettings} from './settings/ModelSettings.jsx';export * from './shared/aiHistoryPreference.js';export {setLanguage} from './shared/i18n.js';`;
+export {ModelSettings} from './settings/ModelSettings.jsx';export * from './shared/aiHistoryPreference.js';export {setLanguage} from './shared/i18n.js';`;
 const built=await build({stdin:{contents:entry,resolveDir:fileURLToPath(new URL('../../web/src/',import.meta.url)),loader:'js'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty','.jsx':'jsx'},jsx:'transform',logLevel:'silent'});
 const mod={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(require,mod,mod.exports);
 const {AiChatMessage,AiPendingQuestion,pendingAsk,plannedState,progressState,statusText,planFailure,askFailure,nearBottom,newRunId,ACTIVE,
-  overCapacityLine,runAskedQuestion,AiContextSettings,ModelSettings,INCLUDE_HISTORY_KEY,readIncludeHistory,saveIncludeHistory,setLanguage}=mod.exports;
+  overCapacityLine,runAskedQuestion,ModelSettings,INCLUDE_HISTORY_KEY,readIncludeHistory,saveIncludeHistory,setLanguage}=mod.exports;
 const en=JSON.parse(readFileSync(new URL('../../web/src/shared/locales/en.json',import.meta.url),'utf8'));
 const read=path=>readFileSync(new URL('../../web/src/'+path,import.meta.url),'utf8');
 const render=(Component,props,children)=>renderToStaticMarkup(React.createElement(Component,props,children));
@@ -107,23 +107,26 @@ test('Settings → AI 模型 reads and writes the same per-browser history prefe
   delete store[INCLUDE_HISTORY_KEY];
   assert.equal(INCLUDE_HISTORY_KEY,'paperdesk.ai.includeHistory','the key the reader used before');
   assert.equal(readIncludeHistory(storage),true,'unset = on (the user\'s decision of 2026-11-21)');
-  let html=render(AiContextSettings,{storage,notify(){}});
-  assert.match(html,/<h3>对话上下文<\/h3>/);assert.match(html,/<input type="checkbox" checked=""\/> 提问时附带本篇最近的对话（最多 6 条）/);
-  assert.match(html,/只保存在当前浏览器，立即生效/);assert.match(html,/每段多 1 次请求（每个问题最多 16 次整理请求加 1 次回答），远程服务按用量计费/);
+  // HOF-20261122-009: the preference is one checkbox in the model form, saved by its one Save (no separate card).
+  const settings={provider:'compatible',base_url:'https://x/v1',model:'m',context_window:32768,has_key:true,settings_revision:'r',model_services:{},model_profiles:{}};
+  let html=render(ModelSettings,{initial:settings,storage,notify(){}});
+  assert.doesNotMatch(html,/<h3>对话上下文<\/h3>/,'no separate card');
+  assert.match(html,/<div class="settings-ai-context"><label class="checkbox"><input type="checkbox" checked=""\/> 提问时附带本篇最近的对话（最多 6 条）<\/label><p class="fineprint">只保存在当前浏览器；关闭后只发送论文内容和本次问题。<\/p><\/div>/);
+  assert.doesNotMatch(html,/立即生效|每段多 1 次请求/,'saved with the form; the compaction paragraph is not in the basic area');
+  assert.ok(html.indexOf('settings-ai-context')<html.indexOf('<button class="btn primary"'),'inside the form, before its Save');
   store[INCLUDE_HISTORY_KEY]='0';
-  html=render(AiContextSettings,{storage,notify(){}});
+  html=render(ModelSettings,{initial:settings,storage,notify(){}});
   assert.match(html,/<input type="checkbox"\/> 提问时附带/,'an existing "off" stays off');
   assert.equal(saveIncludeHistory(storage,true),true);assert.equal(store[INCLUDE_HISTORY_KEY],'1');
   assert.equal(readIncludeHistory({getItem(){throw new Error('blocked');}}),true);
   assert.equal(saveIncludeHistory({setItem(){throw new Error('blocked');}},false),false,'a blocked browser is reported, not hidden');
-  const settings=read('settings/ModelSettings.jsx');
-  assert.match(settings,/<AiContextSettings notify=\{notify\}\/>/);
-  assert.ok(settings.indexOf('<AiContextSettings')>settings.indexOf('</form></section>'),'outside the model form: no Save needed');
+  const source=read('settings/ModelSettings.jsx');
+  assert.match(source,/const stored=saveIncludeHistory\(storage,history\);\s*historyActual=readIncludeHistory\(storage\);/,'written by Save and read back');
+  assert.doesNotMatch(source,/AiContextSettings/);
   assert.match(page,/import \{readIncludeHistory\} from '\.\.\/shared\/aiHistoryPreference\.js';/);
 });
 
 test('every new label has an English entry',()=>{
   for(const key of ['你的问题','准备中…','整理上下文…（{0}/{1}）','整理上下文…','等待模型回答…','准备失败','正在取消…','自动压缩未完成，可选择章节或页码范围后重新发送。',
-    '浏览器不允许保存此设置','之后的提问会附带最近的对话','之后的提问不再附带此前的对话','对话上下文','提问时附带本篇最近的对话（最多 6 条）',
-    '只保存在当前浏览器，立即生效；关闭后只发送论文内容和本次问题。'])assert.ok(en[key],key);
+    '对话上下文','提问时附带本篇最近的对话（最多 6 条）','只保存在当前浏览器；关闭后只发送论文内容和本次问题。'])assert.ok(en[key],key);
 });

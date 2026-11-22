@@ -11,11 +11,17 @@ test('an AI question carries the interface language; translations do not',()=>{
   assert.match(page,/\.\.\.\(task\?\{\}:\{ui_language:getLanguage\(\)\}\)/);
 });
 
-test('Settings has a custom instructions card saved with expected_fields and a 2000-character limit',()=>{
+test('Settings: custom instructions sit in the model form under its one Save, with a 2000-character limit',()=>{
+  // HOF-20261122-009: no separate card; the field is collapsed under 自定义指令 (open while it holds unsaved text) and is
+  // saved by the model form's one PUT with expected_fields, trimmed as the server stores it.
   const settings=read('settings/ModelSettings.jsx');
   assert.match(settings,/export const AI_INSTRUCTIONS_MAX=2000;/);
-  assert.match(settings,/json\(\{ai_instructions:draft,expected_fields:\{ai_instructions:saved\}\},'PUT'\)/);
+  assert.match(settings,/export const AI_FORM_FIELDS=\[\.\.\.MODEL_FIELDS,'ai_instructions'\];/);
   assert.match(settings,/maxLength=\{AI_INSTRUCTIONS_MAX\}/);
-  assert.match(settings,/<AiInstructionsSettings notify=\{notify\}\/>/);
-  for(const key of ['自定义指令','自定义指令已保存','例如：我的方向是计算病理；回答简短，跳过基础概念。','附加在 AI 阅读助手的默认说明之后，用于所有论文；不改变引用页码、资料不当作指令等规则。','保存失败','读取设置失败'])assert.ok(en[key],key);
+  assert.match(settings,/<details className="settings-help settings-ai-instructions" open=\{instructionsOpen\|\|instructionsDirty\}/);
+  assert.doesNotMatch(settings,/AiInstructionsSettings/);
+  const form=settings.slice(settings.indexOf('<form'),settings.indexOf('</form>'));
+  assert.ok(form.includes('settings-ai-instructions')&&form.indexOf('settings-ai-instructions')<form.indexOf("{tr('保存')}"));
+  for(const key of ['自定义指令','· 已设置','例如：我的方向是计算病理；回答简短，跳过基础概念。','附加在 AI 阅读助手的默认说明之后，用于所有论文；不改变引用页码、资料不当作指令等规则。','保存失败','AI 设置已保存'])assert.ok(en[key],key);
+  assert.equal(en['自定义指令已保存'],undefined,'one Save, one notice');
 });

@@ -12,6 +12,7 @@ import pymupdf as fitz
 import pytest
 from test_core_api import client, connect, ctx
 from api_contract_helpers import restore_backup, figure_items
+from backend.analysis.figures import scan, _caption_label
 
 
 @pytest.fixture
@@ -196,3 +197,145 @@ def test_adjacent_vector_panels_with_shared_caption_are_one_figure():
         assert catalog[0]['rect'][2]>.5
     finally:
         client.delete('/api/papers/'+paper['id'])
+
+
+# Caption-anchored regions (QA-20261122-001 A01-A06), checked on generated pages with scan() directly.
+
+PROSE = ('Body text of the article continues here with enough words to read as a normal paragraph of prose. '
+         'It is set in the regular body size and spans the column like any other running text in a paper.')
+
+
+def _prose(page, rect, size=10):
+    assert page.insert_textbox(rect, PROSE, fontsize=size) >= 0
+
+
+def _scan(doc):
+    return scan(doc, lambda done, total: None)
+
+
+def _box(item, page):
+    # One point of slack absorbs the six-digit rounding of normalized rectangles.
+    x, y, w, h = item['rect']
+    return fitz.Rect(x*page.rect.width-1, y*page.rect.height-1, (x+w)*page.rect.width+1, (y+h)*page.rect.height+1)
+
+
+def _png(width, height, value=90):
+    image = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, width, height), False)
+    image.clear_with(value)
+    return image.tobytes('png')
+
+
+def test_caption_labels_skip_prose_references():
+    assert _caption_label('Figure 3. Integration of patterns') == ('figure', '3')
+    assert _caption_label('Fig. 2 | a, Overview') == ('figure', '2')
+    assert _caption_label('TABLE IV Results') == ('table', 'IV')
+    assert _caption_label('Table S2: Extra') == ('table', 'S2')
+    for prose in ('Figure 5 shows distances', 'Table 1 summarizes the cohort', 'Figure 3) and', 'Figure is shown'):
+        assert _caption_label(prose) is None
+
+
+def test_multi_panel_figure_with_one_caption_is_one_complete_item():
+    doc = fitz.open()
+    _prose(doc.new_page(width=600, height=800), fitz.Rect(50, 60, 550, 700))  # fixes the body font size
+    page = doc.new_page(width=600, height=800)
+    page.insert_image(fitz.Rect(60, 20, 140, 45), stream=_png(80, 25))  # unrelated graphic above the prose
+    _prose(page, fitz.Rect(50, 50, 550, 120))
+    page.insert_image(fitz.Rect(60, 150, 200, 260), stream=_png(140, 110))          # panel A (raster)
+    page.insert_text((60, 145), 'A', fontsize=9)
+    for i in range(4):                                                              # panel B (bars), far right
+        page.draw_rect(fitz.Rect(400+i*30, 260-i*25, 420+i*30, 260), color=(.2, .3, .7), fill=(.3, .4, .8))
+    page.draw_line((395, 150), (395, 260)); page.draw_line((395, 260), (540, 260))
+    page.insert_text((395, 145), 'B', fontsize=9)
+    page.insert_text((60, 300), 'Low proximity: worse prognosis', fontsize=7)        # label row between panels
+    for k in range(5):                                                              # panel C, 60pt below
+        page.draw_line((60+k*80, 420-k*12), (140+k*80, 400-k*12), width=1.2, color=(.8, .1, .1))
+    page.insert_text((60, 335), 'C', fontsize=9)
+    page.insert_text((60, 450), 'Figure 3. Shared caption for panels A, B and C.', fontsize=9)
+    _prose(page, fitz.Rect(50, 480, 550, 560))
+    items = _scan(doc)
+    figures = [f for f in items if f['caption'].startswith('Figure 3')]
+    assert len(figures) == 1 and figures[0]['kind'] == 'image' and figures[0]['source'] == 'mixed'
+    box = _box(figures[0], page)
+    assert box.contains(fitz.Rect(60, 150, 200, 260)) and box.contains(fitz.Rect(400, 185, 540, 260))
+    assert box.y1 >= 419 and box.y0 >= 120 and box.y1 < 440  # every panel; not the prose or the caption
+    assert not [f for f in items if f['page'] == 2 and f is not figures[0] and _box(f, page).intersects(box)]
+
+
+def test_bordered_chart_inside_a_figure_region_is_not_a_table():
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    _prose(page, fitz.Rect(50, 40, 550, 110))
+    page.insert_text((60, 140), 'Table 1. Real table', fontsize=9)
+    for y in (150, 175, 200):
+        page.draw_line((60, y), (300, y), width=.7)
+    for x in (60, 180, 300):
+        page.draw_line((x, 150), (x, 200), width=.7)
+    for ri, row in enumerate([['Name', 'Score'], ['Alpha', '0.75']]):
+        for ci, value in enumerate(row):
+            page.insert_text((66+ci*120, 167+ri*25), value, fontsize=9)
+    _prose(page, fitz.Rect(50, 220, 550, 290))
+    # A boxed bar chart: frame, grid lines and bars form a lines_strict "table" without a Table caption.
+    page.draw_rect(fitz.Rect(80, 320, 380, 520), color=(0, 0, 0), width=.8)
+    for y in (360, 400, 440, 480):
+        page.draw_line((80, y), (380, y), width=.4)
+    for x in (180, 280):
+        page.draw_line((x, 320), (x, 520), width=.4)
+    for i, top in enumerate((420, 380, 340)):
+        page.draw_rect(fitz.Rect(100+i*100, top, 160+i*100, 520), color=(0, 0, 0), fill=(.4, .5, .9))
+        page.insert_text((120+i*100, top-4), str(10*(i+1)), fontsize=7)
+    page.insert_text((80, 545), 'Figure 2. Bar chart with a bordered plot area.', fontsize=9)
+    items = _scan(doc)
+    tables = [f for f in items if f['kind'] == 'table']
+    assert [t['caption'] for t in tables] == ['Table 1. Real table']
+    assert tables[0]['cells'] == [['Name', 'Score'], ['Alpha', '0.75']]
+    figure = next(f for f in items if f['caption'].startswith('Figure 2'))
+    assert figure['kind'] == 'image' and _box(figure, page).contains(fitz.Rect(80, 320, 380, 520))
+
+
+def test_row_shaded_table_under_its_caption_is_one_table_with_cells():
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((50, 60), 'TABLE 1. Baseline Characteristics', fontsize=9)
+    rows = [['Characteristic', 'Arm A', 'Arm B'], ['Age, years', '58', '61'], ['Female', '180', '185'],
+            ['Region', '133', '134'], ['East Asia', '21', '24'], ['Stage IV', '75', '74']]
+    page.draw_line((50, 70), (550, 70), width=.6)
+    for ri, row in enumerate(rows):
+        y = 85+ri*20
+        if ri % 2:
+            page.draw_rect(fitz.Rect(50, y-13, 550, y+5), color=None, fill=(.9, .9, .92))
+        for ci, value in enumerate(row):
+            page.insert_text((56+ci*190, y), value, fontsize=8)
+    page.insert_text((50, 225), 'Abbreviations: ABC, advanced breast cancer.', fontsize=8)
+    _prose(page, fitz.Rect(50, 260, 550, 340))
+    items = _scan(doc)
+    assert [f['kind'] for f in items] == ['table']
+    table = items[0]
+    assert table['caption'] == 'TABLE 1. Baseline Characteristics' and table['cells'] == rows
+    box = _box(table, page)
+    assert box.y0 >= 64 and 190 <= box.y1 < 215  # rows and shading only; the note stays outside
+
+
+def test_corrections_survive_reanalysis_that_moves_automatic_regions(figure_paper):
+    pid = figure_paper['id']
+    catalog = figures(figure_paper)
+    image = next(f for f in catalog if f['caption'].startswith('Figure 2'))
+    table = next(f for f in catalog if f['kind'] == 'table')
+    corrected = client.post(f'/api/papers/{pid}/figures', json={**image, 'caption': 'Figure 2. Checked by hand'})
+    assert corrected.status_code == 200, corrected.text
+    assert client.delete(f"/api/papers/{pid}/figures/{table['id']}").status_code == 200
+    manual = client.post(f'/api/papers/{pid}/figures', json={'page': 1, 'rect': [.1, .8, .3, .1], 'kind': 'image'}).json()
+    # A newer algorithm returns slightly different rectangles, so no automatic id matches the stored rows.
+    automatic = ctx.figures.automatic_state(pid)['result']
+    moved = [{**item, 'rect': [item['rect'][0]+.004, item['rect'][1]+.003, item['rect'][2], item['rect'][3]]}
+             for item in automatic]
+    after = ctx.figures.overlay(pid, moved)
+    ids = {f['id'] for f in after}
+    assert image['id'] in ids and table['id'] not in ids and manual['id'] in ids
+    assert next(f for f in after if f['id'] == image['id'])['caption'] == 'Figure 2. Checked by hand'
+    # The moved copies of the corrected and the hidden region do not come back as duplicates.
+    assert [f['caption'] for f in after if f['page'] == 2] == ['Figure 2. Checked by hand']
+    assert not [f for f in after if f['kind'] == 'table']
+    assert table['id'] in {f['id'] for f in ctx.figures.overlay(pid, moved, include_hidden=True)}
+    assert client.get(f'/api/papers/{pid}/figures/hidden').json()['count'] == 1
+    with connect() as c:
+        assert c.execute('SELECT count(*) FROM figure_regions WHERE paper_id=?', (pid,)).fetchone()[0] == 3
