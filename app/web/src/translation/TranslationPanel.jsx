@@ -2,10 +2,12 @@ import {TranslationHistory} from './TranslationHistory';
 import {tr} from '../shared/i18n';
 import React,{useEffect,useRef,useState} from 'react';
 import {api,json} from '../shared/ui';
+import {ChevronDown} from 'lucide-react';
 import './translation-jobs.css';
 import './translation-sidebar.css';
 export function TranslationPanel({pid,rows,page,onPage,compose,ask,busy,notify,reload,selection,slotRef,onTaskChange,onEditNote,historyError,onHistoryOverlay,onHistoryLocate,settingsOverride,active=true}){
-  const [scope,setScope]=useState(selection?.quote?'selection':'page'),[settings,setSettings]=useState(null),[engine,setEngine]=useState('');
+  const [scope,setScope]=useState(selection?.quote?'selection':'page'),[settings,setSettings]=useState(settingsOverride||null),[engine,setEngine]=useState(''),[engineOpen,setEngineOpen]=useState(false);
+  const engineButton=useRef(null);
   useEffect(()=>{api('/settings').then(setSettings).catch(e=>notify(e.message));},[]);
   useEffect(()=>{if(selection?.quote)setScope('selection');else setScope(v=>v==='selection'?'page':v);},[selection?.key]);
   useEffect(()=>{if(settingsOverride)setSettings(settingsOverride);},[settingsOverride]);
@@ -25,13 +27,15 @@ export function TranslationPanel({pid,rows,page,onPage,compose,ask,busy,notify,r
   const job=jobs.find(j=>j.id===selectedJob)||jobs[0],stateLabels={ready:tr("等待开始"),running:tr("正在翻译"),pausing:tr("本段完成后暂停"),paused:tr("已暂停"),error:tr("需要重试"),completed:tr("已完成"),cancelled:tr("已取消")};
   async function previewLocal(scope){setJobBusy(true);try{const value=await api(`/papers/${pid}/translation-jobs/preview`,json({scope,page}));setJobs(v=>[value,...v]);setSelectedJob(value.id);setJobError('');}catch(e){notify(e.message);}finally{setJobBusy(false);}}
   async function control(action){if(!job)return;setJobBusy(true);try{const value=await api(`/translation-jobs/${job.id}/${action}`,json({}));setJobs(v=>v.map(j=>j.id===value.id?value:j));if(action==='resume')setSelectedBatch(value.id);await reload?.();}catch(e){notify(e.message);}finally{setJobBusy(false);}}
-  // PD-AI-007: one compact block for the next translation (scope, engine, action); the engine note sits in the
-  // engine disclosure instead of a standing paragraph. Remote page/full requests still preview before Send.
+  // PD-AI-007 layout: scope, the one "翻译" action and the engine name share one wrapping row. The engine name opens
+  // the per-request picker on demand (the default setting is unchanged); remote page/full requests still preview before Send.
   const engineName=tr(settings?.translation_engines?.[provider]?.name||'读取设置…');
+  function closeEngine(){setEngineOpen(false);engineButton.current?.focus();}
   return <><div className="translate-next" role="group" aria-label={tr('下一次翻译')}>
-    <div className="translate-next-row"><select className="translate-scope" aria-label={tr('翻译范围')} value={scope} onChange={e=>changeTask(setScope,e)}><option value="selection" disabled={!selection?.quote}>{tr('选区')}</option><option value="page">{tr('本页')} · {page}</option><option value="full">{tr('全文')}</option></select>
-      <button className="btn primary" disabled={busy||jobBusy||!settings||(scope==='selection'&&!selection?.quote)} title={scope==='selection'?undefined:tr('远程本页和全文先预览，再点 Send。')} onClick={translateScope}>{tr(scope==='selection'?'翻译':'准备翻译')}</button></div>
-    <details className="translate-engine"><summary>{tr('引擎')} · {engineName}</summary><select aria-label={tr('本次翻译引擎')} value={engine} disabled={!settings} onChange={e=>changeTask(setEngine,e)}><option value="">{tr('使用设置中的默认引擎')}</option>{Object.entries(settings?.translation_engines||{}).filter(([,value])=>!value.dictionary).map(([id,value])=><option key={id} value={id}>{tr(value.name)}</option>)}</select><p className="fineprint">{tr('只影响本次翻译，不改设置。')}</p></details></div>
+    <select className="translate-scope" aria-label={tr('翻译范围')} value={scope} onChange={e=>changeTask(setScope,e)}><option value="selection" disabled={!selection?.quote}>{tr('选区')}</option><option value="page">{tr('本页')} · {page}</option><option value="full">{tr('全文')}</option></select>
+    <button className="btn primary" disabled={busy||jobBusy||!settings||(scope==='selection'&&!selection?.quote)} title={scope==='selection'?undefined:tr('远程本页和全文先预览，再点 Send。')} onClick={translateScope}>{tr('翻译')}</button>
+    <button ref={engineButton} type="button" className="translate-engine" aria-label={tr`翻译引擎：${engineName}`} title={tr('切换本次翻译引擎')} aria-expanded={engineOpen} aria-controls="translate-engine-picker" disabled={!settings} onClick={()=>setEngineOpen(v=>!v)}><span>{engineName}</span><ChevronDown size={12} aria-hidden="true"/></button>
+    {engineOpen&&<div id="translate-engine-picker" className="translate-engine-picker" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();closeEngine();}}}><select autoFocus aria-label={tr('本次翻译引擎')} value={engine} onChange={e=>{changeTask(setEngine,e);closeEngine();}}><option value="">{tr('使用设置中的默认引擎')}</option>{Object.entries(settings?.translation_engines||{}).filter(([,value])=>!value.dictionary).map(([id,value])=><option key={id} value={id}>{tr(value.name)}</option>)}</select><p className="fineprint">{tr('只影响本次翻译，不改设置。')}</p></div>}</div>
     <div ref={slotRef}/>{busy&&<div className="ai-working" role="status">{tr("正在翻译，请稍候…完成的结果会保存在本机。")}</div>}
     {(jobs.length>0||jobError)&&<section className="local-translation-jobs" aria-label={tr("本机逐页翻译任务")}><div className="side-heading"><h4>{tr("本机逐页翻译")}</h4><span>{tr("文献留在本机")}</span></div>
       {jobError&&<p className="job-error" role="status">{jobError}</p>}

@@ -14,7 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from backend.shared.errors import Conflict, DomainError, InvalidInput, NotFound
-from backend.translation import budget
+from backend.translation import budget, service
 from backend.translation.transports import model_translation_target
 
 
@@ -154,10 +154,10 @@ def run_job(ctx, jid, translate=None):
             except Exception as exc:
                 if isinstance(exc, DomainError):
                     message = exc.message
-                elif isinstance(exc, httpx.HTTPStatusError):
-                    message = '本机模型返回 HTTP %d；请检查 Ollama 服务和模型。' % exc.response.status_code
-                elif isinstance(exc, httpx.RequestError):
-                    message = '无法完成本机模型请求，请确认 Ollama 正在运行；已完成内容保留。'
+                elif isinstance(exc, (httpx.HTTPStatusError, httpx.RequestError)):
+                    # A job always targets local Ollama (local_endpoint); the message follows the real category.
+                    failure = service.request_failure({'provider': 'ollama', 'base_url': job['endpoint']}, exc)
+                    message = failure.message + '已完成内容保留。'
                 else:
                     message = str(exc)[:500] or '本机翻译失败，请重试。'
                 with ctx.lock, ctx.connect() as c:

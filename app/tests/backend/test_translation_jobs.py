@@ -3,6 +3,7 @@ import json
 import threading
 from unittest.mock import patch
 
+import httpx
 import pytest
 from test_core_api import client, connect, ctx
 from test_reader_details import paper, clean_added_records
@@ -86,6 +87,18 @@ def test_failure_retry_keeps_completed_units(paper):
     seen = []
     jobs.run_job(ctx, job['id'], lambda j, u: seen.append(u['page']) or 'retry translation')
     assert seen == [2, 3] and jobs.get_job(ctx, job['id'])['completed'] == 3
+
+
+def test_an_unreachable_or_slow_local_ollama_is_reported_by_its_category(paper):
+    # HOF-20261122-012 (PD-NET-003): a job always targets local Ollama; the message follows the real error.
+    for error, expected in ((httpx.ConnectError('refused'), '无法连接本机 Ollama。'), (httpx.ReadTimeout('slow'), '本机 Ollama 响应超时')):
+        job = preview(paper)
+        resume(job['id'])
+        def failure(job, unit, error=error):
+            raise error
+        jobs.run_job(ctx, job['id'], failure)
+        value = jobs.get_job(ctx, job['id'])
+        assert value['status'] == 'error' and value['error'].startswith(expected) and value['error'].endswith('已完成内容保留。')
 
 
 def test_restart_pauses_pending_work_without_erasing_results(paper):

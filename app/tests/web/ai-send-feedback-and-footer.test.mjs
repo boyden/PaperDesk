@@ -70,7 +70,7 @@ test('the input clears only while it still holds the sent text',()=>{
 });
 test('a timeout or a lost connection is uncertain and never called unsent; other failures keep the reason',()=>{
   setLanguage('zh');
-  const timeout=askFailure(Object.assign(new Error('模型响应超时（等待 60 秒）；可缩小范围或更换模型，未自动重发'),{status:504}));
+  const timeout=askFailure(Object.assign(new Error('DeepSeek 响应超时（等待 60 秒）；可缩小范围或更换模型，未自动重发。'),{status:504}));
   assert.equal(timeout.status,'uncertain');assert.match(timeout.error,/服务可能已收到这个问题；未自动重发。/);
   assert.equal(askFailure(new TypeError('Failed to fetch')).status,'uncertain');
   const refused=askFailure(Object.assign(new Error('模型服务返回 HTTP 401'),{status:502}));

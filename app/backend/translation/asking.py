@@ -141,14 +141,13 @@ async def run_plan(ctx, item, plan, run):
         run.last_size = compaction.request_tokens(compaction.COMPACT_SYSTEM, step['text'], m['scale']) + step['max_tokens']
         try:
             text, cut = await _summarize(s, m, step, plan)
-        except httpx.TimeoutException:
-            raise UpstreamFailed(where + '超时；最终问题没有发送，未自动重发。可重试或选择章节、页码范围。')
         except httpx.HTTPStatusError as e:
             if service.context_too_long(e):
                 raise service.ContextTooLong(service.assistant_failure(e, s), service.upstream_detail(e.response, s))
             raise UpstreamFailed(where + '失败：' + service.assistant_failure(e, s).message)
-        except (httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadError, httpx.RequestError):
-            raise UpstreamFailed(where + '无法完成（连接失败或中断）；最终问题没有发送，未自动重发。')
+        except httpx.RequestError as e:
+            # The request's own service and the real category (service.request_failure, PD-NET-003).
+            raise UpstreamFailed(where + '失败：' + service.request_failure(s, e).message + '最终问题没有发送。')
         except service.ModelRefused as e:
             raise UpstreamFailed(where + '：' + service.refusal_message(e))
         except (ValueError, KeyError, IndexError, TypeError):

@@ -1,4 +1,4 @@
-# ENG-20261122-006：图表识别改为以图注为锚（figures-2），修复多面板拆分、统计图误判为表、行底纹表与居中三线表漏识别
+# ENG-20261122-009：图表识别改为以图注为锚（figures-2），修复多面板拆分、统计图误判为表、行底纹表与居中三线表漏识别
 
 - 2026-11-22（America/New_York）；开发工程师（Claude 开发聊天）。由本聊天派出的子代理实施，本人复核截图、统一全量 QA 与部署。开发自测，不是独立 QA。
 - 交接：[HOF-20261122-011 r1+r2](../qa/2026-11-22-001-figure-table-recognition.md#hof-20261122-011-r1)（QA → ENG，MSG-20261122-QA-001、-002；MSG-20261122-QA-003 为原型参考）。基线 HEAD `77b947c`、ALGORITHM `figures-1`；`figures.py` 自基线至实施前未变。
@@ -22,8 +22,8 @@
 
 ## 结果
 
-- 回归页（渲染图见 `archive/engineering/2026-11-22-006-figures-2/render/`）：Cancer Cell `cf4cdcb8…` 第 7 页 Figure 3 一项覆盖 A–F（含 F 栏柱状图与面板字母，不含页眉标志），0 个表（本人查看截图确认）；CLIP `372d91cb…` 第 17 页 Figure 22、23 各一项，0 个表；JCO `961a6765…` 第 5 页 TABLE 1 一项（表头到蓝色结束条，不含表注），单元格 41×4（PDF 自身字体把 `+`/`=` 编码为“1”/“5”）；MRI `b0b941aa…` 第 2 页摘要与关键词框不再出现（A04）；Nature `f3dc1b0a…` 第 41 页仍输出一个整页文字框（列表隐藏，A04 未完全修复）；Pareto `25c69e8f…` 第 10 页 Figure 6 覆盖 8 个面板、Figure 7 覆盖 2 个；LLaVA `9fdf2197…` 第 8 页 Table 6 含图片为一张表（19×3）；PathBench `aa57ed44…` 第 23 页 Table 2（13×5）、Table 3（20×7），第 25 页 Table 6、7（各 20×5）。
-- QA 同一脚本、200 篇、种子 20261122（结果 `archive/engineering/2026-11-22-006-figures-2/final/`）：
+- 回归页（渲染图见 `archive/engineering/2026-11-22-009-figures-2/render/`）：Cancer Cell `cf4cdcb8…` 第 7 页 Figure 3 一项覆盖 A–F（含 F 栏柱状图与面板字母，不含页眉标志），0 个表（本人查看截图确认）；CLIP `372d91cb…` 第 17 页 Figure 22、23 各一项，0 个表；JCO `961a6765…` 第 5 页 TABLE 1 一项（表头到蓝色结束条，不含表注），单元格 41×4（PDF 自身字体把 `+`/`=` 编码为“1”/“5”）；MRI `b0b941aa…` 第 2 页摘要与关键词框不再出现（A04）；Nature `f3dc1b0a…` 第 41 页仍输出一个整页文字框（列表隐藏，A04 未完全修复）；Pareto `25c69e8f…` 第 10 页 Figure 6 覆盖 8 个面板、Figure 7 覆盖 2 个；LLaVA `9fdf2197…` 第 8 页 Table 6 含图片为一张表（19×3）；PathBench `aa57ed44…` 第 23 页 Table 2（13×5）、Table 3（20×7），第 25 页 Table 6、7（各 20×5）。
+- QA 同一脚本、200 篇、种子 20261122（结果 `archive/engineering/2026-11-22-009-figures-2/final/`）：
 
 | 指标 | figures-1 基线 | QA 原型 | figures-2 |
 |---|---|---|---|
@@ -53,3 +53,7 @@
 - 全量 QA `20261122-045624-264204-full` PASS（6 步）后构建并重启 8421 `index-DkhM3Bur.js`；论文 1174、笔记 4026、聊天 193 不变。
 - 未测：扫描版 OCR、侧边图注、跨页图注、图内正文字号文字；命中率为 QA 的正则代理，非人工标注真值；独立 QA。
 - 正式数据：只读读取样例 PDF（复制到临时目录）；未写正式库。
+
+## 编号更正
+
+- 原编号 ENG-20261122-006 与另一会话先入库的记录重号，2026-11-22 改为 ENG-20261122-009（见 [ENG-20261122-011](2026-11-22-011-service-errors-and-translation-panel.md#编号更正)）；提交 `a39caf0` 信息中仍为旧编号。

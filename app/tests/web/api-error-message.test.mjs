@@ -23,7 +23,6 @@ const messages={
   '笔记已被其他入口修改，请保留草稿并重新核对：{0}':'The note was changed elsewhere. Keep your draft and review these fields: {0}',
   '设置已被其他入口修改，请保留草稿并重新核对：{0}':'The settings were changed elsewhere. Keep your draft and review these fields: {0}',
   '历史笔记来源与服务端保存的结果不一致：{0}':'The history note source does not match the saved server result: {0}',
-  '模型服务返回 HTTP {0}，请检查模型名称、密钥或服务额度':'The model service returned HTTP {0}. Check the model name, API key, or service quota.',
 };
 const english=value=>messages[value]??value;
 
@@ -62,11 +61,34 @@ test('dynamic conflicts retain every interpolated field and any personal value v
   assert.equal(apiErrorMessage('历史笔记来源与服务端保存的结果不一致：'+value,english),'The history note source does not match the saved server result: '+value);
 });
 test('only the emitted model HTTP form is localized and its status code is unchanged',()=>{
-  for(const status of ['401','429','503'])assert.equal(apiErrorMessage('模型服务返回 HTTP '+status+'，请检查模型名称、密钥或服务额度',english),'The model service returned HTTP '+status+'. Check the model name, API key, or service quota.');
-  const unrecognized='模型服务返回 HTTP unexpected，服务原始原因保留';assert.equal(apiErrorMessage(unrecognized,english),unrecognized);
+  setLanguage('en');
+  try{
+    assert.equal(apiErrorMessage('模型服务返回 HTTP 429。请求过于频繁（限流），请稍后手动重试；未自动重发。'),'The model service returned HTTP 429. Too many requests (rate limited); retry later yourself. It was not resent automatically.');
+    assert.equal(apiErrorMessage('模型服务返回 HTTP 402：Insufficient Balance。服务账户余额或额度不足，请在服务商控制台检查。'),"The model service returned HTTP 402: Insufficient Balance. The service account's balance or quota is used up; check it in the provider console.");
+    const unrecognized='模型服务返回 HTTP unexpected，服务原始原因保留';assert.equal(apiErrorMessage(unrecognized),unrecognized);
+  }finally{setLanguage('zh');}
+});
+// HOF-20261122-012 (PD-NET-003): the backend names the service the failed request was sent to; only local Ollama
+// is told to check Ollama, and the English text keeps that service's name.
+test('a failed model request names its own service in English too, and only local Ollama mentions Ollama',()=>{
+  const connect=name=>'无法连接 '+name+'。请检查网络，并在 设置 → AI 模型 中核对该服务的地址和密钥；请求未送达，可直接重试。';
+  setLanguage('en');
+  try{
+    for(const name of ['DeepSeek','OpenAI','Claude']){
+      const shown=apiErrorMessage(connect(name));
+      assert.equal(shown,'Could not connect to '+name+". Check the network, and check this service's address and key in Settings → AI model. The request was not delivered; you can retry directly.");
+      assert.doesNotMatch(shown,/Ollama/);
+    }
+    assert.match(apiErrorMessage(connect('其他服务（llm.example.org）')),/^Could not connect to Other service \(llm\.example\.org\)\. /);
+    assert.equal(apiErrorMessage('无法连接本机 Ollama。请确认 Ollama 正在运行并已下载所选模型；请求未送达，可直接重试。'),'Could not connect to local Ollama. Make sure Ollama is running and the selected model is downloaded. The request was not delivered; you can retry directly.');
+    assert.equal(apiErrorMessage('DeepSeek 响应超时（等待 180 秒）；可缩小范围或更换模型，未自动重发。'),'DeepSeek did not respond in time (waited 180 seconds). Narrow the scope or choose another model; it was not resent automatically.');
+    assert.equal(apiErrorMessage('本机 Ollama 响应超时；可缩小范围或更换模型，未自动重发。'),'Local Ollama did not respond in time. Narrow the scope or choose another model; it was not resent automatically.');
+    assert.equal(apiErrorMessage('Claude 在回答完成前断开了连接；无法确认是否已处理，未自动重发。'),'Claude closed the connection before the answer was complete. Whether it was processed is unknown; it was not resent automatically.');
+  }finally{setLanguage('zh');}
+  for(const source of [connect('DeepSeek'),connect('其他服务（llm.example.org）'),'DeepSeek 响应超时（等待 180 秒）；可缩小范围或更换模型，未自动重发。'])assert.equal(apiErrorMessage(source),source,'Chinese mode keeps the backend text as is');
 });
 test('Chinese mode and absent template translations preserve the exact known dynamic source text',()=>{
-  for(const source of ['文献信息已变化，请重新核对：title、tags','笔记已被其他入口修改，请保留草稿并重新核对：content、tags','设置已被其他入口修改，请保留草稿并重新核对：model','历史笔记来源与服务端保存的结果不一致：quote','模型服务返回 HTTP 429，请检查模型名称、密钥或服务额度'])assert.equal(apiErrorMessage(source,value=>value),source);
+  for(const source of ['文献信息已变化，请重新核对：title、tags','笔记已被其他入口修改，请保留草稿并重新核对：content、tags','设置已被其他入口修改，请保留草稿并重新核对：model','历史笔记来源与服务端保存的结果不一致：quote','模型服务返回 HTTP 429。请求过于频繁（限流），请稍后手动重试；未自动重发。'])assert.equal(apiErrorMessage(source,value=>value),source);
 });
 test('unknown exceptions, provider details, whitespace and structured payloads are retained',()=>{
   for(const source of ['服务器自定义错误：保留我的文件名与内容','Provider quota failed: remaining=0','  未知故障\n第二行  ','','文献信息已变化，请重新核对：'])assert.equal(apiErrorMessage(source,english),source);

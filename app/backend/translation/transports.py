@@ -102,6 +102,15 @@ def model_protocol(provider):
     return MODEL_SERVICES.get(provider, {}).get('protocol', 'openai')
 
 
+def local_ollama(settings):
+    """Whether a model request with these settings goes to Ollama on this computer (Ollama at a loopback address)."""
+    try:
+        host = urlparse(str(settings.get('base_url') or '')).hostname
+    except ValueError:
+        return False
+    return settings.get('provider') == 'ollama' and host in {'localhost', '127.0.0.1', '::1'}
+
+
 def model_endpoint(settings):
     """The request URL of the selected service's protocol (credentials are never part of it)."""
     base = str(settings.get('base_url', '')).rstrip('/')

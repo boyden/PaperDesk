@@ -8,7 +8,6 @@ const templates=[
   [/^笔记已被其他入口修改，请保留草稿并重新核对：([\s\S]+)$/u,'笔记已被其他入口修改，请保留草稿并重新核对：{0}'],
   [/^设置已被其他入口修改，请保留草稿并重新核对：([\s\S]+)$/u,'设置已被其他入口修改，请保留草稿并重新核对：{0}'],
   [/^历史笔记来源与服务端保存的结果不一致：([\s\S]+)$/u,'历史笔记来源与服务端保存的结果不一致：{0}'],
-  [/^模型服务返回 HTTP ([0-9]{3})，请检查模型名称、密钥或服务额度$/u,'模型服务返回 HTTP {0}，请检查模型名称、密钥或服务额度'],
   [/^文献已删除，但旧 PDF 备份未能删除（([A-Za-z]+)）；可重试清理$/u,'文献已删除，但旧 PDF 备份未能删除（{0}）；可重试清理'],
   [/^旧 PDF 备份仍未能删除（([A-Za-z]+)），请检查文件权限后重试$/u,'旧 PDF 备份仍未能删除（{0}），请检查文件权限后重试'],
   [/^每篇文献最多 30 个标签，本次保存后为 ([0-9]+) 个；请减少后再保存，原资料未修改$/u,'每篇文献最多 30 个标签，本次保存后为 {0} 个；请减少后再保存，原资料未修改'],
@@ -24,11 +23,25 @@ const templates=[
   // HOF-20261121-012 r3: Claude declined (category is Anthropic's identifier, kept as is); an unreadable answer names the protocol.
   [/^Claude 拒绝了这个请求（类别：([\s\S]+)）；未自动重试，可换个问法或换用其他模型$/u,'Claude 拒绝了这个请求（类别：{0}）；未自动重试，可换个问法或换用其他模型'],
   [/^模型返回为空或格式不符合所选服务的接口（([A-Za-z ]+)）$/u,'模型返回为空或格式不符合所选服务的接口（{0}）'],
+  // HOF-20261122-012 (PD-NET-003): a failed model request names the service it was sent to (backend
+  // service.request_failure); {0} is that service's name, and only "其他服务（host）" / "本机 Ollama" are translated.
+  [/^无法连接 (.+)。请检查网络，并在 设置 → AI 模型 中核对该服务的地址和密钥；请求未送达，可直接重试。$/u,'无法连接 {0}。请检查网络，并在 设置 → AI 模型 中核对该服务的地址和密钥；请求未送达，可直接重试。',[0]],
+  [/^(.+) 响应超时（等待 ([0-9]+) 秒）；可缩小范围或更换模型，未自动重发。$/u,'{0} 响应超时（等待 {1} 秒）；可缩小范围或更换模型，未自动重发。',[0]],
+  [/^(.+) 响应超时；可缩小范围或更换模型，未自动重发。$/u,'{0} 响应超时；可缩小范围或更换模型，未自动重发。',[0]],
+  [/^(.+) 在回答完成前断开了连接；无法确认是否已处理，未自动重发。$/u,'{0} 在回答完成前断开了连接；无法确认是否已处理，未自动重发。',[0]],
 ];
+
+// A service name inside a message: "其他服务（host）" keeps its host; the others are names or exact entries.
+function serviceName(value,translate){
+  const other=value.match(/^其他服务（(.+)）$/u);
+  if(!other)return translate(value);
+  const template=translate('其他服务（{0}）');
+  return (typeof template==='string'&&template.trim()?template:'其他服务（{0}）').replace('{0}',other[1]);
+}
 
 // A failed AI question (HOF-20261121-009): the provider's own text ({1}) is shown as is, only the hint is translated.
 const ASSISTANT_HINTS=['内容超过模型实际窗口；未自动重发，请缩小页码范围或章节后再发送。','指定模型不可用；请在 设置 → AI 模型 中选择可用的模型，不会自动改用其他模型。',
-  '请在 设置 → AI 模型 中检查 API 密钥。','服务账户余额不足。','请求过于频繁或额度受限，请稍后重试。','请检查模型名称、密钥或服务额度。',
+  '请在 设置 → AI 模型 中检查 API 密钥。','服务账户余额或额度不足，请在服务商控制台检查。','请求过于频繁（限流），请稍后手动重试；未自动重发。','请检查模型名称、密钥或服务额度。',
   '此密钥没有使用该模型或接口的权限，请在服务商控制台检查。','服务暂时不可用或过载，请稍后手动重试；未自动重发。'];
 const escaped=value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 for(const hint of ASSISTANT_HINTS){
@@ -40,10 +53,13 @@ export function apiErrorMessage(detail,translate=tr){
   if(typeof detail!=='string')return detail;
   const exact=translate(detail);
   if(typeof exact==='string'&&exact.trim()&&exact!==detail)return exact;
-  for(const [pattern,template] of templates){
+  for(const [pattern,template,services=[]] of templates){
     const match=detail.match(pattern);if(!match)continue;
     const translated=translate(template),message=typeof translated==='string'&&translated.trim()?translated:template;
-    return message.replace(/\{([0-9]+)\}/g,(placeholder,index)=>match[Number(index)+1]??placeholder);
+    return message.replace(/\{([0-9]+)\}/g,(placeholder,index)=>{
+      const value=match[Number(index)+1];
+      return value===undefined?placeholder:services.includes(Number(index))?serviceName(value,translate):value;
+    });
   }
   return detail;
 }

@@ -15,14 +15,15 @@ import json
 import re
 import time
 import uuid
+from urllib.parse import urlparse
 
 import httpx
 
 from backend.shared.errors import InvalidInput, NotFound, UpstreamFailed, UpstreamTimeout
 from backend.translation import assistant
-from backend.translation.transports import (CLAUDE_WEB_CONTINUATIONS, ENGINES, LABELS, ModelBodyError, ModelRefused, model_answer,
-                                           model_endpoint, model_headers, model_protocol, parse_response, web_body_error, web_usage,
-                                           with_credentials, LookupFailed, NOT_FOUND)
+from backend.translation.transports import (CLAUDE_WEB_CONTINUATIONS, ENGINES, LABELS, MODEL_SERVICES, ModelBodyError, ModelRefused,
+                                           local_ollama, model_answer, model_endpoint, model_headers, model_protocol, parse_response,
+                                           web_body_error, web_usage, with_credentials, LookupFailed, NOT_FOUND)
 
 MODES = {'dictionary', 'translate_selection', 'translate_page', 'translate_full', 'unknown'}
 
@@ -435,27 +436,76 @@ def context_too_long(e):
     return status == 413 or status in {400, 422} and any(word in lowered for word in ('context', 'maximum', 'too long', 'token'))
 
 
+# A provider's own words for an exhausted balance or quota (DeepSeek 402 "Insufficient Balance", OpenAI 429
+# "insufficient_quota" / "exceeded your current quota", Claude 400 "credit balance is too low"), told apart from a
+# rate limit that only asks to wait.
+QUOTA_WORDS = re.compile(r'quota|insufficient[ _]balance|credit balance|billing')
+
+
 def assistant_failure(e, settings):
-    """PD-AI-001 / PD-NET-003: the real reason of a failed assistant request with the next step; never retried."""
+    """PD-AI-001 / PD-NET-003: the real reason of a failed model request (an assistant answer or a model translation)
+    with the next step; never retried."""
     status, detail = e.response.status_code, upstream_detail(e.response, settings)
     lowered = detail.lower()
     if context_too_long(e):
         hint = '内容超过模型实际窗口；未自动重发，请缩小页码范围或章节后再发送。'
+    elif status == 402 or status in {400, 403, 429} and QUOTA_WORDS.search(lowered):
+        hint = '服务账户余额或额度不足，请在服务商控制台检查。'
     elif status in {400, 404} and 'model' in lowered:
         hint = '指定模型不可用；请在 设置 → AI 模型 中选择可用的模型，不会自动改用其他模型。'
     elif status == 401:
         hint = '请在 设置 → AI 模型 中检查 API 密钥。'
-    elif status == 402:
-        hint = '服务账户余额不足。'
     elif status == 403:
         hint = '此密钥没有使用该模型或接口的权限，请在服务商控制台检查。'
     elif status == 429:
-        hint = '请求过于频繁或额度受限，请稍后重试。'
+        hint = '请求过于频繁（限流），请稍后手动重试；未自动重发。'
     elif status in {500, 502, 503, 529}:
         hint = '服务暂时不可用或过载，请稍后手动重试；未自动重发。'
     else:
         hint = '请检查模型名称、密钥或服务额度。'
     return UpstreamFailed('模型服务返回 HTTP %d%s。%s' % (status, '：' + detail if detail else '', hint))
+
+
+LOCAL_OLLAMA_UNREACHABLE = '无法连接本机 Ollama。请确认 Ollama 正在运行并已下载所选模型；请求未送达，可直接重试。'
+
+
+def service_label(settings):
+    """The model service a request was bound to, named as the settings and the model picker name it: "DeepSeek",
+    "OpenAI", "Claude", "本机 Ollama" (Ollama at a loopback address), "Ollama" (at another address), else
+    "其他服务（host）"."""
+    provider = settings.get('provider')
+    if local_ollama(settings):
+        return LABELS['ollama']
+    if provider in MODEL_SERVICES and provider != 'compatible':
+        return MODEL_SERVICES[provider]['short']
+    try:
+        host = urlparse(str(settings.get('base_url') or '')).hostname
+    except ValueError:
+        host = None
+    return LABELS['compatible'] + ('（%s）' % host if host else '')
+
+
+def request_failure(settings, exc, seconds=None):
+    """PD-NET-003 连接失败提示 (HOF-20261122-012): the error of one failed model request, from the service that very
+    request was bound to (`settings` are the request's own, a picked model included) and the error's real category.
+    Nothing is resent here; the caller keeps the failed question.
+
+    - An HTTP status: assistant_failure (authentication, permission, balance or quota, rate limit, overload...).
+    - No connection made (connect error or connect/pool timeout): the request never left. Only a request to local
+      Ollama is told to check that Ollama runs; any other service is named with its network and settings to check.
+    - A read or write timeout (UpstreamTimeout): the service may still process the request.
+    - Any other transport error: the connection ended before the answer; whether it was processed is unknown.
+    A cause the error does not show is not guessed."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return assistant_failure(exc, settings)
+    name = service_label(settings)
+    if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
+        if local_ollama(settings):
+            return UpstreamFailed(LOCAL_OLLAMA_UNREACHABLE)
+        return UpstreamFailed('无法连接 %s。请检查网络，并在 设置 → AI 模型 中核对该服务的地址和密钥；请求未送达，可直接重试。' % name)
+    if isinstance(exc, httpx.TimeoutException):
+        return UpstreamTimeout('%s 响应超时%s；可缩小范围或更换模型，未自动重发。' % (name, '（等待 %d 秒）' % seconds if seconds else ''))
+    return UpstreamFailed('%s 在回答完成前断开了连接；无法确认是否已处理，未自动重发。' % name)
 
 
 class ContextTooLong(Exception):
@@ -477,9 +527,10 @@ def answer_timeout(item, input_tokens):
     return remote_model_timeout(input_tokens) if input_tokens is not None else None
 
 
-async def send_answer(s, unit, web, timeout, translating=False, retry_too_long=False):
+async def send_answer(s, unit, web, timeout, retry_too_long=False):
     """Send one reviewed answer request exactly as planned; (content, truncated, usage, paused). Errors become the
-    user-facing failure; nothing is resent. With `retry_too_long`, a clear "too long" rejection raises ContextTooLong."""
+    user-facing failure of the request's own service (request_failure); nothing is resent. With `retry_too_long`, a
+    clear "too long" rejection raises ContextTooLong."""
     usage, paused = None, False
     try:
         async with provider_client(unit['kind'], timeout=timeout) as client:
@@ -487,19 +538,12 @@ async def send_answer(s, unit, web, timeout, translating=False, retry_too_long=F
                 content, truncated, usage, paused = await send_web_unit(client, s, unit)
             else:
                 content, truncated = await send_unit(client, s, unit)
-    except httpx.ConnectError:
-        raise UpstreamFailed('无法连接模型。请先启动 Ollama 并下载所选模型，或在设置中填写可用的兼容服务。')
-    except httpx.TimeoutException:
-        raise UpstreamTimeout('模型响应超时（等待 %d 秒）；可缩小范围或更换模型，未自动重发' % (timeout or MODEL_TIMEOUT))
-    except (httpx.RemoteProtocolError, httpx.ReadError):
-        # The model service dropped the connection mid-answer (restarted, crashed or ran out of memory).
-        raise UpstreamFailed('模型服务在回答前断开了连接（可能已重启或内存不足）；未自动重发，可缩小范围后重试')
     except httpx.HTTPStatusError as e:
-        if translating:
-            raise UpstreamFailed('模型服务返回 HTTP ' + str(e.response.status_code) + '，请检查模型名称、密钥或服务额度')
         if retry_too_long and context_too_long(e):
             raise ContextTooLong(assistant_failure(e, s), upstream_detail(e.response, s))
         raise assistant_failure(e, s)
+    except httpx.RequestError as e:
+        raise request_failure(s, e, timeout or MODEL_TIMEOUT)
     except ModelRefused as e:
         raise UpstreamFailed(refusal_message(e))
     except ModelBodyError as e:
@@ -535,7 +579,7 @@ async def run_model_single(ctx, item, token, retry_too_long=False):
     unit = plan_units(item)[0]
     translating = item.get('mode', '').startswith('translate')
     timeout = answer_timeout(item, (item.get('budget') or {}).get('input_tokens'))
-    content, truncated, usage, paused = await send_answer(s, unit, bool(item.get('web')), timeout, translating, retry_too_long)
+    content, truncated, usage, paused = await send_answer(s, unit, bool(item.get('web')), timeout, retry_too_long)
     # An ordinary question sent with the saved conversation summary carries its details line (answer_note).
     content = answer_content(content, truncated, usage, paused, item.get('answer_footer'), item.get('answer_note', ''))
     with ctx.connect() as c:
@@ -558,14 +602,9 @@ async def run_model_requests(ctx, item, token):
             where = '第 %d 页（请求 %d / %d）' % (unit['page'], index + 1, total)
             try:
                 content, truncated = await send_unit(client, s, unit)
-            except httpx.TimeoutException:
-                status, error = 504, where + '模型响应超时；可缩小范围或更换模型。'
-            except httpx.ConnectError:
-                error = where + '无法连接模型。请先启动 Ollama 并下载所选模型，或在设置中填写可用的兼容服务。'
-            except httpx.HTTPStatusError as e:
-                error = where + '模型服务返回 HTTP ' + str(e.response.status_code) + '，请检查模型名称、密钥或服务额度。'
-            except httpx.RequestError:
-                error = where + '模型请求中断，请稍后重试。'
+            except (httpx.HTTPStatusError, httpx.RequestError) as e:
+                failure = request_failure(s, e, MODEL_TIMEOUT)
+                status, error = failure.status, where + failure.message
             except ModelRefused as e:
                 error = where + refusal_message(e) + '。'
             except (ValueError, KeyError, IndexError, TypeError):

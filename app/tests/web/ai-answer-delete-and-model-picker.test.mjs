@@ -98,6 +98,24 @@ test('switching keeps the draft, sends nothing, drops a question preview; transl
   assert.ok(!('基于本文 · 可核对原文' in en));
 });
 
+// HOF-20261122-012 (PD-NET-003): a suggested question and a 精读十问 question go through the same `ask` as a typed
+// question, as mode 'chat', so the request carries the picked model and its service is the one the picker shows.
+test('suggested and deep-reading questions are sent with the picked model, like a typed question',()=>{
+  const page=read('reader/ReaderPage.jsx'),tools=read('reader/ReaderTools.jsx');
+  assert.match(page,/<AiSuggestions [^\n]*? ask=\{ask\} busy=\{aiBusy\}\/>/,'the suggestions get the page\'s own ask');
+  const suggestion=tools.match(/AI_SUGGESTED_QUESTIONS\.map\(q=>[^\n]*?onClick=\{\(\)=>([^}]*)\}/)[1];
+  assert.equal(suggestion,"ask('chat',tr(q.question),'')");
+  assert.match(tools,/onClick=\{\(\)=>ask\('chat',questions\[active\],''\)\}/,'精读十问 asks as chat too');
+  const body=page.match(/const body=\{([^\n]*)\};/)[1];
+  assert.match(body,/\.\.\.\(task\?\{\}:modelChoiceField\(aiModels,modelChoice\)\)/,'every chat question names the picked model');
+  // The field the request carries is the entry the picker shows (currentModel), never another service.
+  const entries=[flash,pro,ollama];
+  for(const choice of [null,{provider:'deepseek',model:'deepseek-v4-pro'},{provider:'ollama',model:'qwen3-vl:4b'}]){
+    const shown=currentModel(entries,choice),field=modelChoiceField(entries,choice);
+    assert.deepEqual(field.model_choice||{provider:flash.provider,model:flash.model},{provider:shown.provider,model:shown.model});
+  }
+});
+
 test('menu placement (r4): below the button when it fits, above only when below lacks room, else scrolls inside the viewport',()=>{
   assert.deepEqual(modelMenuPosition({left:40,top:400,bottom:428},{width:240,height:160},{width:1200,height:800}),{left:40,top:432,maxWidth:1184,maxHeight:null},'below first');
   assert.deepEqual(modelMenuPosition({left:40,top:700,bottom:728},{width:240,height:160},{width:1200,height:800}),{left:40,top:536,maxWidth:1184,maxHeight:null},'above when below has no room');

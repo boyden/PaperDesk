@@ -32,7 +32,7 @@ from backend.translation import service as translation_service
 from backend.integrations.mcp.reads import ReadError
 from backend.shared.errors import DomainError
 from backend.integrations.mcp.tasks import ACTIVE, RETENTION_SECONDS, _invalid, translation_allowed
-from backend.translation.transports import DICTIONARY_PROVIDERS, ENGINES, service_availability
+from backend.translation.transports import DICTIONARY_PROVIDERS, ENGINES, local_ollama, service_availability
 
 MODES = ('dictionary', 'translate_selection', 'translate_page', 'translate_full')
 SCOPES = ('failed_units', 'whole_request')
@@ -42,7 +42,7 @@ DICTIONARY_CHARS, DICTIONARY_WORDS = 200, 8
 DONE = ('succeeded', 'reused')
 # What a task keeps of its snapshot (no settings or credentials): enough to save results and retry the same request.
 PLAN_KEYS = ('pid', 'engine', 'mode', 'question', 'source_quote', 'source_page', 'source_segments', 'pages', 'skipped_pages', 'remote')
-REASONS = {'AUTH_FAILED': '服务拒绝了凭据。', 'RATE_LIMITED': '服务限流（HTTP 429）。', 'PROVIDER_ERROR': '服务返回错误。',
+REASONS = {'AUTH_FAILED': '服务拒绝了凭据。', 'RATE_LIMITED': '服务限流（HTTP 429）。', 'QUOTA_EXHAUSTED': '服务账户余额或额度不足。', 'PROVIDER_ERROR': '服务返回错误。',
            'PROVIDER_UNREACHABLE': '无法连接服务。', 'TIMEOUT': '服务响应超时，是否已处理未知。', 'CONNECTION_LOST': '连接中断，是否已处理未知。',
            'INVALID_RESPONSE': '服务返回为空或格式不兼容。', 'TRUNCATED': '模型输出达到长度限制。', 'CANCELLED': '任务已取消。'}
 TASK_TABLE = '''CREATE TABLE IF NOT EXISTS mcp_translation_tasks(operation_id TEXT PRIMARY KEY, connection_id TEXT NOT NULL,
@@ -84,18 +84,26 @@ def _error(error):
     return detail
 
 
-def classify(exc):
-    """ReadError and whether the service may have received this unit (unknown) for a failed send."""
+def classify(exc, settings, kind):
+    """ReadError and whether the service may have received this unit (unknown) for a failed send. `settings` are the
+    task's own and `kind` its unit kind, so an unreachable service is the one this unit was sent to (PD-NET-003)."""
     if isinstance(exc, httpx.HTTPStatusError):
         status = exc.response.status_code
         details = {'http_status': status}
+        if status == 402 or status in (400, 403, 429) and translation_service.QUOTA_WORDS.search(
+                translation_service.upstream_detail(exc.response, settings).lower()):
+            return ReadError('QUOTA_EXHAUSTED', f'The service reports an exhausted balance or quota (HTTP {status}). The user can check the account with the provider.', details=details), False
         if status in (401, 403):
             return ReadError('AUTH_FAILED', f'The service rejected the credentials (HTTP {status}). The user can check the key in PaperDesk settings.', details=details), False
         if status == 429:
             return ReadError('RATE_LIMITED', 'The service is rate limiting (HTTP 429). Retry later with retry_translation.', retryable=True, details=details), False
         return ReadError('PROVIDER_ERROR', f'The service returned HTTP {status}.', retryable=status >= 500, details=details), False
     if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
-        return ReadError('PROVIDER_UNREACHABLE', 'The service could not be reached; the request was not delivered. For the local model, start it (for example Ollama with the chosen model) first.', retryable=True), False
+        model = kind != 'engine'
+        if model and local_ollama(settings):
+            return ReadError('PROVIDER_UNREACHABLE', 'Local Ollama could not be reached; the request was not delivered. The user can start Ollama with the chosen model.', retryable=True), False
+        host = urlparse(str(settings.get('base_url' if model else 'translation_url') or '')).hostname or 'the configured address'
+        return ReadError('PROVIDER_UNREACHABLE', f'The service at {host} could not be reached; the request was not delivered. The user can check the network and this service\'s settings in PaperDesk.', retryable=True), False
     if isinstance(exc, (httpx.ReadTimeout, httpx.WriteTimeout)):
         return ReadError('TIMEOUT', 'The service did not answer in time. It may still have processed the request, so PaperDesk does not re-send it automatically.'), True
     if isinstance(exc, httpx.RequestError):
@@ -438,7 +446,7 @@ class TranslationTasks:
                 try:
                     translated, truncated = asyncio.run(self._send(work['settings'], unit))
                 except Exception as exc:
-                    error, unknown = classify(exc)
+                    error, unknown = classify(exc, work['settings'], unit['kind'])
                     self._unit(operation_id, work, unit, 'unknown' if unknown else 'failed', error=error)
                     return self._end(operation_id, work, sent)
                 if truncated and unit['kind'] == 'model_request':

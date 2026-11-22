@@ -1,18 +1,22 @@
 /* Translation sidebar (PD-AI-007): result first, compact selectors, details on demand. */
-.translate-next{display:flex;flex-direction:column;gap:6px;margin:4px 0 14px}
-.translate-next-row{display:flex;gap:6px;align-items:center}
-.translate-next-row .translate-scope{flex:1 1 auto;min-width:0;border:1px solid #e0e2e4;border-radius:6px;background:#fff;padding:6px 8px;font-size:12px;color:#334155}
-.translate-next-row .btn{flex:0 0 auto}
-.translate-engine{font-size:11px;color:#64748b}
-.translate-engine>summary{cursor:pointer;padding:2px 0;list-style-position:inside}
-.translate-engine>select{display:block;width:100%;margin:6px 0 4px}
-.translate-engine .fineprint{margin:4px 0 0}
-.translation-history .history-head{display:flex;align-items:center;gap:8px;margin:6px 0 8px}
+/* One wrapping row: scope (sized to its content), the action, the engine name; the picker opens on its own line. */
+.translate-next{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px}
+.translate-next>.translate-scope{flex:0 1 auto;min-width:0;max-width:100%;height:28px;border:1px solid #e0e2e4;border-radius:6px;background:#fff;padding:0 6px;font-size:12px;color:#334155}
+.translate-next>.btn{flex:0 0 auto;height:28px;padding:0 12px}
+.translate-engine{display:inline-flex;align-items:center;gap:2px;max-width:100%;min-height:28px;padding:0 4px;border-radius:5px;font-size:11px;color:#475569;text-align:left;overflow-wrap:anywhere}
+.translate-engine:hover:not(:disabled),.translate-engine[aria-expanded="true"]{background:#eef0f2}
+.translate-engine-picker{flex:1 0 100%;display:flex;flex-direction:column;gap:4px}
+.translate-engine-picker>select{max-width:100%;height:28px;border:1px solid #e0e2e4;border-radius:6px;background:#fff;padding:0 6px;font-size:12px;color:#334155}
+.translate-engine-picker>.fineprint{margin:0;line-height:1.5}
+.translation-history .history-head{display:flex;align-items:center;gap:8px;margin:0 0 6px}
 .translation-history .history-head h3{margin:0;font-size:13px}
 .translation-history .history-type{margin-left:auto}
-.translation-history .history-type,.translation-history .history-batch{border:1px solid #e0e2e4;border-radius:6px;background:#fff;padding:5px 8px;font-size:11px;color:#334155;max-width:100%}
+.translation-history .history-type,.translation-history .history-batch{height:26px;border:1px solid #e0e2e4;border-radius:6px;background:#fff;padding:0 6px;font-size:11px;color:#334155;max-width:100%}
 .translation-history .history-batch{width:100%;margin-bottom:8px}
-.translation-history .history-empty{font-size:12px;color:#94a3b8;margin:6px 0}
+.translation-history .history-empty{font-size:12px;color:#64748b;margin:4px 0}
+.translation-history .history-switch{padding:2px 0;font-size:12px;color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.translation-history .history-error{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 8px;font-size:12px;color:#9b4338}
+.translation-history .history-error>p{flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
 .translation-history .translation-pages{margin:4px 0 8px}
 .translation-history .translation-pair>header{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
 .translation-history .translation-pair>header small{font-size:10px;color:#94a3b8;overflow-wrap:anywhere}
@@ -24,7 +28,8 @@
 .history-details dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;margin:6px 0 0}
 .history-details dt{color:#94a3b8}.history-details dd{margin:0;overflow-wrap:anywhere;color:#475569}
 .history-batch-id{font-family:ui-monospace,monospace;font-size:10px}
-.reader-dark .translate-next-row .translate-scope,.reader-dark .translation-history .history-type,.reader-dark .translation-history .history-batch{background:#1e293b;border-color:#3a4961;color:#e2e8f0}
+.reader-dark .translate-next>.translate-scope,.reader-dark .translate-engine-picker>select,.reader-dark .translation-history .history-type,.reader-dark .translation-history .history-batch{background:#1e293b;border-color:#3a4961;color:#e2e8f0}
+.reader-dark .translate-engine{color:#cbd5e1}.reader-dark .translate-engine:hover:not(:disabled),.reader-dark .translate-engine[aria-expanded="true"]{background:#273449}.reader-dark .translation-history .history-error{color:#ffc5b9}
 .reader-dark .history-state{background:#422e2b;color:#ffc5b9}.reader-dark .history-state.is-unknown{background:#1e293b;color:#cbd5e1}
 .translation-history .translation-pair>header{align-items:flex-start;justify-content:flex-start}
 .translation-history .translation-pair>.history-state{margin:8px 12px 0}

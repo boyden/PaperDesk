@@ -242,11 +242,24 @@ def test_a_failed_summary_keeps_nothing_sends_no_final_and_is_not_resent(setting
     preview = ask(paper).json()
     result, session = run(preview['token'], [reply('摘要'), httpx.ReadTimeout('slow')])
     assert result.status_code == 502 and session.post.call_count == 2
-    assert '整理上下文的第 2/' in result.json()['detail'] and '最终问题没有发送，未自动重发' in result.json()['detail']
+    detail = result.json()['detail']
+    assert '整理上下文的第 2/' in detail and '响应超时' in detail and '未自动重发' in detail and detail.endswith('最终问题没有发送。')
     preview = ask(paper).json()
     result, session = run(preview['token'], [reply('x', status=500, error='overloaded')])
     assert result.status_code == 502 and session.post.call_count == 1 and '整理上下文的第 1/' in result.json()['detail']
     assert chat_count(paper) == before
+
+
+def test_an_unreachable_service_during_compaction_is_named_and_not_told_to_start_ollama(settings_file, paper):
+    # HOF-20261122-012 (PD-NET-003): the summary request's own service and the real category.
+    pages_text(paper, 1500)
+    compatible(settings_file, 16000)
+    preview = ask(paper).json()
+    result, session = run(preview['token'], [httpx.ConnectError('unreachable')])
+    detail = result.json()['detail']
+    assert result.status_code == 502 and session.post.call_count == 1
+    assert '整理上下文的第 1/' in detail and '无法连接 其他服务（model.example）。' in detail and '请求未送达' in detail and detail.endswith('最终问题没有发送。')
+    assert 'Ollama' not in detail
 
 
 def test_an_unknown_final_result_is_uncertain_and_never_resent(settings_file, paper):
