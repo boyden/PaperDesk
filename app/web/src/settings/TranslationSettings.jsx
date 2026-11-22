@@ -35,7 +35,7 @@ export function TranslationSettings({ notify, onRegisterDraft, initial=null }) {
     selection_action:s.selection_action||'translate',
     translation_profiles:s.translation_profiles, translation_engines:s.translation_engines, has_translation_key:s.has_translation_key, translation_key:'', clear_translation_key:false });
   // `initial` only seeds the form (used by render tests); the page itself always loads from the server.
-  const [config, setConfig] = useState(() => initial ? fromSettings(initial) : null), [saving, setSaving] = useState(false), [advanced,setAdvanced]=useState(false), [advancedOpen,setAdvancedOpen]=useState(false);
+  const [config, setConfig] = useState(() => initial ? fromSettings(initial) : null), [saving, setSaving] = useState(false), [advancedOpen,setAdvancedOpen]=useState(false);
   useEffect(() => { if (initial) return; api('/settings').then(s => {translationBaseline.current=s;setConfig(fromSettings(s));}).catch(e => notify(e.message)); }, []);
   async function save() {
     if (saving || !config) return false;
@@ -61,7 +61,7 @@ export function TranslationSettings({ notify, onRegisterDraft, initial=null }) {
   return <section className="settings-card"><div className="section-heading"><div><h3>{categoryTitle('translation',getLanguage())}</h3></div></div>
     <form onSubmit={e => { e.preventDefault(); save(); }} onInvalidCapture={()=>setAdvancedOpen(true)}>
       <label className="field">{tr("翻译引擎")}<select aria-label={tr("翻译引擎")} value={config.translation_provider} disabled={saving} onChange={e => selectEngine(e.target.value)}>
-        {Object.entries(config.translation_engines).filter(([id,entry])=>!entry.dictionary&&(advanced||['microsoft','model','deepl',config.translation_provider].includes(id))).map(([id,entry])=><option value={id} key={id}>{tr(entry.name)}</option>)}
+        {Object.entries(config.translation_engines).filter(([,entry])=>!entry.dictionary).map(([id,entry])=><option value={id} key={id}>{tr(entry.name)}</option>)}
       </select></label>
       <p className="settings-next">{translationNextStep(config)}</p>
       {config.translation_provider !== 'model' && <>
@@ -77,7 +77,6 @@ export function TranslationSettings({ notify, onRegisterDraft, initial=null }) {
       <label className="field">{tr("选中长段文字后")}<select aria-label={tr("选中长段文字后")} value={config.selection_action} disabled={saving} onChange={e=>change('selection_action',e.target.value)}><option value="translate">{tr("打开翻译卡片")}</option><option value="toolbar">{tr("仅显示工具栏")}</option></select></label>
       <SettingsAdvanced open={advancedOpen} attention={attention.attention} custom={attention.custom} onToggle={setAdvancedOpen}>
         {config.translation_provider !== 'model' && <label className="field">{tr("翻译接口完整地址")}<input required readOnly={!engine.custom_url} value={config.translation_url} onChange={e => setConfig({...config, translation_url:e.target.value, translation_key:'', has_translation_key:false})} /></label>}
-        <label className="checkbox"><input type="checkbox" checked={advanced} onChange={e=>setAdvanced(e.target.checked)}/>{tr('显示高级翻译引擎')}</label>
       </SettingsAdvanced>
       <button className="btn primary" disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{tr('保存')}</button>
     </form></section>;

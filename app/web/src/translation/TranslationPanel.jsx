@@ -5,7 +5,7 @@ import {api,json} from '../shared/ui';
 import './translation-jobs.css';
 import './translation-sidebar.css';
 export function TranslationPanel({pid,rows,page,onPage,compose,ask,busy,notify,reload,selection,slotRef,onTaskChange,onEditNote,historyError,onHistoryOverlay,onHistoryLocate,settingsOverride,active=true}){
-  const [scope,setScope]=useState(selection?.quote?'selection':'page'),[settings,setSettings]=useState(null),[engine,setEngine]=useState(''),[advanced,setAdvanced]=useState(false);
+  const [scope,setScope]=useState(selection?.quote?'selection':'page'),[settings,setSettings]=useState(null),[engine,setEngine]=useState('');
   useEffect(()=>{api('/settings').then(setSettings).catch(e=>notify(e.message));},[]);
   useEffect(()=>{if(selection?.quote)setScope('selection');else setScope(v=>v==='selection'?'page':v);},[selection?.key]);
   useEffect(()=>{if(settingsOverride)setSettings(settingsOverride);},[settingsOverride]);
@@ -31,7 +31,7 @@ export function TranslationPanel({pid,rows,page,onPage,compose,ask,busy,notify,r
   return <><div className="translate-next" role="group" aria-label={tr('下一次翻译')}>
     <div className="translate-next-row"><select className="translate-scope" aria-label={tr('翻译范围')} value={scope} onChange={e=>changeTask(setScope,e)}><option value="selection" disabled={!selection?.quote}>{tr('选区')}</option><option value="page">{tr('本页')} · {page}</option><option value="full">{tr('全文')}</option></select>
       <button className="btn primary" disabled={busy||jobBusy||!settings||(scope==='selection'&&!selection?.quote)} title={scope==='selection'?undefined:tr('远程本页和全文先预览，再点 Send。')} onClick={translateScope}>{tr(scope==='selection'?'翻译':'准备翻译')}</button></div>
-    <details className="translate-engine"><summary>{tr('引擎')} · {engineName}</summary><select aria-label={tr('本次翻译引擎')} value={engine} disabled={!settings} onChange={e=>changeTask(setEngine,e)}><option value="">{tr('使用设置中的默认引擎')}</option>{Object.entries(settings?.translation_engines||{}).filter(([id,value])=>!value.dictionary&&(advanced||['microsoft','model','deepl',provider].includes(id))).map(([id,value])=><option key={id} value={id}>{tr(value.name)}</option>)}</select><label className="checkbox"><input type="checkbox" checked={advanced} onChange={e=>setAdvanced(e.target.checked)}/>{tr('显示高级翻译引擎')}</label><p className="fineprint">{tr('只影响本次翻译，不改设置。')}</p></details></div>
+    <details className="translate-engine"><summary>{tr('引擎')} · {engineName}</summary><select aria-label={tr('本次翻译引擎')} value={engine} disabled={!settings} onChange={e=>changeTask(setEngine,e)}><option value="">{tr('使用设置中的默认引擎')}</option>{Object.entries(settings?.translation_engines||{}).filter(([,value])=>!value.dictionary).map(([id,value])=><option key={id} value={id}>{tr(value.name)}</option>)}</select><p className="fineprint">{tr('只影响本次翻译，不改设置。')}</p></details></div>
     <div ref={slotRef}/>{busy&&<div className="ai-working" role="status">{tr("正在翻译，请稍候…完成的结果会保存在本机。")}</div>}
     {(jobs.length>0||jobError)&&<section className="local-translation-jobs" aria-label={tr("本机逐页翻译任务")}><div className="side-heading"><h4>{tr("本机逐页翻译")}</h4><span>{tr("文献留在本机")}</span></div>
       {jobError&&<p className="job-error" role="status">{jobError}</p>}
