@@ -19,6 +19,17 @@ from backend import app as backend
 from backend.shared.errors import Conflict
 from backend.translation import asking, assistant, compaction
 
+
+from backend.translation import budget as _budget
+SHIPPED_FILL_RATIO = _budget.FILL_RATIO
+
+
+@pytest.fixture(autouse=True)
+def full_window_arithmetic(monkeypatch):
+    """The algorithm tests below size their windows to exact boundaries; they plan against the whole window. The shipped
+    90% fill threshold is checked on its own (test_compaction_starts_at_ninety_percent_of_the_window)."""
+    monkeypatch.setattr(_budget, 'FILL_RATIO', 1.0)
+
 MODEL = 'https://model.example/v1'
 
 
@@ -328,3 +339,12 @@ def test_cited_pages_and_unverifiable_pages():
     assert compaction.cited_pages('见 [第 3 页]、第 5–7 页 和 第12页') == {3, 5, 6, 7, 12}
     assert compaction.unverifiable_pages('[第 3 页] [第 40 页] [第 2 页]', ['摘要 [第 2–3 页]'], 30) == [40]
     assert assistant.strip_answer_footer('答\n\n> 上下文已自动压缩：x\n\n> 回答依据：m · 全文 1/1 页（分段压缩）') == '答'
+
+
+def test_compaction_starts_at_ninety_percent_of_the_window():
+    from backend.translation import budget
+    assert SHIPPED_FILL_RATIO == 0.9
+    budget.FILL_RATIO = SHIPPED_FILL_RATIO
+    assert budget.planning_window(1_048_576) == 943_718
+    assert budget.planning_window(262_144) == 235_929
+    assert budget.planning_window(1000) == 2048  # never below a usable floor

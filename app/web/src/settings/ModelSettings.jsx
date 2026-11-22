@@ -76,7 +76,7 @@ export function AiContextSettings({notify,storage=globalThis.localStorage}){
   return <section className="settings-card settings-ai-context"><div className="section-heading"><div><h3>{tr('对话上下文')}</h3></div></div>
     <label className="checkbox"><input type="checkbox" checked={on} onChange={e=>change(e.target.checked)}/>{tr(' 提问时附带本篇最近的对话（最多 6 条）')}</label>
     <p className="fineprint">{tr('只保存在当前浏览器，立即生效；关闭后只发送论文内容和本次问题。')}</p>
-    <p className="fineprint">{tr('内容超出模型窗口时自动压缩：先由当前模型摘要较早的对话，仍放不下时把论文分段摘要后再回答。每段多 1 次请求（每个问题最多 16 次整理请求加 1 次回答），远程服务按用量计费；摘要可能遗漏细节，回答会注明。')}</p>
+    <p className="fineprint">{tr('内容超过模型窗口约 90% 时自动压缩：先由当前模型摘要较早的对话，仍放不下时把论文分段摘要后再回答。每段多 1 次请求（每个问题最多 16 次整理请求加 1 次回答），远程服务按用量计费；摘要可能遗漏细节，回答会注明。')}</p>
   </section>;
 }
 

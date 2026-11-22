@@ -48,3 +48,10 @@
 - HOF-004：输入框联网搜索按钮的悬浮/聚焦只显示“联网搜索：开／关”，不支持时保留简短原因（“当前模型不支持联网搜索”“图表提问不使用联网搜索”）；用途、时延与费用说明移到 设置 → AI 模型 的说明行：“联网搜索（DeepSeek、Claude）会使回答更慢；Claude 的搜索按次计费，DeepSeek 只按模型用量计费。”开关状态与请求行为不变。
 - HOF-005：去掉“建议问题”标题；三个建议改为短标签“核心问题 / 方法与结论 / 局限”（英文 Core question / Methods & findings / Limitations），点击仍发送原完整问题，按钮无障碍名称为完整问题；“精读十问”入口保留，有对话后仍可用；不使用长悬浮文案。删除不再使用的 `.ai-suggestion-label` 样式。
 - 测试：`ai-web-search.test.mjs` 新增 1 项并更新文案检查，`reader-space-controls.test.mjs`（QA A12）更新为短标签。全量 QA `20261122-013205-056528-full` PASS 后构建并重启 8421 `index-CfUSqpcP.js`；论文 1174、笔记 4026、聊天 183 不变。未做浏览器走查（小改动）。
+
+## 追加：达到窗口约 90% 时压缩（用户决定，本人实施）
+
+- 用户要求压缩在“差不多 90% 以上”时开始；经确认指“请求占到模型窗口约 90% 时压缩”（而非把估算放大 90%）。
+- `translation/budget.py` 新增 `FILL_RATIO = 0.9` 与 `planning_window(window)`（窗口 × 0.9，最低 2048）。`assistant.question_preview` 以此作为是否放得下的上限（可用 = 90% 窗口 − 回答预留 − 开销），并作为压缩规划与发送前核对的窗口（预览项 `material.window`）；预算信息新增 `usable`、`fill_ratio`。估算本身的安全余量（+20%，Claude +25%）不变；Ollama 的 num_ctx 仍按实际需要计算且不超过 90% 窗口。例：DeepSeek 1,048,576 → 943,718；Ollama qwen3-vl:4b 262,144 → 235,929。
+- 设置页说明与手册改为“内容超过模型窗口约 90% 时自动压缩”（en.json 对应更新）。
+- 测试：新增 `test_compaction_starts_at_ninety_percent_of_the_window`；原压缩算法测试按精确边界设计，测试内固定为整窗口（自动夹具 `full_window_arithmetic`）。全量 QA `20261122-014049-228255-full` PASS 后构建并重启 8421 `index-j03Mq6tQ.js`；论文 1174、笔记 4026，聊天 183 → 185（用户使用中）。

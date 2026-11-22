@@ -313,7 +313,9 @@ def question_preview(ctx, body, stored):
     context_tokens = budget.scaled(sum(budget.estimate_tokens(part['text']) for part in context), scale)
     overhead = budget.scaled(budget.estimate_tokens(system) + budget.estimate_tokens('\n\n'.join(part['text'] for part in [header] + history + [task]))
                              + 2 * len(parts) + MESSAGE_FRAMING * 2, scale)
-    available = window - reserve - overhead
+    # Requests are planned against FILL_RATIO (90%) of the window; past that, compaction (budget.planning_window).
+    limit = budget.planning_window(window)
+    available = limit - reserve - overhead
     fits = context_tokens <= available
     payload, send_to, transport = model_call(s, native, system, user_text, reserve, window, overhead + context_tokens + reserve,
                                              image_b64=image_b64, web=web)
@@ -323,7 +325,7 @@ def question_preview(ctx, body, stored):
     note = coverage_note(kind, total, text_pages, missing) if kind in {'full', 'pages', 'chapters'} else ''
     coverage = {'kind': kind, 'pages': requested, 'text_pages': text_pages, 'missing_pages': missing, 'total_pages': total,
                 'full': kind == 'full' and not missing, 'note': note}
-    estimate = {'window': window, 'window_source': window_source, 'num_ctx': payload.get('options', {}).get('num_ctx'), 'output_reserve': reserve, 'overhead': overhead,
+    estimate = {'window': window, 'usable': limit, 'fill_ratio': budget.FILL_RATIO, 'window_source': window_source, 'num_ctx': payload.get('options', {}).get('num_ctx'), 'output_reserve': reserve, 'overhead': overhead,
                 'available': available, 'context_tokens': context_tokens, 'input_tokens': overhead + context_tokens,
                 'excess': max(0, context_tokens - max(available, 0)), 'fits': fits,
                 'method': budget.TOKEN_METHOD + (budget.CLAUDE_TOKEN_NOTE if scale != 1.0 else '')}
@@ -347,7 +349,7 @@ def question_preview(ctx, body, stored):
         'system': system, 'header': header['text'], 'task': task['text'], 'question': question,
         'sections': [{'page': part['page'], 'text': part['text'], 'empty': bool(part.get('empty'))} for part in context],
         'history': [{'id': h['id'], 'role': h['role'], 'text': part['text']} for h, part in zip(ticked, history)],
-        'missing': missing, 'total': total, 'window': window, 'reserve': reserve, 'scale': scale, 'native': native, 'web': web,
+        'missing': missing, 'total': total, 'window': limit, 'reserve': reserve, 'scale': scale, 'native': native, 'web': web,
         'output_extra': max(0, reserve - budget.OUTPUT_RESERVE)}
     plan = None
     if not fits:

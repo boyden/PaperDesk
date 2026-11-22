@@ -37,6 +37,14 @@ CLAUDE_TOKEN_NOTE = 'Claude 的 tokenizer 与此不同，估算另加 25% 余量
 SAFETY = 1.2
 # The answer reservation equals the max_tokens every assistant request asks for.
 OUTPUT_RESERVE = 8192
+# Compaction starts when a request would fill more than this share of the model's window (user decision 2026-11-22:
+# "compact at about 90% full"); the rest stays as headroom on top of the estimate's own safety margin.
+FILL_RATIO = 0.9
+
+
+def planning_window(window):
+    """The part of a model window a request may fill before it is compacted (FILL_RATIO of it)."""
+    return max(2048, int(int(window) * FILL_RATIO))
 WINDOW_MIN, WINDOW_MAX = MODEL_WINDOW_RANGE
 # Model translation pieces while no window is known: the pre-r1 default character limit.
 LEGACY_CHARS = 24000
