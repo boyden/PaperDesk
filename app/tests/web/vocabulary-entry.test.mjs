@@ -16,9 +16,12 @@ const saved={id:'n1',kind:'vocabulary',quote:'simultaneous',content:'英 /ˌsɪm
 test('stored phonetics and meanings are shown as saved; nothing is generated', () => {
   const entry=vocabularyEntry(saved);
   assert.equal(entry.term,'simultaneous');assert.equal(entry.raw,false);
-  assert.deepEqual(entry.phonetics,[{label:'英',ipa:'/ˌsɪm.əlˈteɪ.ni.əs/'},{label:'美',ipa:'/ˌsaɪ.məlˈteɪ.ni.əs/'}]);
+  assert.deepEqual(entry.phonetics,[{label:'英',notation:'/ˌsɪm.əlˈteɪ.ni.əs/'},{label:'美',notation:'/ˌsaɪ.məlˈteɪ.ni.əs/'}]);
   assert.equal(entry.text,'adj. 同时的；同步的');
-  assert.deepEqual(vocabularyEntry({...saved,content:'美 /a/\n\nn. 例子'}).phonetics,[{label:'美',ipa:'/a/'}],'a missing accent gets no placeholder');
+  assert.deepEqual(vocabularyEntry({...saved,content:'美 /a/\n\nn. 例子'}).phonetics,[{label:'美',notation:'/a/'}],'a missing accent gets no placeholder');
+  const mw=vocabularyEntry({...saved,content:'韦氏 \\ˌsī-məl-ˈtā-nē-əs\\ https://media.merriam-webster.com/audio/prons/en/us/mp3/s/simult02.mp3\n\nadjective\n1. existing at the same time'});
+  assert.deepEqual(mw.phonetics,[{label:'韦氏音标',notation:'\\ˌsī-məl-ˈtā-nē-əs\\'}],'Merriam-Webster notation is named as such, not IPA, and its audio address is not shown');
+  assert.equal(mw.raw,false);assert.doesNotMatch(mw.text,/https:/);
   const forms=vocabularyEntry({...saved,content:'英 /a/\n\nv. 跑\n\n词形变化：\n过去式 ran\n现在分词 running'});
   assert.deepEqual(forms.wordForms,['过去式 ran','现在分词 running']);
 });

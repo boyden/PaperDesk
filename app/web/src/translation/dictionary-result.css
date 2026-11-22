@@ -1,16 +1,20 @@
-.dictionary-pronunciations{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0 0 8px}
-.dictionary-phonetic{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:100%;padding:0;color:#334155;line-height:20px}
-.dictionary-accent{font-size:12px;line-height:20px;color:#64748b;flex:none}.dictionary-ipa{font:14px/20px "Charis SIL","Doulos SIL","Segoe UI",Arial,sans-serif;overflow-wrap:anywhere;user-select:text;min-width:0}
-.dictionary-speak{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:4px;color:inherit;flex:none}.dictionary-speak:hover,.dictionary-speak[aria-pressed=true]{background:#dbeafe;color:#1d4ed8}.dictionary-speak:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
-.dictionary-speech-notice{font-size:11px;color:#64748b;margin:4px 0 8px}.dictionary-result>.markdown p:first-child{margin-top:0}
-.reader-dark .dictionary-phonetic{color:#e2e8f0}.reader-dark .dictionary-accent{color:#94a3b8}.reader-dark .dictionary-speech-notice{color:#cbd5e1}
-@media(forced-colors:active){.dictionary-phonetic{color:CanvasText}.dictionary-speak:focus-visible{outline-color:Highlight}}
-/* Compact dictionary card (PD-STC-006, HOF-20261119-005): 12/10 px padding, 18/24 word, 14/20 meanings, 8 px between paragraphs. */
+.dictionary-pronunciations{display:flex;flex-wrap:wrap;gap:0 12px;margin:0 0 6px}
+.dictionary-phonetic{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:100%;padding:0;color:#334155;line-height:19px}
+.dictionary-accent{font-size:11px;line-height:19px;color:#64748b;flex:none}.dictionary-ipa{font:13px/19px "Charis SIL","Doulos SIL","Segoe UI",Arial,sans-serif;overflow-wrap:anywhere;user-select:text;min-width:0}
+.dictionary-speak{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;min-width:28px;min-height:28px;padding:0;border-radius:4px;color:inherit;flex:none}.dictionary-speak:hover,.dictionary-speak[aria-pressed=true]{background:#dbeafe;color:#1d4ed8}.dictionary-speak:focus-visible,.dictionary-speech-choice:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.dictionary-speech-notice{font-size:11px;line-height:16px;color:#64748b;margin:0 0 6px}.dictionary-result>.markdown p:first-child{margin-top:0}
+.dictionary-speech-choice{min-height:28px;margin-left:6px;padding:0 6px;border:1px solid #cbd5e1;border-radius:4px;background:transparent;color:inherit;font-size:11px}
+.reader-dark .dictionary-phonetic{color:#e2e8f0}.reader-dark .dictionary-accent{color:#94a3b8}.reader-dark .dictionary-speech-notice{color:#cbd5e1}.reader-dark .dictionary-speech-choice{border-color:#475569}
+@media(forced-colors:active){.dictionary-phonetic{color:CanvasText}.dictionary-speak:focus-visible,.dictionary-speech-choice:focus-visible{outline-color:Highlight}}
+/* Compact dictionary card (PD-STC-006, HOF-20261122-014): 12/10 px padding, 16/22 word at 600, 13/19 meanings and word
+   forms, 6 px between paragraphs, 11 px UK/US label, 13 px phonetic, 16 px speaker in a 28×28 px target. The content
+   has no fixed height: it is as tall as the result and scrolls inside the card's height cap. */
 .dictionary-card .selection-translation-content{padding:10px 12px}
-.dictionary-card .dictionary-query{margin:0 0 4px;font-size:18px;line-height:24px;font-weight:600}
+.dictionary-card .dictionary-query{margin:0 0 6px;font-size:16px;line-height:22px;font-weight:600}
 .dictionary-card .dictionary-query strong{font-weight:inherit}
-.dictionary-card .selection-translation-result{font-size:14px;line-height:20px}
-.dictionary-result .markdown{font-size:14px;line-height:20px}
-.dictionary-result .markdown p,.dictionary-result .markdown ul,.dictionary-result .markdown ol{margin:0 0 8px}
-.dictionary-result .markdown>:last-child{margin-bottom:0}
+.dictionary-card .selection-translation-result{font-size:13px;line-height:19px}
+/* div. outranks the reader side panel's general .markdown size, which has the same class specificity. */
+div.dictionary-result .markdown{font-size:13px;line-height:19px}
+div.dictionary-result .markdown p,div.dictionary-result .markdown ul,div.dictionary-result .markdown ol{margin:0 0 6px}
+div.dictionary-result .markdown>:last-child{margin-bottom:0}
 .dictionary-result .dictionary-speak svg{width:16px;height:16px}

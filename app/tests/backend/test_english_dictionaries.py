@@ -10,7 +10,7 @@ from test_reader_details import paper, clean_added_records
 from test_model_preview_and_write_limits import services
 from backend import app as backend
 from backend.translation.transports import (ENGINES, LookupFailed, build_request, free_dictionary_result,
-                                           merriam_webster_result, with_credentials)
+                                           merriam_webster_audio_url, merriam_webster_result, with_credentials)
 from test_dictionary_interactions import REAL_GET_SETTINGS
 
 FREE = [{'word': 'intensity', 'phonetics': [{'text': '/ɪnˈtɛnsɪti/', 'audio': 'https://x/intensity-uk.mp3'},
@@ -31,7 +31,7 @@ def test_free_dictionary_result_keeps_uk_us_definitions_and_examples():
 
 def test_merriam_webster_result_prefers_exact_headword_and_lists_inflections():
     assert merriam_webster_result(MW, 'intensity').split('\n\n') == [
-        '音标 /in-ˈten(t)-sə-tē/', 'noun\n1. extreme degree of strength\n2. the magnitude of a quantity', '词形变化：\nplural intensities']
+        '韦氏 \\in-ˈten(t)-sə-tē\\', 'noun\n1. extreme degree of strength\n2. the magnitude of a quantity', '词形变化：\nplural intensities']
 
 
 @pytest.mark.parametrize('parse,data', [(free_dictionary_result, {'title': 'No Definitions Found'}), (free_dictionary_result, []),
@@ -39,6 +39,27 @@ def test_merriam_webster_result_prefers_exact_headword_and_lists_inflections():
 def test_no_entry_is_reported_not_invented(parse, data):
     with pytest.raises(LookupFailed, match='没有找到'):
         parse(data)
+
+
+MW_AUDIO = 'https://media.merriam-webster.com/audio/prons/en/us/mp3/'
+
+
+@pytest.mark.parametrize('audio,url', [
+    ('pajama02', MW_AUDIO + 'p/pajama02.mp3'),  # the example in the official JSON data format page
+    ('bixdoc01', MW_AUDIO + 'bix/bixdoc01.mp3'), ('ggmoun01', MW_AUDIO + 'gg/ggmoun01.mp3'),
+    ('3d000001', MW_AUDIO + 'number/3d000001.mp3'), ('_1nu0001', MW_AUDIO + 'number/_1nu0001.mp3'),
+    ('gaggle01', MW_AUDIO + 'g/gaggle01.mp3'), ('bigot001', MW_AUDIO + 'b/bigot001.mp3'),
+    ('', ''), (None, ''), ('../x', ''), ('a b', ''), ('x.mp3', '')])
+def test_merriam_webster_audio_url_follows_the_official_subdirectory_rule(audio, url):
+    assert merriam_webster_audio_url(audio) == url
+
+
+def test_merriam_webster_pronunciation_keeps_mw_notation_and_its_audio_never_as_ipa():
+    entry = {**MW[0], 'hwi': {'hw': 'in*ten*si*ty', 'prs': [{'mw': 'in-ˈten(t)-sə-tē', 'sound': {'audio': 'intens05', 'ref': 'c', 'stat': '1'}},
+                                                           {'mw': 'in-ˈten-sə-tē'}, {'sound': {'audio': 'intens06'}}]}}
+    lines = merriam_webster_result([entry], 'intensity').split('\n\n')[:2]
+    assert lines == ['韦氏 \\in-ˈten(t)-sə-tē\\ ' + MW_AUDIO + 'i/intens05.mp3', '韦氏 \\in-ˈten-sə-tē\\']
+    assert not any('/' + 'in-' in line or line.startswith('音标') for line in lines)
 
 
 def test_merriam_webster_suggestions_are_offered_when_word_unknown():
@@ -96,6 +117,15 @@ def test_merriam_webster_needs_a_key_and_sends_it_only_at_run_time(paper, servic
     assert session.request.call_args.args == ('GET', ENGINES['merriam_webster']['url'] + '/intensity')
     assert session.request.call_args.kwargs['params'] == {'key': 'MW-SECRET'}
     assert 'extreme degree of strength' in result.json()['content']
+
+
+def test_merriam_webster_lookup_payload_carries_the_audio_url_without_fetching_it(paper, services):
+    services['translation_keys'] = {'merriam_webster': {'url': ENGINES['merriam_webster']['url'], 'key': 'MW-SECRET'}}
+    sounded = [{**MW[0], 'hwi': {'hw': 'in*ten*si*ty', 'prs': [{'mw': 'in-ˈten(t)-sə-tē', 'sound': {'audio': 'intens05'}}]}}]
+    _, result, session = lookup(paper, 'merriam_webster', reply(json=sounded))
+    assert result.status_code == 200, result.text
+    assert '韦氏 \\in-ˈten(t)-sə-tē\\ ' + MW_AUDIO + 'i/intens05.mp3' in result.json()['content']
+    assert session.request.call_count == 1 and 'MW-SECRET' not in result.json()['content']
 
 
 def test_merriam_webster_rejected_key_names_the_setting(paper, services):

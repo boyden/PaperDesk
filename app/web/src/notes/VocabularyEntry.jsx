@@ -37,7 +37,7 @@ export function VocabularyEntry({note,leading,onEdit,onDelete,deleteDisabled,sou
         <NoteCardMenu note={note} disabled={deleteDisabled} onDelete={onDelete} onShowSource={()=>setShowSource(value=>!value)} sourceOpen={showSource}/>
       </span>
     </div>
-    {entry.phonetics.length>0&&<div className="vocab-phonetics">{entry.phonetics.map((item,index)=><span key={index}><b>{tr(item.label)}</b> <span lang="en">{item.ipa}</span></span>)}</div>}
+    {entry.phonetics.length>0&&<div className="vocab-phonetics">{entry.phonetics.map((item,index)=><span key={index}><b>{tr(item.label)}</b> <span lang="en">{item.notation}</span></span>)}</div>}
     {(entry.text||entry.wordForms.length>0)&&<div ref={text} className={'vocab-text'+(expanded?' expanded':'')+(entry.raw?' raw':'')}>{entry.text}{entry.wordForms.length>0&&<span className="vocab-forms">{'\n'+tr('词形变化：')+entry.wordForms.join('；')}</span>}</div>}
     {(overflow||expanded)&&<button type="button" className="vocab-toggle" aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>{expanded?tr('收起'):tr('展开')}</button>}
     {tags.length>0&&<div className="vocab-tags">{tags.map(tag=><button type="button" className="tag" key={tag} onClick={()=>onTag?.(tag)}>{tag}</button>)}</div>}

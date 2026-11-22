@@ -1,8 +1,9 @@
 import {DictionaryResult} from './DictionaryResult';
+import {dictionaryCopyText} from '../shared/requestPreviewActions';
 import React,{useEffect,useRef,useState} from 'react';
 import {tr,getLanguage} from '../shared/i18n';
 import {api,json,Markdown,Modal} from '../shared/ui';
-import {historyBatches,historyMode,historyPages,historyResultPages,historySelectedPage,historyCompleteness,historyNoteKinds,historyDefaultNoteKind} from './translationHistoryModel';
+import {historyBatches,historyMode,historyPages,historyResultPages,historySelectedPage,historyCompleteness,historyNoteKinds,historyDefaultNoteKind,historyNoteContent} from './translationHistoryModel';
 
 const labels={dictionary:'查词',translate_selection:'选区翻译',translate_page:'本页翻译',translate_full:'全文翻译',unknown:'任务类型未确认'};
 const services={microsoft:'微软翻译 · 默认',youdao_dict:'有道单词查询',youdao:'有道句子翻译',model:'本机模型 / 当前 AI 服务',deepl:'DeepL 官方 API',google:'Google Cloud 官方 API',google_web:'Google 网页翻译',libretranslate:'LibreTranslate API',tencent:'腾讯翻译',caiyun:'彩云小译'};
@@ -47,7 +48,7 @@ export function TranslationHistory({pid,rows,onLocate,notify,reload,error,prefer
   const dictionaryCount=historyBatches(rows,'dictionary').length;
   function selectBatch(batch){setSelected(batch);setSourcePage(null);}
   async function editExisting(id){try{const notes=await api('/notes?paper_id='+pid);const original=notes.find(n=>n.id===id);if(!original)throw Error(tr('笔记已删除'));onEditNote(original);}catch(e){notify(e.message);}}
-  async function beginNote(row){if(historyNoteDeleted(row)){notify(tr('关联笔记已删除，不能从旧任务再次保存；仍可复制结果。'));return;}const id=savedNotes[row.id]||row.note_id;if(id){await editExisting(id);return;}setNoteError('');setNoteClosing(false);const kind=historyDefaultNoteKind(row);setNote({row,kind,initialKind:kind,content:row.translated||'',initialContent:row.translated||''});}
+  async function beginNote(row){if(historyNoteDeleted(row)){notify(tr('关联笔记已删除，不能从旧任务再次保存；仍可复制结果。'));return;}const id=savedNotes[row.id]||row.note_id;if(id){await editExisting(id);return;}setNoteError('');setNoteClosing(false);const kind=historyDefaultNoteKind(row),content=historyNoteContent(row);setNote({row,kind,initialKind:kind,content,initialContent:content});}
   async function saveNote(event){
     event.preventDefault();if(busy.current||!note.kind||!note.content.trim())return;
     const latest=currentRows.current.find(row=>row.id===note.row.id&&row.batch===note.row.batch);
@@ -75,7 +76,7 @@ export function TranslationHistory({pid,rows,onLocate,notify,reload,error,prefer
         <details className="history-details"><summary>{tr('任务详情')}</summary><dl><dt>{tr('类型')}</dt><dd>{tr(labels[mode])}</dd><dt>{tr('时间')}</dt><dd>{date(row)}</dd><dt>{tr('服务')}</dt><dd>{tr(provider(row))}{row.model?' · '+row.model:''}</dd>{row.target&&<><dt>{tr('语言')}</dt><dd>{row.target}</dd></>}<dt>{tr('状态')}</dt><dd>{status(row)}</dd><dt>{tr('依据')}</dt><dd>{row.classification_basis||tr('未确认')}</dd><dt>{tr('缺译页')}</dt><dd>{row.missing_pages?.join('、')||tr('无已知缺页')}</dd><dt>{tr('跳过页')}</dt><dd>{row.skipped_pages?.join('、')||tr('无')}</dd><dt>{tr('批次')}</dt><dd className="history-batch-id">{row.source_provider||row.provider} · {row.batch}</dd></dl></details>
         <div className="translation-actions">
           {oldFile?<button className="btn small" disabled title={tr(OLD_FILE_REASON)}>{tr('定位原文')}</button>:(targets=>targets.map(target=><button className="btn small" key={target.id} data-source-segment={target.id} title={(target.segment?.rects?.length?tr('定位原文'):tr('无坐标时仅定位到来源页'))+' · '+tr('来源第 ')+target.page+tr(' 页')} onClick={()=>{onLocate(target.page,target.segment?.rects?.[0]?.[1]||0,target.segment);if(!target.segment?.rects?.length)notify(tr('仅定位到来源页'));}}>{targets.length===1?tr('定位原文'):tr('定位')+' · '+tr('第 ')+target.page+tr(' 页')+(target.index!==null?' · '+tr('片段')+' '+(target.index+1):'')}</button>))(historySourceTargets(row))}{!oldFile&&!sources.length&&<button className="btn small" disabled title={tr('来源页码未知，请先核对来源')}>{tr('定位原文')}</button>}
-          <button className="btn small" onClick={()=>navigator.clipboard.writeText(row.translated||'').then(()=>notify(tr('已复制'))).catch(()=>notify(tr('复制失败')))}>{tr('复制')}</button>
+          <button className="btn small" onClick={()=>navigator.clipboard.writeText(mode==='dictionary'?dictionaryCopyText(row.translated):row.translated||'').then(()=>notify(tr('已复制'))).catch(()=>notify(tr('复制失败')))}>{tr('复制')}</button>
           {deleted&&<p role="status">{tr('关联笔记已删除，不能从旧任务再次保存；仍可复制结果。')}</p>}<button className="btn small" disabled={deleted||!String(row.translated||'').trim()} onClick={()=>beginNote(row)}>{deleted?tr('关联笔记已删除'):saved?tr('查看笔记'):mode==='unknown'?tr('另存为笔记…'):!sources.length?tr('另存为普通笔记'):mode==='dictionary'?tr('存入生词笔记'):state!=='complete'?tr('另存为普通笔记'):tr('加入摘录笔记')}</button>
           <button className="btn small" onClick={()=>{setExportError('');setExportRow(row);}}>{exportLabel(row)}</button>
         </div></article>;})}</>}

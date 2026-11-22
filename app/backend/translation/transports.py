@@ -1,6 +1,7 @@
 """Translation transports and locally configured service availability.
 
 Credentials are injected only after request approval; availability never probes a provider."""
+import re
 from copy import deepcopy
 from urllib.parse import quote, urlparse
 
@@ -455,6 +456,32 @@ def free_dictionary_result(data):
     return '\n\n'.join(list(dict.fromkeys(pronunciation)) + list(dict.fromkeys(meanings)))
 
 
+# Merriam-Webster pronunciation audio (dictionaryapi.com JSON data format, "prs" → "sound" → "audio"): every reference
+# except Spanish-English uses language "en" and country "us"; PaperDesk asks for mp3. The browser plays it on click only.
+MW_AUDIO_BASE = 'https://media.merriam-webster.com/audio/prons/en/us/mp3/'
+
+
+def merriam_webster_audio_url(audio):
+    """The official playback URL of one `sound.audio` base filename, or '' when there is none or it is not a plain
+    file name. Subdirectory: "bix" or "gg" for names starting so, "number" for a digit or punctuation, else the
+    first letter."""
+    name = str(audio or '').strip()
+    if not re.fullmatch(r'[A-Za-z0-9_\-]+', name):
+        return ''
+    folder = 'bix' if name.startswith('bix') else 'gg' if name.startswith('gg') else name[0] if name[0].isalpha() else 'number'
+    return MW_AUDIO_BASE + folder + '/' + name + '.mp3'
+
+
+def merriam_webster_pronunciation(pr):
+    """One `prs` item as a result line: Merriam-Webster's own notation between backslashes (as MW prints it, never
+    labelled IPA) under the label 韦氏, followed by its audio URL when the entry has one."""
+    notation = str(pr.get('mw') or '').replace('\\', '').strip()
+    if not notation:
+        return ''
+    url = merriam_webster_audio_url((pr.get('sound') or {}).get('audio') if isinstance(pr.get('sound'), dict) else '')
+    return '韦氏 \\' + notation + '\\' + (' ' + url if url else '')
+
+
 def merriam_webster_result(data, word=''):
     """Collegiate API entries; a list of plain strings means "not found, did you mean …"."""
     if not isinstance(data, list) or not data:
@@ -469,8 +496,9 @@ def merriam_webster_result(data, word=''):
     pronunciation, meanings, forms = [], [], []
     for entry in (exact or entries)[:4]:
         for pr in entry.get('hwi', {}).get('prs') or []:
-            if pr.get('mw'):
-                pronunciation.append('音标 /' + pr['mw'] + '/')
+            line = merriam_webster_pronunciation(pr) if isinstance(pr, dict) else ''
+            if line:
+                pronunciation.append(line)
         pos, definitions = str(entry.get('fl') or '').strip(), [str(d).strip() for d in entry.get('shortdef') or [] if str(d).strip()]
         if definitions:
             meanings.append((pos + '\n' if pos else '') + '\n'.join('%d. %s' % (i + 1, d) for i, d in enumerate(definitions)))

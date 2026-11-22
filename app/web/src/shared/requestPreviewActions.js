@@ -39,9 +39,27 @@ export async function runSelectionTranslation(preview,send,{signal}={}){
   return send(preview.engine==='translation'?'/translation/run':'/ai/run',{token:preview.token,action:'translate_selection'},signal);
 }
 
+// Merriam-Webster audio as the backend writes it (transports.merriam_webster_audio_url); the page's CSP media-src
+// allows only this host, and nothing else in a result is ever played.
+export const MW_AUDIO_URL=/^https:\/\/media\.merriam-webster\.com\/audio\/prons\/en\/us\/mp3\/(?:bix|gg|number|[A-Za-z])\/[A-Za-z0-9_-]+\.mp3$/;
+const PHONETIC_LINE=/^(?:(英|美|音标)\s*\/([^\n]+)\/|(韦氏)\s*\\([^\n\\]+)\\(?:\s+(\S+))?)$/;
+
+// One pronunciation paragraph: 英/美/音标 lines carry IPA between slashes; 韦氏 lines carry Merriam-Webster's own
+// notation between backslashes (never IPA) and, optionally, that pronunciation's official audio URL.
+export function dictionaryPhonetic(line=''){
+  const match=PHONETIC_LINE.exec(String(line).trim());
+  if(!match||match[5]&&!MW_AUDIO_URL.test(match[5]))return null;
+  return match[1]?{label:match[1],notation:'/'+match[2]+'/',audio:''}:{label:match[3],notation:'\\'+match[4]+'\\',audio:match[5]||''};
+}
+
+// Copied text keeps the pronunciation but not the audio address.
+export function dictionaryCopyText(text=''){
+  return String(text).split(/(\n\s*\n)/).map(part=>{const phonetic=dictionaryPhonetic(part);return phonetic?.audio?phonetic.label+' '+phonetic.notation:part;}).join('');
+}
+
 export function dictionarySections(text=''){
   const paragraphs=String(text).split(/\n\s*\n/).map(value=>value.trim()).filter(Boolean);
-  const phonetic=value=>/^(?:英|美|音标)\s*\/[^\n]+\/$/.test(value);
+  const phonetic=value=>Boolean(dictionaryPhonetic(value));
   const form=value=>value.startsWith('词形变化：\n');
   return {pronunciation:paragraphs.filter(phonetic),meanings:paragraphs.filter(value=>!phonetic(value)&&!form(value)),wordForms:paragraphs.filter(form).flatMap(value=>value.slice('词形变化：\n'.length).split('\n').filter(Boolean))};
 }

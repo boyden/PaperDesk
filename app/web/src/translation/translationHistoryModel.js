@@ -1,3 +1,5 @@
+import {dictionaryCopyText} from '../shared/requestPreviewActions.js';
+
 export const TRANSLATION_MODES=['translate_selection','translate_page','translate_full'];
 export const historyMode=row=>['dictionary',...TRANSLATION_MODES].includes(row?.mode)?row.mode:'unknown';
 export function historyBatches(rows,filter='translation'){
@@ -39,4 +41,11 @@ export function historyDefaultNoteKind(row){
   if(!historyResultPages(row).length)return 'summary';
   if(historyMode(row)==='dictionary')return 'vocabulary';
   return historyCompleteness(row)==='complete'?'excerpt':'summary';
+}
+
+// Note content made from a history result (PD-STC-008). History keeps a dictionary result's audio address as its
+// playback source; a note and its exports carry only the pronunciation, as Copy does.
+export function historyNoteContent(row){
+  const content=String(row?.translated||'');
+  return historyMode(row)==='dictionary'?dictionaryCopyText(content):content;
 }

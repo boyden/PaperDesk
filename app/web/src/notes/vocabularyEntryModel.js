@@ -2,16 +2,15 @@
 // phonetics and meanings come only from the stored content; anything not safely recognised is
 // shown as the original text.
 import {isOldFileAnchor,OLD_FILE_REASON} from './noteAnchorModel.js';
-import {dictionarySections} from '../shared/requestPreviewActions.js';
+import {dictionaryPhonetic,dictionarySections} from '../shared/requestPreviewActions.js';
 import {vocabularyContext} from './noteReviewModel.js';
-
-const PHONETIC=/^(英|美|音标)\s*(\/[^\n]+\/)$/;
 
 export function vocabularyEntry(note={}){
   const term=String(note.quote||note.word||'').trim();
   const content=String(note.content||'').trim();
   const sections=dictionarySections(content);
-  const phonetics=sections.pronunciation.map(line=>{const match=PHONETIC.exec(line);return match?{label:match[1],ipa:match[2]}:null;}).filter(Boolean);
+  // Merriam-Webster's own notation is named as such, never as IPA; its audio address is not shown.
+  const phonetics=sections.pronunciation.map(line=>{const phonetic=dictionaryPhonetic(line);return phonetic&&{label:phonetic.label==='韦氏'?'韦氏音标':phonetic.label,notation:phonetic.notation};}).filter(Boolean);
   // Recognised only when the paragraphs are exactly phonetics, meanings and word forms.
   const recognised=phonetics.length===sections.pronunciation.length&&(phonetics.length>0||sections.wordForms.length>0)&&!/^#|^>|^```/m.test(content);
   if(!recognised){
