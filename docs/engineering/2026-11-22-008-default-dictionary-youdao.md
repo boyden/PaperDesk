@@ -26,6 +26,8 @@
 |---|---|---|---|
 | 2026-11-22 `pytest test_selection_actions.py test_dictionary_interactions.py test_english_dictionaries.py test_mcp_translations.py test_core_api.py` | 临时设置文件、模拟服务 | PASS（133） | 命令输出 |
 | 2026-11-22 `node --test tests/web/settings-pages.test.mjs` | 静态渲染 | PASS（13） | 命令输出 |
+| 2026-11-22 `run_qa.py full` | 临时构建与临时库 | PASS | `archive/qa/runs/20261122-141242-497795-full/RESULT.md` |
+| 2026-11-22 构建并重启 8421 | 本机服务 | 首页引用 `assets/index-CS09pUNZ.js` 与 `dist` 一致；`/api/settings` 查词 `youdao_dict`、翻译 `microsoft`；论文 1174、笔记 4026 不变。首次重启误用系统 Python 未起来，改用 `app/.venv/bin/python` 后正常，中断约 1 分钟 | 命令输出 |
 | 2026-11-22 只读核对正式设置 | `app/data/settings.json` | 已显式保存 `dictionary_provider: youdao_dict`，本次改动对现有使用无影响 | 命令输出 |
 
 ## 数据、备份与恢复
