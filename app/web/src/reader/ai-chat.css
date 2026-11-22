@@ -26,11 +26,11 @@
 .ai-model-menu>a.ai-model-settings{border-top:1px solid #eef0f3;border-radius:0 0 5px 5px;margin-top:2px;padding-left:28px;color:#2563eb}
 .ai-model-status{display:flex;align-items:center;gap:8px;padding:8px;font-size:11px;color:#64748b}
 
-/* HOF-20261121-013: the send button and Enter send at once; earlier turns go along only when toggled on. */
+/* HOF-20261121-013: the send button and Enter send at once. HOF-20261122-003: no history control here (Settings). */
 .question-box footer>.ai-input-toggles{display:flex;align-items:center;gap:2px;margin-left:auto;margin-right:6px}
-.question-box footer :is(.ai-history-toggle,.ai-web-toggle){width:28px;height:28px;background:none;border:0;color:#64748b}
-.question-box footer :is(.ai-history-toggle,.ai-web-toggle):hover{background:#f1f5f9;color:#1e293b}
-.question-box footer :is(.ai-history-toggle,.ai-web-toggle).active{background:#e0e7ff;color:#1d4ed8}
+.question-box footer .ai-web-toggle{width:28px;height:28px;background:none;border:0;color:#64748b}
+.question-box footer .ai-web-toggle:hover{background:#f1f5f9;color:#1e293b}
+.question-box footer .ai-web-toggle.active{background:#e0e7ff;color:#1d4ed8}
 /* PD-AI-001 放不下: a compact choice of chapters or pages above the text, only when the scope does not fit. */
 .ai-scope-prompt{margin:0 0 8px;padding:8px;border:1px solid #f0d9b5;border-radius:6px;background:#fffaf2;font-size:11px;color:#4b3b22;display:flex;flex-direction:column;gap:6px}
 .ai-scope-prompt>p{margin:0;line-height:1.6}
@@ -51,3 +51,14 @@
 .chat-pending-error{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0 0;padding:8px;border:1px solid #ecd3d2;border-radius:6px;background:#fdf6f6;font-size:10px;color:#ae4b49;line-height:1.6}
 .chat-pending-error>span{flex:1 1 160px;min-width:0}
 .chat-pending-error .btn{display:inline-flex;align-items:center;gap:4px}
+/* HOF-20261122-001: a question is a compact bubble sized to its text (right side, at most 88% of the panel), with no
+   heading row; long questions wrap, nothing is clipped. Answers keep their row (label, delete) with less padding. */
+.chat-message.user{width:fit-content;max-width:88%;margin:8px 0 8px auto;padding:6px 10px;border-radius:10px 10px 3px 10px;line-height:1.6;overflow-wrap:anywhere;user-select:text}
+.chat-message.user .markdown p:last-child,.chat-message.user .chat-pending-text{margin-bottom:0}
+.chat-message.user.is-failed{width:auto;max-width:100%}
+.chat-message.assistant{margin:8px 0;padding:10px 12px}
+.chat-message.assistant .chat-message-head{margin:-4px 0 2px;min-height:24px}
+/* The state of a just-sent question, right after it: 准备中 / 整理上下文 k/n / 等待模型回答, with a cancel. */
+.ai-working.ai-ask-status{padding:2px 0 8px;font-size:10px}
+.ai-ask-cancel{font-size:10px;color:#2563eb;padding:2px 6px;border-radius:4px}
+.ai-ask-cancel:hover{background:#eff4ff}

@@ -21,7 +21,8 @@ from urllib.parse import urlparse
 from backend.shared.errors import Conflict, InvalidInput, NotFound
 from backend.reading import rules as reading_rules
 from backend.reading.pdf import crop_png, outline
-from backend.translation import budget, model_choice
+from backend.translation import budget, compaction, model_choice
+from backend.translation.compaction import page_ranges
 from backend.translation.transports import (LABELS, MODEL_SERVICES, WEB_UNSUPPORTED, model_protocol, model_request,
                                            web_search_supported)
 
@@ -131,11 +132,11 @@ _WEB_SOURCES = re.compile(r'\n\n### 来源(?:（[^\n]*）)?\n\n(?:(?:\d+\. \[[^\
 
 
 def strip_answer_footer(text):
-    """The answer without its model/scope footer (new or old form) and, before it, a web sources section: the
-    conversation sent as context stays clean."""
+    """The answer without its model/scope footer (new or old form) and, before it, the compaction note and a web
+    sources section: the conversation sent as context stays clean."""
     footer = _FOOTER.search(text)
-    # Only an answer with a footer can have a sources section (it is written together with the footer).
-    return _WEB_SOURCES.sub('', text[:footer.start()]) if footer else text
+    # Only an answer with a footer can have a note or a sources section (they are written together with the footer).
+    return _WEB_SOURCES.sub('', compaction.NOTE_PATTERN.sub('', text[:footer.start()])) if footer else text
 
 
 def _link_text(value):
@@ -160,21 +161,6 @@ def web_answer_section(usage):
 def web_footer_part(usage):
     """The footer segment of a web-search answer: "联网搜索 2 次" (DeepSeek adds "，读取网页 1 次" when it read pages)."""
     return '联网搜索 %d 次' % usage['searches'] + ('，读取网页 %d 次' % usage['reads'] if usage['reads'] else '')
-
-
-def page_ranges(pages):
-    """'3–5、9' for [3, 4, 5, 9]."""
-    groups, start, end = [], None, None
-    for n in sorted(set(pages)):
-        if start is not None and n == end + 1:
-            end = n
-            continue
-        if start is not None:
-            groups.append(str(start) if start == end else '%d–%d' % (start, end))
-        start = end = n
-    if start is not None:
-        groups.append(str(start) if start == end else '%d–%d' % (start, end))
-    return '、'.join(groups)
 
 
 def answer_scope(kind, total, requested, text_pages, missing):
@@ -220,6 +206,19 @@ def coverage_note(kind, total, text_pages, missing):
     if missing:
         note += '；第 %s 页无可提取文字，未计为已发送' % '、'.join(map(str, missing))
     return note
+
+
+def model_call(s, native, system, user_text, max_tokens, window, needed, image_b64='', web=False):
+    """(payload, endpoint, transport) of one assistant request without credentials: local Ollama's native /api/chat with
+    num_ctx sized to `needed` tokens (never above `window`), else the selected service's own protocol."""
+    if native:
+        user_message = {'role': 'user', 'content': user_text, **({'images': [image_b64]} if image_b64 else {})}
+        payload = {'model': s['model'], 'messages': [{'role': 'system', 'content': system}, user_message], 'stream': False,
+                   'options': {'temperature': 0.2, 'num_predict': max_tokens, 'num_ctx': budget.ollama_num_ctx(window, needed)}}
+        return payload, native + '/api/chat', 'ollama'
+    # The selected service's own protocol: Chat Completions, or Claude's Messages API (transports.model_request).
+    payload, endpoint = model_request(s, system, user_text, max_tokens, image_b64, web=web)
+    return payload, endpoint, model_protocol(s['provider'])
 
 
 def question_preview(ctx, body, stored):
@@ -316,15 +315,8 @@ def question_preview(ctx, body, stored):
                              + 2 * len(parts) + MESSAGE_FRAMING * 2, scale)
     available = window - reserve - overhead
     fits = context_tokens <= available
-    if native:
-        user_message = {'role': 'user', 'content': user_text, **({'images': [image_b64]} if image_b64 else {})}
-        num_ctx = budget.ollama_num_ctx(window, overhead + context_tokens + reserve)
-        payload = {'model': s['model'], 'messages': [{'role': 'system', 'content': SYSTEM}, user_message], 'stream': False,
-                   'options': {'temperature': 0.2, 'num_predict': reserve, 'num_ctx': num_ctx}}
-        send_to = native + '/api/chat'
-    else:
-        # The selected service's own protocol: Chat Completions, or Claude's Messages API (transports.model_request).
-        payload, send_to = model_request(s, system, user_text, reserve, image_b64, web=web)
+    payload, send_to, transport = model_call(s, native, system, user_text, reserve, window, overhead + context_tokens + reserve,
+                                             image_b64=image_b64, web=web)
     endpoint = urlparse(s['base_url'])
     # A web-search question always counts as remote: the provider searches the internet for it.
     remote = web or endpoint.hostname not in {'127.0.0.1', 'localhost', '::1'}
@@ -349,18 +341,36 @@ def question_preview(ctx, body, stored):
                 # An ordinary question (no figure) is sent by the input box's one explicit send, no review step
                 # (PD-AI-001 键盘, PD-NET-001); a figure question keeps its image preview and Send (PD-AI-003).
                 'direct': not figure}
+    # PD-AI-001 自动 compact (HOF-20261122-003): an ordinary question keeps what its final request is assembled from,
+    # so a scope that does not fit, or a provider's clear "too long" answer, is compacted instead of refused.
+    material = None if figure else {
+        'system': system, 'header': header['text'], 'task': task['text'], 'question': question,
+        'sections': [{'page': part['page'], 'text': part['text'], 'empty': bool(part.get('empty'))} for part in context],
+        'history': [{'id': h['id'], 'role': h['role'], 'text': part['text']} for h, part in zip(ticked, history)],
+        'missing': missing, 'total': total, 'window': window, 'reserve': reserve, 'scale': scale, 'native': native, 'web': web,
+        'output_extra': max(0, reserve - budget.OUTPUT_RESERVE)}
+    plan = None
     if not fits:
-        return None, response
+        if material is None:
+            return None, response
+        try:
+            plan = compaction.plan(material)
+        except InvalidInput as reason:
+            # Not even compaction fits (window too small, too many pieces): no token, the reason and the narrowing choices.
+            return None, response | {'compaction_error': reason.message}
+        response['compaction'] = compaction.summary(plan)
     item = {'engine': 'ai', 'payload': payload, 'pid': pid, 'question': question, 'mode': mode, 'context': '\n\n'.join(part['text'] for part in context),
             'pages': requested, 'settings': s, 'remote': remote, 'expires': time.time() + 900,
-            'endpoint': send_to, 'transport': 'ollama' if native else model_protocol(s['provider']), 'history_ids': [h['id'] for h in ticked],
+            'endpoint': send_to, 'transport': transport, 'history_ids': [h['id'] for h in ticked],
             'direct': not figure,
             # The run sends exactly this payload: with web tools iff the preview had 联网搜索 on.
             'web': web,
             # The answer keeps the model that wrote it and the scope it was given, as one line (answer_scope).
             'answer_footer': ANSWER_FOOTER + '%s · %s' % (answer_model_name(s), answer_scope(kind, total, requested, text_pages, missing)),
+            'answer_parts': [answer_model_name(s), answer_scope(kind, total, requested, text_pages, missing)],
             # A local Ollama's wait grows with the reviewed input (service.local_model_timeout).
-            'budget': {'input_tokens': estimate['input_tokens']}}
+            'budget': {'input_tokens': estimate['input_tokens']},
+            'material': material, 'compaction': plan}
     return item, response
 
 

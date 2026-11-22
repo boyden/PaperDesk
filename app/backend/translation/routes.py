@@ -4,7 +4,7 @@ Glue only: previews are planned in translation/plans.py and runs are sent and re
 module keeps the web entry's own checks (preview token, settings fingerprint, explicit action or Send approval)."""
 from fastapi import APIRouter, HTTPException
 
-from backend.translation import assistant, budget
+from backend.translation import asking, assistant, budget
 from backend.translation import jobs as translation_jobs
 from backend.translation import plans
 from backend.translation import service as translation
@@ -49,7 +49,25 @@ def router(ctx):
         assistant.require_history_current(ctx, item)
         if 'requests' in item:
             return await translation.run_model_requests(ctx, item, body['token'])
+        if item.get('material') is not None:
+            # An ordinary question: as planned (compacted when it did not fit), reported and cancellable by its run_id.
+            return await asking.run_question(ctx, item, body['token'], asking.run_id(body.get('run_id')))
         return await translation.run_model_single(ctx, item, body['token'])
+
+    @api.get('/api/ai/runs/{rid}')
+    def ai_run_progress(rid: str):
+        # The phase of a running question (整理上下文 k/n, then waiting for the answer); no question or paper text.
+        view = asking.progress(ctx, rid)
+        if view is None:
+            raise HTTPException(404, '这个提问已结束')
+        return view
+
+    @api.post('/api/ai/runs/{rid}/cancel')
+    def ai_run_cancel(rid: str):
+        view = asking.cancel(ctx, rid)
+        if view is None:
+            raise HTTPException(404, '这个提问已结束')
+        return view
 
     @api.post('/api/translation/preview')
     def translation_preview(body: dict):

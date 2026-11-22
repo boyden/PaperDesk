@@ -5,6 +5,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {LoaderCircle,NotebookPen,Pencil,RotateCcw,Trash2,X} from 'lucide-react';
 import {tr} from '../shared/i18n';
+import {ACTIVE,statusText} from './aiPendingAsk.js';
 import './ai-chat.css';
 
 /** A web link inside an answer (a 来源 entry or a URL the model cited) opens in a new tab, so the reader stays open. */
@@ -27,9 +28,11 @@ export function AiChatMessage({message,meta='',onSave,onDelete,disabled=false,ch
     try{await onDelete(message.id);}
     catch(e){setError(e?.message||tr('删除失败'));setDeleting(false);}
   }
-  return <div className={'chat-message '+message.role} onClick={assistant?event=>openAnswerLink(event):undefined} onKeyDown={event=>{if(confirming&&event.key==='Escape'&&!deleting){event.preventDefault();event.stopPropagation();cancel();}}}>
-    <div className="chat-message-head"><span>{assistant?tr('阅读助手'):tr('你')}</span>
-      {assistant&&onDelete&&<button ref={trigger} type="button" className={'chat-delete'+(confirming?' active':'')} aria-label={tr('删除这条回答')} title={tr('删除这条回答')} aria-expanded={confirming} disabled={disabled||deleting} onClick={()=>confirming?cancel():setConfirming(true)}><Trash2 size={13} aria-hidden="true"/></button>}</div>
+  // HOF-20261122-001: a question is a compact, content-sized bubble without a heading row; an answer keeps its row for
+  // the 阅读助手 label and the delete control.
+  return <div className={'chat-message '+message.role} aria-label={assistant?undefined:tr('你的问题')} onClick={assistant?event=>openAnswerLink(event):undefined} onKeyDown={event=>{if(confirming&&event.key==='Escape'&&!deleting){event.preventDefault();event.stopPropagation();cancel();}}}>
+    {assistant&&<div className="chat-message-head"><span>{tr('阅读助手')}</span>
+      {onDelete&&<button ref={trigger} type="button" className={'chat-delete'+(confirming?' active':'')} aria-label={tr('删除这条回答')} title={tr('删除这条回答')} aria-expanded={confirming} disabled={disabled||deleting} onClick={()=>confirming?cancel():setConfirming(true)}><Trash2 size={13} aria-hidden="true"/></button>}</div>}
     {assistant&&confirming&&<div className="chat-delete-confirm" role="group" aria-label={tr('删除这条回答')}>
       <span>{tr('只删除这条回答？问题、其他回答和已存笔记保留。')}</span>
       {error&&<span className="chat-delete-error" role="alert">{tr('删除失败，回答仍保留：')}{error}</span>}
@@ -43,21 +46,26 @@ export function AiChatMessage({message,meta='',onSave,onDelete,disabled=false,ch
 }
 
 /**
- * A question sent but not yet in the saved chat (PD-AI-001 发送反馈, HOF-20261121-013 r2, aiPendingAsk.js): shown as
- * its own message with the wait after it. A failure keeps the question with its reason, a retry, an edit (back into
- * an empty input) and a remove; an uncertain outcome says the service may have received it and resends only on click.
+ * A question submitted but not yet in the saved chat (PD-AI-001 发送反馈, HOF-20261121-013 r2 / HOF-20261122-001,
+ * aiPendingAsk.js): the same compact bubble as a saved question, shown at once; after it one short status line
+ * (准备中 / 整理上下文 k/n / 等待模型回答) with a cancel. A failure keeps the question with its reason, a retry, an edit
+ * (back into an empty input) and a remove; an uncertain outcome says the service may have received it and resends only
+ * on click.
  */
-export function AiPendingQuestion({item,busy=false,onRetry,onEdit,onDismiss}){
-  const failed=item.status==='failed'||item.status==='uncertain';
-  return <div className={'chat-message user chat-pending'+(failed?' is-failed':'')} data-status={item.status}>
-    <div className="chat-message-head"><span>{tr('你')}</span></div>
-    {item.selection&&<p className="chat-pending-selection">{tr('所选内容：')}{item.selection.slice(0,75)}</p>}
-    <p className="chat-pending-text">{item.question}</p>
-    {failed&&<div className="chat-pending-error" role="alert"><span>{item.error}</span>
-      <div className="chat-delete-actions">
-        <button type="button" className="btn small" disabled={busy} onClick={()=>onRetry?.(item)}><RotateCcw size={12} aria-hidden="true"/>{item.status==='uncertain'?tr('再次发送'):tr('重试')}</button>
-        <button type="button" className="btn small" onClick={()=>onEdit?.(item)}><Pencil size={12} aria-hidden="true"/>{tr('编辑')}</button>
-        <button type="button" className="btn small" aria-label={tr('移除这个未发送成功的问题')} onClick={()=>onDismiss?.(item)}><X size={12} aria-hidden="true"/>{tr('移除')}</button>
-      </div></div>}
-  </div>;
+export function AiPendingQuestion({item,busy=false,onRetry,onEdit,onDismiss,onCancel,cancelling=false}){
+  const failed=item.status==='failed'||item.status==='uncertain'||item.status==='cancelled',active=ACTIVE.has(item.status);
+  return <>
+    <div className={'chat-message user chat-pending'+(failed?' is-failed':'')} data-status={item.status} aria-label={tr('你的问题')}>
+      {item.selection&&<p className="chat-pending-selection">{tr('所选内容：')}{item.selection.slice(0,75)}</p>}
+      <p className="chat-pending-text">{item.question}</p>
+      {failed&&<div className="chat-pending-error" role="alert"><span>{item.error}</span>
+        <div className="chat-delete-actions">
+          <button type="button" className="btn small" disabled={busy} onClick={()=>onRetry?.(item)}><RotateCcw size={12} aria-hidden="true"/>{item.status==='uncertain'?tr('再次发送'):tr('重试')}</button>
+          <button type="button" className="btn small" onClick={()=>onEdit?.(item)}><Pencil size={12} aria-hidden="true"/>{tr('编辑')}</button>
+          <button type="button" className="btn small" aria-label={tr('移除这个未发送成功的问题')} onClick={()=>onDismiss?.(item)}><X size={12} aria-hidden="true"/>{tr('移除')}</button>
+        </div></div>}
+    </div>
+    {active&&<div className="ai-working ai-ask-status" role="status"><LoaderCircle size={14} className="spin" aria-hidden="true"/><span>{statusText(item)}</span>
+      {onCancel&&item.status!=='preparing'&&<button type="button" className="ai-ask-cancel" disabled={cancelling} onClick={()=>onCancel(item)}>{cancelling?tr('正在取消…'):tr('取消')}</button>}</div>}
+  </>;
 }

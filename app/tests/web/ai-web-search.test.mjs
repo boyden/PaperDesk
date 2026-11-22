@@ -42,7 +42,7 @@ test('usable only for a model with web tools and never for a figure question',()
   for(const key of ['当前模型不支持联网搜索','图表提问不使用联网搜索','联网搜索','联网搜索：开','联网搜索：关','可搜索网页核对 DOI 等事实；回答更慢，Claude 的搜索按次计费'])assert.ok(en[key],key);
 });
 
-test('the reader sends web only with ordinary questions and puts the toggle next to the history toggle',()=>{
+test('the reader sends web only with ordinary questions; the toggle is the only one in the input footer',()=>{
   const page=read('reader/ReaderPage.jsx');
   assert.match(page,/const \[webSearch,setWebSearch\]=useState\(\(\)=>readWebSearch\(localStorage\)\);/);
   // Derived after aiFigure is declared (reading it earlier is a temporal-dead-zone crash on first render).
@@ -52,7 +52,7 @@ test('the reader sends web only with ordinary questions and puts the toggle next
   assert.match(page,/\.\.\.\(ordinary\?\{history_ids:[^}]*\}:\{\}\),\.\.\.\(retry\?\(retry\.body\.web\?\{web:true\}:\{\}\):webSearchField\(webSearch,webState\)\)\}:\{\}\)/);
   assert.match(page,/ordinary=!task&&!figure/);
   const footer=page.match(/<span className="ai-input-toggles">([\s\S]*?)<\/span><ActionHint label=\{tr\("发送（Enter）"\)\}/)[1];
-  assert.ok(footer.indexOf('ai-web-toggle')<footer.indexOf('ai-history-toggle'),'web search sits right before the history toggle');
+  assert.ok(footer.includes('ai-web-toggle')&&!footer.includes('ai-history-toggle'),'HOF-20261122-003: no history control next to it');
   assert.match(footer,/disabled=\{!webState\.available\}/);
   assert.match(footer,/aria-pressed=\{webSearch&&webState\.available\}/);
   assert.match(page,/function toggleWebSearch\(\)\{setWebSearch\(v=>\{const next=!v;saveWebSearch\(localStorage,next\);return next;\}\);\}/);

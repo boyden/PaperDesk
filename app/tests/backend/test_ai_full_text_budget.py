@@ -185,7 +185,7 @@ def test_a_paper_with_every_page_extracted_is_called_full_text_in_preview_and_an
     assert result.json()['content'].endswith('\n\n> 回答依据：DeepSeek Flash · 全文 6/6 页')
 
 
-def test_over_budget_shows_numbers_and_choices_without_a_token_then_a_page_range_or_chapter_fits(settings_file, paper):
+def test_over_budget_is_planned_for_compaction_and_a_page_range_or_chapter_still_fits(settings_file, paper):
     with connect() as c:
         for page in (1, 2, 3, 5, 6):
             c.execute('UPDATE page_text SET text=? WHERE paper_id=? AND page=?', ('evidence ' * 600 + str(page), paper['id'], page))
@@ -195,9 +195,10 @@ def test_over_budget_shows_numbers_and_choices_without_a_token_then_a_page_range
         transport.assert_not_called()
     assert over.status_code == 200, over.text
     data = over.json()
-    assert data['token'] is None and backend.ctx.previews.get(None) is None
+    # HOF-20261122-003: the estimate stays honest (it does not fit) and the question is planned for compaction instead.
     estimate = data['budget']
     assert not estimate['fits'] and estimate['excess'] == estimate['context_tokens'] - estimate['available'] > 0
+    assert data['token'] and data['compaction']['kind'] == 'paper' and data['compaction']['segments'] >= 1
     assert data['total_pages'] == 6 and data['coverage']['total_pages'] == 6 and len(data['chapters']) == 3
     # Without a token nothing can be sent.
     assert client.post('/api/ai/run', json={'token': None, 'approval': 'Send'}).status_code == 400
@@ -251,14 +252,16 @@ def test_unknown_window_for_a_compatible_service_is_refused_before_any_request(s
 
 # Provider errors: shown as they are, never resent, never switched.
 
-def test_server_context_too_long_error_is_shown_as_is_and_not_resent(settings_file, paper):
+def test_server_context_too_long_error_is_shown_as_is_and_not_resent_when_compaction_cannot_help(settings_file, paper):
+    # HOF-20261122-003: a clear "too long" rejection may be compacted and retried once (test_ai_compaction.py); here the
+    # rejected request is already tiny, so no smaller plan exists and nothing is resent.
     deepseek_with_key()
     preview = ask(paper).json()
     reason = "This model's maximum context length is 131072 tokens. However, you requested 140000 tokens."
     result, session = send(preview['token'], [answer(status=400, error=reason), answer()])
     assert result.status_code == 502
     detail = result.json()['detail']
-    assert reason in detail and '未自动重发' in detail
+    assert reason in detail and '未自动重发' in detail and '无法自动压缩重试' in detail
     assert session.post.call_count == 1
     assert client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'}).status_code == 400, 'one use'
 

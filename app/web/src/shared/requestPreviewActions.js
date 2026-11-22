@@ -14,9 +14,10 @@ export async function runReviewedRequest(preview,send,{approval='',signal}={}){
 // HOF-20261121-013 (PD-AI-001, PD-NET-001): an ordinary AI question's one explicit send (button or Enter). The backend
 // planned it from the same body (scope, model, budget) and marked it `direct`; this sends that planned token once
 // with the question's own action, never a Send approval. A figure question is not direct and keeps its reviewed Send.
-export async function runAskedQuestion(preview,send,{signal}={}){
+// HOF-20261122-003: `runId` lets the reader show the run's phase (整理上下文 k/n) and cancel it.
+export async function runAskedQuestion(preview,send,{signal,runId}={}){
   if(!preview?.token||preview.engine!=='ai'||preview.direct!==true)throw new Error('请重新发送这个问题。');
-  return send('/ai/run',{token:preview.token,action:'ask'},signal);
+  return send('/ai/run',{token:preview.token,action:'ask',...(runId?{run_id:runId}:{})},signal);
 }
 
 // The selection toolbar's 查词 click is the lookup action. It is separate from

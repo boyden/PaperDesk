@@ -54,6 +54,8 @@ class AppContext:
         self.translation_jobs = translation_jobs.Workers()
         # Model windows the local Ollama server reported, keyed by (native base, model) with an expiry (translation/budget.py).
         self.model_windows = {}
+        # Ordinary AI questions being answered, keyed by the web's run id: phase and cancel (translation/asking.py).
+        self.ai_runs = {}
         # Metadata-repair batches awaiting Send, review or apply, keyed by single-use token.
         self.repair_batches = {}
         # MCP access (pairing, tools, readers, tasks) of this data directory; created by the app assembly.

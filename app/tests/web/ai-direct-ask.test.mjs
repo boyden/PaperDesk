@@ -48,16 +48,16 @@ test('one send at a time: empty, running or unconfigured questions never send; a
 test('an ordinary question runs straight after its plan with the ask action; no dialog; a figure question keeps its preview',()=>{
   const page=read('reader/ReaderPage.jsx'),ask=page.slice(page.indexOf('async function ask('),page.indexOf('function questionKeyDown'));
   assert.match(ask,/const figure=retry\?null:aiFigure,task=mode\.startsWith\('translate'\)\|\|mode==='dictionary',ordinary=!task&&!figure;/);
-  assert.match(ask,/if\(preview\.direct\)\{[^]*if\(!preview\.token\)\{setScopePrompt\(prepared\);return;\}[^]*await runAskedQuestion\(prepared,/);
-  assert.ok(ask.indexOf('if(preview.direct)')<ask.indexOf('setRequestPreview(prepared)'),'only a non-direct task reaches the preview dialog');
+  assert.match(ask,/if\(ordinary\)\{try\{await askOrdinary\(q,text,body,retry\);\}finally\{asking\.current=false;setAiBusy\(false\);\}return;\}/);
+  assert.match(ask,/async function askOrdinary\([^]*setScopePrompt\(prepared\);return;\}[^]*await runAskedQuestion\(prepared,\(path,request\)=>api\(path,json\(request\)\),\{runId\}\)/);
+  assert.ok(ask.indexOf('askOrdinary(q,text,body,retry)')<ask.indexOf('setRequestPreview(prepared)'),'only a non-direct task reaches the preview dialog');
   assert.match(ask,/if\(!preview\.remote&&mode!=='dictionary'&&preview\.token\)await runPreview\(prepared\);else setRequestPreview\(prepared\);/,'figure and translation paths unchanged');
   assert.doesNotMatch(page,/rescopePreview|onRescope/);
-  // Follow-ups keep context: recent turns go along by default; the reader can turn this off (remembered per browser).
+  // Follow-ups keep context: recent turns go along by default (HOF-20261122-003: the preference lives in Settings → AI
+  // 模型 and is read at each send; the input box has no control for it).
+  assert.match(ask,/const includeHistory=readIncludeHistory\(localStorage\);/);
   assert.match(ask,/history_ids:includeHistory\?undefined:\[\]/);
-  assert.match(page,/aria-pressed=\{includeHistory\}/);
-  assert.match(page,/useState\(readIncludeHistory\)/);
-  assert.match(page,/function readIncludeHistory\(\)\{try\{return localStorage\.getItem\(INCLUDE_HISTORY_KEY\)!=='0';\}catch\{return true;\}\}/,'on unless turned off');
-  assert.match(page,/saveIncludeHistory\(next\)/);
+  assert.doesNotMatch(page,/ai-history-toggle|aria-pressed=\{includeHistory\}|saveIncludeHistory|History,|附带/);
 });
 
 test('runAskedQuestion sends the planned token once with action ask; figure and translation actions stay as they were',async()=>{
@@ -103,8 +103,8 @@ test('over budget: one concise line, chapters and a page range, the covered page
 
 test('every new label has an English entry; removed labels are gone',()=>{
   for(const key of ['就全文提问；Enter 发送，Shift+Enter 换行','就所选内容提问；Enter 发送，Shift+Enter 换行','发送（Enter）','发送','正在等待模型回应',
-    '附带最近的对话','附带最近的对话：开','附带最近的对话：关','选择发送范围','全文超出当前模型的容量，请选择章节或页码范围后发送。','所选范围超出当前模型的容量，请选择章节或页码范围后发送。','将发送 {0}/{1} 页',
+    '选择发送范围','全文超出当前模型的容量，请选择章节或页码范围后发送。','所选范围超出当前模型的容量，请选择章节或页码范围后发送。','将发送 {0}/{1} 页',
     '，可能仍超出','按此范围发送','其他服务','模型','远程服务，按 API 用量计费；使用官方接口地址。','AI 提问点发送或按 Enter 即发出，远程服务按用量计费；密钥只保存在本机。',
     'Claude 拒绝了这个请求（类别：{0}）；未自动重试，可换个问法或换用其他模型','模型返回为空或格式不符合所选服务的接口（{0}）'])assert.ok(en[key],key);
-  for(const gone of ['预览问题','围绕这篇论文提问；回答依据本文并附页码线索…','兼容 API','OpenAI 兼容服务','Ollama · 本地模型','模型返回格式不兼容 OpenAI Chat Completions'])assert.equal(en[gone],undefined,gone);
+  for(const gone of ['附带最近的对话','附带最近的对话：开','附带最近的对话：关','预览问题','围绕这篇论文提问；回答依据本文并附页码线索…','兼容 API','OpenAI 兼容服务','Ollama · 本地模型','模型返回格式不兼容 OpenAI Chat Completions'])assert.equal(en[gone],undefined,gone);
 });

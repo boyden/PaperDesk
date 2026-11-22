@@ -416,11 +416,18 @@ def upstream_detail_text(detail, settings):
     return re.sub(r'\b(sk-|Bearer\s+)[^\s,;]+', r'\1***', detail)[:300]
 
 
+def context_too_long(e):
+    """Whether a provider's error clearly says the request exceeded the model's context (413, or 400/422 naming the
+    context, a maximum, tokens or "too long"): such a request was rejected, not processed."""
+    status, lowered = e.response.status_code, upstream_detail(e.response, {}).lower()
+    return status == 413 or status in {400, 422} and any(word in lowered for word in ('context', 'maximum', 'too long', 'token'))
+
+
 def assistant_failure(e, settings):
     """PD-AI-001 / PD-NET-003: the real reason of a failed assistant request with the next step; never retried."""
     status, detail = e.response.status_code, upstream_detail(e.response, settings)
     lowered = detail.lower()
-    if status == 413 or any(word in lowered for word in ('context', 'maximum', 'too long', 'token')) and status in {400, 422}:
+    if context_too_long(e):
         hint = '内容超过模型实际窗口；未自动重发，请缩小页码范围或章节后再发送。'
     elif status in {400, 404} and 'model' in lowered:
         hint = '指定模型不可用；请在 设置 → AI 模型 中选择可用的模型，不会自动改用其他模型。'
@@ -439,20 +446,28 @@ def assistant_failure(e, settings):
     return UpstreamFailed('模型服务返回 HTTP %d%s。%s' % (status, '：' + detail if detail else '', hint))
 
 
-async def run_model_single(ctx, item, token):
-    """Send one reviewed model request (assistant answer or selection translation) and record it.
+class ContextTooLong(Exception):
+    """A provider rejected an assistant request as longer than its context (context_too_long); `failure` is the error
+    shown when no automatic compaction retry follows (asking.py retries at most once)."""
 
-    An assistant answer ends with one line naming its model and the scope it was given (`answer_footer`); a provider
-    error is shown as is and nothing is resent (PD-AI-001 异常)."""
-    s = item['settings']
-    unit = plan_units(item)[0]
-    translating = item.get('mode', '').startswith('translate')
-    local = unit.get('transport') == 'ollama'
-    input_tokens = (item.get('budget') or {}).get('input_tokens')
-    # Assistant questions wait in proportion to their reviewed input (local Ollama or remote); translation keeps MODEL_TIMEOUT.
-    web = bool(item.get('web'))
-    timeout = (web_model_timeout(input_tokens) if web else local_model_timeout(input_tokens) if local
-               else remote_model_timeout(input_tokens) if input_tokens is not None else None)
+    def __init__(self, failure, detail=''):
+        super().__init__(failure.message)
+        self.failure, self.detail = failure, detail
+
+
+def answer_timeout(item, input_tokens):
+    """The wait of one assistant answer request: in proportion to its reviewed input (local Ollama or remote), longer
+    with 联网搜索; translation keeps MODEL_TIMEOUT."""
+    if item.get('web'):
+        return web_model_timeout(input_tokens)
+    if item.get('transport') == 'ollama':
+        return local_model_timeout(input_tokens)
+    return remote_model_timeout(input_tokens) if input_tokens is not None else None
+
+
+async def send_answer(s, unit, web, timeout, translating=False, retry_too_long=False):
+    """Send one reviewed answer request exactly as planned; (content, truncated, usage, paused). Errors become the
+    user-facing failure; nothing is resent. With `retry_too_long`, a clear "too long" rejection raises ContextTooLong."""
     usage, paused = None, False
     try:
         async with provider_client(unit['kind'], timeout=timeout) as client:
@@ -460,10 +475,6 @@ async def run_model_single(ctx, item, token):
                 content, truncated, usage, paused = await send_web_unit(client, s, unit)
             else:
                 content, truncated = await send_unit(client, s, unit)
-            if truncated:
-                content += TRUNCATED_NOTE
-            elif paused:
-                content += WEB_PAUSED_NOTE
     except httpx.ConnectError:
         raise UpstreamFailed('无法连接模型。请先启动 Ollama 并下载所选模型，或在设置中填写可用的兼容服务。')
     except httpx.TimeoutException:
@@ -472,9 +483,11 @@ async def run_model_single(ctx, item, token):
         # The model service dropped the connection mid-answer (restarted, crashed or ran out of memory).
         raise UpstreamFailed('模型服务在回答前断开了连接（可能已重启或内存不足）；未自动重发，可缩小范围后重试')
     except httpx.HTTPStatusError as e:
-        if not translating:
-            raise assistant_failure(e, s)
-        raise UpstreamFailed('模型服务返回 HTTP ' + str(e.response.status_code) + '，请检查模型名称、密钥或服务额度')
+        if translating:
+            raise UpstreamFailed('模型服务返回 HTTP ' + str(e.response.status_code) + '，请检查模型名称、密钥或服务额度')
+        if retry_too_long and context_too_long(e):
+            raise ContextTooLong(assistant_failure(e, s), upstream_detail(e.response, s))
+        raise assistant_failure(e, s)
     except ModelRefused as e:
         raise UpstreamFailed(refusal_message(e))
     except ModelBodyError as e:
@@ -482,13 +495,36 @@ async def run_model_single(ctx, item, token):
         raise UpstreamFailed('模型服务在生成回答时返回错误%s；未自动重发' % ('：' + detail if detail else ''))
     except (ValueError, KeyError, IndexError, TypeError):
         raise UpstreamFailed('模型返回为空或格式不符合所选服务的接口（%s）' % ('Claude Messages API' if s.get('provider') == 'claude' else 'OpenAI Chat Completions'))
-    # The answer keeps the model that wrote it and the scope it was given, whatever the reader picks later, as one
-    # footer line written by the plan (assistant.ANSWER_FOOTER, HOF-20261121-011/014).
-    # A web-search answer adds its sources and, in the footer, how often the provider searched (assistant.py).
+    return content, truncated, usage, paused
+
+
+def answer_content(content, truncated, usage, paused, footer, note=''):
+    """The saved answer: the model's text, a truncation or pause note, a web answer's sources, the compaction note,
+    then one footer line naming its model and scope (assistant.ANSWER_FOOTER, HOF-20261121-011/014) and, for a web
+    answer, how often the provider searched."""
+    if truncated:
+        content += TRUNCATED_NOTE
+    elif paused:
+        content += WEB_PAUSED_NOTE
     if usage is not None:
         content += assistant.web_answer_section(usage)
-    if item.get('answer_footer'):
-        content += '\n\n> ' + item['answer_footer'] + (' · ' + assistant.web_footer_part(usage) if usage is not None else '')
+    content += note
+    if footer:
+        content += '\n\n> ' + footer + (' · ' + assistant.web_footer_part(usage) if usage is not None else '')
+    return content
+
+
+async def run_model_single(ctx, item, token, retry_too_long=False):
+    """Send one reviewed model request (assistant answer or selection translation) and record it.
+
+    An assistant answer ends with one line naming its model and the scope it was given (`answer_footer`); a provider
+    error is shown as is and nothing is resent (PD-AI-001 异常); asking.py may compact once after a clear "too long"."""
+    s = item['settings']
+    unit = plan_units(item)[0]
+    translating = item.get('mode', '').startswith('translate')
+    timeout = answer_timeout(item, (item.get('budget') or {}).get('input_tokens'))
+    content, truncated, usage, paused = await send_answer(s, unit, bool(item.get('web')), timeout, translating, retry_too_long)
+    content = answer_content(content, truncated, usage, paused, item.get('answer_footer'))
     with ctx.connect() as c:
         record_chat(c, item['pid'], item['question'], content)
     if translating:

@@ -57,7 +57,7 @@ test('the answer card shows the meta once, below the answer, and never the old l
 
 test('the temporary question is replaced by its saved copy only, newest first, never twice',()=>{
   const first=pendingAsk({question:' 问题 A ',body:{page:1},knownIds:['old']});
-  assert.equal(first.question,'问题 A');assert.equal(first.status,'sending');
+  assert.equal(first.question,'问题 A');assert.equal(first.status,'preparing','shown before its plan (HOF-20261122-001)');
   assert.equal(reconcilePending([first],[{id:'old',role:'user',content:'问题 A'}]).length,1,'an earlier identical question is not this one');
   assert.deepEqual(reconcilePending([first],[{id:'old',role:'user',content:'问题 A'},{id:'new',role:'user',content:'问题 A'},{id:'ans',role:'assistant',content:'答'}]),[]);
   const failed={...pendingAsk({question:'同一问题',body:{},knownIds:[]}),status:'failed'},again=pendingAsk({question:'同一问题',body:{},knownIds:[]});
@@ -81,27 +81,30 @@ test('a pending question shows as its own message; a failure keeps the text with
   setLanguage('zh');
   const item=pendingAsk({question:'方法是什么？',selection:'Selected text',body:{page:2}});
   const sending=render(AiPendingQuestion,{item});
-  assert.match(sending,/class="chat-message user chat-pending" data-status="sending"/);assert.match(sending,/方法是什么？/);assert.match(sending,/所选内容：Selected text/);
-  assert.doesNotMatch(sending,/role="alert"|重试/);
+  assert.match(sending,/class="chat-message user chat-pending" data-status="preparing" aria-label="你的问题"><p class="chat-pending-selection">所选内容：Selected text<\/p><p class="chat-pending-text">方法是什么？<\/p><\/div>/,'no heading row in the bubble');
+  assert.match(sending,/role="status">.*<span>准备中…<\/span><\/div>$/,'the state follows the question');
+  assert.doesNotMatch(sending,/role="alert"|重试|取消/,'no cancel while only planning');
   const failed=render(AiPendingQuestion,{item:{...item,status:'failed',error:'模型服务返回 HTTP 401'}});
   assert.match(failed,/role="alert"><span>模型服务返回 HTTP 401<\/span>/);assert.match(failed,/重试<\/button>/);assert.match(failed,/编辑<\/button>/);assert.match(failed,/移除<\/button>/);assert.match(failed,/方法是什么？/);
   const unsure=render(AiPendingQuestion,{item:{...item,status:'uncertain',error:'超时'},busy:true});
   assert.match(unsure,/<button type="button" class="btn small" disabled=""[^>]*>.*再次发送<\/button>/,'no second send while one is running');
 });
-test('ReaderPage: the question shows and the input clears after the plan passes and before the model call; nothing is resent',()=>{
+test('ReaderPage: the question shows and the input clears before the plan and the model call; nothing is resent',()=>{
   const page=read('reader/ReaderPage.jsx'),ask=page.slice(page.indexOf('async function ask('),page.indexOf('function questionKeyDown'));
-  const scope=ask.indexOf('if(!preview.token){setScopePrompt(prepared);return;}'),shown=ask.indexOf('setPendingAsks(list=>[...list.filter(item=>item.key!==retry?.key),sent]);');
-  const cleared=ask.indexOf('setQuestion(current=>clearSentDraft(current,q))'),run=ask.indexOf('await runAskedQuestion(');
-  assert.ok(scope>0&&scope<shown&&shown<cleared&&cleared<run,'over budget keeps the draft; a valid send shows and clears before the wait');
+  const shown=ask.indexOf('setPendingAsks(list=>[...list.filter(item=>item.key!==retry?.key),sent]);'),cleared=ask.indexOf('setQuestion(current=>clearSentDraft(current,q))');
+  const plan=ask.indexOf("preview=await api('/ai/preview'"),scope=ask.indexOf('setScopePrompt(prepared);return;}'),run=ask.indexOf('await runAskedQuestion(');
+  assert.ok(shown>0&&shown<cleared&&cleared<plan&&plan<scope&&scope<run,'HOF-20261122-001: shown and cleared before the plan; a scope not even compaction fits keeps the question');
+  assert.match(ask,/catch\(e\)\{update\(planFailure\(e\)\);return;\}/,'a failed plan keeps the question with its reason');
+  assert.match(ask,/if\(!preview\.token\|\|!preview\.direct\)\{update\(\{status:'failed',error:overCapacityLine\(preview\)\}\);setScopePrompt\(prepared\);return;\}/);
   assert.equal((ask.match(/runAskedQuestion\(/g)||[]).length,1,'one model call; a failure is never retried by itself');
-  assert.match(ask,/catch\(e\)\{\s*const failure=askFailure\(e\);\s*setPendingAsks\(list=>list\.map\(item=>item\.key===sent\.key\?\{\.\.\.item,\.\.\.failure\}:item\)\);/);
+  assert.match(ask,/const failure=askFailure\(e\);\s*update\(failure\);/);
   assert.match(ask,/if \(!q\.trim\(\)\|\|aiBusy\|\|asking\.current\) return;/,'still one send at a time');
   assert.doesNotMatch(ask,/setQuestion\(''\)/,'the input is never cleared unconditionally');
   assert.match(page,/async function showChats\(\)\{const list=await api\('\/papers\/'\+p\.id\+'\/chats'\);setMessages\(list\);setPendingAsks\(items=>reconcilePending\(items,list\)\);return list;\}/);
   assert.doesNotMatch(page,/setMessages\(await api\(/,'every chat refresh also replaces the temporary copy');
   assert.match(page,/onSend=\{scope=>ask\('chat',scopePrompt\.queryBody\.question,scopePrompt\.queryBody\.selection,null,null,scope,scopePrompt\.retry\)\}/);
   assert.match(page,/function editPending\(item\)\{\s*if\(question\.trim\(\)\)\{notify\(/,'edit never overwrites a newer draft');
-  assert.ok(page.indexOf('{pendingAsks.map(')<page.indexOf('{aiBusy && <div className="ai-working">'),'the wait shows after the question');
+  assert.ok(page.indexOf('{pendingAsks.map(')<page.indexOf('{aiBusy&&!pendingAsks.some(item=>ACTIVE.has(item.status)) && <div className="ai-working">'),'the wait shows after the question, once');
 });
 
 test('PD-AI-008: the chosen deep-reading question is read once, in the select',()=>{

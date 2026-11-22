@@ -1,6 +1,7 @@
 // AI 模型 page (PD-GEN-009): only the model connection and the local-model help. It saves only MODEL_FIELDS
 // and reports whether it holds unsaved edits. PD-NET-004: the address sits under "高级". PD-AI-001 (HOF-20261121-009):
 // no character limit; a model without a trusted window preset asks for its window in tokens.
+// HOF-20261122-003: the 对话上下文 card holds the per-browser "send recent conversation" preference (AiContextSettings).
 // PD-NET-003: the services come from the backend (`model_services`: DeepSeek, OpenAI, Claude, Ollama, 其他服务); each
 // keeps its own address, model and key; a cloud service shows its official address as a preset and a model select.
 import React,{useState,useEffect,useLayoutEffect,useRef} from 'react';
@@ -10,6 +11,7 @@ import {settingsEditSubmission} from '../shared/settingsEditModel';
 import {api,json} from '../shared/ui';
 import {draftDirty} from './settingsPagesModel';
 import {SettingsAdvanced} from './SettingsAdvanced';
+import {readIncludeHistory,saveIncludeHistory} from '../shared/aiHistoryPreference.js';
 
 export const MODEL_FIELDS=['provider','base_url','model','context_window'];
 const OLLAMA_URL='http://127.0.0.1:11434/v1';
@@ -62,6 +64,22 @@ export function modelNextStep(s,status=null){
   return '';
 }
 
+/** HOF-20261122-003 (PD-AI-001 对话上下文): whether questions send the paper's recent conversation. The same per-browser
+ *  preference the reader reads at each send (shared/aiHistoryPreference.js): unset is on, a saved choice is kept; a
+ *  change applies at once and is not part of the model form's Save. Also says what automatic compaction costs. */
+export function AiContextSettings({notify,storage=globalThis.localStorage}){
+  const [on,setOn]=useState(()=>readIncludeHistory(storage));
+  function change(next){
+    if(!saveIncludeHistory(storage,next)){notify?.(tr('浏览器不允许保存此设置'));return;}
+    setOn(next);notify?.(next?tr('之后的提问会附带最近的对话'):tr('之后的提问不再附带此前的对话'));
+  }
+  return <section className="settings-card settings-ai-context"><div className="section-heading"><div><h3>{tr('对话上下文')}</h3></div></div>
+    <label className="checkbox"><input type="checkbox" checked={on} onChange={e=>change(e.target.checked)}/>{tr(' 提问时附带本篇最近的对话（最多 6 条）')}</label>
+    <p className="fineprint">{tr('只保存在当前浏览器，立即生效；关闭后只发送论文内容和本次问题。')}</p>
+    <p className="fineprint">{tr('内容超出模型窗口时自动压缩：先由当前模型摘要较早的对话，仍放不下时把论文分段摘要后再回答。每段多 1 次请求（每个问题最多 16 次整理请求加 1 次回答），远程服务按用量计费；摘要可能遗漏细节，回答会注明。')}</p>
+  </section>;
+}
+
 export function ModelSettings({notify,onRegisterDraft,initial=null,initialWindow=null}){
   // `initial`/`initialWindow` only seed the form (used by render tests); the page itself always loads from the server.
   const [s,setS]=useState(initial),[saving,setSaving]=useState(false),[advancedOpen,setAdvancedOpen]=useState(false),[windowStatus,setWindowStatus]=useState(initialWindow),baseline=useRef(initial),latest=useRef({dirty:false,save:async()=>true});
@@ -103,6 +121,7 @@ export function ModelSettings({notify,onRegisterDraft,initial=null,initialWindow
         <p className="fineprint settings-model-privacy">{tr("AI 提问点发送或按 Enter 即发出，远程服务按用量计费；密钥只保存在本机。")}</p>
         <button className="btn primary" disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{tr('保存')}</button>
       </form></section>
+    <AiContextSettings notify={notify}/>
     {/* Local-model install steps are on demand (PD-GEN-009 r6, HOF-20261120-015); the next step above points here. */}
     <details className="settings-card setup-guide settings-help"><summary>{tr("第一次使用本地 AI？")}</summary><ol><li>{tr("安装并启动 Ollama。")}</li><li>{tr("在终端运行 ")}<code>ollama pull qwen3-vl:4b</code>{tr("，或选择适合你电脑的模型。")}</li><li>{tr("将模型名称填入上方设置。")}</li></ol><p className="fineprint">{tr("首次下载模型需要网络和磁盘空间。模型未启动时，网站会明确提示连接失败。")}</p></details>
   </>;

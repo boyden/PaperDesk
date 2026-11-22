@@ -1,6 +1,6 @@
-// PD-AI-001 放不下 (HOF-20261121-013 r1): only when the asked scope truly exceeds the chosen model's capacity, the input
-// box shows one short line and a choice of outline chapters (when the PDF has them) or a page range, then the user
-// sends again. No window, estimate formula or full content is shown; nothing is cut silently or sent by itself.
+// PD-AI-001 压缩失败与边界 (HOF-20261121-013 r1, HOF-20261122-003): only when not even automatic compaction fits the
+// chosen model (or it failed), the input box shows one short line and a choice of outline chapters (when the PDF has
+// them) or a page range, then the user sends again. No window, estimate formula or full content is shown; nothing is cut silently or sent by itself.
 import React,{useEffect,useRef,useState} from 'react';
 import {Send} from 'lucide-react';
 import {tr} from '../shared/i18n';
@@ -16,8 +16,10 @@ export function initialScope(preview){
   return {kind:'pages',from:1,to:Math.max(1,Math.min(total,to))};
 }
 
-/** One concise line naming the problem: the full text (or the asked range) does not fit this model. */
+/** One concise line naming the problem: why not even automatic compaction fits (HOF-20261122-003), else the full
+ *  text (or the asked range) does not fit this model. */
 export function overCapacityLine(preview){
+  if(preview?.compaction_error)return tr(preview.compaction_error);
   return preview?.coverage?.kind==='full'?tr('全文超出当前模型的容量，请选择章节或页码范围后发送。'):tr('所选范围超出当前模型的容量，请选择章节或页码范围后发送。');
 }
 
