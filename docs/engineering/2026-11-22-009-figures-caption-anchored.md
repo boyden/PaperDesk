@@ -57,3 +57,10 @@
 ## 编号更正
 
 - 原编号 ENG-20261122-006 与另一会话先入库的记录重号，2026-11-22 改为 ENG-20261122-009（见 [ENG-20261122-011](2026-11-22-011-service-errors-and-translation-panel.md#编号更正)）；提交 `a39caf0` 信息中仍为旧编号。
+
+## 追加：表格配对不再随运行变化（QA 发现，2026-11-22）
+
+- QA 在 [图表识别记录](../qa/2026-11-22-001-figure-table-recognition.md) “现行版确定性缺陷”中测得：同一 PDF 两次运行，2/200 篇表格编号互换（JCO TABLE 1/2、AUTOENCODERS Table 8/9）。原因属实：`_scan_page` 表注与表格配对排序在前三项相同时按 `id(caption)`（对象地址）决定，去重也用了对象地址。
+- 修复（`analysis/figures.py`）：平局按图注阅读顺序（`tables` 中的序号）决定，`pending` 与去重键同样改用序号／位置；不再使用 `id()`。`ALGORITHM` 仍为 `figures-2`（已缓存结果不重算，之后的分析结果稳定）。
+- 测试：`test_figure_catalog.py` 新增 1 项（源码中不得以 `id(caption)` 决定先后），23 项通过；正式库 PDF 只读、三个独立进程各扫描 AUTOENCODERS（`2b2989…`）与 JCO（`961a67…`）一次，表格结果哈希三次一致；AUTOENCODERS 第 9 页 Table 8 在左、Table 9 在右，与版面一致。`961a67…` 只识别出 TABLE 1，QA 所说的 TABLE 2 可能在另一篇 JCO 论文，未逐篇核对。
+- 全量 QA `20261122-175750-510462-full` PASS 后重启 8421（仅后端，前端包不变 `index-BuQ2CGSj.js`）；论文 1177、笔记 4026、聊天 223 部署前后不变。回执 MSG-20261122-ENG-011。

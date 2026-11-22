@@ -339,3 +339,10 @@ def test_corrections_survive_reanalysis_that_moves_automatic_regions(figure_pape
     assert client.get(f'/api/papers/{pid}/figures/hidden').json()['count'] == 1
     with connect() as c:
         assert c.execute('SELECT count(*) FROM figure_regions WHERE paper_id=?', (pid,)).fetchone()[0] == 3
+
+
+def test_pairing_ties_never_depend_on_object_identity():
+    # QA 2026-11-22: sorting caption pairs by id(caption) made two tables swap numbers between runs of the same PDF.
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[2] / 'backend' / 'analysis' / 'figures.py').read_text(encoding='utf-8')
+    assert 'id(caption)' not in source

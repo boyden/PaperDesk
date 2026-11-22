@@ -488,8 +488,10 @@ def _scan_page(number, page, blocks, facts):
         evidence = [list(t) + [False] for t in _tables(page)]
     # 1. Tables with grid or rule evidence next to their caption. A ruled table between two table captions
     # belongs to the caption that has no other table text on its far side; otherwise to the caption above it.
+    # Ties are broken by the caption's reading order (its index), never by object identity, so a page always pairs
+    # the same way (QA 2026-11-22: id() made two tables swap numbers between runs).
     pairs = []
-    for caption in tables:
+    for order, caption in enumerate(tables):
         anchor = caption['rect']
         for index, (rect, cells, source, used) in enumerate(evidence):
             if not _overlaps(rect, view.span(anchor), 0):
@@ -498,7 +500,7 @@ def _scan_page(number, page, blocks, facts):
             distance = rect.y0-anchor.y1 if below else anchor.y0-rect.y1 if rect.y1 <= anchor.y0+4 else None
             if distance is not None and distance < NEAR:
                 other = view.text_rows(anchor, below, [r for r, *_ in evidence])
-                pairs.append((other is not None, distance, not below, id(caption), caption, index))
+                pairs.append((other is not None, distance, not below, order, caption, index))
     done = set()
     for _, _, _, key, caption, index in sorted(pairs, key=lambda v: v[:4]):
         if key in done or evidence[index][3]:
@@ -509,7 +511,7 @@ def _scan_page(number, page, blocks, facts):
         regions.append(rect)
         absorb(rect)
         items.append((rect, 'table', source, cells, caption['text']))
-    pending = [caption for caption in tables if id(caption) not in done]
+    pending = [caption for order, caption in enumerate(tables) if order not in done]
     # 2. Figures: every raster, vector and grid part chained to the caption, nearest side first.
     for caption in figures:
         anchor = caption['rect']
@@ -554,8 +556,8 @@ def _scan_page(number, page, blocks, facts):
         items.append((region, 'table', 'mixed', _text_cells(page, region), caption['text']))
     # Same label twice on a page (a caption split over blocks): keep the larger region.
     result = {}
-    for rect, kind, source, cells, caption in items:
-        key = (kind, (_caption_label(caption) or ('', id(caption)))[1])
+    for position, (rect, kind, source, cells, caption) in enumerate(items):
+        key = (kind, (_caption_label(caption) or ('', position))[1])
         if key not in result or rect.width*rect.height > result[key][0].width*result[key][0].height:
             result[key] = (rect, kind, source, cells, caption)
     page_items = [_item(number, page, rect, kind, source, cells, caption) for rect, kind, source, cells, caption in result.values()]
