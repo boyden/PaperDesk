@@ -424,3 +424,14 @@ def test_new_install_default_is_deepseek_flash_and_a_saved_deepseek_chat_is_unto
     settings_file.write_text(json.dumps({'provider': 'deepseek', 'base_url': DEEPSEEK, 'model': 'deepseek-chat', 'api_key': 'synthetic'}))
     public = client.get('/api/settings').json()
     assert (public['model'], public['has_key']) == ('deepseek-chat', True)
+
+
+def test_the_paper_record_goes_with_every_question_as_structured_fields():
+    from backend.translation.assistant import paper_header
+    p = {'title': 'The Virtual Biotech', 'authors': '["Harrison G Zhang", "James Zou"]', 'year': '2026',
+         'journal': 'bioRxiv', 'doi': '10.64898/2026.02.23.707551'}
+    assert paper_header(p) == ('文献资料：\n标题：The Virtual Biotech\n作者：Harrison G Zhang; James Zou\n年份：2026\n'
+                               '发表载体：bioRxiv\nDOI：10.64898/2026.02.23.707551')
+    # Empty fields are left out; a legacy single-string author still shows.
+    assert paper_header({'title': 'T', 'authors': 'not json', 'year': '', 'journal': None, 'doi': ''}) == '文献资料：\n标题：T\n作者：not json'
+    assert paper_header({'title': 'T', 'authors': '[]'}) == '文献资料：\n标题：T'

@@ -13,6 +13,7 @@ comes first and whose changing part (ticked history, the current question) comes
 one paper share the longest prefix for a provider's automatic prefix cache. The paper text stays in the user
 message: it is material, never instructions."""
 import base64
+import json
 import re
 import time
 from urllib.parse import urlparse
@@ -40,6 +41,29 @@ def assistant_page_text(text):
     text = re.sub(r'[ \t]+', ' ', text)
     text = re.sub(r' +\n', '\n', text)
     return re.sub(r'\n{3,}', '\n\n', text).rstrip(' ')
+
+
+def _authors(value):
+    """Stored authors (a JSON array; older rows may hold one string) as one line."""
+    if isinstance(value, list):
+        names = value
+    else:
+        try:
+            names = json.loads(value) if value else []
+        except (TypeError, ValueError):
+            names = [value]
+        if not isinstance(names, list):
+            names = [str(names)]
+    return '; '.join(str(name).strip() for name in names if str(name or '').strip())
+
+
+def paper_header(p):
+    """The paper's catalogue record sent with every question, one field per line (stable, so it stays in the cached
+    prefix); empty fields are left out. Like the page text it is material, not instructions."""
+    fields = (('标题', str(p.get('title') or '').strip()), ('作者', _authors(p.get('authors'))),
+              ('年份', str(p.get('year') or '').strip()), ('发表载体', str(p.get('journal') or '').strip()),
+              ('DOI', str(p.get('doi') or '').strip()))
+    return '\n'.join(['文献资料：'] + ['%s：%s' % (label, value) for label, value in fields if value])
 
 
 def page_section(number, text):
@@ -159,7 +183,7 @@ def question_preview(ctx, body, stored):
     budget.require_model_ready(s)
     window, window_source = budget.require_window(ctx, s)
     candidates, ticked = history_turns(ctx, pid, body) if mode == 'chat' and not figure else ([], [])
-    header = {'label': '文献', 'text': '文献：' + str(p['title'] or ''), 'images': []}
+    header = {'label': '文献资料', 'text': paper_header(p), 'images': []}
     history = [{'label': '此前的问题' if h['role'] == 'user' else '此前的回答', 'text': ('此前的问题：' if h['role'] == 'user' else '此前的回答：') + h['text'],
                 'images': [], 'group': 'history', 'history_id': h['id']} for h in ticked]
     task = {'label': '这次的问题', 'text': '任务：' + question, 'images': []}

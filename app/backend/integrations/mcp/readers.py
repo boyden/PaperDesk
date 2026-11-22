@@ -235,14 +235,16 @@ class ReaderHub:
                 c.close()
         return {'closed': True}
 
-    async def poll(self, request, reader_id):
+    async def poll(self, request, reader_id, wait=True):
+        """Long poll for the visible reader tab; `wait=False` (a background tab) answers at once, so background tabs
+        never hold one of the browser's few connections to this origin (6 per host on HTTP/1.1, shared by all tabs)."""
         self.access._browser_request(request)
         reader = self._authorized(request, reader_id)
         if not self._enabled():
             with self.mutex:
                 reader['last_seen'] = time.time()
             return {'enabled': False, 'command': None}
-        deadline = time.time() + POLL_SECONDS
+        deadline = time.time() + (POLL_SECONDS if wait else 0)
         with self.mutex:
             reader['polling'] += 1
         try:
@@ -753,8 +755,8 @@ def router(hub):
         return hub.update(request, reader_id, body)
 
     @api.post('/api/mcp/readers/{reader_id}/poll')
-    async def poll(reader_id: str, request: Request):
-        return await hub.poll(request, reader_id)
+    async def poll(reader_id: str, request: Request, wait: bool = True):
+        return await hub.poll(request, reader_id, wait)
 
     @api.post('/api/mcp/readers/{reader_id}/commands/{operation_id}')
     def command(reader_id: str, operation_id: str, request: Request, body: dict):

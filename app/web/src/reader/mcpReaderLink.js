@@ -40,8 +40,24 @@ export function readerRequest(fetcher=globalThis.fetch){
  * host: {state(), selection(), run(command, proceed), apply(command), onWaiting(command|null, controls)}.
  * run() calls proceed now, or later after the user's draft decision, or never if the user keeps editing.
  */
-export function createMcpReaderLink({host,request=readerRequest(),launch=null,schedule=setTimeout,cancelSchedule=clearTimeout,stateDelay=200,idleRetry=30000,errorRetry=5000}){
-  let reader=null,active=true,ready=false,enabled=false,stateTimer=null,pollAbort=null,chain=Promise.resolve(),launchCommand=null,registering=null;
+// A background tab must not hold a connection: the browser allows only about six per host across all tabs (HTTP/1.1),
+// and enough long-polling reader tabs left the PDF and other requests of a new tab queued forever. Only a visible tab
+// long-polls; a hidden one asks with wait=0 every `hiddenInterval` (well inside the server's 35 s online window).
+const pageVisible=()=>typeof document==='undefined'||document.visibilityState!=='hidden';
+function watchVisibility(listener){
+  if(typeof document==='undefined')return()=>{};
+  document.addEventListener('visibilitychange',listener);
+  return()=>document.removeEventListener('visibilitychange',listener);
+}
+
+export function createMcpReaderLink({host,request=readerRequest(),launch=null,schedule=setTimeout,cancelSchedule=clearTimeout,stateDelay=200,idleRetry=30000,errorRetry=5000,
+                                     hiddenInterval=10000,visible=pageVisible,onVisibility=watchVisibility}){
+  let reader=null,active=true,ready=false,enabled=false,stateTimer=null,pollAbort=null,chain=Promise.resolve(),launchCommand=null,registering=null,wake=null;
+  const stopWatching=onVisibility(()=>{
+    if(visible()){const resume=wake;wake=null;resume?.();}  // back in view: long-poll again now
+    else pollAbort?.abort();                                  // hidden: release the held connection at once
+  });
+  const pause=ms=>new Promise(resolve=>{const timer=schedule(()=>{wake=null;resolve();},ms);wake=()=>{cancelSchedule(timer);resolve();};if(!active){cancelSchedule(timer);resolve();}});
   const waitTimers=new Set();
   const sleep=ms=>new Promise(resolve=>{const timer=schedule(resolve,ms);if(!active){cancelSchedule(timer);resolve();}});
   const call=(path,body,options={})=>request('/'+reader.reader_id+path,body,{token:reader.token,...options});
@@ -113,14 +129,17 @@ export function createMcpReaderLink({host,request=readerRequest(),launch=null,sc
     while(active){
       if(!reader&&!(await ensureRegistered())){await sleep(errorRetry);continue;}
       pollAbort=new AbortController();
+      const waiting=visible();
       try{
-        const result=await call('/poll',{},{signal:pollAbort.signal});
+        const result=await call(waiting?'/poll':'/poll?wait=0',{},{signal:pollAbort.signal});
         const wasEnabled=enabled;enabled=result.enabled;
         if(!enabled){await sleep(idleRetry);continue;}
         if(!wasEnabled)sendState();
         if(result.command)enqueue(result.command);
+        if(!waiting&&!result.command)await pause(hiddenInterval);
       }catch(error){
         if(!active)return;
+        if(error.name==='AbortError'&&!visible())continue;  // hidden mid-wait: go on with short polls
         if(error.status===404)reader=null;
         await sleep(errorRetry);
       }
@@ -136,7 +155,7 @@ export function createMcpReaderLink({host,request=readerRequest(),launch=null,sc
     stateChanged,
     stop(){
       if(!active)return;
-      active=false;if(stateTimer!==null)cancelSchedule(stateTimer);pollAbort?.abort();
+      active=false;stopWatching();if(stateTimer!==null)cancelSchedule(stateTimer);pollAbort?.abort();wake?.();
       for(const timer of waitTimers)cancelSchedule(timer);waitTimers.clear();
       if(reader)call('/close',{},{keepalive:true}).catch(()=>{});
     },

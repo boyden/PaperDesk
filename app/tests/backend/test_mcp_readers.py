@@ -279,3 +279,16 @@ def test_revoking_the_connection_cancels_unstarted_commands_and_disabled_mcp_sto
     assert page.act(op, 'start', state=page.state) == {'status': 'cancelled', 'approved': False}
     assert mcp.client.put('/api/mcp/admin', headers=mcp.client.admin_headers, json={'enabled': False}).status_code == 200
     assert page.poll() == {'enabled': False, 'command': None}
+
+
+
+def test_a_background_tab_poll_answers_at_once(mcp):
+    """wait=0 (a hidden reader tab) never holds the connection: with nothing queued it answers at once, so background
+    tabs leave the browser's few connections to this origin free for the PDF and the visible tab."""
+    import time as clock
+    page = mcp.Page()
+    started = clock.monotonic()
+    response = mcp.client.post(f'/api/mcp/readers/{page.id}/poll?wait=0', headers=page.headers)
+    assert response.status_code == 200, response.text
+    assert response.json()['command'] is None
+    assert clock.monotonic() - started < 2

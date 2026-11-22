@@ -98,3 +98,25 @@ test('an open_reader launch runs after the PDF is ready, and a disabled MCP only
   y.link.ready();await settle();await settle();
   assert.ok(y.polls()>=2);assert.equal(y.calls.filter(call=>call.path.endsWith('/state')).length,0);y.link.stop();
 });
+
+test('a background tab never holds a connection: it short-polls, and hiding a tab releases its long poll at once',async()=>{
+  let shown=true,listener=null;const calls=[];let held=0,released=0;
+  const request=async(path,body,{signal}={})=>{
+    if(path==='')return {reader_id:'r1',token:'t',enabled:true,command:null};
+    if(path.endsWith('/poll')){calls.push('long');held++;
+      return new Promise((_,reject)=>signal.addEventListener('abort',()=>{released++;reject(Object.assign(Error('aborted'),{name:'AbortError'}));}));}
+    if(path.endsWith('/poll?wait=0')){calls.push('short');return {enabled:true,command:null};}
+    return {};
+  };
+  const host={state:()=>state,selection:()=>null,run:(c,p)=>p(),apply:async()=>{},onWaiting:()=>{}};
+  const link=createMcpReaderLink({host,request,stateDelay:0,errorRetry:1,idleRetry:1,hiddenInterval:5,
+    visible:()=>shown,onVisibility:fn=>{listener=fn;return()=>{listener=null;};}});
+  link.ready();await settle();
+  assert.deepEqual(calls,['long'],'a visible tab long-polls');
+  shown=false;listener();await settle();await settle();
+  assert.equal(released,1,'hiding the tab aborts the held request');
+  assert.ok(calls.slice(1).length>=1&&calls.slice(1).every(kind=>kind==='short'),'hidden: only short polls');
+  shown=true;listener();await settle();
+  assert.equal(calls.at(-1),'long','visible again: long poll resumes');
+  link.stop();assert.equal(listener,null,'stop removes the visibility listener');
+});
