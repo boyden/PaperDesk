@@ -94,6 +94,7 @@ def save_settings(values, baseline=None, **extra):
 
 
 def test_stale_settings_cannot_revert_other_entry_but_independent_dirty_field_merges(settings_file):
+    settings_file.write_text('{"provider": "ollama"}')  # an existing local-Ollama user: "current AI service" is available
     old = client.get('/api/settings').json()
     assert save_settings({'translation_provider': 'model'}, old).status_code == 200
     before = settings_file.read_bytes()

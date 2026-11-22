@@ -70,6 +70,12 @@ def layout(ctx, pid):
         return {'pages': [{'page': i + 1, 'width': p.rect.width, 'height': p.rect.height} for i, p in enumerate(doc)], 'toc': doc.get_toc()}
 
 
+def outline(ctx, pid):
+    """The PDF's embedded outline as [level, title, page] rows ([] when it has none)."""
+    with ctx.pdf(pid) as doc:
+        return doc.get_toc()
+
+
 def page_words(ctx, pid, number):
     """One page's size, rotation, positioned words (normalized), sorted text and the outline."""
     with ctx.pdf(pid) as doc:

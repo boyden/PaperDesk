@@ -32,9 +32,28 @@ ENGINES = {
 MODEL_SERVICES = {
     'ollama': {'name': 'Ollama · 本地模型', 'url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b'},
     'compatible': {'name': 'OpenAI 兼容服务', 'url': '', 'model': ''},
-    'deepseek': {'name': 'DeepSeek', 'url': 'https://api.deepseek.com', 'model': 'deepseek-chat', 'models': ['deepseek-chat', 'deepseek-reasoner'],
+    'deepseek': {'name': 'DeepSeek', 'url': 'https://api.deepseek.com', 'model': 'deepseek-flash',
+                 'models': ['deepseek-flash', 'deepseek-chat', 'deepseek-reasoner', 'deepseek-v4-pro'],
+                 # Trusted context windows (tokens) per model name, checked against DeepSeek's public API docs on
+                 # 2026-11-21 (HOF-20261121-009): deepseek-chat / deepseek-reasoner keep their documented 128K window
+                 # (V3.1 release note; during the announced retirement they are routed to a larger-window model, so
+                 # 128K stays a safe lower bound); deepseek-flash / deepseek-v4-pro report 1M (1048576) in the
+                 # Models & Pricing page and the list-models endpoint. A model name not listed here needs a window
+                 # entered in the settings.
+                 'windows': {'deepseek-chat': 131072, 'deepseek-reasoner': 131072,
+                             'deepseek-flash': 1048576, 'deepseek-v4-pro': 1048576},
+                 'window_source': 'DeepSeek 官方文档（2026-11-21 核对）',
                  'fixed_url': True, 'required_key': True, 'text_only': True},
 }
+
+# Range of a model window (tokens) a user may enter for a model without a trusted preset (PD-NET-004).
+MODEL_WINDOW_RANGE = (2048, 10_000_000)
+
+# Model service settings when no AI service was ever saved (a new data directory): DeepSeek (PD-NET-003 r1).
+NEW_INSTALL_MODEL = {'provider': 'deepseek', 'base_url': MODEL_SERVICES['deepseek']['url'], 'model': MODEL_SERVICES['deepseek']['model']}
+# The values every existing settings file was read with before r1; a file that lacks a model field keeps them, so an
+# existing user's effective AI service, and a translation that follows it, never changes on upgrade.
+LEGACY_MODEL = {'provider': 'ollama', 'base_url': MODEL_SERVICES['ollama']['url'], 'model': MODEL_SERVICES['ollama']['model']}
 
 
 def build_request(provider, text, target):

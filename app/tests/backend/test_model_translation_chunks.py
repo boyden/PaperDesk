@@ -42,7 +42,9 @@ def failure(status):
 
 @pytest.fixture
 def remote(services):
-    services.update(provider='compatible', base_url='https://model.example/v1', context_chars=4000)
+    # No model window entered: model translation keeps sizing its pieces by the stored pre-r1 character limit
+    # (HOF-20261121-009: translation behaviour is not changed by the token budget of the assistant).
+    services.update(provider='compatible', base_url='https://model.example/v1', context_window=0, legacy_context_chars=4000)
     return services
 
 
@@ -63,13 +65,13 @@ def test_long_document_is_split_within_each_request_limit_and_fully_reviewed(pap
     preview = response.json()
     requests = preview['payload']['requests']
     assert len(requests) > 3 and preview['review']['requests'] == len(requests)
-    assert preview['characters'] == len(texts[1]) + len(texts[3]) > remote['context_chars']
+    assert preview['characters'] == len(texts[1]) + len(texts[3]) > remote['legacy_context_chars']
     snapshot = backend.ctx.previews[preview['token']]
     for planned, shown in zip(snapshot['requests'], requests):
         assert planned['json'] == shown['json'] and planned['page'] == shown['page']
         system, user = (m['content'] for m in shown['json']['messages'])
         # Instructions + this request's text + an equal output reservation fit the configured context.
-        assert len(system) + len(user) + len(planned['original']) <= remote['context_chars']
+        assert len(system) + len(user) + len(planned['original']) <= remote['legacy_context_chars']
     for page in (1, 3):
         assert ''.join(r['original'] for r in snapshot['requests'] if r['page'] == page) == texts[page]
     assert {r['page'] for r in requests} == {1, 3} and snapshot['skipped_pages'] == [2]
@@ -128,7 +130,7 @@ def test_limits_are_checked_before_any_transmission(paper, remote):
         with connect() as c:
             c.execute('UPDATE papers SET title=? WHERE id=?', ('T' * 4000, paper['id']))
         tight = prepare(paper)
-        assert tight.status_code == 400 and '上下文' in tight.json()['detail']
+        assert tight.status_code == 400 and '模型窗口' in tight.json()['detail']
         set_pages(paper, {1: '', 2: '', 3: ''})
         blank = prepare(paper, mode='translate_page')
         assert blank.status_code == 400 and 'OCR' in blank.json()['detail']

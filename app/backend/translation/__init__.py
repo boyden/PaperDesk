@@ -1,4 +1,5 @@
-"""Translation domain: translation records and runs (`service`), reviewed previews (`plans`), provider transports
+"""Translation domain: translation records and runs (`service`), reviewed previews (`plans`), the AI reading
+assistant's question snapshot (`assistant`), model windows and token estimates (`budget`), provider transports
 (`transports`) and local Ollama jobs (`jobs`).
 
 Public modules (ADR-07 D11), the only ones other domains and the entry adapters import (PUBLIC_MODULES below,

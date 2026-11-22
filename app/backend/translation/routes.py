@@ -4,6 +4,7 @@ Glue only: previews are planned in translation/plans.py and runs are sent and re
 module keeps the web entry's own checks (preview token, settings fingerprint, explicit action or Send approval)."""
 from fastapi import APIRouter, HTTPException
 
+from backend.translation import budget
 from backend.translation import jobs as translation_jobs
 from backend.translation import plans
 from backend.translation import service as translation
@@ -19,6 +20,12 @@ def router(ctx):
     @api.get('/api/papers/{pid}/translations')
     def translations(pid: str):
         return translation.translations(ctx, pid)
+
+    @api.get('/api/ai/model-window')
+    def model_window():
+        # The settings page shows the saved model's window and where it comes from; for local Ollama this asks the
+        # local server (/api/show, model name only), never a remote service (translation/budget.py).
+        return budget.window_status(ctx)
 
     @api.post('/api/ai/preview')
     def ai_preview(body: dict):

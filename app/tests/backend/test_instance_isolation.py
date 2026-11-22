@@ -77,8 +77,8 @@ def test_papers_settings_jobs_and_mcp_ledger_stay_in_their_instance_and_closing_
             assert [p['title'] for p in first.get('/api/library').json()['papers']] == ['Only A, edited']
 
             # Settings: each instance saves and reads its own file.
-            assert update_settings(first, {'model': 'model-a'}).status_code == 200
-            assert update_settings(second, {'model': 'model-b'}).status_code == 200
+            assert update_settings(first, {'provider': 'ollama', 'model': 'model-a'}).status_code == 200
+            assert update_settings(second, {'provider': 'ollama', 'model': 'model-b'}).status_code == 200
             assert (first.get('/api/settings').json()['model'], second.get('/api/settings').json()['model']) == ('model-a', 'model-b')
 
             # MCP operation ledger: a write in A is recorded only in A.

@@ -57,7 +57,7 @@ const {SettingsPanel,ModelSettings,TranslationSettings,DictionarySettings,modelA
 // The data page shows the ReadPaper migration report (library) composed with the note editor (notes), as AppShell does (ADR-08 E2).
 const MigrationReport=props=>React.createElement(mod.exports.ReadPaperMigrationReport,{...props,NoteEditor:mod.exports.NoteEditor});
 
-const settings={provider:'compatible',base_url:'https://x/v1',model:'m',context_chars:20000,has_key:true,settings_revision:'r',data_dir:'/d',
+const settings={provider:'compatible',base_url:'https://x/v1',model:'m',context_window:0,has_key:true,settings_revision:'r',data_dir:'/d',
   translation_provider:'microsoft',translation_url:'https://t',translation_target:'zh',dictionary_provider:'microsoft',selection_action:'translate',translation_profiles:{},has_translation_key:false,
   translation_engines:{microsoft:{name:'微软翻译',url:'https://t',languages:null},model:{name:'本机模型'},deepl:{name:'DeepL',key_label:'DeepL 密钥'}}};
 function page(category){
@@ -68,7 +68,7 @@ function page(category){
 }
 const markers={
   general:['界面语言'],
-  model:['模型服务','API 地址','模型名称','上下文上限（字符）','API 密钥','第一次使用本地 AI？'],
+  model:['模型服务','API 地址','模型名称','模型窗口（token）','API 密钥','第一次使用本地 AI？'],
   translation:['翻译引擎','选中长段文字后'],
   dictionary:['查词引擎','有道词典'],
   mcp:['让信任的本机AI客户端读取资料'],
@@ -136,21 +136,22 @@ test('dictionary engine options show names only; one capability line follows the
 const advancedBlock=html=>html.match(/<details class="settings-advanced"[^>]*>[\s\S]*?<\/details>/)?.[0]||'';
 const engines={...settings.translation_engines,libretranslate:{name:'LibreTranslate API',url:'https://libretranslate.com/translate',key_label:'API 密钥（按实例需要）',custom_url:true}};
 
-test('model page: address and context limit sit in a collapsed, editable "高级"; custom values stay visible', () => {
+test('model page: the address sits in a collapsed, editable "高级"; custom values stay visible; no character limit', () => {
   const render=values=>renderToStaticMarkup(React.createElement(ModelSettings,{initial:{...settings,...values},notify(){}}));
-  const local=render({provider:'ollama',base_url:'http://127.0.0.1:11434/v1',context_chars:24000,has_key:false});
+  const local=render({provider:'ollama',base_url:'http://127.0.0.1:11434/v1',context_window:32768,has_key:false});
   const block=advancedBlock(local);
   assert.ok(block&&!/<details[^>]*open/.test(block),'collapsed by default');
-  for(const label of ['API 地址','上下文上限（字符）'])assert.ok(block.includes(label),label);
+  assert.ok(block.includes('API 地址'));
+  assert.ok(!local.includes('上下文上限'),'HOF-20261121-009: the character limit field is removed');
   assert.ok(!/<summary[^>]*>[\s\S]*<code>/.test(block),'nothing custom to show for the defaults');
   assert.ok(local.indexOf('模型名称')<local.indexOf('<details'),'service, model and next step come first');
   assert.match(local,/class="settings-next">下一步：确认 Ollama 已运行/);
   const remote=render({});
-  assert.match(advancedBlock(remote),/<summary>高级<span class="settings-advanced-custom"><span>API 地址 <code>https:\/\/x\/v1<\/code><\/span><span>上下文上限（字符） <code>20000<\/code><\/span>/);
+  assert.match(advancedBlock(remote),/<summary>高级<span class="settings-advanced-custom"><span>API 地址 <code>https:\/\/x\/v1<\/code><\/span><\/span><\/summary>/);
   assert.equal((remote.match(/type="password"/g)||[]).length,1,'key stays outside "高级"');
   assert.match(render({base_url:''}),/<details class="settings-advanced" open="">/,'an empty required address opens it');
-  assert.equal(modelAdvanced({...settings,context_chars:999}).attention,true);
-  assert.equal(modelAdvanced({...settings,provider:'ollama',base_url:'http://127.0.0.1:11434/v1',context_chars:24000}).custom.length,0);
+  assert.equal(modelAdvanced({...settings,base_url:' '}).attention,true);
+  assert.equal(modelAdvanced({...settings,provider:'ollama',base_url:'http://127.0.0.1:11434/v1'}).custom.length,0);
 });
 
 test('translation page: service and next step first; endpoint behind "高级"; custom or missing endpoint not hidden', () => {

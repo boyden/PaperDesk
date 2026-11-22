@@ -12,6 +12,7 @@ Previews are planned in translation/plans.py; local Ollama jobs run in translati
 import hashlib
 import html
 import json
+import re
 import time
 import uuid
 
@@ -231,7 +232,8 @@ def plan_units(item):
         return [{'kind': 'engine', 'page': c['page'], 'original': c['original'], 'request': c['request']} for c in item['chunks']]
     if 'requests' in item:
         return [{'kind': 'model_request', 'page': r['page'], 'original': r['original'], 'request': r['json']} for r in item['requests']]
-    return [{'kind': 'model_single', 'page': item['pages'][0] if len(item['pages']) == 1 else 0, 'original': item.get('context', ''), 'request': item['payload']}]
+    return [{'kind': 'model_single', 'page': item['pages'][0] if len(item['pages']) == 1 else 0, 'original': item.get('context', ''), 'request': item['payload'],
+             'endpoint': item.get('endpoint'), 'transport': item.get('transport', 'openai')}]
 
 
 def provider_client(kind, transport=None):
@@ -249,6 +251,15 @@ async def send_unit(client, settings, unit):
         response.raise_for_status()
         return html.unescape(parse_response(provider, response.json())), False
     headers = {'Authorization': 'Bearer ' + settings['api_key']} if settings['api_key'] else {}
+    if unit.get('transport') == 'ollama':
+        # An assistant question to Ollama's native /api/chat with an explicit num_ctx (translation/budget.py).
+        response = await client.post(unit['endpoint'], headers=headers, json=unit['request'])
+        response.raise_for_status()
+        data = response.json()
+        content = data['message']['content']
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError('empty model response')
+        return content, data.get('done_reason') == 'length'
     response = await client.post(settings['base_url'].rstrip('/') + '/chat/completions', headers=headers, json=unit['request'])
     response.raise_for_status()
     choice = response.json()['choices'][0]
@@ -315,10 +326,48 @@ def record_chat(c, pid, question, content):
     c.executemany('INSERT INTO chats VALUES(?,?,?,?,?)', [(uuid.uuid4().hex, pid, 'user', question, now), (uuid.uuid4().hex, pid, 'assistant', content, now + .001)])
 
 
+def upstream_detail(response, settings):
+    """The provider's own error text of a failed response, at most 300 characters, with any key-like value masked."""
+    try:
+        data = response.json()
+        error = data.get('error') if isinstance(data, dict) else None
+        detail = error.get('message') if isinstance(error, dict) else error if isinstance(error, str) else data.get('message', '') if isinstance(data, dict) else ''
+    except (ValueError, AttributeError):
+        detail = response.text
+    detail = ' '.join(str(detail or '').split())
+    key = settings.get('api_key') or ''
+    if key:
+        detail = detail.replace(key, '***')
+    return re.sub(r'\b(sk-|Bearer\s+)[^\s,;]+', r'\1***', detail)[:300]
+
+
+def assistant_failure(e, settings):
+    """PD-AI-001 / PD-NET-003: the real reason of a failed assistant request with the next step; never retried."""
+    status, detail = e.response.status_code, upstream_detail(e.response, settings)
+    lowered = detail.lower()
+    if any(word in lowered for word in ('context', 'maximum', 'too long', 'token')) and status in {400, 413, 422}:
+        hint = '内容超过模型实际窗口；未自动重发，请缩小页码范围或章节后重新预览。'
+    elif status in {400, 404} and 'model' in lowered:
+        hint = '指定模型不可用；请在 设置 → AI 模型 中选择可用的模型，不会自动改用其他模型。'
+    elif status == 401:
+        hint = '请在 设置 → AI 模型 中检查 API 密钥。'
+    elif status == 402:
+        hint = '服务账户余额不足。'
+    elif status == 429:
+        hint = '请求过于频繁或额度受限，请稍后重试。'
+    else:
+        hint = '请检查模型名称、密钥或服务额度。'
+    return UpstreamFailed('模型服务返回 HTTP %d%s。%s' % (status, '：' + detail if detail else '', hint))
+
+
 async def run_model_single(ctx, item, token):
-    """Send one reviewed model request (assistant answer or selection translation) and record it."""
+    """Send one reviewed model request (assistant answer or selection translation) and record it.
+
+    An assistant answer ends with the scope it was given (`answer_note`); a provider error is shown as is and
+    nothing is resent (PD-AI-001 异常)."""
     s = item['settings']
     unit = plan_units(item)[0]
+    translating = item.get('mode', '').startswith('translate')
     try:
         async with provider_client(unit['kind']) as client:
             content, truncated = await send_unit(client, s, unit)
@@ -329,12 +378,16 @@ async def run_model_single(ctx, item, token):
     except httpx.TimeoutException:
         raise UpstreamTimeout('模型响应超时；可缩小上下文或更换模型')
     except httpx.HTTPStatusError as e:
+        if not translating:
+            raise assistant_failure(e, s)
         raise UpstreamFailed('模型服务返回 HTTP ' + str(e.response.status_code) + '，请检查模型名称、密钥或服务额度')
     except (ValueError, KeyError, IndexError, TypeError):
         raise UpstreamFailed('模型返回格式不兼容 OpenAI Chat Completions')
+    if item.get('answer_note'):
+        content += '\n\n> 依据范围：' + item['answer_note']
     with ctx.connect() as c:
         record_chat(c, item['pid'], item['question'], content)
-    if item.get('mode', '').startswith('translate'):
+    if translating:
         with ctx.connect() as c:
             save_result(c, item, s, token, unit, content, truncated)
     return {'content': content, 'partial': truncated, 'completed': 0 if truncated else 1, 'total': 1,

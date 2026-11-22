@@ -71,11 +71,16 @@ def test_ai_readable_review_contains_all_history_instructions_and_current_conten
         c.execute('INSERT INTO chats VALUES(?,?,?,?,?)', ('review-user-' + paper['id'], paper['id'], 'user', 'Earlier question', 1))
         c.execute('INSERT INTO chats VALUES(?,?,?,?,?)', ('review-answer-' + paper['id'], paper['id'], 'assistant', 'Earlier answer', 2))
     settings = backend.ctx.get_settings()
-    settings.update(provider='compatible', base_url='https://model.example/v1', model='review-model', api_key='not-in-readable-preview')
+    settings.update(provider='compatible', base_url='https://model.example/v1', model='review-model', api_key='not-in-readable-preview', context_window=32768)
     with patch.object(backend.ctx, 'get_settings', return_value=settings):
         preview = client.post('/api/ai/preview', json={'paper_id': paper['id'], 'question': 'What is the evidence?', 'mode': 'chat'}).json()
     assert preview['review']['complete'] is True
-    assert [section['text'] for section in preview['review']['sections']] == [message['content'] for message in preview['payload']['messages']]
+    # The review lists the instructions, then every part of the one user message (title, pages, ticked history,
+    # question) whose joined text is exactly what is sent (HOF-20261121-009: stable text first, question last).
+    sections, messages = preview['review']['sections'], preview['payload']['messages']
+    assert [m['role'] for m in messages] == ['system', 'user'] and sections[0]['text'] == messages[0]['content']
+    assert '\n\n'.join(section['text'] for section in sections[1:]) == messages[1]['content']
+    assert messages[1]['content'].index('[第 1 页]') < messages[1]['content'].index('Earlier question') < messages[1]['content'].index('What is the evidence?')
     text = json.dumps(preview['review'])
     assert 'Earlier question' in text and 'Earlier answer' in text and 'What is the evidence?' in text
     assert 'not-in-readable-preview' not in text
@@ -98,11 +103,15 @@ def test_translation_readable_sections_preserve_every_chunk_exactly(paper):
 
 
 def test_image_question_review_has_the_same_image_and_all_text_as_request(paper):
-    preview = client.post('/api/ai/preview', json={'paper_id': paper['id'], 'mode': 'chat', 'question': 'Explain this figure', 'figure': {'page': 1, 'rect': [.1, .1, .3, .2]}}).json()
-    message = preview['payload']['messages'][-1]['content']
-    visible = preview['review']['sections'][-1]
-    assert visible['text'] == message[0]['text']
-    assert visible['images'][0]['src'] == message[1]['image_url']['url']
+    settings = backend.ctx.get_settings()
+    settings.update(provider='ollama', base_url='http://127.0.0.1:11434/v1', model='vision-model', api_key='', context_window=32768)
+    with patch.object(backend.ctx, 'get_settings', return_value=settings):
+        preview = client.post('/api/ai/preview', json={'paper_id': paper['id'], 'mode': 'chat', 'question': 'Explain this figure', 'figure': {'page': 1, 'rect': [.1, .1, .3, .2]}}).json()
+    message = preview['payload']['messages'][-1]
+    sections = preview['review']['sections']
+    assert '\n\n'.join(section['text'] for section in sections[1:]) == message['content']
+    visible = sections[-1]
+    assert visible['images'][0]['src'] == 'data:image/png;base64,' + message['images'][0]
     assert visible['images'][0]['src'].startswith('data:image/png;base64,')
 
 
@@ -120,7 +129,7 @@ def test_dictionary_uses_only_the_chosen_phrase_not_background_segments(paper):
 def test_dictionary_action_does_not_start_other_remote_requests(paper):
     settings = backend.ctx.get_settings()
     settings.update(translation_provider='microsoft', translation_url='https://edge.microsoft.com/translate/translatetext', translation_key='',
-                    provider='compatible', base_url='https://model.example/v1', model='review-model')
+                    provider='compatible', base_url='https://model.example/v1', model='review-model', context_window=32768)
     with patch.object(backend.ctx, 'get_settings', return_value=settings):
         translation = client.post('/api/translation/preview', json={'paper_id': paper['id'], 'mode': 'translate_selection', 'selection': 'Evidence'}).json()
         model = client.post('/api/ai/preview', json={'paper_id': paper['id'], 'mode': 'chat', 'question': 'Explain evidence'}).json()

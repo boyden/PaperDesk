@@ -321,6 +321,8 @@ def test_translation_catalog_uses_actual_profiles_without_mutating_global_engine
 
 
 def test_persistent_default_save_is_local_revokes_pending_and_preserves_old_results(paper,services,tmp_path):
+    # An existing settings file (a pre-r1 user on local Ollama): its model service, and so the "current AI service" translation, stays local.
+    (tmp_path/'settings.json').write_text('{"provider": "ollama"}')
     with patch.object(backend.ctx, 'settings_path',tmp_path/'settings.json'),patch.object(backend.ctx, 'get_settings',REAL_GET_SETTINGS):
         completed=prepare(paper,mode='translate_selection').json()
         assert execute(completed,'microsoft',action='translate_selection')[0].status_code==200

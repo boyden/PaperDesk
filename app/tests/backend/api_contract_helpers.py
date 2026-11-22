@@ -8,7 +8,7 @@ import uuid
 
 
 SETTINGS_FIELDS = frozenset({
-    'provider', 'base_url', 'model', 'context_chars', 'translation_provider',
+    'provider', 'base_url', 'model', 'context_window', 'translation_provider',
     'translation_url', 'translation_target', 'dictionary_provider', 'selection_action',
 })
 CREDENTIAL_FIELDS = ('api_key', 'translation_key', 'clear_key', 'clear_translation_key')

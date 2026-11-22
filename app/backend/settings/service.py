@@ -27,10 +27,11 @@ from urllib.parse import urlparse
 
 from backend.shared.errors import Conflict, InvalidInput, OperationFailed, PreconditionFailed
 from backend.settings import restore as restore_library
-from backend.translation.transports import DICTIONARY_PROVIDERS, ENGINES, MODEL_SERVICES, dictionary_engines, service_availability
+from backend.translation.transports import (DICTIONARY_PROVIDERS, ENGINES, MODEL_SERVICES, MODEL_WINDOW_RANGE, dictionary_engines,
+                                           service_availability)
 
 
-SETTINGS_EDIT_FIELDS = {'provider', 'base_url', 'model', 'context_chars', 'translation_provider',
+SETTINGS_EDIT_FIELDS = {'provider', 'base_url', 'model', 'context_window', 'translation_provider',
                         'translation_url', 'translation_target', 'dictionary_provider', 'selection_action'}
 SETTINGS_CREDENTIAL_FIELDS = {'api_key', 'clear_key', 'translation_key', 'clear_translation_key'}
 
@@ -44,8 +45,11 @@ def read_settings(ctx):
     s['has_translation_key'] = bool(s.pop('translation_key', ''))
     s['translation_profiles'] = {p: {'url': v['url'], 'has_key': bool(v.get('key'))} for p, v in s.pop('translation_keys').items()}
     s['model_services'] = MODEL_SERVICES
-    s['model_profiles'] = {p: {'base_url': v.get('base_url', ''), 'model': v.get('model', ''), 'has_key': bool(v.get('key'))}
+    s['model_profiles'] = {p: {'base_url': v.get('base_url', ''), 'model': v.get('model', ''), 'has_key': bool(v.get('key')),
+                               **({'context_window': v['context_window']} if v.get('context_window') else {})}
                            for p, v in s.pop('model_profiles').items()}
+    # The pre-r1 character limit stays in the file only; the page has no character field (PD-NET-004).
+    s.pop('legacy_context_chars', None)
     s['data_dir'] = str(ctx.data)
     return s
 
@@ -69,13 +73,19 @@ def save_settings(ctx, body):
     if not isinstance(expected, dict) or set(expected) != fields:
         raise InvalidInput('expected_fields 必须与本次修改的设置字段完全对应')
     def normalized(field, value):
-        if field == 'context_chars':
+        if field == 'context_window':
+            # Model window in tokens for a model without a trusted preset; 0 (or empty) = not entered (PD-NET-004).
+            if value in (None, ''):
+                return 0
             try:
-                if isinstance(value, bool) or not math.isfinite(float(value)):
+                if isinstance(value, bool) or not math.isfinite(float(value)) or float(value) != int(value):
                     raise ValueError()
-                return int(value)
+                value = int(value)
             except (ValueError, TypeError, OverflowError):
-                raise InvalidInput('上下文长度必须是有效整数')
+                raise InvalidInput('模型窗口必须是 token 整数')
+            if value and not MODEL_WINDOW_RANGE[0] <= value <= MODEL_WINDOW_RANGE[1]:
+                raise InvalidInput('模型窗口须在 %d 到 %d token 之间' % MODEL_WINDOW_RANGE)
+            return value
         if not isinstance(value, str):
             raise InvalidInput('设置值格式无效')
         return value
@@ -87,7 +97,7 @@ def save_settings(ctx, body):
     if 'expected_revision' in body and (not isinstance(body['expected_revision'], str) or body['expected_revision'] != s.get('settings_revision', '')):
         raise Conflict('设置版本已变化，请保留凭据草稿并重新核对')
     previous_provider = s['translation_provider']
-    previous_model = {k: s[k] for k in ('provider', 'base_url', 'model', 'api_key')}
+    previous_model = {k: s.get(k, 0 if k == 'context_window' else '') for k in ('provider', 'base_url', 'model', 'api_key', 'context_window')}
     for k in fields:
         s[k] = normalized(k, body[k])
     if 'provider' in fields and s['provider'] not in MODEL_SERVICES:
@@ -97,12 +107,15 @@ def save_settings(ctx, body):
         # Switching services keeps each service's own address, model and key (PD-NET-003): the one left is stored
         # under its name, the one chosen comes back from its stored profile or else from its preset.
         profiles = s['model_profiles']
-        profiles[previous_model['provider']] = {'base_url': previous_model['base_url'], 'model': previous_model['model'], 'key': previous_model['api_key']}
+        profiles[previous_model['provider']] = {'base_url': previous_model['base_url'], 'model': previous_model['model'], 'key': previous_model['api_key'],
+                                                **({'context_window': previous_model['context_window']} if previous_model['context_window'] else {})}
         stored = profiles.pop(s['provider'], {})
         if 'base_url' not in fields:
             s['base_url'] = stored.get('base_url') or service['url']
         if 'model' not in fields:
             s['model'] = stored.get('model') or service['model']
+        if 'context_window' not in fields:
+            s['context_window'] = stored.get('context_window', 0)
         s['api_key'] = stored.get('key', '')
     if service.get('fixed_url') and s['base_url'] != service['url']:
         raise InvalidInput('此模型服务使用官方接口地址')
@@ -149,7 +162,6 @@ def save_settings(ctx, body):
         availability = service_availability(s, provider)
         if not availability['available']:
             raise InvalidInput(availability['disabled_reason'])
-    s['context_chars'] = max(4000, min(200000, int(s['context_chars'])))
     s['settings_revision'] = uuid.uuid4().hex
     temp = ctx.settings_path.with_suffix('.tmp')
     try:

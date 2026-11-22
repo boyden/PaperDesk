@@ -14,6 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from backend.shared.errors import Conflict, DomainError, InvalidInput, NotFound
+from backend.translation import budget
 from backend.translation.transports import model_translation_target
 
 
@@ -211,7 +212,7 @@ def create_job(ctx, pid, body):
     number = body.get('page', 1)
     if scope not in {'full', 'page'} or type(number) is not int or not 1 <= number <= p['pages']:
         raise InvalidInput('翻译范围无效')
-    size = max(300, min(2200, int(settings.get('context_chars', 12000)) - 800))
+    size = max(300, min(2200, budget.translation_char_limit(settings) - 800))
     jid = uuid.uuid4().hex
     with ctx.lock, ctx.connect() as c:
         extracted = {r['page']: r['text'] for r in c.execute('SELECT page,text FROM page_text WHERE paper_id=? ORDER BY page', (pid,))}

@@ -39,10 +39,13 @@ def test_settings_list_the_services_and_selecting_deepseek_uses_its_official_add
     public = client.get('/api/settings').json()
     assert set(public['model_services']) == {'ollama', 'compatible', 'deepseek'}
     assert public['model_services']['deepseek']['url'] == DEEPSEEK and public['model_profiles'] == {}
+    # A new data directory starts on DeepSeek (PD-NET-003 r1); going to Ollama and back keeps each service's own values.
+    assert (public['provider'], public['base_url'], public['model'], public['has_key']) == ('deepseek', DEEPSEEK, 'deepseek-flash', False)
+    assert save({'provider': 'ollama'}).status_code == 200
     result = save({'provider': 'deepseek'})
     assert result.status_code == 200, result.text
     data = result.json()
-    assert (data['provider'], data['base_url'], data['model'], data['has_key']) == ('deepseek', DEEPSEEK, 'deepseek-chat', False)
+    assert (data['provider'], data['base_url'], data['model'], data['has_key']) == ('deepseek', DEEPSEEK, 'deepseek-flash', False)
     assert data['model_profiles']['ollama'] == {'base_url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'has_key': False}
 
 
@@ -73,7 +76,7 @@ def test_key_saved_per_service_never_returned_and_kept_across_switches(settings_
     again = save({'provider': 'deepseek'}).json()
     assert (again['base_url'], again['model'], again['has_key']) == (DEEPSEEK, 'deepseek-reasoner', True)
     # Saving another field does not touch any key; an empty key keeps the stored one.
-    assert save({'context_chars': 30000}, api_key='').json()['has_key']
+    assert save({'context_window': 30000}, api_key='').json()['has_key']
     assert stored(settings_file)['api_key'] == 'synthetic-deepseek-key'
 
 
@@ -131,7 +134,7 @@ def test_ai_question_goes_to_deepseek_with_its_key_only_after_send(settings_file
     deepseek_with_key()
     preview = client.post('/api/ai/preview', json={'paper_id': paper['id'], 'question': 'What is the evidence?', 'mode': 'chat'}).json()
     assert preview['remote'] is True and preview['endpoint'] == DEEPSEEK + '/chat/completions'
-    assert preview['review']['host'] == 'api.deepseek.com' and preview['review']['model'] == 'deepseek-chat'
+    assert preview['review']['host'] == 'api.deepseek.com' and preview['review']['model'] == 'deepseek-flash'
     assert 'synthetic' not in json.dumps(preview)
     with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
@@ -145,7 +148,7 @@ def test_ai_question_goes_to_deepseek_with_its_key_only_after_send(settings_file
         call = session.post.call_args
         assert call.args[0] == DEEPSEEK + '/chat/completions'
         assert call.kwargs['headers'] == {'Authorization': 'Bearer synthetic-deepseek-key'}
-        assert call.kwargs['json'] == preview['payload'] and call.kwargs['json']['model'] == 'deepseek-chat'
+        assert call.kwargs['json'] == preview['payload'] and call.kwargs['json']['model'] == 'deepseek-flash'
 
 
 def test_current_ai_service_translation_uses_deepseek(settings_file, paper):
@@ -155,7 +158,7 @@ def test_current_ai_service_translation_uses_deepseek(settings_file, paper):
             'segments': [{'page': 1, 'quote': 'Selected evidence.', 'rects': [[.1, .1, .2, .03]]}]}
     preview = client.post('/api/translation/preview', json=body).json()
     assert preview['engine'] == 'ai' and preview['endpoint'] == DEEPSEEK + '/chat/completions'
-    assert preview['payload']['model'] == 'deepseek-chat' and 'reasoning_effort' not in preview['payload']
+    assert preview['payload']['model'] == 'deepseek-flash' and 'reasoning_effort' not in preview['payload']
     with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()
         session.post.return_value = answer('模拟译文。')
@@ -179,7 +182,7 @@ def test_deepseek_is_text_only_figure_questions_are_refused_before_any_request(s
 
 
 def test_a_preview_made_before_switching_service_is_not_sent_to_the_new_one(settings_file, paper):
-    save({'provider': 'compatible', 'base_url': 'https://model.example/v1', 'model': 'm'}, api_key='synthetic-compatible-key')
+    save({'provider': 'compatible', 'base_url': 'https://model.example/v1', 'model': 'm', 'context_window': 32768}, api_key='synthetic-compatible-key')
     preview = client.post('/api/ai/preview', json={'paper_id': paper['id'], 'question': 'Q', 'mode': 'chat'}).json()
     deepseek_with_key()
     with patch.object(httpx, 'AsyncClient') as transport:

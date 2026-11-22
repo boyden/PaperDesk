@@ -21,7 +21,7 @@ test('A01: the status column is 88 px and actions 40 px, in the model and the CS
   assert.match(css,/\.paper-table col\.c-state\{width:88px\}/);assert.match(css,/\.paper-table col\.c-actions\{width:40px\}/);
   // With IF/quartile/journal hidden by the adaptive layout the title takes everything the other columns leave.
   const visible=['title','tags','authors','year','importance','status','date'];
-  assert.equal(defaultTitleWidth(1100,visible),1100-(120+160+88+128+88+128+34+40));
+  assert.equal(defaultTitleWidth(1100,visible),1100-(120+160+88+128+88+104+34+40));
   // Adaptive breakpoints moved by the 70 px saved (32 status + 38 actions): first step at 1361 px.
   assert.match(css,/@container \(max-width:1361px\)/);assert.doesNotMatch(css,/max-width:1431px/);
 });

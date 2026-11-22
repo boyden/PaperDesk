@@ -17,7 +17,7 @@ REAL_GET_SETTINGS = backend.ctx.get_settings
 @pytest.fixture(autouse=True)
 def settings():
     value = REAL_GET_SETTINGS()
-    value.update(provider='ollama', base_url='http://127.0.0.1:11434/v1', model='local-test', api_key='', context_chars=24000,
+    value.update(provider='ollama', base_url='http://127.0.0.1:11434/v1', model='local-test', api_key='', context_window=32768,
                  translation_provider='microsoft', translation_url=ENGINES['microsoft']['url'], translation_key='',
                  dictionary_provider='microsoft', selection_action='translate')
     with patch.object(backend.ctx, 'get_settings', side_effect=lambda: deepcopy(value)):

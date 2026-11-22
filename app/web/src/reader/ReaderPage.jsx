@@ -251,8 +251,17 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
       const preview=await api(mode.startsWith('translate')||mode==='dictionary'?'/translation/preview':'/ai/preview',json(body));
       const prepared={...preview,mode,queryBody:body,anchor,sourceSelection:selection?.quote===text?selection:null};
       if(mode!=='dictionary'){setSide(true);changeTab(mode.startsWith('translate')?'translation':'ai');}
-      if(!preview.remote&&mode!=='dictionary')await runPreview(prepared);else setRequestPreview(prepared);
+      // A question that does not fit the model window has no token: show its numbers and scope choices even for a local model (PD-AI-001).
+      if(!preview.remote&&mode!=='dictionary'&&preview.token)await runPreview(prepared);else setRequestPreview(prepared);
     } catch(e){notify(e.message);}finally{setAiBusy(false);}
+  }
+  // PD-AI-001: narrow the scope or change the ticked history; a new preview (new token) replaces the old one, nothing is sent.
+  async function rescopePreview(changes){
+    const current=requestPreview;if(!current?.queryBody||aiBusy)return;
+    setAiBusy(true);
+    const body={...current.queryBody,...changes};
+    try{const preview=await api('/ai/preview',json(body));setRequestPreview({...current,...preview,queryBody:body});}
+    catch(e){notify(e.message);}finally{setAiBusy(false);}
   }
   async function runPreview(preview){
     setAiBusy(true);setRequestPreview(null);
@@ -379,7 +388,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
     {referenceCard&&<ReferencePopover items={referenceCard.items} anchor={referenceCard.anchor} onClose={()=>setReferenceCard(null)} onLocate={locateReference} notify={notify}/>}{referenceView&&<ReferencePopup items={referenceView} onClose={()=>setReferenceView(null)} onLocate={locateReference} notify={notify}/>}
     {help&&<Modal title={tr("阅读快捷键")} onClose={()=>setHelp(false)}><dl className="shortcut-list"><dt>Page Up / Down、← / →</dt><dd>{tr("上一页 / 下一页")}</dd><dt>Home / End</dt><dd>{tr("文档首尾")}</dd><dt>{tr("Ctrl / Cmd + 追加选区")}</dt><dd>{tr("选择多个片段，可跨页")}</dd><dt>Ctrl / Cmd + Z</dt><dd>{tr("撤销最近的笔记或标注操作")}</dd><dt>Ctrl / Cmd + Shift + Z</dt><dd>{tr("重做；输入框使用文字编辑器原生撤销")}</dd><dt>Ctrl / Cmd + F</dt><dd>{tr('打开文内搜索')}</dd><dt>Alt / Option + Q / W</dt><dd>{tr('切换左 / 右侧栏')}</dd><dt>Alt / Option + 0</dt><dd>{tr('适合宽度')}</dd><dt>Alt / Option + R</dt><dd>{tr("截图框选")}</dd><dt>{tr("双击 PDF 空白 / 笔记空白")}</dt><dd>{tr("在当前页写自由笔记")}</dd><dt>Esc</dt><dd>{tr("关闭浮窗 / 退出绘制")}</dd></dl></Modal>}
     {selectionMode&&<SelectionTranslation key={selection.key+selectionMode+(selectionRequest.engine||'')} engine={selectionRequest.engine} startImmediately={!selectionRequest.automatic} defaultServiceLabel={readerSettings?.translation_engines?.[readerSettings?.translation_provider]?.name} dictionaryEngines={readerSettings?.dictionary_engines||{}} onDictionarySuccess={value=>{setLookupEngine(value);setSelectionRequest(current=>current?.key===selection.key&&current.mode==='dictionary'?{...current,taskEngine:value}:current);}} onEditNote={editSavedNote} presentation={selectionRequest.presentation||'card'} panelTarget={translationSlot} onPanel={moveSelectionToPanel} onReveal={()=>{setCropMode(false);setDrawTool('');setPanMode(false);if(selectionRequest.presentation==='panel'){changeTab('translation');setSide(true);}}} guardRef={selectionGuard} hidden={(drawerOpen&&selectionRequest.presentation!=='panel')||!selectionCardVisible||(selectionRequest.presentation==='panel'&&(tab!=='translation'||!sideVisible))} paperId={p.id} paperTitle={p.title} onLocate={segment=>{if(!Number.isInteger(segment?.page)||segment.page<1||segment.page>p.pages){notify(tr('来源页码未知'));return;}go(segment.page,segment.rects?.[0]?.[1]||0);if(segment.rects?.length){setFlash({page:segment.page,rects:segment.rects});clearTimeout(flashTimer.current);flashTimer.current=setTimeout(()=>setFlash(null),2200);}else notify(tr('仅定位到来源页'));}} selection={selection} mode={selectionMode} delay={0} initialManual={selectionRequest.manual} switchReason={selectionSwitchReason(selectionMode==='dictionary'?'translate_selection':'dictionary')} onSwitchMode={switchSelectionMode} containerRef={readerRef} onClose={dismissSelectionCard} onSave={saveSelectionTranslation} onComplete={result=>{if(result.logicalEngine)setSelectionRequest(current=>current?.key===selection.key&&current.mode===selectionMode?{...current,taskEngine:result.logicalEngine}:current);return loadTranslations();}}/>}
-    {requestPreview&&<UserRequestPreview preview={requestPreview} onSend={()=>runPreview(requestPreview)} onClose={()=>setRequestPreview(null)} busy={aiBusy}/>}
+    {requestPreview&&<UserRequestPreview preview={requestPreview} onSend={()=>runPreview(requestPreview)} onRescope={requestPreview.engine==='ai'&&!requestPreview.mode?.startsWith('translate')?rescopePreview:undefined} onClose={()=>setRequestPreview(null)} busy={aiBusy}/>}
 
   </div>;
 }

@@ -108,7 +108,7 @@ def test_request_origin_guards():
 
 def test_remote_ai_requires_review_and_key_is_never_returned():
     pid = client.get('/api/library').json()['papers'][0]['id']
-    s = update_settings(client, {'provider': 'compatible', 'base_url': 'https://example.com/v1', 'model': 'test-model', 'api_key': 'test-private-secret'})
+    s = update_settings(client, {'provider': 'compatible', 'base_url': 'https://example.com/v1', 'model': 'test-model', 'context_window': 32768, 'api_key': 'test-private-secret'})
     assert s.status_code == 200
     assert 'test-private-secret' not in s.text
     preview = client.post('/api/ai/preview', json={'paper_id': pid, 'question': 'Summarize the reading guide'}).json()
@@ -127,7 +127,7 @@ def test_remote_ai_requires_review_and_key_is_never_returned():
         assert session.post.call_args.kwargs['json'] == preview['payload']
     assert client.post('/api/ai/run', json={'token': preview['token'], 'approval': 'Send'}).status_code == 400
     assert len(client.get(f'/api/papers/{pid}/chats').json()) == 2
-    update_settings(client, {'provider': 'ollama', 'base_url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3:8b', 'clear_key': True})
+    update_settings(client, {'provider': 'ollama', 'base_url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3:8b', 'context_window': 32768, 'clear_key': True})
     assert not client.get('/api/settings').json()['has_key']
 
 
@@ -173,7 +173,9 @@ def test_figure_request_and_screenshot_exports():
     assert preview.status_code == 200, preview.text
     data = preview.json()
     assert data['has_image'] and data['pages'] == [2]
-    assert data['payload']['messages'][-1]['content'][1]['image_url']['url'].startswith('data:image/png;base64,')
+    # Local Ollama: native /api/chat with the image in `images` and an explicit num_ctx (HOF-20261121-009).
+    assert data['endpoint'].endswith('/api/chat') and data['payload']['options']['num_ctx'] <= data['budget']['window']
+    assert data['payload']['messages'][-1]['images'][0] and data['review']['sections'][-1]['images'][0]['src'].startswith('data:image/png;base64,')
     response = create_note(client, {'paper_id': pid, 'page': 2, 'kind': 'screenshot', 'rects': [figure['rect']], 'content': 'Image note', 'tags': ['figure']})
     assert response.status_code == 200
     assert 'data:image/png;base64,' in client.get(f'/api/papers/{pid}/export/html').text

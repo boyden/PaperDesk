@@ -23,6 +23,15 @@ const templates=[
   [/^恢复的文件未能写入，回到恢复前状态也失败；请用恢复点手动恢复（([A-Za-z]+)）$/u,'恢复的文件未能写入，回到恢复前状态也失败；请用恢复点手动恢复（{0}）'],
 ];
 
+// A failed AI question (HOF-20261121-009): the provider's own text ({1}) is shown as is, only the hint is translated.
+const ASSISTANT_HINTS=['内容超过模型实际窗口；未自动重发，请缩小页码范围或章节后重新预览。','指定模型不可用；请在 设置 → AI 模型 中选择可用的模型，不会自动改用其他模型。',
+  '请在 设置 → AI 模型 中检查 API 密钥。','服务账户余额不足。','请求过于频繁或额度受限，请稍后重试。','请检查模型名称、密钥或服务额度。'];
+const escaped=value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+for(const hint of ASSISTANT_HINTS){
+  templates.push([new RegExp('^模型服务返回 HTTP ([0-9]{3})：([\\s\\S]+)。'+escaped(hint)+'$','u'),'模型服务返回 HTTP {0}：{1}。'+hint]);
+  templates.push([new RegExp('^模型服务返回 HTTP ([0-9]{3})。'+escaped(hint)+'$','u'),'模型服务返回 HTTP {0}。'+hint]);
+}
+
 export function apiErrorMessage(detail,translate=tr){
   if(typeof detail!=='string')return detail;
   const exact=translate(detail);

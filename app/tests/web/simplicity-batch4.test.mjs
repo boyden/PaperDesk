@@ -106,7 +106,7 @@ test('A24/A25: list reloads exist only as 重试 after a failed or stale read',(
 
 test('A26: the model page keeps the next step and key state; the privacy note is one small line',async()=>{
   const {ModelSettings}=await component('settings/ModelSettings.jsx');
-  const settings={provider:'compatible',base_url:'https://x/v1',model:'m',context_chars:20000,has_key:true,settings_revision:'r',model_services:{}};
+  const settings={provider:'compatible',base_url:'https://x/v1',model:'m',context_window:32768,has_key:true,settings_revision:'r',model_services:{}};
   const html=renderToStaticMarkup(React.createElement(ModelSettings,{initial:settings,notify(){}}));
   assert.match(html,/<h3>AI 模型<\/h3><\/div><\/div><form/,'no subtitle under the title');
   assert.match(html,/class="settings-key-state" data-configured="true">已保存 API 密钥/);

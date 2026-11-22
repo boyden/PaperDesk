@@ -22,7 +22,7 @@ from backend.translation.transports import ENGINES
 def services():
     settings = backend.ctx.get_settings()
     settings.update(provider='ollama', base_url='http://127.0.0.1:11434/v1', model='acceptance-test',
-                    api_key='', context_chars=24000, translation_provider='model',
+                    api_key='', context_window=32768, translation_provider='model',
                     translation_url='', translation_key='', translation_keys={},
                     translation_target='zh', dictionary_provider='youdao_dict', selection_action='toolbar')
     with patch.object(backend.ctx, 'get_settings', side_effect=lambda: deepcopy(settings)):

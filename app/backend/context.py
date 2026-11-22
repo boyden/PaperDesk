@@ -29,7 +29,7 @@ from backend.storage import schema_upgrades as schema_upgrades
 from backend.translation import jobs as translation_jobs
 from backend.analysis import figures, references
 from backend.analysis.jobs import AnalysisService
-from backend.translation.transports import ENGINES
+from backend.translation.transports import ENGINES, LEGACY_MODEL, NEW_INSTALL_MODEL
 
 
 class AppContext:
@@ -52,6 +52,8 @@ class AppContext:
         self.figures = figures.FigureCatalog(self)
         # Live local translation job threads; jobs of another data directory are never seen or stopped here.
         self.translation_jobs = translation_jobs.Workers()
+        # Model windows the local Ollama server reported, keyed by (native base, model) with an expiry (translation/budget.py).
+        self.model_windows = {}
         # Metadata-repair batches awaiting Send, review or apply, keyed by single-use token.
         self.repair_batches = {}
         # MCP access (pairing, tools, readers, tasks) of this data directory; created by the app assembly.
@@ -116,13 +118,23 @@ class AppContext:
         settings_service.recover_restores(self)
 
     def get_settings(self):
-        defaults = {'provider': 'ollama', 'base_url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'api_key': '', 'context_chars': 24000,
+        stored = json.loads(self.settings_path.read_text()) if self.settings_path.exists() else None
+        # A new data directory starts on DeepSeek; an existing settings file keeps the model values it was always read
+        # with, so upgrading never changes an existing user's AI service or a translation that follows it (PD-NET-003).
+        model = NEW_INSTALL_MODEL if stored is None else LEGACY_MODEL
+        defaults = {**model, 'api_key': '',
+                    # Window (tokens) the user entered for a model without a trusted preset; 0 = not entered (PD-AI-001).
+                    'context_window': 0,
                     # Stored configuration of every AI model service other than the selected one (PD-NET-003).
                     'model_profiles': {},
                     'translation_provider': 'microsoft', 'translation_url': ENGINES['microsoft']['url'], 'translation_keys': {}, 'translation_target': 'zh',
                     'dictionary_provider': 'microsoft', 'selection_action': 'translate'}
-        if self.settings_path.exists():
-            defaults.update(json.loads(self.settings_path.read_text()))
+        if stored is not None:
+            # The pre-r1 character limit is no longer a budget: it is kept, renamed, never deleted (HOF-20261121-009).
+            if 'context_chars' in stored:
+                legacy = stored.pop('context_chars')
+                stored.setdefault('legacy_context_chars', legacy)
+            defaults.update(stored)
         provider, endpoint = defaults['translation_provider'], defaults['translation_url']
         # Migrate the previous single-engine key without returning it to the browser.
         # Keys live only in translation_keys; a stray single key in the file is never read (architecture 05 M0).
