@@ -33,3 +33,4 @@
 .data-actions{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin:12px 0}
 .data-actions>.restore-backup{display:contents}
 .data-actions>.restore-backup>:not(button){flex-basis:100%}
+.settings-ai-instructions-field{margin:0}.settings-ai-instructions-field textarea{min-height:76px}.settings-ai-instructions-note{display:flex;justify-content:space-between;gap:12px;margin:8px 0 0}.settings-ai-instructions-count{flex:none;font-variant-numeric:tabular-nums}

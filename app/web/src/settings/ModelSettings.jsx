@@ -81,10 +81,12 @@ export function AiInstructionsSettings({notify}){
     finally{setBusy(false);}
   }
   return <section className="settings-card settings-ai-instructions"><div className="section-heading"><div><h3>{tr('自定义指令')}</h3></div></div>
-    <textarea value={draft} maxLength={AI_INSTRUCTIONS_MAX} rows={4} disabled={saved===null} aria-label={tr('自定义指令')} placeholder={tr('例如：我的方向是计算病理；回答简短，跳过基础概念。')} onChange={e=>setDraft(e.target.value)}/>
-    <p className="fineprint">{tr('附加在 AI 阅读助手的默认说明之后，用于所有论文；不改变引用页码、资料不当作指令等规则。')} {draft.length}/{AI_INSTRUCTIONS_MAX}</p>
-    {error&&<p className="error" role="alert">{error}</p>}
-    <div className="settings-actions"><button type="button" className="primary" disabled={!dirty||busy} onClick={save}>{busy?tr('保存中…'):tr('保存')}</button></div>
+    <label className="field settings-ai-instructions-field">
+      <textarea value={draft} maxLength={AI_INSTRUCTIONS_MAX} rows={3} disabled={saved===null} aria-label={tr('自定义指令')} placeholder={tr('例如：我的方向是计算病理；回答简短，跳过基础概念。')} onChange={e=>setDraft(e.target.value)}/>
+    </label>
+    <p className="fineprint settings-ai-instructions-note"><span>{tr('附加在 AI 阅读助手的默认说明之后，用于所有论文；不改变引用页码、资料不当作指令等规则。')}</span><span className="settings-ai-instructions-count">{draft.length}/{AI_INSTRUCTIONS_MAX}</span></p>
+    {error&&<p className="fineprint text-danger" role="alert">{error}</p>}
+    <button type="button" className="btn primary" disabled={!dirty||busy} onClick={save}>{busy&&<LoaderCircle size={16} className="spin"/>}{busy?tr('保存中…'):tr('保存')}</button>
   </section>;
 }
 
