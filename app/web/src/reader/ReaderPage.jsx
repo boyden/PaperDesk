@@ -180,7 +180,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
   if(!analysisWait.current)analysisWait.current=createAnalysisWait({loader:analysis.current,onChange:setAnalysisWaitState});
   useEffect(()=>()=>analysis.current?.destroy(),[]);
   useEffect(()=>{for(const kind of immediateAnalysisKinds({tab,sideOpen:side,pinnedFigureId:layoutPreference.pinnedFigureId}))analysis.current.ensure(kind,{priority:true}).catch(()=>{});},[tab,side,layoutPreference.pinnedFigureId]);
-  useEffect(()=>{loadTranslations().catch(e=>notify(e.message));refreshReaderSettings().then(s=>setLookupEngine(value=>value||s.dictionary_provider||'microsoft')).catch(e=>notify(e.message));},[]);
+  useEffect(()=>{loadTranslations().catch(e=>notify(e.message));refreshReaderSettings().then(s=>setLookupEngine(value=>value||s.dictionary_provider||'youdao_dict')).catch(e=>notify(e.message));},[]);
   useEffect(()=>{const refresh=()=>refreshReaderSettings().catch(()=>{});window.addEventListener('focus',refresh);return()=>window.removeEventListener('focus',refresh);},[]);
   useEffect(() => { loadNotes().catch(e => notify(e.message)); api('/papers/' + p.id + '/chats').then(setMessages).catch(e => notify(e.message)); }, []);
   useEffect(()=>{

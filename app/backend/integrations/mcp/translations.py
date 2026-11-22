@@ -195,7 +195,7 @@ class TranslationTasks:
                 raise ReadError('VALIDATION_ERROR', 'page_range is outside this paper.', details={'field': 'page_range', 'page_count': paper['pages']})
             body['page'] = pages['start']
         stored = self.current_settings()
-        body['translation_provider'] = service or (stored.get('dictionary_provider', 'microsoft') if mode == 'dictionary' else stored['translation_provider'])
+        body['translation_provider'] = service or (stored.get('dictionary_provider', 'youdao_dict') if mode == 'dictionary' else stored['translation_provider'])
         effective, _ = self.settings(mode, body['translation_provider'], target)
         state = service_availability(effective, effective['translation_provider'], dictionary=mode == 'dictionary')
         if not state['available']:

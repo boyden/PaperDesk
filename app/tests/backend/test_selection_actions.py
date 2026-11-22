@@ -38,10 +38,10 @@ def transport_result(value):
 def test_new_settings_defaults_validation_and_persistence_use_only_a_temporary_file(tmp_path):
     with patch.object(backend.ctx, 'settings_path', tmp_path / 'settings.json'), patch.object(backend.ctx, 'get_settings', REAL_GET_SETTINGS):
         current = client.get('/api/settings').json()
-        assert current['dictionary_provider'] == 'microsoft' and current['selection_action'] == 'translate'
-        changed = update_settings(client, {'dictionary_provider': 'youdao_dict', 'selection_action': 'toolbar'})
+        assert current['dictionary_provider'] == 'youdao_dict' and current['selection_action'] == 'translate'
+        changed = update_settings(client, {'dictionary_provider': 'microsoft', 'selection_action': 'toolbar'})
         assert changed.status_code == 200
-        assert client.get('/api/settings').json()['dictionary_provider'] == 'youdao_dict'
+        assert client.get('/api/settings').json()['dictionary_provider'] == 'microsoft'
         assert client.get('/api/settings').json()['selection_action'] == 'toolbar'
         assert update_settings(client, {'dictionary_provider': 'arbitrary'}).status_code == 400
         assert update_settings(client, {'selection_action': 'everything'}).status_code == 400

@@ -223,7 +223,7 @@ def effective_settings(ctx, mode, override, target=None):
             profile = s['translation_keys'].get(override, {})
             s.update(translation_provider=override, translation_url=profile.get('url') or ENGINES[override]['url'], translation_key=profile.get('key', ''))
     if dictionary:
-        dictionary_provider = override if override is not None else s.get('dictionary_provider', 'microsoft')
+        dictionary_provider = override if override is not None else s.get('dictionary_provider', 'youdao_dict')
         if not isinstance(dictionary_provider, str) or dictionary_provider not in DICTIONARY_PROVIDERS:
             raise InvalidInput('查词服务类型无效')
         capability = dictionary_engines(ctx.get_settings())[dictionary_provider]

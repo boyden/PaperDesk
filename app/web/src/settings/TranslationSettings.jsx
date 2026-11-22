@@ -87,7 +87,7 @@ export function TranslationSettings({ notify, onRegisterDraft, initial=null }) {
 /** Dictionary page: only the default lookup engine, saved by its own form. */
 export function DictionarySettings({notify,onRegisterDraft,initial=null}){
   const baseline=useRef(initial),latest=useRef({dirty:false,save:async()=>true});
-  const fromSettings=s=>({dictionary_provider:s.dictionary_provider||'microsoft',dictionary_key:'',clear_dictionary_key:false,
+  const fromSettings=s=>({dictionary_provider:s.dictionary_provider||'youdao_dict',dictionary_key:'',clear_dictionary_key:false,
     has_dictionary_key:!!s.translation_profiles?.merriam_webster?.has_key});
   const [config,setConfig]=useState(()=>initial?fromSettings(initial):null),[saving,setSaving]=useState(false);
   useEffect(()=>{if(initial)return;api('/settings').then(s=>{baseline.current=s;setConfig(fromSettings(s));}).catch(e=>notify(e.message));},[]);
