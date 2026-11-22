@@ -92,11 +92,11 @@ test('QA A12: one 建议问题 row; presets disappear once chatting while 精读
   const fresh=render(AiSuggestions,props);
   const row=fresh.match(/<div class="ai-suggestion-row" role="group" aria-label="建议问题">([\s\S]*?)<\/div>/)?.[1];
   assert.ok(row);
-  assert.deepEqual([...row.matchAll(/<button[^>]*>(?:<svg[\s\S]*?<\/svg>)?([^<]*)<\/button>/g)].map(m=>m[1]),['这篇论文的核心问题是什么？','梳理研究方法与主要结论','有哪些局限性和未解决的问题？','精读十问']);
+  assert.deepEqual([...row.matchAll(/<button[^>]*>(?:<svg[\s\S]*?<\/svg>)?([^<]*)<\/button>/g)].map(m=>m[1]),['核心问题','方法与结论','局限','精读十问']);
   assert.match(row,/class="ai-suggestion ai-deep-toggle" aria-expanded="false"/);
   assert.doesNotMatch(fresh,/deep-reading|<details|<summary/,'the ten questions open on demand from the chip');
   const chatting=render(AiSuggestions,{...props,chatting:true});
-  assert.doesNotMatch(chatting,/核心问题|梳理研究方法|局限性和未解决|ai-suggestion-label/);
+  assert.doesNotMatch(chatting,/核心问题|方法与结论|局限|ai-suggestion-label/);
   assert.equal((chatting.match(/<button /g)||[]).length,1);assert.match(chatting,/精读十问<\/button>/);
-  assert.match(render(AiSuggestions,{...props,busy:true}),/<button type="button" class="ai-suggestion" disabled="">这篇论文的核心问题是什么？/);
+  assert.match(render(AiSuggestions,{...props,busy:true}),/<button type="button" class="ai-suggestion" disabled="" aria-label="这篇论文的核心问题是什么？">核心问题/);
 });

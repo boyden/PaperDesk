@@ -119,6 +119,7 @@ export function ModelSettings({notify,onRegisterDraft,initial=null,initialWindow
         </SettingsAdvanced>
         {/* QA A26: the privacy note is one line of small text; the next step and the key state above stay. */}
         <p className="fineprint settings-model-privacy">{tr("AI 提问点发送或按 Enter 即发出，远程服务按用量计费；密钥只保存在本机。")}</p>
+        <p className="fineprint settings-model-privacy">{tr("联网搜索（DeepSeek、Claude）会使回答更慢；Claude 的搜索按次计费，DeepSeek 只按模型用量计费。")}</p>
         <button className="btn primary" disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{tr('保存')}</button>
       </form></section>
     <AiContextSettings notify={notify}/>

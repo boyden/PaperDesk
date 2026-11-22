@@ -39,7 +39,7 @@ test('usable only for a model with web tools and never for a figure question',()
   assert.deepEqual(webSearchField(true,webSearchState(claude)),{web:true});
   assert.deepEqual(webSearchField(false,webSearchState(claude)),{},'off: the body has no web field, as before');
   assert.deepEqual(webSearchField(true,webSearchState({web_search:false})),{},'on but unsupported: nothing is sent');
-  for(const key of ['当前模型不支持联网搜索','图表提问不使用联网搜索','联网搜索','联网搜索：开','联网搜索：关','可搜索网页核对 DOI 等事实；回答更慢，Claude 的搜索按次计费'])assert.ok(en[key],key);
+  for(const key of ['当前模型不支持联网搜索','图表提问不使用联网搜索','联网搜索','联网搜索：开','联网搜索：关','联网搜索（DeepSeek、Claude）会使回答更慢；Claude 的搜索按次计费，DeepSeek 只按模型用量计费。'])assert.ok(en[key],key);
 });
 
 test('the reader sends web only with ordinary questions; the toggle is the only one in the input footer',()=>{
@@ -82,4 +82,14 @@ test('a web link in an answer opens in a new tab; other clicks are left alone',(
   assert.equal(openAnswerLink(event({closest:()=>null}),url=>opened.push(url)),false);
   assert.equal(openAnswerLink(event(link('https://a.example'),{metaKey:true}),url=>opened.push(url)),false,'a modified click keeps the browser default');
   assert.equal(opened.length,1);assert.equal(prevented,1);
+});
+
+test('HOF-20261122-004/005: the web search hint shows only its state; suggestions are short chips asking the full question',()=>{
+  const page=readFileSync(new URL('../../web/src/reader/ReaderPage.jsx',import.meta.url),'utf8');
+  assert.match(page,/reason=\{webState\.available\?undefined:tr\(webState\.reason\)\}/);
+  assert.doesNotMatch(page,/可搜索网页核对 DOI/);
+  const tools=readFileSync(new URL('../../web/src/reader/ReaderTools.jsx',import.meta.url),'utf8');
+  assert.match(tools,/\{label:"核心问题",question:"这篇论文的核心问题是什么？"\}/);
+  assert.match(tools,/aria-label=\{tr\(q\.question\)\} onClick=\{\(\)=>ask\('chat',tr\(q\.question\),''\)\}>\{tr\(q\.label\)\}/);
+  assert.doesNotMatch(tools,/ai-suggestion-label/);
 });

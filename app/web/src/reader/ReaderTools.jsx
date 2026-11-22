@@ -120,7 +120,8 @@ export function DeepReading({id,notes,page,compose,ask,busy}){
   },[active]);
   return <section className="deep-reading" id={id} aria-label={tr("精读十问")}><select ref={picker} aria-label={tr("精读问题")} value={active} onChange={e=>setActive(Number(e.target.value))}>{questions.map((q,i)=><option key={q} value={i}>{i+1}. {q}</option>)}</select>{cut&&<p>{questions[active]}</p>}<div className="translation-actions"><button className="btn small" disabled={busy} onClick={()=>ask('chat',questions[active],'')}>{tr("向 AI 提问")}</button><button className="btn small" onClick={()=>compose({page,kind:'summary',tags:['精读十问'],content:`### ${active+1}. ${questions[active]}\n\n`},'summary')}>{tr("写下我的回答")}</button></div><small>{tr("已保存 ")}{saved.length}{tr(" 条回答，可在“总结”中按 #精读十问 筛选。")}</small></section>;
 }
-export const AI_SUGGESTED_QUESTIONS=["这篇论文的核心问题是什么？","梳理研究方法与主要结论","有哪些局限性和未解决的问题？"];
+// Short chip labels; a click asks the full question (HOF-20261122-005).
+export const AI_SUGGESTED_QUESTIONS=[{label:"核心问题",question:"这篇论文的核心问题是什么？"},{label:"方法与结论",question:"梳理研究方法与主要结论"},{label:"局限",question:"有哪些局限性和未解决的问题？"}];
 /**
  * QA A12: one 建议问题 row replaces the intro block and the two question sets. The three preset questions show only
  * before the conversation has messages; the 精读十问 chip stays so PD-AI-008 is always reachable.
@@ -129,8 +130,7 @@ export function AiSuggestions({chatting=false,notes,page,compose,ask,busy}){
   const [deep,setDeep]=useState(false),id=useId();
   return <div className="ai-suggestions">
     <div className="ai-suggestion-row" role="group" aria-label={tr("建议问题")}>
-      {!chatting&&<span className="ai-suggestion-label" aria-hidden="true">{tr("建议问题")}</span>}
-      {!chatting&&AI_SUGGESTED_QUESTIONS.map(q=><button key={q} type="button" className="ai-suggestion" disabled={busy} onClick={()=>ask('chat',tr(q),'')}>{tr(q)}</button>)}
+      {!chatting&&AI_SUGGESTED_QUESTIONS.map(q=><button key={q.label} type="button" className="ai-suggestion" disabled={busy} aria-label={tr(q.question)} onClick={()=>ask('chat',tr(q.question),'')}>{tr(q.label)}</button>)}
       <button type="button" className={'ai-suggestion ai-deep-toggle'+(deep?' active':'')} aria-expanded={deep} aria-controls={deep?id:undefined} onClick={()=>setDeep(v=>!v)}><ListChecks size={13} aria-hidden="true"/>{tr("精读十问")}</button>
     </div>
     {deep&&<DeepReading id={id} notes={notes} page={page} compose={compose} ask={ask} busy={busy}/>}

@@ -2134,7 +2134,7 @@
   "联网搜索": "Web search",
   "联网搜索：开": "Web search: on",
   "联网搜索：关": "Web search: off",
-  "可搜索网页核对 DOI 等事实；回答更慢，Claude 的搜索按次计费": "The model may search the web to check facts such as DOIs; answers are slower, and Claude bills each search",
+  "联网搜索（DeepSeek、Claude）会使回答更慢；Claude 的搜索按次计费，DeepSeek 只按模型用量计费。": "Web search (DeepSeek, Claude) makes answers slower; Claude bills each search, DeepSeek bills only model usage.",
   "当前模型不支持联网搜索": "The current model does not support web search",
   "图表提问不使用联网搜索": "Figure questions do not use web search",
   "发送（Enter）": "Send (Enter)",
@@ -2165,5 +2165,8 @@
   "对话上下文": "Conversation context",
   "提问时附带本篇最近的对话（最多 6 条）": "Include this paper's recent conversation with questions (up to 6 messages)",
   "只保存在当前浏览器，立即生效；关闭后只发送论文内容和本次问题。": "Saved in this browser only and applies at once; when off, only the paper content and the current question are sent.",
-  "内容超出模型窗口时自动压缩：先由当前模型摘要较早的对话，仍放不下时把论文分段摘要后再回答。每段多 1 次请求（每个问题最多 16 次整理请求加 1 次回答），远程服务按用量计费；摘要可能遗漏细节，回答会注明。": "When the content exceeds the model window it is compacted automatically: the current model first summarizes earlier conversation, and if it still does not fit, summarizes the paper in segments before answering. Each segment is one extra request (at most 16 compaction requests plus 1 answer per question); remote services bill by usage. Summaries may miss details, and the answer says so."
+  "内容超出模型窗口时自动压缩：先由当前模型摘要较早的对话，仍放不下时把论文分段摘要后再回答。每段多 1 次请求（每个问题最多 16 次整理请求加 1 次回答），远程服务按用量计费；摘要可能遗漏细节，回答会注明。": "When the content exceeds the model window it is compacted automatically: the current model first summarizes earlier conversation, and if it still does not fit, summarizes the paper in segments before answering. Each segment is one extra request (at most 16 compaction requests plus 1 answer per question); remote services bill by usage. Summaries may miss details, and the answer says so.",
+  "核心问题": "Core question",
+  "方法与结论": "Methods & findings",
+  "局限": "Limitations"
 }

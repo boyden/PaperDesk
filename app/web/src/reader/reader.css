@@ -38,6 +38,6 @@ h1,.paper-title,.reader-heading strong,.section-heading h3,.side-heading h3,.set
 @media(max-width:900px){.navigation-content{background:#fbfcfe}}
 @media(max-width:700px){.continuous-scroll{padding:20px 12px 0}.reader-heading{min-width:0}}
 
-.ai-suggestions{margin-bottom:12px}.ai-suggestion-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.ai-suggestion-label{font-size:11px;color:#64748b;margin-right:2px}
+.ai-suggestions{margin-bottom:12px}.ai-suggestion-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .ai-suggestion{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:4px 9px;border:1px solid #dbe3ee;border-radius:14px;background:#f8faff;color:#52627a;font-size:11px;text-align:left}.ai-suggestion:hover:not(:disabled),.ai-suggestion.active{border-color:#b9cceb;background:#edf3fc;color:#315fa5}
 .reader-dark .ai-suggestion{background:#263248;border-color:#405069;color:#cbd5e1}.reader-dark .ai-suggestion:hover:not(:disabled),.reader-dark .ai-suggestion.active{background:#293950;color:#dbeafe}
