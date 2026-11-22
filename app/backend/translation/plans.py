@@ -331,6 +331,8 @@ def assistant_preview(ctx, body):
     if isinstance(mode, str) and mode.startswith('translate') and body.get('model_choice') is not None:
         # The input box's model choice is for questions only; translation keeps its own source (HOF-20261121-011).
         raise InvalidInput('模型选择只用于 AI 提问，翻译沿用翻译设置')
+    if isinstance(mode, str) and mode.startswith('translate') and body.get('web'):
+        raise InvalidInput('联网搜索只用于 AI 提问，翻译不使用联网搜索')
     if mode == 'translate_selection':
         if body.get('figure'):
             raise InvalidInput('选区翻译只处理选中的文字')

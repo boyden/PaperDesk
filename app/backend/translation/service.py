@@ -19,7 +19,9 @@ import uuid
 import httpx
 
 from backend.shared.errors import InvalidInput, NotFound, UpstreamFailed, UpstreamTimeout
-from backend.translation.transports import (ENGINES, LABELS, ModelRefused, model_answer, model_endpoint, model_headers, parse_response,
+from backend.translation import assistant
+from backend.translation.transports import (CLAUDE_WEB_CONTINUATIONS, ENGINES, LABELS, ModelBodyError, ModelRefused, model_answer,
+                                           model_endpoint, model_headers, model_protocol, parse_response, web_body_error, web_usage,
                                            with_credentials)
 
 MODES = {'dictionary', 'translate_selection', 'translate_page', 'translate_full', 'unknown'}
@@ -245,6 +247,19 @@ def remote_model_timeout(input_tokens):
     return min(REMOTE_TIMEOUT_CAP, 300 + int(input_tokens or 0) // 1000)
 
 
+# 联网搜索: the provider searches and reads pages before answering, so a web-search question waits 5 min longer, at
+# most 25 min. Like every httpx timeout this applies to each request (connect / each read), so a Claude answer continued
+# after pause_turn may take up to 1 + CLAUDE_WEB_CONTINUATIONS requests.
+WEB_EXTRA_TIMEOUT, WEB_TIMEOUT_CAP = 300, 1500
+
+
+def web_model_timeout(input_tokens):
+    return min(WEB_TIMEOUT_CAP, remote_model_timeout(input_tokens) + WEB_EXTRA_TIMEOUT)
+
+
+WEB_PAUSED_NOTE = '\n\n> 联网搜索在续接 %d 次后仍未结束，以上回答可能不完整；未继续发送。' % CLAUDE_WEB_CONTINUATIONS
+
+
 def refusal_message(exc):
     category = str(exc.args[0]) if exc.args and exc.args[0] else ''
     return 'Claude 拒绝了这个请求%s；未自动重试，可换个问法或换用其他模型' % ('（类别：' + category + '）' if category else '')
@@ -265,6 +280,38 @@ def provider_client(kind, transport=None, timeout=None):
     """HTTP client of one run; never takes proxy settings from the environment."""
     timeout = timeout or (ENGINE_TIMEOUT if kind == 'engine' else MODEL_TIMEOUT)
     return httpx.AsyncClient(timeout=timeout, trust_env=False, **({'transport': transport} if transport else {}))
+
+
+async def send_web_unit(client, settings, unit):
+    """Send one web-search question exactly as reviewed; (text, truncated, usage, paused).
+
+    Claude: a response with stop_reason "pause_turn" (its server-side search loop paused) is continued by sending the
+    same request with the returned content appended as an assistant message, at most CLAUDE_WEB_CONTINUATIONS times;
+    the answer is the text of all responses, the search count and sources come from all of them. DeepSeek: one request;
+    an `error` in a 200 body is reported as a failure."""
+    headers = model_headers(settings)
+    provider = settings['provider']
+    response = await client.post(model_endpoint(settings), headers=headers, json=unit['request'])
+    response.raise_for_status()
+    data = response.json()
+    web_body_error(data)
+    if model_protocol(provider) != 'anthropic':
+        text, truncated = model_answer(provider, data)
+        return text, truncated, web_usage(provider, data), False
+    responses = [data]
+    request = unit['request']
+    while data.get('stop_reason') == 'pause_turn' and len(responses) <= CLAUDE_WEB_CONTINUATIONS:
+        content = data.get('content') if isinstance(data.get('content'), list) else []
+        request = {**request, 'messages': request['messages'] + [{'role': 'assistant', 'content': content}]}
+        response = await client.post(model_endpoint(settings), headers=headers, json=request)
+        response.raise_for_status()
+        data = response.json()
+        web_body_error(data)
+        responses.append(data)
+    paused = data.get('stop_reason') == 'pause_turn'
+    blocks = [b for r in responses for b in (r.get('content') if isinstance(r.get('content'), list) else [])]
+    text, truncated = model_answer(provider, {'content': blocks, 'stop_reason': data.get('stop_reason'), 'stop_details': data.get('stop_details')})
+    return text, truncated, web_usage(provider, responses), paused
 
 
 async def send_unit(client, settings, unit):
@@ -357,6 +404,11 @@ def upstream_detail(response, settings):
         detail = error.get('message') if isinstance(error, dict) else error if isinstance(error, str) else data.get('message', '') if isinstance(data, dict) else ''
     except (ValueError, AttributeError):
         detail = response.text
+    return upstream_detail_text(detail, settings)
+
+
+def upstream_detail_text(detail, settings):
+    """A provider error text as shown: one line, at most 300 characters, any key-like value masked."""
     detail = ' '.join(str(detail or '').split())
     key = settings.get('api_key') or ''
     if key:
@@ -398,12 +450,20 @@ async def run_model_single(ctx, item, token):
     local = unit.get('transport') == 'ollama'
     input_tokens = (item.get('budget') or {}).get('input_tokens')
     # Assistant questions wait in proportion to their reviewed input (local Ollama or remote); translation keeps MODEL_TIMEOUT.
-    timeout = local_model_timeout(input_tokens) if local else remote_model_timeout(input_tokens) if input_tokens is not None else None
+    web = bool(item.get('web'))
+    timeout = (web_model_timeout(input_tokens) if web else local_model_timeout(input_tokens) if local
+               else remote_model_timeout(input_tokens) if input_tokens is not None else None)
+    usage, paused = None, False
     try:
         async with provider_client(unit['kind'], timeout=timeout) as client:
-            content, truncated = await send_unit(client, s, unit)
+            if web:
+                content, truncated, usage, paused = await send_web_unit(client, s, unit)
+            else:
+                content, truncated = await send_unit(client, s, unit)
             if truncated:
                 content += TRUNCATED_NOTE
+            elif paused:
+                content += WEB_PAUSED_NOTE
     except httpx.ConnectError:
         raise UpstreamFailed('无法连接模型。请先启动 Ollama 并下载所选模型，或在设置中填写可用的兼容服务。')
     except httpx.TimeoutException:
@@ -417,18 +477,25 @@ async def run_model_single(ctx, item, token):
         raise UpstreamFailed('模型服务返回 HTTP ' + str(e.response.status_code) + '，请检查模型名称、密钥或服务额度')
     except ModelRefused as e:
         raise UpstreamFailed(refusal_message(e))
+    except ModelBodyError as e:
+        detail = upstream_detail_text(str(e), s)
+        raise UpstreamFailed('模型服务在生成回答时返回错误%s；未自动重发' % ('：' + detail if detail else ''))
     except (ValueError, KeyError, IndexError, TypeError):
         raise UpstreamFailed('模型返回为空或格式不符合所选服务的接口（%s）' % ('Claude Messages API' if s.get('provider') == 'claude' else 'OpenAI Chat Completions'))
     # The answer keeps the model that wrote it and the scope it was given, whatever the reader picks later, as one
     # footer line written by the plan (assistant.ANSWER_FOOTER, HOF-20261121-011/014).
+    # A web-search answer adds its sources and, in the footer, how often the provider searched (assistant.py).
+    if usage is not None:
+        content += assistant.web_answer_section(usage)
     if item.get('answer_footer'):
-        content += '\n\n> ' + item['answer_footer']
+        content += '\n\n> ' + item['answer_footer'] + (' · ' + assistant.web_footer_part(usage) if usage is not None else '')
     with ctx.connect() as c:
         record_chat(c, item['pid'], item['question'], content)
     if translating:
         with ctx.connect() as c:
             save_result(c, item, s, token, unit, content, truncated)
-    return {'content': content, 'partial': truncated, 'completed': 0 if truncated else 1, 'total': 1,
+    partial = truncated or paused
+    return {'content': content, 'partial': partial, 'completed': 0 if partial else 1, 'total': 1,
             'mode': item.get('mode'), 'batch': token, 'paper_id': item['pid'], 'source_pages': item['pages']}
 
 

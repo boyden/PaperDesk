@@ -7,6 +7,14 @@ import {LoaderCircle,NotebookPen,Pencil,RotateCcw,Trash2,X} from 'lucide-react';
 import {tr} from '../shared/i18n';
 import './ai-chat.css';
 
+/** A web link inside an answer (a 来源 entry or a URL the model cited) opens in a new tab, so the reader stays open. */
+export function openAnswerLink(event,open=(url)=>window.open(url,'_blank','noopener,noreferrer')){
+  const link=event.target?.closest?.('.markdown a[href]');
+  const href=link?.getAttribute('href')||'';
+  if(!/^https?:\/\//i.test(href)||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey)return false;
+  event.preventDefault();open(href);return true;
+}
+
 export function AiChatMessage({message,meta='',onSave,onDelete,disabled=false,children}){
   const assistant=message.role==='assistant';
   const [confirming,setConfirming]=useState(false),[deleting,setDeleting]=useState(false),[error,setError]=useState('');
@@ -19,7 +27,7 @@ export function AiChatMessage({message,meta='',onSave,onDelete,disabled=false,ch
     try{await onDelete(message.id);}
     catch(e){setError(e?.message||tr('删除失败'));setDeleting(false);}
   }
-  return <div className={'chat-message '+message.role} onKeyDown={event=>{if(confirming&&event.key==='Escape'&&!deleting){event.preventDefault();event.stopPropagation();cancel();}}}>
+  return <div className={'chat-message '+message.role} onClick={assistant?event=>openAnswerLink(event):undefined} onKeyDown={event=>{if(confirming&&event.key==='Escape'&&!deleting){event.preventDefault();event.stopPropagation();cancel();}}}>
     <div className="chat-message-head"><span>{assistant?tr('阅读助手'):tr('你')}</span>
       {assistant&&onDelete&&<button ref={trigger} type="button" className={'chat-delete'+(confirming?' active':'')} aria-label={tr('删除这条回答')} title={tr('删除这条回答')} aria-expanded={confirming} disabled={disabled||deleting} onClick={()=>confirming?cancel():setConfirming(true)}><Trash2 size={13} aria-hidden="true"/></button>}</div>
     {assistant&&confirming&&<div className="chat-delete-confirm" role="group" aria-label={tr('删除这条回答')}>

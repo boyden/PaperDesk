@@ -17,6 +17,8 @@ more than one model, each gets the model's own short name from the service's pre
 "GPT-6.2 Astra", "Claude Opus 5.5"), else the service name and the model id. Names that would still collide get the
 service added. The full model id and service are always part of the entry.
 
+Each entry's `web_search` says whether the service offers 联网搜索 (the input box enables its toggle only then).
+
 A request names its choice as {provider, model}; `chosen_settings` accepts only an entry of this list that is
 usable and returns the settings with that service's own stored address, key and window. The client never sends an
 address or key. The choice applies to that one question; the saved settings and every translation stay as they are."""
@@ -91,7 +93,9 @@ def choices(settings):
             name = short if len(models) == 1 else service.get('names', {}).get(model) or short + ' ' + model
             entries.append({'provider': provider, 'model': model, 'service': LABELS.get(provider, provider), 'short': name,
                             'host': host or '', 'local': local, 'available': not reason, 'reason': reason,
-                            'default': default and model == saved})
+                            'default': default and model == saved,
+                            # 联网搜索 is offered only for a service with web tools (DeepSeek, Claude; transports.py).
+                            'web_search': bool(service.get('web_search'))})
     # Names that would collide (e.g. the same model id under two services) get the service as the one needed
     # distinction (PD-AI-001 模型菜单); every other name stays a single short line.
     counts = {}

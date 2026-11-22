@@ -52,7 +52,7 @@ MODEL_SERVICES = {
                  'windows': {'deepseek-chat': 131072, 'deepseek-reasoner': 131072,
                              'deepseek-flash': 1048576, 'deepseek-v4-pro': 1048576},
                  'window_source': 'DeepSeek 官方文档（2026-11-21 核对）',
-                 'fixed_url': True, 'required_key': True, 'text_only': True},
+                 'fixed_url': True, 'required_key': True, 'text_only': True, 'web_search': True},
     # OpenAI (HOF-20261121-012 r2): the four "Flagship models" of developers.openai.com/api/docs/models and their model
     # pages, read on 2026-11-21: each supports v1/chat/completions and text + image input, has a 1,050,000-token
     # context window with "Maximum input tokens: 922,000" and 128,000 max output tokens; the page recommends
@@ -81,7 +81,7 @@ MODEL_SERVICES = {
                'names': {'claude-opus-5-5': 'Claude Opus 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-haiku-5-5': 'Claude Haiku 5.5'},
                'windows': {'claude-opus-5-5': 1000000, 'claude-sonnet-5-5': 1000000, 'claude-haiku-5-5': 1000000},
                'window_source': 'Anthropic 官方文档（2026-11-21 核对）',
-               'estimate_scale': 1.25, 'fixed_url': True, 'required_key': True},
+               'estimate_scale': 1.25, 'fixed_url': True, 'required_key': True, 'web_search': True},
     'ollama': {'name': 'Ollama', 'url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'short': 'Ollama'},
     # "其他服务 / Other services" (HOF-20261121-012 r1): any OpenAI-compatible endpoint the user enters; the stored id
     # stays `compatible`, so existing configurations keep their address, model, key and window.
@@ -103,28 +103,168 @@ def model_endpoint(settings):
     return base + ('/messages' if model_protocol(settings.get('provider')) == 'anthropic' else '/chat/completions')
 
 
-def model_request(settings, system, text, max_tokens, image_b64='', extra=None):
+def model_request(settings, system, text, max_tokens, image_b64='', extra=None, web=False):
     """(payload, endpoint) of one model request in the selected service's own protocol, without credentials.
 
     - Claude: {model, max_tokens, system, messages:[one user message]}; an image block comes before the text block;
       no temperature/top_p/top_k and no assistant prefill.
     - OpenAI: Chat Completions with max_completion_tokens (max_tokens is deprecated there) and no temperature.
-    - Ollama /v1 and other services: Chat Completions as before (temperature 0.2, max_tokens, plus `extra`)."""
+    - Ollama /v1 and other services: Chat Completions as before (temperature 0.2, max_tokens, plus `extra`).
+    - `web` (an assistant question with 联网搜索 on, only for a service with `web_search`): the provider's own web tools
+      are added (web_tools); DeepSeek then gets no temperature and no `extra` sampling fields. Without `web` every
+      payload is exactly as before."""
     provider = settings.get('provider')
+    if web and not web_search_supported(provider):
+        raise InvalidInput(WEB_UNSUPPORTED)
     if model_protocol(provider) == 'anthropic':
         content = ([{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': image_b64}},
                     {'type': 'text', 'text': text}] if image_b64 else text)
         payload = {'model': settings['model'], 'max_tokens': max_tokens, 'system': system,
                    'messages': [{'role': 'user', 'content': content}]}
+        if web:
+            payload['tools'] = web_tools(settings)
         return payload, model_endpoint(settings)
     content = ([{'type': 'text', 'text': text}, {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + image_b64}}]
                if image_b64 else text)
     payload = {'model': settings['model'], 'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': content}]}
     if provider == 'openai':
         payload['max_completion_tokens'] = max_tokens
+    elif web:
+        payload.update({'max_tokens': max_tokens, 'tools': web_tools(settings)})
     else:
         payload.update({'temperature': 0.2, 'max_tokens': max_tokens, **(extra or {})})
     return payload, model_endpoint(settings)
+
+
+# 联网搜索 / web search for assistant questions (user decision 2026-11-22). Only DeepSeek and Claude offer it
+# (MODEL_SERVICES `web_search`); OpenAI, Ollama and other services do not, figure questions and translations never use it.
+WEB_UNSUPPORTED = '当前模型不支持联网搜索'
+# Claude: at most this many searches per request (`max_uses`); DeepSeek documents no per-request limit and no option
+# for one (its web tools guide, read 2026-11-22: deep thinking search makes up to about 20 tool calls).
+CLAUDE_WEB_MAX_USES = 5
+# A Claude answer that pauses its server-side search loop (stop_reason "pause_turn") is continued at most this often.
+CLAUDE_WEB_CONTINUATIONS = 3
+# The sources list under an answer shows at most this many links.
+WEB_SOURCES_MAX = 10
+
+
+def web_search_supported(provider):
+    return bool(MODEL_SERVICES.get(provider, {}).get('web_search'))
+
+
+def web_tools(settings):
+    """The provider's web tool declarations.
+
+    - DeepSeek Chat Completions (api-docs.deepseek.com create-chat-completion and guides/web_tools, read 2026-11-22):
+      two plain tool objects, no options (allowed/blocked domains are rejected); tool_choice stays unset (auto).
+    - Claude Messages API: the server web search tool with max_uses. web_search_20260209 (dynamic filtering) is the
+      variant of Claude Opus 5.5 / Sonnet 5.5; Claude Haiku 5.5 is not in its documented model list, so Haiku gets the
+      basic web_search_20250305, which every model accepts."""
+    if model_protocol(settings.get('provider')) == 'anthropic':
+        kind = 'web_search_20250305' if 'haiku' in str(settings.get('model', '')) else 'web_search_20260209'
+        return [{'type': kind, 'name': 'web_search', 'max_uses': CLAUDE_WEB_MAX_USES}]
+    return [{'type': 'deepseek_web_search'}, {'type': 'deepseek_read_url'}]
+
+
+class ModelBodyError(Exception):
+    """A 200 response whose body carries an `error` (DeepSeek: an error after generation started)."""
+
+
+def _http_url(value):
+    url = str(value or '').strip()
+    return url if url.startswith(('https://', 'http://')) and not any(c.isspace() for c in url) else ''
+
+
+def _add_source(sources, url, title):
+    url = _http_url(url)
+    if url and url not in sources:
+        sources[url] = ' '.join(str(title or '').split()) or url
+
+
+def web_usage(provider, data):
+    """{'searches', 'reads', 'sources': [(url, title)], 'cited': bool, 'errors': [code]} of one web-enabled response
+    (a dict, or for Claude a list of responses: the pause_turn continuations). Missing fields count as nothing.
+
+    - Claude: searches = server_tool_use blocks named web_search; sources = the unique URLs cited by text blocks
+      (`citations` items with url/title), else the web_search_result items of web_search_tool_result blocks whose
+      content is a list; a content object is an error (`error_code`) and is reported, never indexed.
+    - DeepSeek: content stays the answer; sources = message.annotations (url_citation items, flat or nested under
+      `url_citation`), else the URLs carried by server_tool_calls (each step's `calls`: `sources`, `page` or
+      `action.url`); searches/reads = usage.server_tool_use tool_search + tool_image_search / tool_fetch when present,
+      else the calls counted by `kind` (search, deep_search, image_search, deep_image_search / read_link)."""
+    cited, found, errors, searches, reads = {}, {}, [], 0, 0
+    if model_protocol(provider) == 'anthropic':
+        responses = data if isinstance(data, list) else [data]
+        for response in responses:
+            blocks = response.get('content') if isinstance(response, dict) else None
+            for block in blocks if isinstance(blocks, list) else []:
+                if not isinstance(block, dict):
+                    continue
+                kind = block.get('type')
+                if kind == 'server_tool_use' and block.get('name') == 'web_search':
+                    searches += 1
+                elif kind == 'web_search_tool_result':
+                    content = block.get('content')
+                    if isinstance(content, list):
+                        for result in content:
+                            if isinstance(result, dict):
+                                _add_source(found, result.get('url'), result.get('title'))
+                    elif isinstance(content, dict):
+                        errors.append(str(content.get('error_code') or 'unknown'))
+                elif kind == 'text':
+                    for citation in block.get('citations') or []:
+                        if isinstance(citation, dict):
+                            _add_source(cited, citation.get('url'), citation.get('title'))
+    else:
+        choices = data.get('choices') if isinstance(data, dict) else None
+        message = (choices[0] or {}).get('message') if isinstance(choices, list) and choices and isinstance(choices[0], dict) else None
+        message = message if isinstance(message, dict) else {}
+        for note in message.get('annotations') or []:
+            if isinstance(note, dict):
+                inner = note.get('url_citation') if isinstance(note.get('url_citation'), dict) else note
+                _add_source(cited, inner.get('url'), inner.get('title'))
+        counted_searches = counted_reads = 0
+        for step in message.get('server_tool_calls') or []:
+            if not isinstance(step, dict):
+                continue
+            for call in step.get('calls') if isinstance(step.get('calls'), list) else [step]:
+                if not isinstance(call, dict):
+                    continue
+                kind = str(call.get('kind') or '')
+                if 'search' in kind:
+                    counted_searches += 1
+                elif kind == 'read_link':
+                    counted_reads += 1
+                if isinstance(call.get('error'), (dict, str)):
+                    error = call['error']
+                    errors.append(str(error.get('code') or error.get('type') or 'unknown') if isinstance(error, dict) else error)
+                for source in call.get('sources') if isinstance(call.get('sources'), list) else []:
+                    if isinstance(source, dict):
+                        _add_source(found, source.get('url'), source.get('title'))
+                page = call.get('page')
+                if isinstance(page, dict):
+                    _add_source(found, page.get('url'), page.get('title'))
+                action = call.get('action')
+                if kind == 'read_link' and isinstance(action, dict):
+                    _add_source(found, action.get('url'), '')
+        usage = (data.get('usage') or {}).get('server_tool_use') if isinstance(data, dict) and isinstance(data.get('usage'), dict) else None
+        if isinstance(usage, dict):
+            number = lambda key: usage.get(key) if type(usage.get(key)) is int and usage.get(key) >= 0 else 0
+            searches, reads = number('tool_search') + number('tool_image_search'), number('tool_fetch')
+        else:
+            searches, reads = counted_searches, counted_reads
+    sources = cited or found
+    return {'searches': searches, 'reads': reads, 'sources': list(sources.items())[:WEB_SOURCES_MAX], 'cited': bool(cited),
+            'errors': list(dict.fromkeys(errors))}
+
+
+def web_body_error(data):
+    """Raise ModelBodyError when a 200 body carries `error` (DeepSeek documents this for errors after generation)."""
+    error = data.get('error') if isinstance(data, dict) else None
+    if isinstance(error, dict):
+        raise ModelBodyError(str(error.get('message') or error.get('code') or error.get('type') or ''))
+    if isinstance(error, str) and error:
+        raise ModelBodyError(error)
 
 
 def model_headers(settings):

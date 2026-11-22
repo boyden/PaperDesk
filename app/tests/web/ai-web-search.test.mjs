@@ -1,0 +1,85 @@
+// 联网搜索 / Web search (user decision 2026-11-22): a toggle in the AI input footer next to the history toggle, off by
+// default, remembered per browser, enabled only for a model whose service has web tools (DeepSeek, Claude); figure
+// questions and translations never send it; an answer's footer may end with "联网搜索 N 次" and its 来源 links open in
+// a new tab.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {build} from 'esbuild';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+
+const require=createRequire(new URL('../../package.json',import.meta.url));
+const entry=`export * from './reader/aiWebSearch.js';export * from './reader/aiAnswerFooter.js';export {AiChatMessage,openAnswerLink} from './reader/AiChatMessage.jsx';`;
+const built=await build({stdin:{contents:entry,resolveDir:fileURLToPath(new URL('../../web/src/',import.meta.url)),loader:'js'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty','.jsx':'jsx'},jsx:'transform',logLevel:'silent'});
+const mod={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(require,mod,mod.exports);
+const {WEB_SEARCH_KEY,readWebSearch,saveWebSearch,webSearchState,webSearchField,answerFooter,answerNoteContent,AiChatMessage,openAnswerLink}=mod.exports;
+const read=path=>readFileSync(new URL('../../web/src/'+path,import.meta.url),'utf8');
+const en=JSON.parse(read('shared/locales/en.json'));
+const memory=(initial={})=>{const data={...initial};return {data,getItem:k=>data[k]??null,setItem:(k,v)=>{data[k]=String(v);}};};
+
+test('off by default, remembered per browser, and storage failures fall back to off',()=>{
+  assert.equal(readWebSearch(memory()),false);
+  const store=memory();saveWebSearch(store,true);
+  assert.equal(store.data[WEB_SEARCH_KEY],'1');assert.equal(readWebSearch(store),true);
+  saveWebSearch(store,false);assert.equal(readWebSearch(store),false);
+  const broken={getItem(){throw Error('blocked');},setItem(){throw Error('blocked');}};
+  assert.equal(readWebSearch(broken),false);assert.doesNotThrow(()=>saveWebSearch(broken,true));
+});
+
+test('usable only for a model with web tools and never for a figure question',()=>{
+  const deepseek={provider:'deepseek',model:'deepseek-flash',available:true,web_search:true};
+  const claude={provider:'claude',model:'claude-opus-5-5',available:true,web_search:true};
+  for(const entry of [deepseek,claude])assert.deepEqual(webSearchState(entry),{available:true,reason:''});
+  for(const provider of ['openai','ollama','compatible'])assert.deepEqual(webSearchState({provider,model:'m',available:true,web_search:false}),{available:false,reason:'当前模型不支持联网搜索'});
+  assert.equal(webSearchState(null).available,false);
+  assert.deepEqual(webSearchState(claude,{figure:true}),{available:false,reason:'图表提问不使用联网搜索'});
+  assert.deepEqual(webSearchField(true,webSearchState(claude)),{web:true});
+  assert.deepEqual(webSearchField(false,webSearchState(claude)),{},'off: the body has no web field, as before');
+  assert.deepEqual(webSearchField(true,webSearchState({web_search:false})),{},'on but unsupported: nothing is sent');
+  for(const key of ['当前模型不支持联网搜索','图表提问不使用联网搜索','联网搜索','联网搜索：开','联网搜索：关','可搜索网页核对 DOI 等事实；回答更慢，Claude 的搜索按次计费'])assert.ok(en[key],key);
+});
+
+test('the reader sends web only with ordinary questions and puts the toggle next to the history toggle',()=>{
+  const page=read('reader/ReaderPage.jsx');
+  assert.match(page,/const \[webSearch,setWebSearch\]=useState\(\(\)=>readWebSearch\(localStorage\)\);/);
+  // Derived after aiFigure is declared (reading it earlier is a temporal-dead-zone crash on first render).
+  const figureAt=page.indexOf('const [aiFigure, setAiFigure] = useState(null);'),stateAt=page.indexOf('const webState=webSearchState(currentAiModel,{figure:!!aiFigure});');
+  assert.ok(figureAt>0&&stateAt>figureAt);
+  // Only inside the ordinary-question part of the body; tasks (translations, lookups) and figure questions never carry it.
+  assert.match(page,/\.\.\.\(ordinary\?\{history_ids:[^}]*\}:\{\}\),\.\.\.\(retry\?\(retry\.body\.web\?\{web:true\}:\{\}\):webSearchField\(webSearch,webState\)\)\}:\{\}\)/);
+  assert.match(page,/ordinary=!task&&!figure/);
+  const footer=page.match(/<span className="ai-input-toggles">([\s\S]*?)<\/span><ActionHint label=\{tr\("发送（Enter）"\)\}/)[1];
+  assert.ok(footer.indexOf('ai-web-toggle')<footer.indexOf('ai-history-toggle'),'web search sits right before the history toggle');
+  assert.match(footer,/disabled=\{!webState\.available\}/);
+  assert.match(footer,/aria-pressed=\{webSearch&&webState\.available\}/);
+  assert.match(page,/function toggleWebSearch\(\)\{setWebSearch\(v=>\{const next=!v;saveWebSearch\(localStorage,next\);return next;\}\);\}/);
+  assert.match(read('reader/ai-chat.css'),/\.question-box footer>\.ai-input-toggles\{[^}]*margin-left:auto/);
+});
+
+test('a footer with the web search count stays one line; old footers are unaffected',()=>{
+  const content='回答\n\n### 来源\n\n1. [DOI](https://doi.org/10.1000/x)\n\n> 回答依据：DeepSeek Flash · 全文 45/45 页 · 联网搜索 2 次，读取网页 1 次';
+  const shown=answerFooter(content,[]);
+  assert.equal(shown.meta,'DeepSeek Flash · 全文 45/45 页 · 联网搜索 2 次，读取网页 1 次');
+  assert.equal(shown.body,'回答\n\n### 来源\n\n1. [DOI](https://doi.org/10.1000/x)','the sources stay in the shown answer');
+  assert.equal(answerFooter('答\n\n> 回答依据：Claude Opus 5.5 · 全文 6/6 页 · 联网搜索 0 次').meta,'Claude Opus 5.5 · 全文 6/6 页 · 联网搜索 0 次');
+  assert.equal(answerFooter('旧\n\n> 回答模型：DeepSeek · deepseek-flash\n>\n> 依据范围：已发送全文 45/45 页').meta,'deepseek-flash · 全文 45/45 页');
+  assert.equal(answerNoteContent(content),shown.body+'\n\n> '+shown.meta,'the note keeps the sources and the one provenance line');
+  const html=renderToStaticMarkup(React.createElement(AiChatMessage,{message:{id:'a',role:'assistant',content},meta:shown.meta},React.createElement('div',{className:'markdown'},'x')));
+  assert.match(html,/<p class="chat-answer-meta">DeepSeek Flash · 全文 45\/45 页 · 联网搜索 2 次，读取网页 1 次<\/p>/);
+});
+
+test('a web link in an answer opens in a new tab; other clicks are left alone',()=>{
+  const link=href=>({closest:selector=>selector==='.markdown a[href]'?{getAttribute:()=>href}:null});
+  const opened=[];let prevented=0;
+  const event=(target,extra={})=>({target,button:0,preventDefault(){prevented+=1;},...extra});
+  assert.equal(openAnswerLink(event(link('https://doi.org/10.1000/x')),url=>opened.push(url)),true);
+  assert.deepEqual(opened,['https://doi.org/10.1000/x']);assert.equal(prevented,1);
+  assert.equal(openAnswerLink(event(link('#note')),url=>opened.push(url)),false);
+  assert.equal(openAnswerLink(event(link('javascript:alert(1)')),url=>opened.push(url)),false);
+  assert.equal(openAnswerLink(event({closest:()=>null}),url=>opened.push(url)),false);
+  assert.equal(openAnswerLink(event(link('https://a.example'),{metaKey:true}),url=>opened.push(url)),false,'a modified click keeps the browser default');
+  assert.equal(opened.length,1);assert.equal(prevented,1);
+});
