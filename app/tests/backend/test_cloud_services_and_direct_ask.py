@@ -168,7 +168,7 @@ def test_claude_question_uses_the_messages_api_shape_headers_and_no_sampling_par
     assert call.kwargs['headers'] == {'x-api-key': CLAUDE_KEY, 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json'}
     assert ANTHROPIC_VERSION == '2026-10-21'
     content = result.json()['content']
-    assert content.startswith('回答 [第 1 页]') and 'sig' not in content and '回答模型：Claude · claude-opus-5-5' in content
+    assert content.startswith('回答 [第 1 页]') and 'sig' not in content and content.endswith('\n\n> 回答依据：Claude Opus 5.5 · 已发送 5/6 页，第 4 页无可提取文字')
     assert transport.call_args.kwargs['timeout'] == service.remote_model_timeout(preview['budget']['input_tokens'])
 
 
@@ -236,7 +236,7 @@ def test_openai_question_uses_chat_completions_with_max_completion_tokens_and_it
     result, session, _ = run(preview['token'], [response])
     assert result.status_code == 200, result.text
     assert session.post.call_args.kwargs['headers'] == {'Authorization': 'Bearer ' + OPENAI_KEY}
-    assert '回答模型：OpenAI · gpt-6.2-sol' in result.json()['content']
+    assert '> 回答依据：GPT-6.2 Sol · ' in result.json()['content']
 
 
 def test_a_missing_openai_or_claude_key_is_refused_before_any_request(settings_file, paper):

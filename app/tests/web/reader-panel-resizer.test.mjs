@@ -90,3 +90,12 @@ test('drawer resize uses the same gesture without changing mode, and hiding canc
   h.props.max=300;h.render();h.call('onPointerDown');h.call('onPointerMove',{clientX:900});assert.equal(h.props.width,300);assert.equal(h.props.layout,'drawer');
   h.props.layout='hidden';h.render();assert.equal(h.node,null);assert.equal(h.props.width,228);assert.equal(h.cancels.length,1);assert.deepEqual(h.commits,[]);
 });
+test('HOF-20261121-015: a press without a width change, or a key at the limit, never replaces the saved width',t=>{
+  // The displayed width may be one a temporarily narrow window cut below the preference; only a real change commits.
+  const h=harness();t.after(h.destroy);
+  h.call('onPointerDown');h.call('onPointerUp');assert.deepEqual(h.commits,[]);assert.equal(h.cancels.length,1);assert.equal(h.captured.size,0);
+  h.call('onPointerDown');h.call('onPointerMove',{clientX:140});h.call('onPointerMove',{clientX:100});h.call('onPointerUp');
+  assert.deepEqual(h.commits,[],'dragged back to where it started');assert.equal(h.cancels.length,2);
+  h.props.width=304;h.render();h.call('onKeyDown',{key:'ArrowRight'});h.call('onKeyDown',{key:'End'});assert.deepEqual(h.commits,[]);
+  h.call('onKeyDown',{key:'ArrowLeft'});assert.deepEqual(h.commits,[296]);
+});

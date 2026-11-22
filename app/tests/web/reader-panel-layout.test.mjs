@@ -12,8 +12,9 @@ test('first opening shows both panels and preserves saved preferences',()=>{
   assert.equal(readReaderLayout({getItem:()=>null},'a').leftWidth,null);
   const store={'paperdesk.reader.layout.paper-a':JSON.stringify({leftOpen:true,rightOpen:true,leftWidth:300,rightWidth:300,leftTab:'bad',rightTab:'ai'}),'paperdesk.reader.widths':JSON.stringify({leftWidth:1,rightWidth:900})};
   const saved=readReaderLayout({getItem:k=>store[k]??null},'paper-a');
-  // Widths come only from the browser-wide preference, clamped; old per-paper widths are ignored (PD-RDR-003 r3).
-  assert.equal(saved.leftWidth,180);assert.equal(saved.rightWidth,480);assert.equal(saved.leftTab,'outline');assert.equal(saved.rightTab,'ai');
+  // Widths come only from the browser-wide preference, raised to the minimum but never cut to the old 360/480 maximum
+  // (HOF-20261121-015); old per-paper widths are ignored (PD-RDR-003 r3).
+  assert.equal(saved.leftWidth,180);assert.equal(saved.rightWidth,900);assert.equal(saved.leftTab,'outline');assert.equal(saved.rightTab,'ai');
 });
 test('panel widths are one browser-wide preference per side, shared by every PDF (PD-RDR-003 r3)',()=>{
   const data={},storage={getItem:k=>data[k]??null,setItem:(k,v)=>{data[k]=v;}};
@@ -43,7 +44,9 @@ test('1023 uses only the latest drawer while 1024 permits a fitting dock',()=>{
 });
 test('single side has exact 600/599 dock boundary for its requested width',()=>{
   assert.equal(readerPanelLayout({width:1088,rightOpen:true,rightWidth:480}).right,'docked');
-  assert.equal(readerPanelLayout({width:1087,rightOpen:true,rightWidth:480}).right,'drawer');
+  assert.equal(readerPanelLayout({width:1024,rightOpen:true,rightWidth:360}).right,'docked');
+  assert.equal(readerPanelLayout({width:1024,rightOpen:true,rightWidth:417}).rightWidth,416,'a widened side gives back width to a narrower window');
+  assert.deepEqual(readerPanelLayout({width:1024,leftOpen:true,leftWidth:300}),{left:'docked',right:'closed',main:716,leftWidth:300,rightWidth:360});
 });
 test('narrowing and widening derives geometry without mutating the paper preference',()=>{
   const preference=Object.freeze({leftOpen:true,rightOpen:true,lastOpened:'left'});
@@ -82,11 +85,11 @@ test('drawer limits use its own range and viewport minus 16 without reducing PDF
 });
 test('only docked neighbors reduce a handle limit; one visible gutter is counted',()=>{
   assert.deepEqual(readerPanelResizeBounds({width:1024,side:'right',layout:'docked',left:'closed',right:'docked',leftWidth:360,rightWidth:360}),{min:280,max:416});
-  assert.deepEqual(readerPanelResizeBounds({width:1280,side:'left',layout:'docked',left:'docked',right:'drawer',rightWidth:480}),{min:180,max:360});
+  assert.deepEqual(readerPanelResizeBounds({width:1280,side:'left',layout:'docked',left:'docked',right:'drawer',rightWidth:480}),{min:180,max:672});
 });
 test('narrowing either drawer preserves its overlay and the other dock through preview and commit',()=>{
   for(const input of [
-    {width:1280,leftOpen:true,rightOpen:true,leftWidth:228,rightWidth:480,lastOpened:'right',side:'right',target:280},
+    {width:1203,leftOpen:true,rightOpen:true,leftWidth:228,rightWidth:360,lastOpened:'right',side:'right',target:280},
     {width:1200,leftOpen:true,rightOpen:true,leftWidth:360,rightWidth:360,lastOpened:'left',side:'left',target:180}
   ]){
     const before=readerPanelLayout(input),resizeLayout=Object.freeze({left:before.left,right:before.right});
@@ -159,4 +162,39 @@ test('table of contents is compact: 4px vertical padding, 28px minimum row (PD-R
   assert.match(rule,/padding-top:4px;padding-bottom:4px;/);
   assert.match(rule,/min-height:28px;margin:0;/);
   assert.doesNotMatch(rule,/padding-top:9px/);
+});
+
+// HOF-20261121-015 (PD-RDR-003): no fixed 360/480 maximum; the docked PDF keeps 600 px plus the other docked side
+// and every visible 8 px gutter; a drag never collapses a panel; saved widths come back uncut.
+test('a wide window lets each side pass the old 360/480 caps while the PDF keeps exactly 600 px at the limit',()=>{
+  const input={width:1920,leftOpen:true,rightOpen:true,leftWidth:228,rightWidth:360},layout=readerPanelLayout(input);
+  const left=readerPanelResizeBounds({...layout,width:1920,side:'left',layout:layout.left}),right=readerPanelResizeBounds({...layout,width:1920,side:'right',layout:layout.right});
+  assert.deepEqual(left,{min:180,max:944});assert.deepEqual(right,{min:280,max:1076});
+  for(const [side,bounds] of [['left',left],['right',right]]){
+    const preview=readerPanelLayout({...input,[side+'Width']:bounds.max,resizeLayout:{left:'docked',right:'docked'}});
+    assert.equal(preview.left,'docked');assert.equal(preview.right,'docked','reaching the limit never turns a side into a drawer');
+    assert.equal(preview.main,600);assert.equal(preview[side+'Width'],bounds.max);
+    assert.equal(preview[side==='left'?'rightWidth':'leftWidth'],side==='left'?360:228,'the other side is unchanged');
+    assert.equal(readerPanelLayout({...input,[side+'Width']:bounds.max}).main,600,'the natural layout agrees after release');
+  }
+});
+test('saved widths beyond the old caps are restored uncut; a narrower window only narrows the display',()=>{
+  const data={'paperdesk.reader.widths':JSON.stringify({leftWidth:700,rightWidth:900})},storage={getItem:k=>data[k]??null,setItem:(k,v)=>{data[k]=v;}};
+  const saved=readReaderWidths(storage);assert.deepEqual(saved,{leftWidth:700,rightWidth:900});
+  const preference=Object.freeze({leftOpen:true,rightOpen:true,lastOpened:'right',...saved});
+  const narrow=readerPanelLayout({...preference,width:1440});
+  // Both stay docked: the first side leaves the later one its default 360, and each gives back width down to its default.
+  assert.deepEqual(narrow,{left:'docked',right:'docked',main:600,leftWidth:464,rightWidth:360});
+  const laptop=readerPanelLayout({...preference,leftWidth:228,width:1440});
+  assert.equal(laptop.right,'docked');assert.equal(laptop.rightWidth,596);assert.equal(laptop.main,600);
+  const wide=readerPanelLayout({...preference,leftWidth:228,width:2400});assert.equal(wide.rightWidth,900);assert.equal(wide.main,2400-228-900-16);
+  assert.equal(preference.rightWidth,900);assert.equal(data['paperdesk.reader.widths'],JSON.stringify({leftWidth:700,rightWidth:900}),'nothing was written back');
+});
+test('left "stops early" root cause: the left limit is the PDF minimum after the right panel, not a handle defect',()=>{
+  // The user's reader: right at the old 480 cap, left stopped at 283. In a 1379 px workspace 283 is exactly the point
+  // where the PDF column reaches 600 (1379-283-480-16=600); the left limit always moves with the right width.
+  const at=(width,rightWidth,leftWidth=228)=>{const layout=readerPanelLayout({width,leftOpen:true,rightOpen:true,leftWidth,rightWidth});return readerPanelResizeBounds({...layout,width,side:'left',layout:layout.left}).max;};
+  assert.equal(at(1379,480),283);assert.equal(readerPanelLayout({width:1379,leftOpen:true,rightOpen:true,leftWidth:283,rightWidth:480}).main,600);
+  assert.equal(at(1379,360),403,'a narrower right panel frees the same space for the left, beyond the removed 360 cap');
+  assert.equal(at(1920,480),824,'in a wide window the left passes 360 even with the right at 480');
 });

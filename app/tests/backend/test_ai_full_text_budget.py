@@ -182,7 +182,7 @@ def test_a_paper_with_every_page_extracted_is_called_full_text_in_preview_and_an
     result, session = send(preview['token'], [answer()])
     assert result.status_code == 200, result.text
     assert session.post.call_count == 1 and session.post.call_args.kwargs['json'] == preview['payload']
-    assert result.json()['content'].endswith('依据范围：已发送全文 6/6 页')
+    assert result.json()['content'].endswith('\n\n> 回答依据：DeepSeek Flash · 全文 6/6 页')
 
 
 def test_over_budget_shows_numbers_and_choices_without_a_token_then_a_page_range_or_chapter_fits(settings_file, paper):

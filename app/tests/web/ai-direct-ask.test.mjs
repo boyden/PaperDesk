@@ -47,7 +47,7 @@ test('one send at a time: empty, running or unconfigured questions never send; a
 
 test('an ordinary question runs straight after its plan with the ask action; no dialog; a figure question keeps its preview',()=>{
   const page=read('reader/ReaderPage.jsx'),ask=page.slice(page.indexOf('async function ask('),page.indexOf('function questionKeyDown'));
-  assert.match(ask,/const task=mode\.startsWith\('translate'\)\|\|mode==='dictionary',ordinary=!task&&!aiFigure;/);
+  assert.match(ask,/const figure=retry\?null:aiFigure,task=mode\.startsWith\('translate'\)\|\|mode==='dictionary',ordinary=!task&&!figure;/);
   assert.match(ask,/if\(preview\.direct\)\{[^]*if\(!preview\.token\)\{setScopePrompt\(prepared\);return;\}[^]*await runAskedQuestion\(prepared,/);
   assert.ok(ask.indexOf('if(preview.direct)')<ask.indexOf('setRequestPreview(prepared)'),'only a non-direct task reaches the preview dialog');
   assert.match(ask,/if\(!preview\.remote&&mode!=='dictionary'&&preview\.token\)await runPreview\(prepared\);else setRequestPreview\(prepared\);/,'figure and translation paths unchanged');

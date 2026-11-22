@@ -12,7 +12,7 @@ import {TakeawayField} from '../shared/TakeawayField';
 import {AttachmentManager} from '../notes/AttachmentManager';
 import {FolderMemberships} from '../library/FolderTree';
 import {tr} from '../shared/i18n';
-import React,{useEffect,useId,useRef,useState} from 'react';
+import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {Pencil,Copy,FileUp,ListChecks} from 'lucide-react';
 import {canReplacePdf} from '../library/replacePdf.js';
 import {api,json,statusNames} from '../shared/ui';
@@ -106,9 +106,19 @@ export function ReadingStats(){const [stats,setStats]=useState(null);useEffect((
 // PD-AI-008 精读十问 panel, opened from the 建议问题 row's 精读十问 chip.
 export function DeepReading({id,notes,page,compose,ask,busy}){
   const questions=[tr("这篇论文要解决什么问题？"),tr("为什么这个问题值得研究？"),tr("已有方法的不足是什么？"),tr("作者提出的核心假设是什么？"),tr("方法的关键步骤和输入输出是什么？"),tr("实验设计与对照是否充分？"),tr("哪些结果直接支持主要结论？"),tr("图表与统计结果该如何理解？"),tr("局限性和适用范围是什么？"),tr("这篇论文如何影响我的研究，下一步可做什么？")];
-  const [active,setActive]=useState(0);
+  const [active,setActive]=useState(0),[cut,setCut]=useState(false),picker=useRef(null);
   const saved=notes.filter(n=>n.tags.includes('精读十问'));
-  return <section className="deep-reading" id={id} aria-label={tr("精读十问")}><select aria-label={tr("精读问题")} value={active} onChange={e=>setActive(Number(e.target.value))}>{questions.map((q,i)=><option key={q} value={i}>{i+1}. {q}</option>)}</select><p>{questions[active]}</p><div className="translation-actions"><button className="btn small" disabled={busy} onClick={()=>ask('chat',questions[active],'')}>{tr("向 AI 提问")}</button><button className="btn small" onClick={()=>compose({page,kind:'summary',tags:['精读十问'],content:`### ${active+1}. ${questions[active]}\n\n`},'summary')}>{tr("写下我的回答")}</button></div><small>{tr("已保存 ")}{saved.length}{tr(" 条回答，可在“总结”中按 #精读十问 筛选。")}</small></section>;
+  // PD-AI-008: the chosen question is read once, in the select. Only when a narrow panel cuts it there does the full
+  // text show below (measured against the select's own font and inner width).
+  useLayoutEffect(()=>{
+    const select=picker.current;if(!select||typeof ResizeObserver==='undefined')return;
+    const measure=()=>{const style=getComputedStyle(select),context=document.createElement('canvas').getContext('2d');if(!context)return;
+      context.font=style.font||`${style.fontSize} ${style.fontFamily}`;
+      const room=select.clientWidth-parseFloat(style.paddingLeft||0)-parseFloat(style.paddingRight||0)-20;
+      setCut(context.measureText(select.options[select.selectedIndex]?.text||'').width>room);};
+    measure();const observer=new ResizeObserver(measure);observer.observe(select);return()=>observer.disconnect();
+  },[active]);
+  return <section className="deep-reading" id={id} aria-label={tr("精读十问")}><select ref={picker} aria-label={tr("精读问题")} value={active} onChange={e=>setActive(Number(e.target.value))}>{questions.map((q,i)=><option key={q} value={i}>{i+1}. {q}</option>)}</select>{cut&&<p>{questions[active]}</p>}<div className="translation-actions"><button className="btn small" disabled={busy} onClick={()=>ask('chat',questions[active],'')}>{tr("向 AI 提问")}</button><button className="btn small" onClick={()=>compose({page,kind:'summary',tags:['精读十问'],content:`### ${active+1}. ${questions[active]}\n\n`},'summary')}>{tr("写下我的回答")}</button></div><small>{tr("已保存 ")}{saved.length}{tr(" 条回答，可在“总结”中按 #精读十问 筛选。")}</small></section>;
 }
 export const AI_SUGGESTED_QUESTIONS=["这篇论文的核心问题是什么？","梳理研究方法与主要结论","有哪些局限性和未解决的问题？"];
 /**

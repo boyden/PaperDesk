@@ -1,7 +1,7 @@
 // HOF-20261121-010 r1 (delete one assistant answer) and HOF-20261121-011 r1-r3 (the AI input box's model picker),
-// PD-AI-001: the picker shows the short name in full with an arrow and no label; the menu shows every model's full
-// identity on hover/focus (r4: one line per model, opening below) and a settings link; switching keeps the draft,
-// sends nothing and drops an old preview.
+// PD-AI-001: the picker shows the short name in full with an arrow and no label; the menu lists one line per model
+// (r4, opening below) and a settings link, and r5 removes every hover/focus hint with the service, model id or address;
+// switching keeps the draft, sends nothing and drops an old preview.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -17,7 +17,7 @@ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getIte
 const entry=`export {AiChatMessage} from './reader/AiChatMessage.jsx';export {AiModelPicker,modelMenuPosition} from './reader/AiModelPicker.jsx';export * from './reader/aiModelChoice.js';export {UserRequestPreview} from './translation/UserRequestPreview.jsx';export {setLanguage} from './shared/i18n.js';`;
 const built=await build({stdin:{contents:entry,resolveDir:fileURLToPath(new URL('../../web/src/',import.meta.url)),loader:'js'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty','.jsx':'jsx'},jsx:'transform',logLevel:'silent'});
 const mod={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(require,mod,mod.exports);
-const {AiChatMessage,AiModelPicker,modelMenuPosition,currentModel,modelChoiceField,modelIdentity,modelShortName,previewModelChanged,MODEL_SETTINGS_PATH,UserRequestPreview,setLanguage}=mod.exports;
+const {AiChatMessage,AiModelPicker,modelMenuPosition,currentModel,modelChoiceField,modelShortName,previewModelChanged,MODEL_SETTINGS_PATH,UserRequestPreview,setLanguage}=mod.exports;
 const en=JSON.parse(readFileSync(new URL('../../web/src/shared/locales/en.json',import.meta.url),'utf8'));
 const read=path=>readFileSync(new URL('../../web/src/'+path,import.meta.url),'utf8');
 
@@ -35,22 +35,21 @@ test('the trigger shows the full short name and an arrow, without a "current mod
   assert.match(html,/lucide-chevron-down/);
   assert.ok(!/当前模型|Current model/.test(html),'no label');
   assert.ok(!/Deep\.\.\.|Deep…/.test(html),'never abbreviated');
-  assert.match(html,/aria-label="选择模型：DeepSeek（DeepSeek · deepseek-flash · api\.deepseek\.com）"/,'full identity is reachable without opening the menu');
+  assert.match(html,/aria-label="选择模型：DeepSeek"/,'the accessible name is the visible name (r5: no service, id or address)');
+  assert.doesNotMatch(html,/deepseek-flash|api\.deepseek\.com|action-hint/,'a usable model has no hover/focus hint (r5)');
   const css=read('reader/ai-chat.css');
   assert.match(css,/\.ai-model-trigger\{[^}]*white-space:nowrap/);
   assert.ok(!/\.ai-model-(trigger|name)\{[^}]*text-overflow/.test(css),'the name is never cut with an ellipsis');
   assert.match(css,/\.ai-model-trigger\{[^}]*flex:0 0 auto/,'the name does not shrink in a narrow panel');
 });
 
-test('same-service models have distinct short names; the full id, service and host are in the identity',()=>{
+test('same-service models have distinct short names; the accessible names carry no service, id or address (r5)',()=>{
   const entries=[flash,pro,ollama];
   assert.deepEqual(entries.map(modelShortName),['DeepSeek Flash','DeepSeek Pro','Ollama']);
-  assert.equal(modelIdentity(pro),'DeepSeek · deepseek-v4-pro · api.deepseek.com');
-  assert.equal(modelIdentity(ollama),'本机 Ollama · qwen3-vl:4b · 本机');
   setLanguage('en');
-  assert.equal(modelIdentity(ollama),'Local Ollama · qwen3-vl:4b · Local');
   assert.equal(modelShortName({...ollama,short:'其他服务'}),'Other services');
-  assert.match(picker({entries:[single]}),/aria-label="Choose model: DeepSeek \(DeepSeek · deepseek-flash · api\.deepseek\.com\)"/);
+  assert.match(picker({entries:[single]}),/aria-label="Choose model: DeepSeek"/);
+  assert.equal(en['选择模型：{0}'],'Choose model: {0}');
   setLanguage('zh');
 });
 
@@ -65,9 +64,11 @@ test('an unusable default shows its real state; no entries offer a reload and se
   const menu=read('reader/AiModelPicker.jsx');
   assert.match(menu,/role="menuitemradio" aria-checked=\{checked\} disabled=\{!entry\.available\}/);
   assert.match(menu,/<a role="menuitem" className="ai-model-settings" href=\{MODEL_SETTINGS_PATH\} target="_blank"/);
-  // r4: one line per model; the full identity (and an unusable entry's reason) is on hover/focus and in its accessible name.
-  assert.match(menu,/<ActionHint key=\{[^}]+\} label=\{full\}><button type="button" role="menuitemradio"[^>]*aria-label=\{modelShortName\(entry\)\+'（'\+full\+'）'\}/);
-  assert.match(menu,/<span className="ai-model-item">\{modelShortName\(entry\)\}<\/span>/);
+  // r5: one line per model, no hover/focus hint on an option; its accessible name is that line, plus the reason when unusable.
+  assert.match(menu,/return <button key=\{[^}]+\} type="button" role="menuitemradio"[^>]*aria-label=\{entry\.available\?name:name\+'（'\+tr\(entry\.reason\)\+'）'\}/);
+  assert.match(menu,/<span className="ai-model-item">\{name\}<\/span>/);
+  assert.doesNotMatch(menu,/modelIdentity|label=\{full\}/,'no identity hint anywhere in the picker');
+  assert.match(html,/aria-label="选择模型：DeepSeek（尚未配置 API 密钥）"/,'a real problem is still explained');
   assert.doesNotMatch(menu,/<small>\{modelIdentity|<small className="ai-model-reason"/,'no standing second line');
 });
 
@@ -88,7 +89,7 @@ test('switching keeps the draft, sends nothing, drops a question preview; transl
   assert.match(choose,/setModelChoice\(choice\)/);
   assert.match(choose,/setRequestPreview\(current=>current\?\.model_choice\?null:current\)/);
   assert.ok(!/setQuestion|api\(|fetch\(/.test(choose),'no draft change and no request');
-  assert.match(page,/const task=mode\.startsWith\('translate'\)\|\|mode==='dictionary'/);
+  assert.match(page,/task=mode\.startsWith\('translate'\)\|\|mode==='dictionary'/);
   assert.match(page,/\.\.\.\(task\?\{\}:modelChoiceField\(aiModels,modelChoice\)\)/);
   assert.match(page,/useState\(null\),aiModels=readerSettings\?\.ai_models\|\|\[\]/,'kept in memory: reopening the reader returns to the default');
   assert.ok(!/localStorage[^\n]*modelChoice|modelChoice[^\n]*localStorage/.test(page));

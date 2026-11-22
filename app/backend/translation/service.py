@@ -390,8 +390,8 @@ def assistant_failure(e, settings):
 async def run_model_single(ctx, item, token):
     """Send one reviewed model request (assistant answer or selection translation) and record it.
 
-    An assistant answer ends with the scope it was given (`answer_note`); a provider error is shown as is and
-    nothing is resent (PD-AI-001 异常)."""
+    An assistant answer ends with one line naming its model and the scope it was given (`answer_footer`); a provider
+    error is shown as is and nothing is resent (PD-AI-001 异常)."""
     s = item['settings']
     unit = plan_units(item)[0]
     translating = item.get('mode', '').startswith('translate')
@@ -419,11 +419,10 @@ async def run_model_single(ctx, item, token):
         raise UpstreamFailed(refusal_message(e))
     except (ValueError, KeyError, IndexError, TypeError):
         raise UpstreamFailed('模型返回为空或格式不符合所选服务的接口（%s）' % ('Claude Messages API' if s.get('provider') == 'claude' else 'OpenAI Chat Completions'))
-    # The answer keeps the model that wrote it, whatever the reader picks later (HOF-20261121-011).
-    footer = [line for line in ('回答模型：' + item['answer_model'] if item.get('answer_model') else '',
-                                '依据范围：' + item['answer_note'] if item.get('answer_note') else '') if line]
-    if footer:
-        content += '\n\n' + '\n>\n'.join('> ' + line for line in footer)
+    # The answer keeps the model that wrote it and the scope it was given, whatever the reader picks later, as one
+    # footer line written by the plan (assistant.ANSWER_FOOTER, HOF-20261121-011/014).
+    if item.get('answer_footer'):
+        content += '\n\n> ' + item['answer_footer']
     with ctx.connect() as c:
         record_chat(c, item['pid'], item['question'], content)
     if translating:

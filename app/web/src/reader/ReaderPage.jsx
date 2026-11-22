@@ -31,7 +31,9 @@ import {ActionHint} from '../shared/ActionHint';
 import {SelectionSettingsMenu} from '../translation/SelectionSettingsMenu';
 import {isLongSelection,mergeSelection} from '../shared/selectionActions';
 import {UserRequestPreview} from '../translation/UserRequestPreview';
-import {AiChatMessage} from './AiChatMessage';
+import {AiChatMessage,AiPendingQuestion} from './AiChatMessage';
+import {answerFooter,answerNoteContent} from './aiAnswerFooter.js';
+import {askFailure,clearSentDraft,pendingAsk,reconcilePending} from './aiPendingAsk.js';
 import {AiModelPicker} from './AiModelPicker';
 import {currentModel,modelChoiceField,previewModelChanged} from './aiModelChoice.js';
 import {AiScopePrompt} from './AiScopePrompt';
@@ -81,7 +83,9 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
   function keepDrawerLayout(){setResizeLayout(panelLayout.left==='drawer'||panelLayout.right==='drawer'?{left:panelLayout.left,right:panelLayout.right}:null);}
   useEffect(()=>{const reset=()=>{setPanelPreview(null);setResizeLayout(null);};window.addEventListener('resize',reset);return()=>window.removeEventListener('resize',reset);},[]);
   function commitPanelWidth(name,width){keepDrawerLayout();setLayoutPreference(value=>({...value,[name+'Width']:name==='right'&&width===null?360:width}));saveReaderWidth(localStorage,name,width);setPanelPreview(null);}
-  const panelHandle=name=>{const bounds=readerPanelResizeBounds({...panelLayout,width:readerWidth,side:name,layout:panelLayout[name]});return <ReaderPanelResizer side={name} layout={panelLayout[name]} width={panelLayout[name+'Width']} min={bounds.min} max={bounds.max} onResizeStart={()=>setResizeLayout({left:panelLayout.left,right:panelLayout.right})} onPreview={width=>setPanelPreview({[name]:width})} onCommit={width=>commitPanelWidth(name,width)} onCancel={()=>{setPanelPreview(null);keepDrawerLayout();}}/>;};
+  // During a gesture the other side keeps the width it showed when the gesture began (PD-RDR-003 一次只改所拖侧), even
+  // where a temporarily narrow window had cut it below its preference.
+  const panelHandle=name=>{const bounds=readerPanelResizeBounds({...panelLayout,width:readerWidth,side:name,layout:panelLayout[name]}),other=name==='left'?'right':'left';return <ReaderPanelResizer side={name} layout={panelLayout[name]} width={panelLayout[name+'Width']} min={bounds.min} max={bounds.max} onResizeStart={()=>{setResizeLayout({left:panelLayout.left,right:panelLayout.right});setPanelPreview({[other]:panelLayout[other+'Width']});}} onPreview={width=>setPanelPreview(value=>({...value,[name]:width}))} onCommit={width=>commitPanelWidth(name,width)} onCancel={()=>{setPanelPreview(null);keepDrawerLayout();}}/>;};
   const navVisible=['docked','drawer'].includes(panelLayout.left),sideVisible=['docked','drawer'].includes(panelLayout.right),drawerOpen=panelLayout.left==='drawer'||panelLayout.right==='drawer';
   const resume=actionableResume(opening,initial.pages);
   const [p,setP]=useState(initial),[page,setPage]=useState(opening.initial_page),[info,setInfo]=useState(null),[resumeDismissed,setResumeDismissed]=useState(false);
@@ -110,6 +114,8 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
   // HOF-20261121-013: one send at a time (a held Enter or a double click never sends twice); the over-budget scope
   // choice of the last question; earlier turns go with a question only when the reader turns this on (PD-AI-001 保存与退出).
   const asking=useRef(false),[scopePrompt,setScopePrompt]=useState(null),[includeHistory,setIncludeHistory]=useState(readIncludeHistory);
+  // HOF-20261121-013 r2: questions sent but not yet in the saved chat (sending, failed or uncertain), oldest first.
+  const [pendingAsks,setPendingAsks]=useState([]);
   const [aiFigure, setAiFigure] = useState(null);
   // PD-AI-001 键盘: no send while empty, while a request runs, or while the chosen model is not configured.
   const sendBlocked=aiBusy?tr('正在等待模型回应'):!question.trim()?tr('请输入问题'):currentAiModel&&!currentAiModel.available&&!aiFigure?tr(currentAiModel.reason):'';
@@ -260,30 +266,53 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
   }
   // HOF-20261121-013: an ordinary question (no figure) is sent by the send button or Enter, once, with no preview
   // dialog; only a scope that does not fit the model shows the inline chapter/page choice. A figure question and the
-  // translations keep their previews (PD-AI-003, PD-NET-001).
-  async function ask(mode = 'chat', q = question, text = aiSelection, anchor=null, engine=null, scope=null) {
+  // translations keep their previews (PD-AI-003, PD-NET-001). r2: once the plan passes, the question shows at once as
+  // its own message and the input clears; a failure keeps it there with retry/edit (aiPendingAsk.js). `retry` is a
+  // failed question sent again: its own text, selection and page, not the input box's.
+  async function ask(mode = 'chat', q = question, text = aiSelection, anchor=null, engine=null, scope=null, retry=null) {
     if(mode==='translate_selection'){openSelectionCard(mode,'panel',engine);return;}
     setDismissedTranslation(selection?.key||'');
     if (!q.trim()||aiBusy||asking.current) return;
     if(mode==='dictionary'&&(!text?.trim()||text.trim().length>200||text.trim().split(/\s+/).length>8)){notify(tr("选择一个单词或短语"));return;}
-    const task=mode.startsWith('translate')||mode==='dictionary',ordinary=!task&&!aiFigure;
+    const figure=retry?null:aiFigure,task=mode.startsWith('translate')||mode==='dictionary',ordinary=!task&&!figure;
     if(ordinary&&currentAiModel&&!currentAiModel.available){notify(tr(currentAiModel.reason));return;}
     asking.current=true;setAiBusy(true);
-    const body={...(engine?{translation_provider:engine}:{}),...(task?{}:modelChoiceField(aiModels,modelChoice)),...(ordinary?{history_ids:includeHistory?undefined:[],...(scope?{scope}:{})}:{}),paper_id:p.id,page:text&&selection?.quote===text?selection.page:text&&text===aiSelection?aiSelectionPage:page,question:q,mode,selection:text,segments:selection?.quote===text?selection.segments:[],figure:task?null:aiFigure};
+    const source=retry?{page:retry.body.page,segments:retry.body.segments}:{page:text&&selection?.quote===text?selection.page:text&&text===aiSelection?aiSelectionPage:page,segments:selection?.quote===text?selection.segments:[]};
+    const body={...(engine?{translation_provider:engine}:{}),...(task?{}:modelChoiceField(aiModels,modelChoice)),...(ordinary?{history_ids:includeHistory?undefined:[],...(scope?{scope}:{})}:{}),paper_id:p.id,page:source.page,question:q,mode,selection:text,segments:source.segments,figure:task?null:figure};
     try {
       const preview=await api(task?'/translation/preview':'/ai/preview',json(body));
-      const prepared={...preview,mode,queryBody:body,anchor,sourceSelection:selection?.quote===text?selection:null};
+      const prepared={...preview,mode,queryBody:body,anchor,sourceSelection:selection?.quote===text?selection:null,retry};
       if(mode!=='dictionary'){setSide(true);changeTab(mode.startsWith('translate')?'translation':'ai');}
       if(preview.direct){
-        // PD-AI-001 放不下: no token means the scope does not fit; nothing is sent until the user narrows it.
+        // PD-AI-001 放不下: no token means the scope does not fit; nothing is sent and the draft stays until the user narrows it.
         if(!preview.token){setScopePrompt(prepared);return;}
         setScopePrompt(null);
-        await runAskedQuestion(prepared,(path,request)=>api(path,json(request)));
-        setMessages(await api('/papers/'+p.id+'/chats'));setQuestion('');setAiSelection('');
+        const sent=pendingAsk({question:q,selection:text,body,knownIds:messages.map(m=>m.id)});
+        setPendingAsks(list=>[...list.filter(item=>item.key!==retry?.key),sent]);
+        if(!retry){setQuestion(current=>clearSentDraft(current,q));setAiSelection(current=>current===text?'':current);}
+        let result;
+        try{result=await runAskedQuestion(prepared,(path,request)=>api(path,json(request)));}
+        catch(e){
+          const failure=askFailure(e);
+          setPendingAsks(list=>list.map(item=>item.key===sent.key?{...item,...failure}:item));
+          // The chat is read again in case the answer was saved after all; a saved copy replaces the failed message.
+          await showChats().catch(()=>{});
+          return;
+        }
+        try{await showChats();}
+        catch{setPendingAsks(list=>list.map(item=>item.key===sent.key?{...item,status:'answered',answer:result?.content||''}:item));}
         return;
       }
       if(!preview.remote&&mode!=='dictionary'&&preview.token)await runPreview(prepared);else setRequestPreview(prepared);
     } catch(e){notify(e.message);}finally{asking.current=false;setAiBusy(false);}
+  }
+  // The saved chat replaces any temporary question it now contains, in the same update (no double message).
+  async function showChats(){const list=await api('/papers/'+p.id+'/chats');setMessages(list);setPendingAsks(items=>reconcilePending(items,list));return list;}
+  function editPending(item){
+    if(question.trim()){notify(tr('输入框中已有内容，未覆盖；请先发送或清空后再编辑'));return;}
+    setQuestion(item.question);if(item.selection&&!aiSelection){setAiSelection(item.selection);setAiSelectionPage(item.body.page);}
+    setPendingAsks(list=>list.filter(x=>x.key!==item.key));
+    requestAnimationFrame(()=>readerRef.current?.querySelector('.question-box textarea')?.focus({preventScroll:true}));
   }
   // Enter sends, Shift+Enter breaks the line; Enter that confirms an IME composition or a held key's repeat never sends.
   function questionKeyDown(event){
@@ -293,7 +322,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
   }
   async function runPreview(preview){
     setAiBusy(true);setRequestPreview(null);
-    try{const result=await runReviewedRequest(preview,(path,body)=>api(path,json(body)),{approval:preview.remote?'Send':''});if(result?.partial)notify(tr`已完成 ${result.completed} / ${result.total} 段，其余未完成，未标记为成功；详情见翻译历史。`);setMessages(await api('/papers/'+p.id+'/chats'));await loadTranslations();setQuestion('');setAiSelection('');setAiFigure(null);}
+    try{const result=await runReviewedRequest(preview,(path,body)=>api(path,json(body)),{approval:preview.remote?'Send':''});if(result?.partial)notify(tr`已完成 ${result.completed} / ${result.total} 段，其余未完成，未标记为成功；详情见翻译历史。`);await showChats();await loadTranslations();setQuestion('');setAiSelection('');setAiFigure(null);}
     catch(e){notify(e.message);}finally{setAiBusy(false);}
   }
   // HOF-20261121-011: switching keeps the draft, sends nothing and drops a question preview made for the old model.
@@ -304,7 +333,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
     await api('/papers/'+p.id+'/chats/'+encodeURIComponent(id),{method:'DELETE'});
     const stale=requestPreview?.history?.some(h=>h.id===id&&h.selected);
     if(stale)setRequestPreview(null);
-    try{setMessages(await api('/papers/'+p.id+'/chats'));}catch{setMessages(list=>list.filter(m=>m.id!==id));}
+    try{await showChats();}catch{setMessages(list=>list.filter(m=>m.id!==id));}
     notify(stale?tr('已删除这条回答；包含它的预览已失效，请重新预览'):tr('已删除这条回答'));
   }
   function dismissSelectionCard(){setDismissedTranslation(selection?.key||'');setSelectionRequest(value=>value?{...value,closed:true}:null);setSelectionSettings(false);}
@@ -417,7 +446,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
         <div hidden={tab!=='figures'} inert={tab!=='figures'}><FigureCatalog pid={p.id} pdfSha={pdfSha} figures={catalog} loading={figuresLoading} analysis={analysisState.figures} onRetry={()=>retryAnalysis('figures')} onFigure={setFigureView} onLocate={go} onPin={setPin} onCapture={captureFigure} reload={loadFigures} notify={notify}/></div>
         {tab==='references'&&<><div className="side-heading"><h3>{tr("参考文献 ")}<small>{refs.items.length}</small></h3></div><AnalysisStatus state={analysisState.references} running={tr("正在识别参考文献…")} onRetry={()=>retryAnalysis('references')}/><div className="reference-rows">{refs.items.map(r=><ReferenceRow key={r.id||r.label} item={r} onLocate={locateReference} notify={notify} onDetails={item=>setReferenceView([item])}/>)}</div>{!refs.items.length&&!analysisState.references&&<SideEmpty text={tr("尚未识别出参考文献")}><button className="btn small" disabled={!p.pages} onClick={()=>go(p.pages)}>{tr("跳到文末")}</button><button className="btn small" onClick={()=>{setSearch('References');openSearch();}}><Search size={14}/>{tr("搜索 References")}</button></SideEmpty>}</>}
 
-        <div hidden={tab!=='ai'} inert={tab!=='ai'}><AiSuggestions chatting={messages.length>0} notes={notes} page={page} compose={compose} ask={ask} busy={aiBusy}/>{messages.map(m => <AiChatMessage key={m.id} message={m} onSave={() => compose({ page, content: m.content, kind: 'summary' }, 'summary')} onDelete={deleteAnswer}><Markdown text={m.content} /></AiChatMessage>)}{aiBusy && <div className="ai-working"><LoaderCircle size={17} className="spin" />{tr(" 正在等待模型回应…")}</div>}<div className="question-box">{aiFigure && <div className="context-chip"><Image size={12} /><span>{tr("已附上第 ")}{aiFigure.page}{tr(" 页图表 · 需要视觉模型")}</span><button onClick={() => setAiFigure(null)}><X size={12} /></button></div>}{aiSelection && <div className="context-chip"><Quote size={12} /><span>{aiSelection.slice(0, 75)}</span><button onClick={() => setAiSelection('')}><X size={12} /></button></div>}{scopePrompt&&<AiScopePrompt key={scopePrompt.token||JSON.stringify([scopePrompt.scope,scopePrompt.budget?.available])} preview={scopePrompt} busy={aiBusy} onCancel={()=>setScopePrompt(null)} onSend={scope=>ask('chat',question,aiSelection,null,null,scope)}/>}<textarea value={question} onChange={e => setQuestion(e.target.value)} onKeyDown={questionKeyDown} aria-keyshortcuts="Enter" placeholder={aiSelection?tr("就所选内容提问；Enter 发送，Shift+Enter 换行"):tr("就全文提问；Enter 发送，Shift+Enter 换行")} rows="3" /><footer><AiModelPicker entries={aiModels} choice={modelChoice} onChoose={chooseModel} loading={readerSettingsBusy} loadError={readerSettingsError} onReload={()=>refreshReaderSettings().catch(()=>{})}/>{messages.length>0&&<ActionHint label={includeHistory?tr("附带最近的对话：开"):tr("附带最近的对话：关")}><button type="button" className={'ai-history-toggle'+(includeHistory?' active':'')} aria-pressed={includeHistory} aria-label={tr("附带最近的对话")} onClick={()=>setIncludeHistory(v=>{const next=!v;saveIncludeHistory(next);return next;})}><History size={14}/></button></ActionHint>}<ActionHint label={tr("发送（Enter）")} reason={sendBlocked} disabled={!!sendBlocked}><button className="ai-send" onClick={() => ask()} aria-label={tr("发送")}><Send size={16} /></button></ActionHint></footer></div></div>
+        <div hidden={tab!=='ai'} inert={tab!=='ai'}><AiSuggestions chatting={messages.length>0} notes={notes} page={page} compose={compose} ask={ask} busy={aiBusy}/>{messages.map(m => {const shown=m.role==='assistant'?answerFooter(m.content,aiModels):{body:m.content,meta:''};return <AiChatMessage key={m.id} message={m} meta={shown.meta} onSave={() => compose({ page, content: answerNoteContent(m.content,aiModels), kind: 'summary' }, 'summary')} onDelete={deleteAnswer}><Markdown text={shown.body} /></AiChatMessage>;})}{pendingAsks.map(item=><React.Fragment key={item.key}><AiPendingQuestion item={item} busy={aiBusy} onRetry={failed=>ask('chat',failed.question,failed.selection,null,null,failed.body.scope||null,failed)} onEdit={editPending} onDismiss={failed=>setPendingAsks(list=>list.filter(x=>x.key!==failed.key))}/>{item.status==='answered'&&<div className="chat-message assistant"><Markdown text={answerFooter(item.answer,aiModels).body}/></div>}</React.Fragment>)}{aiBusy && <div className="ai-working"><LoaderCircle size={17} className="spin" />{tr(" 正在等待模型回应…")}</div>}<div className="question-box">{aiFigure && <div className="context-chip"><Image size={12} /><span>{tr("已附上第 ")}{aiFigure.page}{tr(" 页图表 · 需要视觉模型")}</span><button onClick={() => setAiFigure(null)}><X size={12} /></button></div>}{aiSelection && <div className="context-chip"><Quote size={12} /><span>{aiSelection.slice(0, 75)}</span><button onClick={() => setAiSelection('')}><X size={12} /></button></div>}{scopePrompt&&<AiScopePrompt key={scopePrompt.token||JSON.stringify([scopePrompt.scope,scopePrompt.budget?.available])} preview={scopePrompt} busy={aiBusy} onCancel={()=>setScopePrompt(null)} onSend={scope=>ask('chat',scopePrompt.queryBody.question,scopePrompt.queryBody.selection,null,null,scope,scopePrompt.retry)}/>}<textarea value={question} onChange={e => setQuestion(e.target.value)} onKeyDown={questionKeyDown} aria-keyshortcuts="Enter" placeholder={aiSelection?tr("就所选内容提问；Enter 发送，Shift+Enter 换行"):tr("就全文提问；Enter 发送，Shift+Enter 换行")} rows="3" /><footer><AiModelPicker entries={aiModels} choice={modelChoice} onChoose={chooseModel} loading={readerSettingsBusy} loadError={readerSettingsError} onReload={()=>refreshReaderSettings().catch(()=>{})}/>{messages.length>0&&<ActionHint label={includeHistory?tr("附带最近的对话：开"):tr("附带最近的对话：关")}><button type="button" className={'ai-history-toggle'+(includeHistory?' active':'')} aria-pressed={includeHistory} aria-label={tr("附带最近的对话")} onClick={()=>setIncludeHistory(v=>{const next=!v;saveIncludeHistory(next);return next;})}><History size={14}/></button></ActionHint>}<ActionHint label={tr("发送（Enter）")} reason={sendBlocked} disabled={!!sendBlocked}><button className="ai-send" onClick={() => ask()} aria-label={tr("发送")}><Send size={16} /></button></ActionHint></footer></div></div>
       </div>{tab==='notes'&&<footer className="reader-side-footer"><ShieldCheck size={12} />{tr(" 笔记自动保存在本机")}</footer>}</aside>
     </div>
     {figureEdit&&<FigureRegionEditor pid={p.id} pdfSha={pdfSha} figures={figures} figure={figureEdit} onClose={()=>setFigureEdit(null)} onSaved={async()=>{try{await loadFigures();}catch{notify(tr('图表已保存，但列表暂未刷新。'));}setFigureEdit(null);changeTab('figures');setSide(true);}}/>}

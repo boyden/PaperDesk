@@ -134,9 +134,9 @@ def test_the_run_goes_to_the_picked_model_and_the_answer_keeps_its_model(setting
     assert result.status_code == 200, result.text
     assert session.post.call_args.args[0] == DEEPSEEK + '/chat/completions'
     assert session.post.call_args.kwargs['json']['model'] == 'deepseek-v4-pro'
-    assert '回答模型：DeepSeek · deepseek-v4-pro' in result.json()['content']
+    assert '> 回答依据：DeepSeek Pro · ' in result.json()['content']
     saved = client.get('/api/papers/%s/chats' % paper['id']).json()[-1]
-    assert saved['role'] == 'assistant' and '回答模型：DeepSeek · deepseek-v4-pro' in saved['content']
+    assert saved['role'] == 'assistant' and '> 回答依据：DeepSeek Pro · ' in saved['content']
 
 
 def test_settings_change_still_invalidates_a_preview_made_with_a_picked_model(settings_file, paper):

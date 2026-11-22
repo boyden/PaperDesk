@@ -110,12 +110,61 @@ def conversation_turns(rows):
     return turns
 
 
+# Every assistant answer ends with one footer line naming the model that wrote it and the scope it was given
+# (PD-AI-001 回答信息, HOF-20261121-014): "> 回答依据：DeepSeek Flash · 全文 45/45 页". The web shows it without the
+# label as one line; answers recorded before this keep their two-line footer ("> 回答模型：…", "> 依据范围：…"), which
+# the web reformats when shown. Stored chats are never rewritten.
+ANSWER_FOOTER = '回答依据：'
+_FOOTER = re.compile(r'\n\n> (?:回答依据：[^\n]*|(?:回答模型|依据范围)：[^\n]*(?:\n>\n> 依据范围：[^\n]*)?)\s*$')
+
+
+def strip_answer_footer(text):
+    """The answer without its model/scope footer (new or old form): the conversation sent as context stays clean."""
+    return _FOOTER.sub('', text)
+
+
+def page_ranges(pages):
+    """'3–5、9' for [3, 4, 5, 9]."""
+    groups, start, end = [], None, None
+    for n in sorted(set(pages)):
+        if start is not None and n == end + 1:
+            end = n
+            continue
+        if start is not None:
+            groups.append(str(start) if start == end else '%d–%d' % (start, end))
+        start = end = n
+    if start is not None:
+        groups.append(str(start) if start == end else '%d–%d' % (start, end))
+    return '、'.join(groups)
+
+
+def answer_scope(kind, total, requested, text_pages, missing):
+    """What the answer was given, as it was actually sent: full text only when every page had text."""
+    if kind == 'full' and not missing:
+        return '全文 %d/%d 页' % (len(text_pages), total)
+    if kind in {'full', 'pages', 'chapters'}:
+        detail = '%d/%d 页' % (len(text_pages), total)
+        if missing:
+            detail += '，第 %s 页无可提取文字' % page_ranges(missing)
+        return ('已发送 %s' % detail) if kind == 'full' else '第 %s 页（%s）' % (page_ranges(requested), detail)
+    if kind == 'figure':
+        return '第 %s 页图表' % page_ranges(requested)
+    return '选区（第 %s 页）' % page_ranges(requested)
+
+
+def answer_model_name(s):
+    """The model as the answer names it: the service's short model name when it has one ("DeepSeek Flash"), else the
+    model id itself, so the real model is always named."""
+    return MODEL_SERVICES.get(s['provider'], {}).get('names', {}).get(s['model']) or s['model']
+
+
 def history_turns(ctx, pid, body):
     """(candidates, ticked) of the recent chat turns; every recent turn is ticked unless `history_ids` says otherwise."""
     with ctx.connect() as c:
         rows = c.execute('SELECT id,role,content FROM chats WHERE paper_id=? ORDER BY created DESC LIMIT ?', (pid, HISTORY_TURNS * 20)).fetchall()
     recent = conversation_turns([dict(r) for r in reversed(rows)])[-HISTORY_TURNS:]
-    candidates = [{'id': r['id'], 'role': r['role'], 'text': r['content'][:HISTORY_CHARS]} for r in recent]
+    candidates = [{'id': r['id'], 'role': r['role'],
+                   'text': (strip_answer_footer(r['content']) if r['role'] == 'assistant' else r['content'])[:HISTORY_CHARS]} for r in recent]
     wanted = body.get('history_ids')
     if wanted is None:
         return candidates, candidates
@@ -254,10 +303,11 @@ def question_preview(ctx, body, stored):
     if not fits:
         return None, response
     item = {'engine': 'ai', 'payload': payload, 'pid': pid, 'question': question, 'mode': mode, 'context': '\n\n'.join(part['text'] for part in context),
-            'pages': requested, 'settings': s, 'remote': remote, 'expires': time.time() + 900, 'answer_note': note,
+            'pages': requested, 'settings': s, 'remote': remote, 'expires': time.time() + 900,
             'endpoint': send_to, 'transport': 'ollama' if native else model_protocol(s['provider']), 'history_ids': [h['id'] for h in ticked],
             'direct': not figure,
-            'answer_model': '%s · %s' % (LABELS.get(s['provider'], s['provider']), s['model']),
+            # The answer keeps the model that wrote it and the scope it was given, as one line (answer_scope).
+            'answer_footer': ANSWER_FOOTER + '%s · %s' % (answer_model_name(s), answer_scope(kind, total, requested, text_pages, missing)),
             # A local Ollama's wait grows with the reviewed input (service.local_model_timeout).
             'budget': {'input_tokens': estimate['input_tokens']}}
     return item, response

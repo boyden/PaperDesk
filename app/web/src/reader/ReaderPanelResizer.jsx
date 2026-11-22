@@ -14,7 +14,9 @@ export function ReaderPanelResizer({side,layout,width,min,max,onPreview,onCommit
   }
   function finish(event){
     const g=gesture.current;if(!g||event.pointerId!==g.id)return;
-    gesture.current=null;setDragging(false);release(g);callbacks.current.onCommit?.(g.width);
+    // A press and release without a width change commits nothing: the displayed width may be one a temporarily
+    // narrow window cut below the preference, which must not replace the saved width (PD-RDR-003).
+    gesture.current=null;setDragging(false);release(g);if(g.width===g.start)callbacks.current.onCancel?.();else callbacks.current.onCommit?.(g.width);
   }
   useLayoutEffect(()=>{
     if(!dragging)return;
@@ -44,7 +46,8 @@ export function ReaderPanelResizer({side,layout,width,min,max,onPreview,onCommit
     onKeyDown={event=>{
       const step=event.shiftKey?32:8,direction=side==='left'?1:-1;
       const next={ArrowLeft:width-step*direction,ArrowRight:width+step*direction,Home:min,End:max}[event.key];
-      if(next===undefined)return;event.preventDefault();event.stopPropagation();if(gesture.current)cancel();callbacks.current.onCommit?.(clamp(next,min,max));
+      if(next===undefined)return;event.preventDefault();event.stopPropagation();if(gesture.current)cancel();
+      const value=clamp(next,min,max);if(value!==width)callbacks.current.onCommit?.(value);
     }}/>
   ;
 }

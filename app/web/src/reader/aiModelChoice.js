@@ -20,12 +20,6 @@ export function modelChoiceField(entries=[],choice=null){
   return current&&!current.default?{model_choice:{provider:current.provider,model:current.model}}:{};
 }
 
-/** Full identity of an entry for the menu, hover/focus and accessible names: service · model id (· host when remote). */
-export function modelIdentity(entry){
-  if(!entry)return '';
-  return [tr(entry.service),entry.model,entry.local?tr('本机'):entry.host].filter(Boolean).join(' · ');
-}
-
 /** The short name shown in the input box: never abbreviated (r3); only the service name is translated. */
 export function modelShortName(entry){
   return entry?tr(entry.short):'';

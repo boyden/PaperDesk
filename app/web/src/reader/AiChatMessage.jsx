@@ -1,12 +1,13 @@
 // One message of the AI reading assistant. An assistant answer has a delete control at its top (PD-AI-001 删除单条
 // 回答, HOF-20261121-010): shown on hover or keyboard focus, always visible on touch screens; a short confirmation
 // says only this answer is deleted; a failure keeps the answer and offers a retry. Saving as a note is unchanged.
+// Below the answer, `meta` is its one model · scope line (PD-AI-001 回答信息, HOF-20261121-014, aiAnswerFooter.js).
 import React,{useEffect,useRef,useState} from 'react';
-import {LoaderCircle,NotebookPen,Trash2} from 'lucide-react';
+import {LoaderCircle,NotebookPen,Pencil,RotateCcw,Trash2,X} from 'lucide-react';
 import {tr} from '../shared/i18n';
 import './ai-chat.css';
 
-export function AiChatMessage({message,onSave,onDelete,disabled=false,children}){
+export function AiChatMessage({message,meta='',onSave,onDelete,disabled=false,children}){
   const assistant=message.role==='assistant';
   const [confirming,setConfirming]=useState(false),[deleting,setDeleting]=useState(false),[error,setError]=useState('');
   const trigger=useRef(null),cancelButton=useRef(null);
@@ -28,6 +29,27 @@ export function AiChatMessage({message,onSave,onDelete,disabled=false,children})
         <button type="button" className="btn small danger" disabled={deleting} onClick={remove}>{deleting?<LoaderCircle size={12} className="spin" aria-hidden="true"/>:null}{error?tr('重试'):tr('删除')}</button></div>
     </div>}
     {children}
+    {assistant&&meta&&<p className="chat-answer-meta">{meta}</p>}
     {assistant&&<button type="button" className="chat-save" onClick={onSave}><NotebookPen size={13}/>{tr('存为笔记')}</button>}
+  </div>;
+}
+
+/**
+ * A question sent but not yet in the saved chat (PD-AI-001 发送反馈, HOF-20261121-013 r2, aiPendingAsk.js): shown as
+ * its own message with the wait after it. A failure keeps the question with its reason, a retry, an edit (back into
+ * an empty input) and a remove; an uncertain outcome says the service may have received it and resends only on click.
+ */
+export function AiPendingQuestion({item,busy=false,onRetry,onEdit,onDismiss}){
+  const failed=item.status==='failed'||item.status==='uncertain';
+  return <div className={'chat-message user chat-pending'+(failed?' is-failed':'')} data-status={item.status}>
+    <div className="chat-message-head"><span>{tr('你')}</span></div>
+    {item.selection&&<p className="chat-pending-selection">{tr('所选内容：')}{item.selection.slice(0,75)}</p>}
+    <p className="chat-pending-text">{item.question}</p>
+    {failed&&<div className="chat-pending-error" role="alert"><span>{item.error}</span>
+      <div className="chat-delete-actions">
+        <button type="button" className="btn small" disabled={busy} onClick={()=>onRetry?.(item)}><RotateCcw size={12} aria-hidden="true"/>{item.status==='uncertain'?tr('再次发送'):tr('重试')}</button>
+        <button type="button" className="btn small" onClick={()=>onEdit?.(item)}><Pencil size={12} aria-hidden="true"/>{tr('编辑')}</button>
+        <button type="button" className="btn small" aria-label={tr('移除这个未发送成功的问题')} onClick={()=>onDismiss?.(item)}><X size={12} aria-hidden="true"/>{tr('移除')}</button>
+      </div></div>}
   </div>;
 }
