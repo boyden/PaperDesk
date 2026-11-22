@@ -93,5 +93,5 @@ test('popup source: the pop-over lives in its own layer, takes focus, closes on 
   assert.match(close, /if \(refocus\) anchor\?\.focus\(\)/);
   assert.doesNotMatch(close, /render\(\)/, 'closing does not redraw the list under a press on another button');
   assert.match(css, /\.popover\{position:fixed/);
-  assert.match(css, /\.ftree\{[^}]*overflow:auto/);
+  assert.match(css, /\.ftree\{[^}]*overflow-y:auto/);
 });

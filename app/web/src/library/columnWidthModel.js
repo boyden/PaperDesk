@@ -48,10 +48,35 @@ export function frozenWidths(saved,measured,visible){
 
 export function resizeColumn(widths,id,width){return {...widths,[id]:clampWidth(id,width)};}
 
-export function resetColumn(widths,id,available,visible){return {...widths,[id]:clampWidth(id,defaultWidth(id,available,visible))};}
+// Resetting the title drops its stored width: the display then gives it whatever the container leaves.
+export function resetColumn(widths,id,available,visible){
+  if(id==='title'){const {title,...rest}=widths;return rest;}
+  return {...widths,[id]:clampWidth(id,defaultWidth(id,available,visible))};
+}
 
+// Stored (preference) total of the laid-out columns; an unstored title counts at its minimum.
 export function tableWidth(widths,visible){
   return visible.reduce((sum,id)=>sum+(widths[id]??COLUMN_DEFAULT[id]??COLUMN_MIN[id]),0)+FIXED_COLUMNS.check+FIXED_COLUMNS.actions;
+}
+
+// Display widths (HOF-20261118-007 r33): when the stored total is narrower than the container, the
+// leftover goes to the title so the actions column sits on the right edge; wider totals scroll as stored.
+// The fill is display-only and is never written back as a preference. The CSS twin is
+// `width:max(100%, tableWidth)` on the table with the title <col> left auto.
+export function displayWidths(widths,visible,available){
+  const result=Object.fromEntries(visible.map(id=>[id,widths[id]??COLUMN_DEFAULT[id]??COLUMN_MIN[id]]));
+  const extra=Math.max(0,Math.floor(available)-tableWidth(widths,visible));
+  if('title' in result)result.title+=extra;
+  return result;
+}
+
+// Starting widths for a manual change. Unstored visible columns freeze at their measured width, except the
+// title, which keeps no stored width unless it is the column being changed (the fill is not a preference).
+// A title change starts from its displayed width, so a filled title moves from where the user sees its edge.
+export function dragStartWidths(saved,measured,visible,column,available){
+  const frozen=frozenWidths(saved,measured,visible.filter(id=>id!=='title'));
+  if(column==='title')frozen.title=clampWidth('title',displayWidths(frozen,visible,available).title);
+  return frozen;
 }
 
 export function keyboardWidth(current,key,shift){

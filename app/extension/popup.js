@@ -26,6 +26,8 @@ let check = NOT_CHECKED;
 const known = new Map(), asked = new Set();
 // Pending decisions (PD-EXT-001): the same-title candidate the user picked and the title being edited, per task.
 const chosen = new Map(), drafts = new Map();
+// Same-title decisions whose long title the user expanded (r28), per task.
+const openTitles = new Set();
 // Folder choice before "保存" (PD-EXT-001 r18), per task: the folder ids the user ticked (kept while the popup is open;
 // a save stores them on the task, so a failed save keeps them for the retry).
 const selections = new Map();
@@ -301,7 +303,8 @@ const doneMark = () => el('span', {class: 'ok-mark', role: 'img', 'aria-label': 
 function folderTree(entry, onToggle, emptyText) {
   const state = entry.state;
   const rows = F.visibleRows(state.folders, {query: entry.query, expanded: entry.expanded});
-  const list = el('ul', {class: 'ftree'}, rows.length ? rows.map(row => {
+  // A press on the list's own scrollbar (the list itself is the target) keeps the keyboard on the folder it was on.
+  const list = el('ul', {class: 'ftree', onmousedown: event => { if (event.target === event.currentTarget) event.preventDefault(); }}, rows.length ? rows.map(row => {
     const mode = F.rowState(state, row.id);
     const box = el('input', {type: 'checkbox', checked: mode !== 'none', disabled: mode === 'confirmed' || state.status === 'saving', 'data-key': 'f:' + row.id,
       'aria-label': row.path + (mode === 'confirmed' ? ' · ' + t('已加入') : mode === 'pending' && state.mode !== 'choose' ? ' · ' + t('待加入') : ''),
@@ -350,15 +353,20 @@ function popBody(task, entry) {
 const focusables = () => [...layer.querySelectorAll('button:not(:disabled), input:not(:disabled), a[href]')];
 
 /**
- * Draws the open pop-over into its layer and keeps the keyboard where it was (same control after a redraw). `focus`
- * moves the keyboard into it: its first control, or the box itself while it is loading.
+ * Draws the open pop-over into its layer and keeps the keyboard and the folder list where they were (r27): the same
+ * control keeps focus and the list keeps its scroll position after a tick, an expand or a refresh; only a new search
+ * starts the list at its top. `focus` moves the keyboard into it: its first control, or the box itself while loading.
  */
 function drawPop({focus = false} = {}) {
   if (!pop) return;
   const task = taskById(pop.taskId);
   if (!task) { closePop(false); return; }
   const active = layer.contains(document.activeElement) ? document.activeElement : null;
-  const key = active?.dataset?.key, caret = active?.type === 'search' ? active.selectionStart : null;
+  // A control disabled for a moment ("加入" while saving) gets the keyboard back when it is enabled again.
+  const key = active?.dataset?.key || pop.heldKey, caret = active?.type === 'search' ? active.selectionStart : null;
+  pop.heldKey = null;
+  const oldList = layer.querySelector('.ftree');
+  const scrolled = oldList && pop.drawnQuery === pop.query ? oldList.scrollTop : 0;
   const label = t(pop.kind === 'add' ? '加入文件夹' : '选择文件夹');
   const box = el('div', {class: 'popover', id: 'folder-pop', role: 'dialog', 'aria-label': label + ' · ' + M.displayName(task), tabindex: '-1', 'aria-busy': String(pop.status === 'loading'),
     onkeydown: event => {
@@ -369,29 +377,53 @@ function drawPop({focus = false} = {}) {
         event.preventDefault();
         (next || box).focus();
       }
-    }},
+    },
+    // Only the folder list scrolls: a wheel or trackpad over the title, search or buttons never scrolls the tasks behind.
+    onwheel: event => { if (!event.target.closest?.('.ftree')) event.preventDefault(); }},
   el('div', {class: 'pop-head'}, el('strong', {}, label), el('span', {class: 'fine ellipsis', title: M.displayName(task)}, M.displayName(task))),
   ...popBody(task, pop));
   layer.replaceChildren(box);
   placePop();
+  const list = box.querySelector('.ftree');
+  if (list) list.scrollTop = scrolled;  // the browser keeps it inside the new list's range
+  pop.drawnQuery = pop.query;
   const again = key && layer.querySelector(`[data-key="${CSS.escape(key)}"]`);
-  if (again && !again.disabled) { again.focus(); if (caret != null) again.setSelectionRange(caret, caret); }
+  if (again && !again.disabled) {
+    again.focus({preventScroll: true});
+    if (caret != null) again.setSelectionRange(caret, caret);
+    if (list?.contains(again)) revealInList(list, again);
+  } else if (again) { pop.heldKey = key; box.focus(); }
   else if (focus || active) (focusables()[0] || box).focus();
 }
 
-/** Puts the pop-over next to its button inside the popup (r22), growing the popup when it needs room below. */
+/** Scrolls the folder list only as far as needed to show `node` (a focused row), never the popup behind it. */
+function revealInList(list, node) {
+  const row = node.closest('li') || node, view = list.getBoundingClientRect(), r = row.getBoundingClientRect();
+  if (r.top < view.top) list.scrollTop -= view.top - r.top;
+  else if (r.bottom > view.bottom) list.scrollTop += r.bottom - view.bottom;
+}
+
+/**
+ * Puts the pop-over next to its button inside the popup (r22), growing the popup when it needs room below. It is
+ * measured without lifting its height cap, so the folder list keeps its scroll position (r27), and it is fitted into
+ * the popup's actual height: when the popup cannot grow (a short screen) the list scrolls and the buttons stay visible,
+ * covering the button when neither side of it has room for a few folders.
+ */
 function placePop() {
   const box = document.getElementById('folder-pop'), anchor = popAnchor();
   if (!box) return;
   if (!anchor) { closePop(false); return; }
-  document.body.style.minHeight = '';
   const width = document.documentElement.clientWidth;
-  // Measured at its final width (text wraps there) with no height cap, then placed.
-  Object.assign(box.style, {width: M.popoverPlacement({left: 0, right: 0, top: 0, bottom: 0}, 0, {width}).width + 'px', maxHeight: 'none'});
-  const place = M.popoverPlacement(anchor.getBoundingClientRect(), box.offsetHeight, {width});
+  box.style.width = M.popoverPlacement({left: 0, right: 0, top: 0, bottom: 0}, 0, {width}).width + 'px';
+  const list = box.querySelector('.ftree');
+  const natural = box.offsetHeight + (list ? list.scrollHeight - list.clientHeight : 0);
+  const rect = anchor.getBoundingClientRect();
+  const grow = M.popoverPlacement(rect, natural, {width}).minBodyHeight;
+  document.body.style.minHeight = grow > 0 ? Math.min(grow, M.POPUP_MAX_HEIGHT) + 'px' : '';
+  const need = list ? box.offsetHeight - list.clientHeight + Math.min(list.scrollHeight, M.POPOVER_MIN_LIST) : natural;
+  const place = M.popoverPlacement(rect, natural, {width, need, maxHeight: Math.min(M.POPUP_MAX_HEIGHT, window.innerHeight)});
   Object.assign(box.style, {left: place.left + 'px', top: place.top + 'px', width: place.width + 'px', maxHeight: place.maxHeight + 'px'});
   box.classList.toggle('above', place.above);
-  if (place.minBodyHeight > document.body.offsetHeight) document.body.style.minHeight = Math.min(place.minBodyHeight, M.POPUP_MAX_HEIGHT) + 'px';
 }
 
 /** The folder button of a row: 'choose' before saving (✓ when folders are chosen), 'add' for a finished paper (✓ when it has folders). */
@@ -443,8 +475,20 @@ function actionButtons(task, rv) {
   return [...rv.actions.filter(name => name !== 'retry' || !target).map(name => buttons[name]()), dismiss].filter(Boolean);
 }
 
-/** The name, on one line with the full name on hover; a finished paper's name opens it in the library. */
+/**
+ * The name, on one line with the full name on hover; a finished paper's name opens it in the library. A same-title
+ * decision (r28) names the library paper here, once, on up to two lines; a long one expands in place.
+ */
 function nameNode(task, rv) {
+  const decision = rv.pending && M.decisionLayout(task);
+  if (decision) {
+    const title = decision.name;
+    if (title.length <= M.LONG_TITLE) return el('span', {class: 'name two', title}, title);
+    const open = openTitles.has(task.id);
+    return el('button', {type: 'button', class: 'name two' + (open ? ' open' : ''), title, 'aria-expanded': String(open), 'data-focus': 'title:' + task.id,
+      'aria-label': title + ' · ' + t(open ? '收起标题' : '展开标题'),
+      onclick: () => { open ? openTitles.delete(task.id) : openTitles.add(task.id); render(); }}, title);
+  }
   const title = M.displayName(task);
   return rv.opens
     ? el('button', {type: 'button', class: 'name', title: title + ' · ' + t('打开论文'), onclick: () => send({type: 'open', id: task.id})}, title)
@@ -461,9 +505,10 @@ function taskReason(task) {
  * The one small line under the name (r24): the state (none while waiting for "保存") and the site the PDF came from;
  * how it was found (opened, downloaded, page link) and the address are on hover. Nothing at all: no line.
  */
-function subLine(task) {
+function subLine(task, rv) {
   const where = task.host || '';
-  const status = task.status !== 'discovered' && el('span', {class: 'state ' + task.status + (M.unconfirmed(task) ? ' unconfirmed' : '') + (M.sameFile(task) ? ' same' : ''),
+  // A decision says what it waits for itself (r28): no "待处理" above it.
+  const status = task.status !== 'discovered' && !rv.pending && el('span', {class: 'state ' + task.status + (M.unconfirmed(task) ? ' unconfirmed' : '') + (M.sameFile(task) ? ' same' : ''),
     title: task.status === 'importing' ? t('已提交，无法撤回') : null}, statusText(task));
   if (!status && !where) return null;
   const how = t(SOURCE_LABEL[task.source] || '');
@@ -472,19 +517,22 @@ function subLine(task) {
 
 /**
  * A task waiting for the user (PD-EXT-001 冲突交互): confirm the paper's title, or choose what happens with a paper of
- * the same title. PaperDesk holds the PDF meanwhile and re-checks the library before it writes anything.
+ * the same title. PaperDesk holds the PDF meanwhile and re-checks the library before it writes anything. A same-title
+ * decision is one compact block (r28): a short heading with "打开" for a single paper (whose title is the row's name),
+ * the notes that apply, one consequence line and the buttons; with several papers a short list to choose from.
  */
 function pendingBlock(task) {
   const p = task.pending, text = pendingText(task);
   const {target, actions} = M.pendingChoices(task, chosen.get(task.id));
   const resolve = (action, extra = {}) => act({type: 'resolve', id: task.id, action, ...extra});
-  const box = el('div', {class: 'pending-box', role: 'group', 'aria-label': text.heading},
-    el('strong', {class: 'pending-head'}, text.heading),
-    el('p', {class: 'fine'}, text.detail),
-    text.titleNote && el('p', {class: 'reason'}, text.titleNote),
+  const openPaper = paper => el('button', {type: 'button', class: 'link', title: t('在文献库打开'), 'aria-label': t('在文献库打开') + ' · ' + paper.title,
+    onclick: () => send({type: 'openCandidate', id: task.id, paperId: paper.id})}, t('打开'));
+  const notes = [text.titleNote && el('p', {class: 'reason'}, text.titleNote),
     text.changed && el('p', {class: 'reason', role: 'alert'}, text.changed),
-    text.error && el('p', {class: 'reason bad', role: 'alert'}, text.error));
+    text.error && el('p', {class: 'reason bad', role: 'alert'}, text.error)];
   if (p.kind === 'title') {
+    const box = el('div', {class: 'pending-box', role: 'group', 'aria-label': text.heading},
+      el('strong', {class: 'pending-head'}, text.heading), el('p', {class: 'fine'}, text.detail), ...notes);
     const input = el('input', {class: 'title-input', value: drafts.get(task.id) ?? p.suggestion, 'aria-label': t('论文标题'), placeholder: t('论文标题'),
       autocomplete: 'off', spellcheck: 'false', maxlength: '600', 'data-task': task.id,
       oninput: event => { drafts.set(task.id, event.target.value); check.disabled = busy || !event.target.value.trim(); }});
@@ -496,20 +544,7 @@ function pendingBlock(task) {
       el('div', {class: 'row'}, check, el('button', {disabled: busy, onclick: () => resolve('keep')}, t('取消')))].filter(Boolean));
     return box;
   }
-  if (p.papers.length) {
-    // An update check names the PDF's title only when it is not the paper's own (the paper is listed below).
-    // A same-file wait lists only the paper owning these bytes, so the PDF's title is not repeated above it.
-    if (!p.update && !p.sameFile) box.append(el('p', {class: 'cand-title', title: p.title}, p.title));
-    else if (p.titleMatch === 'differs' && p.title) box.append(el('p', {class: 'fine cand-name', title: p.title}, t('PDF 标题') + '：' + p.title));
-    if (p.papers.length > 1) box.append(el('p', {class: 'fine'}, t('替换后旧 PDF 不保留，旧笔记位置可能无法定位。')));
-    box.append(el('ul', {class: 'cands'}, p.papers.map(paper => el('li', {class: 'cand'},
-      el('label', {class: 'cand-line'},
-        p.papers.length > 1 && el('input', {type: 'radio', name: 'pick-' + task.id, checked: target?.id === paper.id, disabled: busy,
-          onchange: () => { chosen.set(task.id, paper.id); render(); }}),
-        el('span', {class: 'cand-text'}, el('span', {class: 'cand-name'}, paper.title),
-          el('span', {class: 'fine'}, [candidateByline(paper), paper.has_pdf ? '' : t('无 PDF')].filter(Boolean).join(' · ')))),
-      paper.short_id && el('button', {class: 'link', title: t('在文献库打开'), onclick: () => send({type: 'openCandidate', id: task.id, paperId: paper.id})}, t('打开'))))));
-  }
+  const layout = M.decisionLayout(task);
   const buttons = {
     replace: () => el('button', {class: 'primary', disabled: busy, onclick: () => resolve('replace', {paperId: target.id, revision: target.revision})}, t('替换 PDF')),
     attach: () => el('button', {class: 'primary', disabled: busy, onclick: () => resolve('attach', {paperId: target.id, revision: target.revision})}, t('添加 PDF')),
@@ -517,8 +552,18 @@ function pendingBlock(task) {
     import: () => el('button', {class: 'primary', disabled: busy, onclick: () => resolve('import')}, t('作为新文献导入')),
     keep: () => el('button', {disabled: busy, onclick: () => resolve('keep')}, t(p.papers.length ? '不替换' : '不导入')),
   };
-  box.append(el('div', {class: 'row'}, actions.map(name => buttons[name]())));
-  return box;
+  return el('div', {class: 'pending-box', role: 'group', 'aria-label': text.heading},
+    el('div', {class: 'pending-line'}, el('strong', {class: 'pending-head'}, text.heading), layout.open && openPaper(layout.open)),
+    layout.pdfTitle && el('p', {class: 'fine pdf-title', title: layout.pdfTitle}, t('PDF 标题：{0}', layout.pdfTitle)),
+    layout.choices.length > 0 && el('ul', {class: 'cands'}, layout.choices.map(paper => el('li', {class: 'cand'},
+      el('label', {class: 'cand-line', title: paper.title},
+        el('input', {type: 'radio', name: 'pick-' + task.id, checked: target?.id === paper.id, disabled: busy, 'data-focus': 'pick:' + task.id + ':' + paper.id,
+          onchange: () => { chosen.set(task.id, paper.id); render(); }}),
+        el('span', {class: 'cand-text'}, [candidateByline(paper) || paper.title, paper.has_pdf ? '' : t('无 PDF')].filter(Boolean).join(' · '))),
+      paper.short_id && openPaper(paper)))),
+    ...notes,
+    el('p', {class: 'fine effect'}, text.detail),
+    el('div', {class: 'row'}, actions.map(name => buttons[name]())));
 }
 
 /**
@@ -534,7 +579,7 @@ function taskRow(task) {
   return el('li', {class: 'task ' + task.status, 'data-status': task.status, 'data-task': task.id},
     el('div', {class: 'task-head'},
       el('div', {class: 'main'}, icon('pdf', 'file'),
-        el('div', {class: 'text'}, nameNode(task, rv), subLine(task),
+        el('div', {class: 'text'}, nameNode(task, rv), subLine(task, rv),
           rv.progress && el('progress', {'aria-label': statusText(task)}))),
       actions.length > 0 && el('div', {class: 'acts'}, actions)),
     chosenIds.length > 0 && el('p', {class: 'fine ellipsis', title: choiceText(task)}, choiceText(task)),
@@ -843,6 +888,8 @@ function render() {
   const active = document.activeElement, typed = ['code', 'server'].includes(active?.id) ? [active.id, active.value] : null;
   const editing = active?.classList?.contains('title-input') ? active.dataset.task : null;
   const folderFocus = active?.id?.startsWith('fold-') && app.contains(active) ? active.id : null;
+  // A control of a decision the redraw replaces (a chosen paper, an expanded title) keeps the keyboard (r28).
+  const focusKey = app.contains(active) ? active.dataset?.focus : null;
   app.replaceChildren(...body.filter(Boolean));
   // Only the home page has the bottom bar; the task list scrolls above it (popup.css body.home).
   const actions = screen === 'home' ? homeBar().filter(Boolean) : [];
@@ -853,6 +900,7 @@ function render() {
   const title = editing && document.querySelector(`.title-input[data-task="${CSS.escape(editing)}"]`);
   if (title) { title.focus(); title.setSelectionRange(title.value.length, title.value.length); }
   if (folderFocus) document.getElementById(folderFocus)?.focus();
+  if (focusKey) app.querySelector(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus();
   // The folder pop-over stays open over a redrawn list while its task still offers that folder button; it follows the button.
   if (pop && (!['home', 'tasks'].includes(screen) || !M.popoverStays(pop, view.tasks) || !popAnchor())) closePop(false);
   else if (pop) placePop();

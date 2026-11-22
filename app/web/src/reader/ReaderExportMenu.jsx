@@ -1,7 +1,8 @@
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {ChevronDown,Download} from 'lucide-react';
+import {Download} from 'lucide-react';
 import {tr} from '../shared/i18n';
+import {ActionHint} from '../shared/ActionHint';
 import {AnnotatedPdfExport} from './AnnotatedPdfExport';
 import './reader-export-menu.css';
 
@@ -49,10 +50,11 @@ export function ReaderExportMenu({paperId}){
     const next=event.key==='Home'?0:event.key==='End'?items.length-1:at<0?(event.key==='ArrowDown'?0:items.length-1):(at+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;focusItem(items[next]);
   }
   return <div ref={root} className="reader-export-menu" data-reader-export-menu-open={open?'true':undefined}>
-    <button ref={trigger} type="button" className="btn reader-export-trigger" aria-label={tr('导出')} aria-haspopup="menu" aria-expanded={open} aria-controls={open?menuId:undefined}
+    {/* Icon only (PD-RDR-002): the hint shows 导出 / Export on hover and focus; a click only opens the menu below. */}
+    <ActionHint label="导出" placement="below"><button ref={trigger} type="button" className="icon-btn reader-export-trigger" aria-label={tr('导出')} aria-haspopup="menu" aria-expanded={open} aria-controls={open?menuId:undefined}
       onPointerDown={preserveSelection} onClick={event=>open?close():show(event.detail===0?'first':null)} onKeyDown={event=>{if(event.isComposing)return;if(event.key==='ArrowUp'||event.key==='ArrowDown'){event.preventDefault();event.stopPropagation();show(event.key==='ArrowUp'?'last':'first');}}}>
-      <Download size={15}/>{tr(' 导出 ')}<ChevronDown size={12}/>
-    </button>
+      <Download size={17} aria-hidden="true"/>
+    </button></ActionHint>
     {open&&createPortal(<div ref={popup} id={menuId} role="menu" aria-label={tr('导出')} className="reader-export-popup" data-reader-export-menu-open="true" onPointerDown={preserveSelection} onKeyDown={menuKeys} style={position?{...position,visibility:'visible'}:{left:0,top:0,width:210,visibility:'hidden'}}>
       {formats.map(([key,label])=>key==='pdf'
         // The annotated copy first lists simplified/unwritten notes (PD-EXP-001), then offers the download.

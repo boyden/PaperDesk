@@ -56,9 +56,9 @@ test('A04/A05: one total (the pagination), no local badge or footer; an empty co
 
 test('A11: the six reader tabs show an icon and a short name; 引文 uses a quote icon, not the copy-link icon',()=>{
   const page=read('reader/ReaderPage.jsx');
-  assert.match(page,/\['references', Quote, tr\("引文"\)\]/);
-  assert.match(page,/<C size=\{14\} aria-hidden="true"\/><span className="reader-tab-text">\{text\}<\/span><\/button>/);
-  assert.match(read('reader/reader-ux.css'),/\.reader-side>\.reader-tabs \.reader-tab-text\{min-width:0;overflow:hidden;text-overflow:ellipsis\}/);
+  assert.match(page,/\{key:'references',Icon:Quote,label:tr\("引文"\)\}/);
+  assert.match(read('reader/ReaderTabStrip.jsx'),/<Icon size=\{14\} aria-hidden="true"\/><span className="reader-tab-text">\{text\}<\/span>/);
+  assert.match(read('reader/reader-ux.css'),/\.reader-side>\.reader-tabs \.reader-tab-text\{white-space:nowrap\}/,'names are whole; a narrow panel scrolls (PD-RDR-002)');
 });
 
 test('A14: pan buttons are disabled unless the page is wider than the view; the hand button always shows the hand',async()=>{

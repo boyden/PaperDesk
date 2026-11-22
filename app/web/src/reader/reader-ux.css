@@ -63,8 +63,19 @@
 @container resume (max-width:15em){.toolbar-resume-full{display:none}.toolbar-resume-short{display:inline}}
 @container resume (max-width:8em){.toolbar-resume-short{display:none}.toolbar-resume .toolbar-resume-action svg{display:block}.toolbar-resume .toolbar-resume-action{padding:0;width:24px}}
 .reader-dark .toolbar-resume{color:#d9e2ef}.reader-dark .toolbar-resume-note{color:#a9b8cf}.reader-dark .toolbar-resume .toolbar-resume-action{background:#263248;border-color:#405069;color:#d9e2ef}.reader-dark .toolbar-resume .toolbar-resume-close{color:#c0d0e6}
-/* Right-panel tabs show an icon and a short name (QA A11); a long translated name is cut with an ellipsis, the hint keeps it whole. */
-.reader-side>.reader-tabs>.action-hint-anchor{min-width:0}
-.reader-side>.reader-tabs button{width:100%;min-width:0;padding:0 4px;gap:3px;font-size:12px;line-height:1}
+/* Right-panel tabs (PD-RDR-002): icon plus the whole short name, never cut; a narrow panel scrolls the strip instead.
+   Tabs can be dragged (insertion line .reader-tab-drop) or moved with Alt+Shift+Arrow; see ReaderTabStrip. */
+.reader-side>.reader-tabs{position:relative;gap:1px;padding:0 2px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x}
+.reader-side>.reader-tabs::-webkit-scrollbar{display:none}
+.reader-side>.reader-tabs>.action-hint-anchor{flex:1 0 auto;min-width:28px}
+.reader-side>.reader-tabs button{width:100%;padding:0 3px;gap:2px;font-size:12px;line-height:1;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.reader-side>.reader-tabs button:focus-visible{outline:2px solid var(--brand-focus,#2563eb);outline-offset:-2px}
 .reader-side>.reader-tabs button svg{flex:none;width:14px;height:14px}
-.reader-side>.reader-tabs .reader-tab-text{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.reader-side>.reader-tabs .reader-tab-text{white-space:nowrap}
+.reader-side>.reader-tabs[data-reordering="true"]{cursor:grabbing}.reader-side>.reader-tabs[data-reordering="true"] button{cursor:grabbing}
+.reader-side>.reader-tabs button[data-dragging="true"]{opacity:.45}
+.reader-tab-drop{position:absolute;top:4px;bottom:4px;width:2px;margin-left:-1px;border-radius:1px;background:var(--brand,#2563eb);pointer-events:none}
+.reader-dark .reader-tab-drop{background:#8bb5ff}
+body.reader-tab-dragging .action-hint-tooltip{display:none}
+.reader-side>.reader-tab-status{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+@media(forced-colors:active){.reader-tab-drop{background:Highlight}}

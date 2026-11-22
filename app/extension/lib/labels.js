@@ -95,16 +95,17 @@ export function pendingText(task) {
   if (p.update) {
     // An update check: only the row's own paper is offered; it is never imported as a new paper.
     if (!papers.length) return {heading: t('文献库中的这篇文献已不存在'), detail: t('检查更新不会新增文献，可关闭此项。'), changed: '', error, titleNote: ''};
-    return {heading: t('网站上的 PDF 与库中版本不同'), detail: papers[0].has_pdf ? t('替换后旧 PDF 不保留，旧笔记位置可能无法定位。') : t('这篇文献还没有 PDF，可把此 PDF 添加给它。'),
+    return {heading: t('网站上的 PDF 与库中版本不同'), detail: papers[0].has_pdf ? t('替换会删除旧 PDF，笔记位置可能失效。') : t('这篇文献还没有 PDF，可把此 PDF 添加给它。'),
             changed: p.changed ? t('文献库中的同标题文献已变化，请重新确认。') : '', error,
             titleNote: p.titleMatch === 'differs' ? t('PDF 标题与库中文献标题不同，请确认是同一篇后再替换。')
               : p.titleMatch === 'unknown' ? t('未能识别 PDF 的标题，请确认是同一篇后再替换。') : ''};
   }
+  // r28: one short heading and one consequence line (what replacing does is never hidden); the paper's title is shown
+  // once, on the row itself.
   return {
-    heading: papers.length ? t('已存在同标题文献') : t('同标题文献已不在文献库'),
+    heading: !papers.length ? t('同标题文献已不在文献库') : papers.length > 1 ? t('有 {0} 篇同标题文献，请选择一篇', papers.length) : t('文献已在库'),
     detail: !papers.length ? t('可作为新文献导入，或不导入。')
-      : papers.length > 1 ? t('有 {0} 篇同标题文献，请选择要替换 PDF 的一篇。', papers.length)
-      : papers[0].has_pdf ? t('替换后旧 PDF 不保留，旧笔记位置可能无法定位。') : t('这篇文献还没有 PDF，可把此 PDF 添加给它。'),
+      : papers.length > 1 || papers[0].has_pdf ? t('替换会删除旧 PDF，笔记位置可能失效。') : t('这篇文献还没有 PDF，可把此 PDF 添加给它。'),
     changed: p.changed ? t('文献库中的同标题文献已变化，请重新确认。') : '',
     error,
   };

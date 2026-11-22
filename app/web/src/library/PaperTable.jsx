@@ -13,7 +13,7 @@ import {beginPaperDrag} from './folderDragModel.js';
 import {paperMenuRowProps,openPaperMenuFromButton} from './usePaperMenu.jsx';
 import {AuthorCell,AuthorSummary} from './AuthorList.jsx';
 import {TakeawayEditor} from './TakeawayEditor.jsx';
-import {COLUMN_MIN,COLUMN_MAX,COLUMN_DEFAULT,FIXED_COLUMNS,RESIZABLE_COLUMNS,frozenWidths,resizeColumn,resetColumn,tableWidth,keyboardWidth} from './columnWidthModel.js';
+import {COLUMN_MIN,COLUMN_MAX,COLUMN_DEFAULT,FIXED_COLUMNS,RESIZABLE_COLUMNS,dragStartWidths,resizeColumn,resetColumn,tableWidth,keyboardWidth} from './columnWidthModel.js';
 import './paper-table.css';
 
 export {sortPapers,pageSlice,defaultDirection,PAGE_SIZES} from './libraryList';
@@ -52,14 +52,15 @@ const COLUMN_COL={title:'c-title',tags:'c-tags',authors:'c-authors',year:'c-year
 function useColumnResize({table,widths,visibleIds,onCommit}){
   const [live,setLive]=useState(null),drag=useRef(null);
   const measure=()=>Object.fromEntries(visibleIds.map(id=>[id,table.current?.querySelector('thead .'+COLUMN_CELL[id])?.getBoundingClientRect().width||0]));
-  // Saved widths win; any visible column without one is frozen at its measured width.
-  const base=()=>frozenWidths(widths,measure(),visibleIds);
   const available=()=>table.current?.parentElement?.clientWidth||0;
+  // Saved widths win; other visible columns freeze at their measured width. The title is stored only when it
+  // is the changed column, starting from its displayed (filled) width so the edge never jumps (r33).
+  const base=column=>dragStartWidths(widths,measure(),visibleIds,column,available());
   function cancel(){if(!drag.current)return;drag.current.cleanup();drag.current=null;setLive(null);}
   function start(event,column){
     if(event.button!==0||!onCommit)return;
     event.preventDefault();event.stopPropagation();
-    const startWidths=base();
+    const startWidths=base(column);
     try{event.currentTarget.setPointerCapture?.(event.pointerId);}catch{/* no active pointer (e.g. synthetic input): window listeners still end the drag */}
     const escape=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel();}};
     const blur=()=>cancel();
@@ -70,8 +71,8 @@ function useColumnResize({table,widths,visibleIds,onCommit}){
   function move(event){const d=drag.current;if(!d)return;setLive(resizeColumn(d.startWidths,d.column,d.startWidths[d.column]+event.clientX-d.startX));}
   function end(event){const d=drag.current;if(!d)return;drag.current=null;d.cleanup();const next=resizeColumn(d.startWidths,d.column,d.startWidths[d.column]+event.clientX-d.startX);setLive(null);onCommit(next);}
   return {live,active:drag.current?.column||null,start,move,end,cancel,lost:cancel,
-    reset(column){onCommit?.(resetColumn(base(),column,available(),visibleIds));},
-    key(event,column){const current=base(),next=keyboardWidth(current[column],event.key,event.shiftKey);if(next==null)return;event.preventDefault();event.stopPropagation();onCommit?.(resizeColumn(current,column,next));}};
+    reset(column){onCommit?.(resetColumn(base(column),column,available(),visibleIds));},
+    key(event,column){const current=base(column),next=keyboardWidth(current[column],event.key,event.shiftKey);if(next==null)return;event.preventDefault();event.stopPropagation();onCommit?.(resizeColumn(current,column,next));}};
 }
 
 // paperMenu (usePaperMenu) and menuScope (the explicit folder id, else ''): right-click on a title or plain row space,
@@ -94,18 +95,30 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
   // With fixed widths the adaptive auto-hide is off: a column the layout had hidden (no frozen width)
   // stays hidden unless the user explicitly shows it, which then uses its default width.
   const frozenHidden=custom?RESIZABLE_COLUMNS.filter(id=>id!=='title'&&visible[id]&&!(id in widths)&&columnPreference[id]!==true).map(id=>' hide-'+id).join(''):'';
-  const colStyle=id=>custom&&widths[id]?{width:widths[id]}:undefined;
+  // The title <col> stays auto: with the table at max(100%, stored total) it takes the stored title width plus
+  // any leftover, so the actions column ends on the container's right edge and nothing is saved (r33).
+  const colStyle=id=>custom&&id!=='title'&&widths[id]?{width:widths[id]}:undefined;
   const head=id=>({column:id,width:widths[id],resizer:onColumnWidths?resizer:null});
   // Adaptive mode: the title keeps at least 240 px; extra columns the user chose make the table scroll inside.
-  useLayoutEffect(()=>{
+  // Recomputed when the container resizes too: the container queries change which columns show, and a stale
+  // minimum from a wider layout would leave an oversized title and a needless scroll (r33).
+  const fitMinimum=useRef(()=>{});
+  fitMinimum.current=()=>{
     const node=table.current;if(!node)return;
     if(custom){node.style.minWidth='';return;}
+    node.style.minWidth='';
     const shown=RESIZABLE_COLUMNS.filter(id=>id!=='title'&&(()=>{const th=node.querySelector('thead .'+COLUMN_CELL[id]);return th&&getComputedStyle(th).display!=='none';})());
     node.style.minWidth=shown.reduce((sum,id)=>sum+COLUMN_DEFAULT[id],240+FIXED_COLUMNS.check+FIXED_COLUMNS.actions)+'px';
-  });
+  };
+  useLayoutEffect(()=>fitMinimum.current());
+  useEffect(()=>{
+    const wrap=table.current?.parentElement;if(!wrap||typeof ResizeObserver==='undefined')return undefined;
+    const observer=new ResizeObserver(()=>fitMinimum.current());observer.observe(wrap);
+    return ()=>observer.disconnect();
+  },[]);
   const save=(p,values,options)=>onSaveFields(p,values,options);
   const cell=(p,field,label,props={})=>onSaveFields?<InlineField value={p[field]} display={props.display??<span className="inline-edit-text" title={String(p[field]??'')}>{p[field]}</span>} editLabel={label} onSave={(values,options)=>save(p,typeof values==='string'?{[field]:values}:values,options)} onLatest={onLatest} {...props}/>:(props.display??p[field]);
-  return <div className="paper-table-wrap"><table ref={table} className={'paper-table'+hidden+frozenHidden+pinned+(custom?' custom-widths':'')+(resizer.live?' resizing':'')} style={custom?{width:tableWidth(widths,visibleIds)}:undefined}>
+  return <div className="paper-table-wrap"><table ref={table} className={'paper-table'+hidden+frozenHidden+pinned+(custom?' custom-widths':'')+(resizer.live?' resizing':'')} style={custom?{width:`max(100%, ${tableWidth(widths,visibleIds)}px)`}:undefined}>
     <colgroup><col className="c-check"/>{RESIZABLE_COLUMNS.map(id=><col key={id} className={COLUMN_COL[id]} style={colStyle(id)}/>)}<col className="c-actions"/></colgroup>
     <thead><tr>
       <th className="pt-check"><input ref={headerCheck} type="checkbox" aria-label={tr('选择当前页')} checked={pageState.all} disabled={!rows.length} onChange={e=>setSelected(current=>togglePageSelection(current,rows,e.target.checked))}/></th>

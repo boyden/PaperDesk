@@ -220,18 +220,24 @@ export function popoverStays(pop, tasks) {
  * Where the pop-over goes (viewport px): under its button, right edges aligned, kept `margin` inside the popup's width;
  * above the button only when the popup cannot grow tall enough below and there is more room above. `maxHeight` is the
  * room it may use (its folder list scrolls inside); `minBodyHeight` is how tall the popup must grow to show it below.
+ * `need` is the least height it is usable with (title, search, buttons and a few folders, r27): when neither side of
+ * the button has that much (a popup that cannot grow), it covers the button and uses the popup's whole height instead.
  */
-export function popoverPlacement(anchor, height, {width = POPUP_WIDTH, maxHeight = POPUP_MAX_HEIGHT, margin = 8, gap = 4, popWidth = POPOVER_WIDTH} = {}) {
+export function popoverPlacement(anchor, height, {width = POPUP_WIDTH, maxHeight = POPUP_MAX_HEIGHT, margin = 8, gap = 4, popWidth = POPOVER_WIDTH, need = 0} = {}) {
   const w = Math.max(0, Math.min(popWidth, width - 2 * margin));
   const left = Math.min(Math.max(margin, anchor.right - w), width - margin - w);
   const below = maxHeight - anchor.bottom - gap - margin;
   const above = anchor.top - gap - margin;
   const up = height > below && above > below;
   const room = Math.max(0, up ? above : below);
+  if (Math.min(height, need) > room) return {left, top: margin, width: w, maxHeight: Math.max(0, maxHeight - 2 * margin), above: false, over: true, minBodyHeight: 0};
   const shown = Math.min(height, room);
   const top = up ? anchor.top - gap - shown : anchor.bottom + gap;
-  return {left, top, width: w, maxHeight: room, above: up, minBodyHeight: up ? 0 : Math.ceil(top + shown + margin)};
+  return {left, top, width: w, maxHeight: room, above: up, over: false, minBodyHeight: up ? 0 : Math.ceil(top + shown + margin)};
 }
+
+// The least folder-list height (about four folders) the pop-over keeps next to its button before it covers it (r27).
+export const POPOVER_MIN_LIST = 96;
 
 /** Tab inside the pop-over moves around its own controls (Shift+Tab backwards) and wraps, never leaving it open behind. */
 export function nextFocus(index, count, back = false) {
@@ -258,6 +264,28 @@ export function pendingChoices(task, chosen = '') {
   const target = p.papers.length === 1 ? p.papers[0] : p.papers.find(paper => paper.id === chosen) || null;
   return {target, actions: [target ? (target.has_pdf ? 'replace' : 'attach') : 'choose', 'keep']};
 }
+
+/**
+ * How a same-title decision is laid out (PD-EXT-001 r28). With one paper its title is the row's name, shown once (up to
+ * two lines; the whole title on hover and on expanding it) with a compact "打开"; the PDF's own title is added only when
+ * it really differs (r25). With several papers the row keeps the PDF's name and each paper is told apart by authors and
+ * year, and one must be chosen before replacing. Null for a title confirmation.
+ */
+export function decisionLayout(task) {
+  const p = task.pending;
+  if (p?.kind !== 'same_title') return null;
+  const papers = p.papers || [];
+  const one = papers.length === 1 ? papers[0] : null;
+  return {
+    name: one?.title || displayName(task),
+    open: one?.short_id ? one : null,
+    pdfTitle: one && p.titleMatch === 'differs' && p.title && p.title !== one.title ? p.title : '',
+    choices: papers.length > 1 ? papers : [],
+  };
+}
+
+// A row title longer than this may not fit in two lines at 320 px: it can be expanded (the full title is also on hover).
+export const LONG_TITLE = 60;
 
 /** The PDF's own host when it is not authorized: named to the user, who may allow exactly that host and retry. */
 export function permissionTarget(task) {

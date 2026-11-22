@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import React from 'react';
@@ -24,6 +25,16 @@ test('closed SSR has one named export trigger, no download links, and makes no r
   assert.equal((html.match(/<button /g)||[]).length,1);assert.match(html,/aria-label="导出" aria-haspopup="menu" aria-expanded="false"/);
   assert.doesNotMatch(html,/<a |role="menu"|data-reader-export-menu-open="true"/);assert.deepEqual(network,[]);
 });
+test('the trigger is the export icon alone, named 导出 with a hover/focus hint, and never a download link (PD-RDR-002)',()=>{
+  const html=renderToStaticMarkup(React.createElement(ReaderExportMenu,{paperId:'abcdef'}));
+  const button=html.slice(html.indexOf('<button '),html.indexOf('</button>')+9);
+  assert.match(html,/^<div class="reader-export-menu"><span class="action-hint-anchor"[^>]*><button /,'wrapped in the shared hover/focus hint');
+  assert.match(button,/class="icon-btn reader-export-trigger"/);assert.match(button,/aria-label="导出"/);assert.doesNotMatch(button,/ title=/);
+  assert.equal((button.match(/<svg /g)||[]).length,1,'one icon, no chevron');assert.match(button,/lucide-download/);
+  assert.doesNotMatch(button.replace(/<[^>]+>/g,''),/\S/,'no visible text');assert.doesNotMatch(html,/<a /);
+  const source=readFileSync(new URL('../../web/src/reader/ReaderExportMenu.jsx',import.meta.url),'utf8');
+  assert.match(source,/<ActionHint label="导出" placement="below"><button ref=\{trigger\}/);assert.doesNotMatch(source,/ChevronDown/);
+});
 test('menu geometry stays inside narrow, short and offset visual viewports',()=>{
   for(const bounds of [{left:0,top:0,width:1440,height:900},{left:0,top:0,width:320,height:160},{left:20,top:40,width:160,height:100}]){
     const position=readerExportMenuPosition({top:bounds.top+30,bottom:bounds.top+60,right:bounds.left+bounds.width},bounds,{height:180});
@@ -41,7 +52,7 @@ function harness(){
   const trigger={focus(){documentStub.activeElement=this;},getBoundingClientRect:()=>({top:20,bottom:48,right:300})},root={contains:target=>target===trigger},popup={contains:target=>target===popup||items.includes(target),getBoundingClientRect:()=>({height:180}),querySelectorAll:()=>items};
   function render(){
     let iterations=0;do{assert.ok(iterations++<10,'effect host did not settle');dirty=false;cursor=0;pending.length=0;node=Component(props);node.props.ref.current=root;
-      const children=React.Children.toArray(node.props.children);children[0].props.ref.current=trigger;popupNode=children.find(child=>child.props?.role==='menu');if(popupNode)popupNode.props.ref.current=popup;
+      const children=React.Children.toArray(node.props.children);children[0].props.children.props.ref.current=trigger;popupNode=children.find(child=>child.props?.role==='menu');if(popupNode)popupNode.props.ref.current=popup;
       for(const fn of pending.splice(0))fn();
     }while(dirty);return node;
   }
@@ -49,7 +60,7 @@ function harness(){
   function call(target,handler,values={}){const e=event(values);target.props[handler](e);render();return e;}
   function dispatch(map,type,values={}){const e=event(values);for(const fn of [...(map.get(type)||[])])fn(e);render();return e;}
   function destroy(){for(const slot of slots)slot?.cleanup?.();}
-  documentStub.activeElement=pdfFocus;render();return {render,props,items,trigger,destroy,call,dispatch,get node(){return node;},get button(){return React.Children.toArray(node.props.children)[0];},get popup(){return popupNode;}};
+  documentStub.activeElement=pdfFocus;render();return {render,props,items,trigger,destroy,call,dispatch,get node(){return node;},get button(){return React.Children.toArray(node.props.children)[0].props.children;},get popup(){return popupNode;}};
 }
 test('pointer opening preserves PDF selection and focus, exposes four native links, the reviewed annotated PDF item and both markers',t=>{
   const h=harness();t.after(h.destroy);const down=h.call(h.button,'onPointerDown');assert.equal(down.defaultPrevented,true);

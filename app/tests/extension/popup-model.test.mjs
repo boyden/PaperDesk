@@ -135,8 +135,8 @@ test('pending decisions stay on the home page and offer only the allowed choices
   assert.deepEqual(pendingChoices(task('t1', 'pending', {pending: {kind: 'title', reason: 'no_title', suggestion: '', alternatives: [], papers: []}})).actions, ['check', 'cancel']);
   assert.deepEqual(pendingChoices(task('t1', 'imported')).actions, []);
   assert.equal(candidateByline(one.papers[0]), 'X, Y, Z ' + t('等') + ' · 2020');
-  assert.equal(pendingText(old).heading, t('已存在同标题文献'));
-  assert.equal(pendingText(task('t1', 'pending', {pending: two})).detail, t('有 {0} 篇同标题文献，请选择要替换 PDF 的一篇。', 2));
+  assert.equal(pendingText(old).heading, t('文献已在库'));
+  assert.equal(pendingText(task('t1', 'pending', {pending: two})).heading, t('有 {0} 篇同标题文献，请选择一篇', 2));
   assert.equal(pendingText(task('t1', 'pending', {pending: {...one, changed: true}, error: 'offline'})).error, t('PaperDesk未运行或无法连接，选择未提交，可重试。'));
   const replaced = task('t1', 'replaced', {paper: {id: 'a', short_id: 'aaaaaa', title: 'Same'}});
   assert.equal(canAddFolders(replaced), true);

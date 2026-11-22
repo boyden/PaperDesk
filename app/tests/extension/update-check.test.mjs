@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {cancel, canCheckUpdate, checkUpdate, createTask, move, resolved, save, settle} from '../../extension/lib/tasks.js';
-import {folderMode, pendingChoices, rowView, taskActions} from '../../extension/lib/popup-model.js';
+import {decisionLayout, folderMode, pendingChoices, rowView, taskActions} from '../../extension/lib/popup-model.js';
 import {pendingText, reasonText, statusText} from '../../extension/lib/labels.js';
 import {t} from '../../extension/lib/i18n.js';
 
@@ -133,9 +133,8 @@ test('identical bytes (the user always gets Replace): "与库中文件相同" wi
   assert.deepEqual([pendingText(gone).heading, pendingChoices(gone).actions], [t('文献库中的这篇文献已不存在'), ['import', 'keep']]);
   assert.equal(resolved(gone, {status: 'unknown'}, 'import').status, 'queued');
   assert.deepEqual(pendingChoices(settle(task, sameFile({papers: [], update_of: 'p1'}))).actions, ['keep']);
-  // The popup does not repeat the PDF title above the one paper of a same-file wait.
-  const src = readFileSync(new URL('../../extension/popup.js', import.meta.url), 'utf8');
-  assert.match(src, /if \(!p\.update && !p\.sameFile\) box\.append\(el\('p', \{class: 'cand-title'/);
+  // The popup names the one paper owning these bytes once (the row's name), with no second title or candidate card.
+  assert.deepEqual(decisionLayout(waiting), {name: 'A Cell Paper', open: waiting.pending.papers[0], pdfTitle: '', choices: []});
 });
 
 test('popup: the check is a compact icon with its accessible name; one short empty line; worker sends update_of without folders', () => {

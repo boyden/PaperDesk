@@ -75,3 +75,10 @@ test('paper table offers a direct status selector beside the title without chang
   assert.match(html,/aria-label="阅读状态 · Synthetic paper"/);assert.match(html,/href="\/papers\/abcdef" target="_blank"/);
   assert.equal((html.match(/type="checkbox"/g)||[]).length,2);assert.equal((html.match(/<select/g)||[]).length,1);
 });
+test('r33: custom widths fill the container through the title column without a stored fill',()=>{
+  const paper={id:'abcdef',status:'unread',title:'Synthetic paper',tags:[]};
+  const html=render(PaperTable,{rows:[paper],selected:[],setSelected(){},sort:'title',dir:'asc',onSort(){},columnWidths:{title:300,tags:150},onColumnWidths(){}});
+  assert.match(html,/class="paper-table[^"]*custom-widths[^"]*" style="width:max\(100%, \d+px\)"/);
+  assert.match(html,/<col class="c-title"\/>/,'title col stays auto so it takes the leftover');
+  assert.match(html,/<col class="c-tags" style="width:150px"\/>/);
+});
