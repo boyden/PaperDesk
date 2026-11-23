@@ -99,3 +99,4 @@
 - 全量 QA：`run_qa.py full` PASS（`20261123-172859-990086-full`），代码与全库对比所用的副本 `figures_renamed.py` 逐字相同。
 - 本人提交：见本节所在提交；包含 `figures.py`、两个测试文件、流程说明、本记录与索引中本人新增的一行。
 - 部署：重启 8421，见下一条记录。
+- 部署：本人提交 `09b9f24` 后执行 `run.py stop` 与 `run.py start --no-browser` 重启 8421。`/`、`/api/library`、`/api/settings` 均返回 200；正式库 1176 篇论文、4026 条笔记、0 条图表校正，没有写入数据。线上抽查 8508d341 第 10 页 TABLE IV、V、VI 识别状态为 `complete`，表号正确。
