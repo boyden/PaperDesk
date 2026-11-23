@@ -74,7 +74,7 @@ MODEL_SERVICES = {
                  # deepseek-chat / deepseek-reasoner keep no control (their capability is not documented any more).
                  'efforts': {'deepseek-flash': ['none', 'low', 'high', 'max'], 'deepseek-v4-pro': ['none', 'low', 'high', 'max']},
                  'effort': 'high',
-                 'fixed_url': True, 'required_key': True, 'text_only': True, 'web_search': True,
+                 'fixed_url': True, 'required_key': True, 'text_only': True,
                  # GET <url>/models lists the account's models (api-docs.deepseek.com/api/list-models).
                  'list_models': '/models'},
     # OpenAI (HOF-20261121-012 r2): the four "Flagship models" of developers.openai.com/api/docs/models and their model
@@ -103,14 +103,10 @@ MODEL_SERVICES = {
                            'gpt-6.2-astra': ['low', 'medium', 'high'], 'gpt-6.2-sol': ['low', 'medium', 'high']},
                'effort': 'medium',
                'output_tokens': 25000, 'fixed_url': True, 'required_key': True,
-               # 联网搜索 (HOF-20261122-026, model pages and the web search guide read 2026-11-22): each of the four
-               # model pages lists web_search under "Tools ... when using the Responses API" (tool calling requires
-               # the Responses API); Chat Completions searches only with dedicated search models. So a web question
-               # to one of these models goes to v1/responses with the `web_search` tool (web_tools); any other
-               # OpenAI model (an account model outside the presets) is not offered web search. The guide limits
-               # the web search context window to 128k even when the model supports more (`web_window`).
-               'web_search': ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'], 'web_api': 'responses',
-               'web_window': 128000,
+               # 联网搜索 goes to v1/responses with the `web_search` tool (web_tools; Chat Completions searches only with
+               # dedicated search models); which models offer it is WEB_SEARCH_MODELS['openai']. The web search guide
+               # limits the web search context window to 128k even when the model supports more (`web_window`).
+               'web_api': 'responses', 'web_window': 128000,
                # GET <url>/models lists the models the key can use (OpenAI API reference, Models → list).
                'list_models': '/models'},
     # Claude (HOF-20261121-012 r3): the Messages API over plain HTTP (POST <url>/messages with x-api-key and
@@ -133,7 +129,7 @@ MODEL_SERVICES = {
                'window_source': 'Anthropic 官方文档（2026-11-21 核对）',
                'efforts': {m: ['low', 'medium', 'high', 'xhigh', 'max'] for m in ('claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5')},
                'effort': 'medium',
-               'estimate_scale': 1.25, 'fixed_url': True, 'required_key': True, 'web_search': True,
+               'estimate_scale': 1.25, 'fixed_url': True, 'required_key': True,
                # GET <url>/models lists the models available to the key (Models API).
                'list_models': '/models'},
     'ollama': {'name': 'Ollama', 'url': 'http://127.0.0.1:11434/v1', 'model': 'qwen3-vl:4b', 'short': 'Ollama'},
@@ -219,9 +215,9 @@ def model_request(settings, system, text, max_tokens, image_b64='', extra=None, 
       no temperature/top_p/top_k and no assistant prefill.
     - OpenAI: Chat Completions with max_completion_tokens (max_tokens is deprecated there) and no temperature.
     - Ollama /v1 and other services: Chat Completions as before (temperature 0.2, max_tokens, plus `extra`).
-    - `web` (an assistant question with 联网搜索 on, only for a model with `web_search`): the provider's own web tools
-      are added (web_tools); DeepSeek then gets no temperature and no `extra` sampling fields. OpenAI instead uses the
-      Responses API: {model, instructions: system, input: [one user message], max_output_tokens, tools, reasoning:
+    - `web` (an assistant question with 联网搜索 on, only for a model web_search_supported confirms): the provider's own
+      web tools are added (web_tools); DeepSeek then gets no temperature and no `extra` sampling fields. OpenAI instead
+      uses the Responses API: {model, instructions: system, input: [one user message], max_output_tokens, tools, reasoning:
       {effort}} at /responses (max_output_tokens also counts reasoning, like max_completion_tokens). Without `web`
       every payload is exactly as before.
     - `effort` (assistant questions and their compaction summaries only; translation never passes one): the reasoning
@@ -229,7 +225,7 @@ def model_request(settings, system, text, max_tokens, image_b64='', extra=None, 
     provider = settings.get('provider')
     reasoning = effort_fields(provider, settings.get('model'), effort)
     if web and not web_search_supported(provider, settings.get('model')):
-        raise InvalidInput(WEB_UNSUPPORTED)
+        raise InvalidInput(web_search_reason(provider, settings.get('model')))
     if web and responses_web(provider):
         content = ([{'type': 'input_text', 'text': text}, {'type': 'input_image', 'image_url': 'data:image/png;base64,' + image_b64}]
                    if image_b64 else text)
@@ -258,10 +254,74 @@ def model_request(settings, system, text, max_tokens, image_b64='', extra=None, 
     return {**payload, **reasoning}, model_endpoint(settings)
 
 
-# 联网搜索 / web search for assistant questions (user decision 2026-11-22; OpenAI added by HOF-20261122-026). DeepSeek,
-# Claude and the OpenAI presets offer it (MODEL_SERVICES `web_search`: True for every model of the service, or the list
-# of models that support it); Ollama and other services do not, figure questions and translations never use it.
+# 联网搜索 / web search for assistant questions (user decision 2026-11-22; OpenAI added by HOF-20261122-026; every model
+# that really supports it by HOF-20261123-002). Figure questions and translations never use it.
+#
+# Capability table (PD-AI-001 所有支持联网的模型): per service, interface and model, from the official sources named here.
+# A model is offered web search only when it is listed as supported; a model listed as not supported says so, and an
+# account model in neither list (capability unknown) is not claimed: the reader says it is not confirmed and the user
+# can pick a supported model. Nothing is probed with the user's key; the table is updated when the docs change.
+#
+# - DeepSeek, Chat Completions with the `deepseek_web_search` / `deepseek_read_url` server tools (web_tools): every
+#   DeepSeek model. api-docs.deepseek.com/guides/web_tools.md (read 2026-11-23) says "Use the deepseek-flash model";
+#   the user stated on 2026-11-23 that this line is wrong and asked to keep web search for all DeepSeek models
+#   including Pro, so this entry rests on the user's statement, not on the page. DeepSeek's separate Responses API
+#   `web_search` tool (guides/responses_api) is a different protocol and is not used or inferred from.
+# - OpenAI, Responses API `web_search` tool (developers.openai.com/api/docs/guides/tools-web-search.md and each model
+#   page's "Supported tools ... when using the Responses API" list, api/docs/models/<id>.md, read 2026-11-23): every
+#   current text model of the catalog (api/docs/models/all) lists web_search with v1/responses supported, and so do the
+#   still-served deprecated ones. Each model's exact ids are its page's snapshots and aliases (dated snapshots only
+#   where the page lists them; `gpt-5.6` is the alias the GPT-5.6 Sol page names). Not supported: gpt-4.1-nano (its
+#   page lists no web_search; shut down), o4-mini (shut down 2026-10-23, the guide says to migrate), gpt-5.1-codex
+#   (shut down). Notes from the pages: gpt-5.5-pro, gpt-5.4-pro, gpt-5.2-pro, gpt-5-pro, o3-pro, gpt-5.6-cyber,
+#   gpt-5.3-codex and gpt-oss-* support only v1/responses, so their web questions work but ordinary questions (Chat
+#   Completions) get the service's real error; gpt-6-cyber / gpt-5.6-cyber need Daybreak Red access; gpt-5 searches only
+#   above `minimal` effort (no level is ever sent for it: account models have no level control).
+# - Claude, Messages API server web search tool (platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool.md,
+#   its supportedModels list, read 2026-11-23; Claude API aliases of pre-4.6 models resolve to the dated id, per
+#   about-claude/models/model-ids-and-versions.md). The tool version is chosen per model in web_tools.
+# - Ollama and 其他服务: no web tools.
+WEB_SEARCH_MODELS = {
+    'openai': {
+        'supported': frozenset({
+            'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna',  # flagship
+            'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-5.6-sol', 'gpt-5.6', 'gpt-5.6-terra', 'gpt-5.6-luna',
+            'gpt-5.5', 'gpt-5.5-2026-04-23', 'gpt-5.5-pro', 'gpt-5.5-pro-2026-04-23',
+            'gpt-5.4', 'gpt-5.4-2026-03-05', 'gpt-5.4-pro', 'gpt-5.4-pro-2026-03-05', 'gpt-5.4-mini', 'gpt-5.4-mini-2026-03-17',
+            'gpt-5.2', 'gpt-5.2-2025-12-11', 'gpt-5.2-pro', 'gpt-5.2-pro-2025-12-11', 'chat-latest',
+            'gpt-6-cyber', 'gpt-5.6-cyber', 'gpt-oss-120b', 'gpt-oss-20b',
+            # Deprecated, still served.
+            'gpt-5.4-nano', 'gpt-5.4-nano-2026-03-17', 'gpt-5.3-codex', 'gpt-5.1', 'gpt-5.1-2025-11-13',
+            'gpt-5', 'gpt-5-2025-08-07', 'gpt-5-mini', 'gpt-5-mini-2025-08-07', 'gpt-5-nano', 'gpt-5-nano-2025-08-07',
+            'gpt-5-pro', 'gpt-5-pro-2025-10-06', 'o3-pro', 'o3-pro-2025-06-10', 'o3', 'o3-2025-04-16',
+            'gpt-4.1', 'gpt-4.1-2025-04-14', 'gpt-4.1-mini', 'gpt-4.1-mini-2025-04-14', 'gpt-4o-mini', 'gpt-4o-mini-2024-07-18',
+            'gpt-4o', 'gpt-4o-2024-11-20', 'gpt-4o-2024-08-06'}),
+        'unsupported': frozenset({'gpt-4.1-nano', 'gpt-4.1-nano-2025-04-14', 'o4-mini', 'o4-mini-2025-04-16', 'gpt-5.1-codex',
+                                  'gpt-4o-2024-05-13'}),
+    },
+    'claude': {
+        'supported': frozenset({
+            'claude-fable-5-2', 'claude-mythos-5-2', 'claude-fable-5-1', 'claude-mythos-5-1', 'claude-fable-5', 'claude-mythos-5',
+            'claude-mythos-preview', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-haiku-5-5',
+            'claude-haiku-4-5-20251001', 'claude-haiku-4-5', 'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6',
+            'claude-sonnet-4-6', 'claude-opus-4-5-20251101', 'claude-opus-4-5', 'claude-sonnet-4-5-20250929', 'claude-sonnet-4-5'}),
+        'unsupported': frozenset(),
+    },
+}
+# Claude models given web_search_20260209 (dynamic filtering): the web search page says dynamic filtering is available
+# with "Claude 4.6 and later models and Claude Mythos Preview", and models that do not support programmatic tool calling
+# get a 400 without allowed_callers ["direct"] (programmatic-tool-calling.md lists the models that do). Every other
+# supported Claude model gets the basic web_search_20250305, which every model accepts: the 4.5 models (pre-4.6) and
+# Claude Haiku 5.5, which keeps the basic tool it was given on 2026-11-22 (it is now listed for programmatic tool
+# calling, so dynamic filtering could be enabled for it later after a check).
+CLAUDE_WEB_DYNAMIC = frozenset({
+    'claude-fable-5-2', 'claude-mythos-5-2', 'claude-fable-5-1', 'claude-mythos-5-1', 'claude-fable-5', 'claude-mythos-5',
+    'claude-mythos-preview', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-opus-4-8',
+    'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-4-6'})
+# Services whose every model has web tools (see the DeepSeek note above).
+WEB_SEARCH_ALL_MODELS = frozenset({'deepseek'})
 WEB_UNSUPPORTED = '当前模型不支持联网搜索'
+WEB_UNKNOWN = '未确认此模型支持联网搜索'
 # Claude: at most this many searches per request (`max_uses`); DeepSeek documents no per-request limit and no option
 # for one (its web tools guide, read 2026-11-22: deep thinking search makes up to about 20 tool calls).
 CLAUDE_WEB_MAX_USES = 5
@@ -271,12 +331,28 @@ CLAUDE_WEB_CONTINUATIONS = 3
 WEB_SOURCES_MAX = 10
 
 
+def web_search_capability(provider, model=None):
+    """'supported', 'unsupported' or 'unknown': whether `model` of this service offers 联网搜索 (WEB_SEARCH_MODELS).
+    A service without web tools is 'unsupported'; a model of a web service in neither list is 'unknown'."""
+    if provider in WEB_SEARCH_ALL_MODELS:
+        return 'supported'
+    table = WEB_SEARCH_MODELS.get(provider)
+    if table is None:
+        return 'unsupported'
+    model = str(model or '').strip()
+    if model in table['supported']:
+        return 'supported'
+    return 'unsupported' if model in table['unsupported'] else 'unknown'
+
+
 def web_search_supported(provider, model=None):
-    """Whether `model` of this service offers 联网搜索 (a service whose `web_search` is True offers it for any model)."""
-    supported = MODEL_SERVICES.get(provider, {}).get('web_search')
-    if isinstance(supported, list):
-        return str(model or '').strip() in supported
-    return bool(supported)
+    """Whether `model` of this service offers 联网搜索 (confirmed in the capability table)."""
+    return web_search_capability(provider, model) == 'supported'
+
+
+def web_search_reason(provider, model=None):
+    """'' when 联网搜索 is offered for this model, else why not: not supported, or not confirmed (unknown)."""
+    return {'supported': '', 'unknown': WEB_UNKNOWN}.get(web_search_capability(provider, model), WEB_UNSUPPORTED)
 
 
 def web_tools(settings):
@@ -284,16 +360,15 @@ def web_tools(settings):
 
     - DeepSeek Chat Completions (api-docs.deepseek.com create-chat-completion and guides/web_tools, read 2026-11-22):
       two plain tool objects, no options (allowed/blocked domains are rejected); tool_choice stays unset (auto).
-    - Claude Messages API: the server web search tool with max_uses. web_search_20260209 (dynamic filtering) is the
-      variant of Claude Opus 5.5 / Sonnet 5.5; Claude Haiku 5.5 is not in its documented model list, so Haiku gets the
-      basic web_search_20250305, which every model accepts.
+    - Claude Messages API: the server web search tool with max_uses: web_search_20260209 (dynamic filtering) for the
+      models of CLAUDE_WEB_DYNAMIC, else the basic web_search_20250305, which every model accepts.
     - OpenAI Responses API (developers.openai.com guides/tools-web-search and the Responses reference, read
       2026-11-22): {"type": "web_search"}, the current tool (web_search_preview is legacy). No options: the default
       search_context_size (medium), no user_location (the user's location is never sent), no domain filters; the
       documented default tool_choice "auto" lets the model decide whether to search."""
     provider = settings.get('provider')
     if model_protocol(provider) == 'anthropic':
-        kind = 'web_search_20250305' if 'haiku' in str(settings.get('model', '')) else 'web_search_20260209'
+        kind = 'web_search_20260209' if str(settings.get('model') or '').strip() in CLAUDE_WEB_DYNAMIC else 'web_search_20250305'
         return [{'type': kind, 'name': 'web_search', 'max_uses': CLAUDE_WEB_MAX_USES}]
     if responses_web(provider):
         return [{'type': 'web_search'}]

@@ -5,9 +5,13 @@
 // in the model settings, which "管理模型…" opens. Only a real problem (missing key or window, a load failure) is
 // explained. Choosing applies to this reader's next questions only and sends no request.
 // PD-NET-003 推理强度 (HOF-20261122-018/019): the button reads "模型 · 强度" (e.g. "GPT-6.1 Terra · Medium"); the same
-// menu lists the models, then one compact row with the levels the shown model documents ("默认" = service default, no
-// parameter sent). Picking a model with levels keeps the menu open for the row; picking a level closes it. A model
-// without a level control shows no row. No explanatory text.
+// menu lists the models, then one compact row with the levels the shown model documents. Picking a model with levels
+// keeps the menu open for the row; picking a level closes it. A model without a level control shows no row. No
+// explanatory text.
+// HOF-20261123-003: the row has no "默认"/"Default" item, only the model's explicit levels ("不推理"/"No reasoning" is
+// one of them where the model documents it). A model asked at the service default (a stored empty or unknown level:
+// nothing is sent) shows no level checked and the button shows the model name alone; a level is sent only after the
+// reader picks it. The model settings keep their own "服务默认" choice.
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {AlertCircle,Check,ChevronDown} from 'lucide-react';
@@ -33,7 +37,7 @@ export function AiModelPicker({entries=[],choice=null,onChoose,loading=false,loa
   const [open,setOpen]=useState(false),[position,setPosition]=useState(null);
   const button=useRef(null),menu=useRef(null),id=useId();
   const current=currentModel(entries,choice),short=current?modelMenuLabel(current,choice):'';
-  const levels=current?.available&&current.efforts?.length?['',...current.efforts]:[],level=currentEffort(current,choice);
+  const levels=current?.available&&current.efforts?.length?current.efforts:[],level=currentEffort(current,choice);
   // Only a problem is explained; a usable model needs no hint (r5).
   const problem=current?(current.available?'':tr(current.reason)):(loadError||tr('正在读取模型…'));
   function close(restore=true){setOpen(false);setPosition(null);if(restore)requestAnimationFrame(()=>button.current?.focus({preventScroll:true}));}
@@ -74,7 +78,7 @@ export function AiModelPicker({entries=[],choice=null,onChoose,loading=false,loa
           {checked?<Check size={14} aria-hidden="true"/>:<span className="ai-model-check-spacer"/>}
           <span className="ai-model-item">{name}</span>{!entry.available&&<AlertCircle size={12} className="ai-model-reason" aria-hidden="true"/>}</button>;})}
       {levels.length>0&&<div role="group" aria-label={tr('推理强度')} className="ai-effort-row">{levels.map(effort=>
-        <button key={effort||'default'} type="button" role="menuitemradio" aria-checked={effort===level} className={effort===level?'active':''} onClick={()=>chooseLevel(effort)}>{effortLabel(effort)}</button>)}</div>}
+        <button key={effort} type="button" role="menuitemradio" aria-checked={effort===level} className={effort===level?'active':''} onClick={()=>chooseLevel(effort)}>{effortLabel(effort)}</button>)}</div>}
       <a role="menuitem" className="ai-model-settings" href={MODEL_SETTINGS_PATH} target="_blank" rel="noopener noreferrer" onClick={()=>close(false)}>{tr('管理模型…')}</a>
     </div>,document.body)}
   </>;

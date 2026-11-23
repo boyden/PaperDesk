@@ -28,9 +28,10 @@ const astra={...terra,model:'gpt-6.2-astra',short:'GPT-6.2 Astra',default:false,
 const ollama={provider:'ollama',model:'qwen3-vl:4b',service:'本机 Ollama',short:'Ollama',available:true,reason:'',default:false,efforts:[],effort:''};
 const entries=[terra,astra,ollama];
 
-test('the button reads "模型 · 强度"; a model without levels shows its name only',()=>{
+test('the button reads "模型 · 强度"; a model without levels or at the service default shows its name only',()=>{
   assert.equal(modelMenuLabel(terra,null),'GPT-6.1 Terra · Medium');
-  assert.equal(modelMenuLabel(astra,null),'GPT-6.2 Astra · 默认');
+  assert.equal(modelMenuLabel(astra,null),'GPT-6.2 Astra','service default (HOF-20261123-003): no "· 默认"');
+  assert.equal(modelMenuLabel(astra,chooseEffort(null,astra,'high')),'GPT-6.2 Astra · High');
   assert.equal(modelMenuLabel(ollama,null),'Ollama');
   const html=renderToStaticMarkup(React.createElement(AiModelPicker,{entries,choice:null,onChoose(){}}));
   assert.match(html,/<span class="ai-model-name">GPT-6\.1 Terra · Medium<\/span>/);
@@ -38,7 +39,7 @@ test('the button reads "模型 · 强度"; a model without levels shows its name
   assert.equal(effortLabel('xhigh'),'Extra High');
   assert.equal(effortLabel('none'),'不推理');
   setLanguage('en');
-  try{assert.equal(modelMenuLabel(astra,null),'GPT-6.2 Astra · Default');assert.equal(effortLabel('none'),'No reasoning');}
+  try{assert.equal(modelMenuLabel(astra,null),'GPT-6.2 Astra');assert.equal(modelMenuLabel(terra,chooseEffort(null,terra,'none')),'GPT-6.1 Terra · No reasoning');}
   finally{setLanguage('zh');}
 });
 
@@ -66,7 +67,7 @@ test('the reader keeps the choice in memory, picks send nothing, and the menu sh
   assert.match(page,/const \[modelChoice,setModelChoice\]=useState\(null\)/);
   assert.ok(!/localStorage[^\n]*modelChoice|modelChoice[^\n]*localStorage/.test(page),'not saved: reopening returns to the settings default');
   assert.match(picker,/role="group" aria-label=\{tr\('推理强度'\)\} className="ai-effort-row"/);
-  assert.match(picker,/levels=current\?\.available&&current\.efforts\?\.length\?\['',\.\.\.current\.efforts\]:\[\]/);
+  assert.match(picker,/levels=current\?\.available&&current\.efforts\?\.length\?current\.efforts:\[\]/);
   assert.ok(!/api\(|fetch\(/.test(picker),'choosing a model or level sends no request');
 });
 
@@ -141,4 +142,48 @@ test('changing model or service keeps a valid level, drops an unsupported one, a
 test('every new label has its English name',()=>{
   for(const key of ['默认','不推理','推理强度','服务默认','常用模型','账户中的其他模型','（账户未列出）','自定义模型 ID…','从列表选择','刷新模型列表','刷新失败',
     '请先填写并保存 API 密钥，再刷新模型列表。','已读取账户中的 {0} 个模型','账户没有返回模型，列表未改变。'])assert.ok(key in en,key);
+});
+
+// HOF-20261123-003: the reader's level row has no "默认"/"Default" item; a service-default model checks no level.
+// The open menu is rendered from the same bundle with the menu's `open` state true and the portal inlined.
+const openPicker=(()=>{
+  let n=0;
+  const react={...React,useState:init=>(n++%2===0?[true,()=>{}]:React.useState(init))};
+  const module={exports:{}};
+  Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?react:name==='react-dom'?{createPortal:node=>node}:require(name),module,module.exports);
+  return props=>{
+    const had=Object.getOwnPropertyDescriptor(globalThis,'document');
+    if(!had)Object.defineProperty(globalThis,'document',{configurable:true,value:{body:{}}});
+    try{n=0;return renderToStaticMarkup(React.createElement(module.exports.AiModelPicker,{onChoose(){},...props}));}
+    finally{if(!had)delete globalThis.document;}
+  };
+})();
+const levelRow=html=>{
+  const row=html.match(/<div role="group" aria-label="推理强度" class="ai-effort-row">([\s\S]*?)<\/div>/);
+  return row?[...row[1].matchAll(/<button[^>]*aria-checked="(true|false)"[^>]*>([^<]*)<\/button>/g)].map(m=>[m[2],m[1]==='true']):null;
+};
+
+test('HOF-20261123-003: the level row lists only the model\'s explicit levels; No reasoning stays one of them',()=>{
+  const source=read('reader/AiModelPicker.jsx');
+  assert.ok(!/\['',\.\.\.current\.efforts\]|key=\{effort\|\|'default'\}/.test(source),'no empty "Default" item');
+  assert.deepEqual(currentEffort(astra,null),'','stored empty level: service default');
+  assert.deepEqual(modelChoiceField(entries,chooseModelEntry(null,astra)),{model_choice:{provider:'openai',model:'gpt-6.2-astra',effort:''}},
+    'switching to a service-default model sends no level');
+  // A stored empty (or unknown) level of the saved model: the request is the saved settings, unchanged.
+  const savedDefault={...terra,effort:''},list=[savedDefault,astra];
+  assert.deepEqual(modelChoiceField(list,null),{});
+  assert.equal(currentEffort({...terra,effort:'ultra'},null),'','an unknown stored level is not shown as a level');
+  // Only a picked level is sent.
+  assert.deepEqual(modelChoiceField(list,chooseEffort(null,savedDefault,'none')),{model_choice:{provider:'openai',model:'gpt-6.1-terra',effort:'none'}});
+  assert.deepEqual(modelChoiceField(list,chooseEffort(null,astra,'high')),{model_choice:{provider:'openai',model:'gpt-6.2-astra',effort:'high'}});
+  // The open menu: explicit levels only, none checked for the service default, the picked or stored one checked.
+  assert.deepEqual(levelRow(openPicker({entries:[{...terra,effort:''},astra],choice:null})),
+    [['不推理',false],['Low',false],['Medium',false],['High',false],['Extra High',false],['Max',false]]);
+  assert.deepEqual(levelRow(openPicker({entries,choice:null})).filter(([,on])=>on),[['Medium',true]]);
+  assert.deepEqual(levelRow(openPicker({entries,choice:chooseModelEntry(null,astra)})),[['Low',false],['Medium',false],['High',false]],
+    'Astra documents no "none": no No reasoning, and no Default');
+  assert.equal(levelRow(openPicker({entries,choice:chooseModelEntry(null,ollama)})),null,'a model without levels has no row');
+  const open=openPicker({entries:[{...terra,effort:''},astra],choice:null});
+  assert.ok(!/>默认<|>Default</.test(open),'no Default item anywhere in the menu');
+  assert.match(open,/<span class="ai-model-name">GPT-6\.1 Terra<\/span>/);
 });

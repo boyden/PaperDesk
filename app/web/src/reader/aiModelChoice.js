@@ -3,7 +3,8 @@
 // reader keeps a choice in memory only, so reopening the reader returns to the settings default. Choosing sends
 // nothing: the next question's preview carries `model_choice` and the backend checks it against the saved profiles.
 // PD-NET-003 推理强度 (HOF-20261122-018/019): each entry lists the levels its model documents (`efforts`, [] = none) and
-// the level a reader starts with (`effort`, '' = service default, nothing sent). The reader's choice is
+// the level a reader starts with (`effort`, '' = service default, nothing sent; the menu has no item for it and checks
+// no level, HOF-20261123-003). The reader's choice is
 // {provider, model, efforts: {"provider\u0000model": level}}: the model it picked and, per model, the level it picked
 // there; both last only while this reader is open.
 import {tr} from '../shared/i18n.js';
@@ -22,11 +23,12 @@ export function currentModel(entries=[],choice=null){
 const key=entry=>entry.provider+'\u0000'+String(entry.model).trim();
 
 /** The level an entry is asked with in this reader: the one picked for that model while the model still offers it,
- *  else the entry's own start level ('' = service default). */
+ *  else the entry's own start level ('' = service default: nothing is sent and the menu checks no level). The menu
+ *  offers explicit levels only (HOF-20261123-003), so a pick is always one of the model's `efforts`. */
 export function currentEffort(entry,choice=null){
   if(!entry)return '';
   const efforts=entry.efforts||[],picked=choice?.efforts?.[key(entry)];
-  if(picked===''||efforts.includes(picked))return picked;
+  if(efforts.includes(picked))return picked;
   return efforts.includes(entry.effort)?entry.effort:'';
 }
 
@@ -51,10 +53,12 @@ export function modelChoiceField(entries=[],choice=null){
 
 export {effortLabel};
 
-/** The input box button: "模型 · 强度" (e.g. "GPT-6.1 Terra · Medium"); a model without a level control shows its name only. */
+/** The input box button: "模型 · 强度" (e.g. "GPT-6.1 Terra · Medium"); a model without a level control, or one asked
+ *  at the service default (no explicit level, HOF-20261123-003), shows its name only. */
 export function modelMenuLabel(entry,choice=null){
   if(!entry)return '';
-  return modelShortName(entry)+((entry.efforts||[]).length?' · '+effortLabel(currentEffort(entry,choice)):'');
+  const effort=currentEffort(entry,choice);
+  return modelShortName(entry)+(effort?' · '+effortLabel(effort):'');
 }
 
 /** The short name shown in the input box: never abbreviated (r3); only the service name is translated. */

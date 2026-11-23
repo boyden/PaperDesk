@@ -2160,6 +2160,7 @@
   "联网搜索：开": "Web search: on",
   "联网搜索：关": "Web search: off",
   "当前模型不支持联网搜索": "The current model does not support web search",
+  "未确认此模型支持联网搜索": "Web search is not confirmed for this model",
   "图表提问不使用联网搜索": "Figure questions do not use web search",
   "发送（Enter）": "Send (Enter)",
   "发送": "Send",

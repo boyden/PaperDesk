@@ -17,7 +17,10 @@ more than one model, each gets the model's own short name from the service's pre
 "GPT-6.2 Astra", "Claude Opus 5.5"), else the service name and the model id. Names that would still collide get the
 service added. The full model id and service are always part of the entry.
 
-Each entry's `web_search` says whether that model offers 联网搜索 (the input box enables its toggle only then).
+Each entry's `web_search` says whether that model offers 联网搜索 (the input box enables its toggle only then) and
+`web_search_reason` why not ('' when offered): '当前模型不支持联网搜索' for a model confirmed without it (or a service
+without web tools), '未确认此模型支持联网搜索' for an account model whose capability is not confirmed (transports
+WEB_SEARCH_MODELS, HOF-20261123-002). The same check refuses a web question in assistant.py.
 
 Reasoning effort (PD-NET-003 推理强度, HOF-20261122-018/019): each entry carries `efforts`, the levels the provider
 documents for that model ([] = no control, nothing offered or sent), and `effort`, the level it starts with in a
@@ -32,7 +35,7 @@ from urllib.parse import urlsplit
 
 from backend.shared.errors import InvalidInput
 from backend.translation import budget
-from backend.translation.transports import EFFORT_UNSUPPORTED, LABELS, MODEL_SERVICES, model_efforts, web_search_supported
+from backend.translation.transports import EFFORT_UNSUPPORTED, LABELS, MODEL_SERVICES, model_efforts, web_search_reason
 
 LOOPBACK = {'localhost', '127.0.0.1', '::1'}
 MODEL_FIELDS = ('provider', 'base_url', 'model', 'api_key', 'context_window', 'reasoning_effort')
@@ -99,13 +102,13 @@ def choices(settings):
         for model in models:
             name = short if len(models) == 1 else service.get('names', {}).get(model) or short + ' ' + model
             efforts = model_efforts(provider, model)
+            web_reason = web_search_reason(provider, model)
             saved_effort = (profile.get('reasoning_effort') or '') if model == saved else ''
             entries.append({'provider': provider, 'model': model, 'service': LABELS.get(provider, provider), 'short': name,
                             'host': host or '', 'local': local, 'available': not reason, 'reason': reason,
                             'default': default and model == saved,
-                            # 联网搜索 is offered only for a model with web tools (DeepSeek, Claude, the OpenAI presets;
-                            # transports.web_search_supported).
-                            'web_search': web_search_supported(provider, model),
+                            # 联网搜索 is offered only for a model the capability table confirms (transports.WEB_SEARCH_MODELS).
+                            'web_search': not web_reason, 'web_search_reason': web_reason,
                             # PD-NET-003 推理强度: the documented levels of this model and the one a reader starts with.
                             'efforts': efforts, 'effort': saved_effort if saved_effort in efforts else ''})
     # Names that would collide (e.g. the same model id under two services) get the service as the one needed

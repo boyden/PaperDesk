@@ -23,7 +23,7 @@ from backend.reading import rules as reading_rules
 from backend.reading.pdf import crop_png, outline
 from backend.translation import budget, chat_kinds, compaction, context_memory, model_choice
 from backend.translation.compaction import page_ranges
-from backend.translation.transports import (EFFORT_NAMES, LABELS, MODEL_SERVICES, WEB_UNSUPPORTED, model_protocol, model_request,
+from backend.translation.transports import (EFFORT_NAMES, LABELS, MODEL_SERVICES, model_protocol, model_request, web_search_reason,
                                            web_search_supported)
 
 # The reading assistant's instructions, in the reader's interface language (user decision 2026-11-22: short, one version
@@ -280,7 +280,8 @@ def question_preview(ctx, body, stored):
     if web and figure:
         raise InvalidInput('图表提问不使用联网搜索，请关闭联网搜索后再发送')
     if web and not web_search_supported(s['provider'], s['model']):
-        raise InvalidInput(WEB_UNSUPPORTED + '，请关闭联网搜索或换用支持联网搜索的模型')
+        # Not supported, or not confirmed for this model (HOF-20261123-002): never sent, never switched to another model.
+        raise InvalidInput(web_search_reason(s['provider'], s['model']) + '，请关闭联网搜索或换用支持联网搜索的模型')
     language = body.get('ui_language', 'zh')
     if language not in SYSTEM_TEXT:
         raise InvalidInput('界面语言无效')

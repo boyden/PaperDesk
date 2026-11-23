@@ -32,7 +32,8 @@ test('off by default, remembered per browser, and storage failures fall back to 
 test('usable only for a model with web tools and never for a figure question',()=>{
   const deepseek={provider:'deepseek',model:'deepseek-flash',available:true,web_search:true};
   const claude={provider:'claude',model:'claude-opus-5-5',available:true,web_search:true};
-  // HOF-20261122-026: the OpenAI presets are marked web_search by the backend; an OpenAI account model outside them is not.
+  // HOF-20261122-026 / HOF-20261123-002: the backend marks each entry from its capability table (presets and confirmed
+  // account models alike).
   const openai={provider:'openai',model:'gpt-6.1-terra',available:true,web_search:true};
   for(const entry of [deepseek,claude,openai])assert.deepEqual(webSearchState(entry),{available:true,reason:''});
   assert.deepEqual(webSearchField(true,webSearchState(openai)),{web:true});
@@ -43,6 +44,15 @@ test('usable only for a model with web tools and never for a figure question',()
   assert.deepEqual(webSearchField(false,webSearchState(claude)),{},'off: the body has no web field, as before');
   assert.deepEqual(webSearchField(true,webSearchState({web_search:false})),{},'on but unsupported: nothing is sent');
   for(const key of ['当前模型不支持联网搜索','图表提问不使用联网搜索','联网搜索','联网搜索：开','联网搜索：关','联网搜索会使回答更慢，部分服务另按搜索次数计费；价格以服务商当前说明为准。'])assert.ok(en[key],key);
+  // HOF-20261123-002: the backend's reason is shown as given: not supported, or not confirmed for an account model
+  // (never claimed as supported); a supported account model outside the presets is usable like a preset.
+  const unknown={provider:'openai',model:'gpt-next-account-model',available:true,web_search:false,web_search_reason:'未确认此模型支持联网搜索'};
+  assert.deepEqual(webSearchState(unknown),{available:false,reason:'未确认此模型支持联网搜索'});
+  assert.deepEqual(webSearchField(true,webSearchState(unknown)),{},'unknown: nothing is sent');
+  assert.deepEqual(webSearchState({provider:'openai',model:'gpt-4.1-nano',available:true,web_search:false,web_search_reason:'当前模型不支持联网搜索'}),
+    {available:false,reason:'当前模型不支持联网搜索'});
+  assert.deepEqual(webSearchField(true,webSearchState({provider:'openai',model:'gpt-5.5',available:true,web_search:true,web_search_reason:''})),{web:true});
+  assert.ok(en['未确认此模型支持联网搜索']);
   // HOF-20261122-009: no fixed per-provider price rule in the settings text.
   assert.equal(en['联网搜索（DeepSeek、Claude）会使回答更慢；Claude 的搜索按次计费，DeepSeek 只按模型用量计费。'],undefined);
 });

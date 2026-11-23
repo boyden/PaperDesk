@@ -1,6 +1,7 @@
 """联网搜索 / web search for the reader's AI questions (user decision 2026-11-22; OpenAI by HOF-20261122-026): DeepSeek
-(Chat Completions web tools), Claude (Messages API server web search) and the OpenAI presets (Responses API web_search
-tool); off by default; figure questions and translations never use it.
+(Chat Completions web tools), Claude (Messages API server web search) and OpenAI (Responses API web_search tool); which
+models offer it is the capability table (test_ai_web_capability.py, HOF-20261123-002); off by default; figure questions
+and translations never use it.
 
 Synthetic PDFs, temporary settings files and mocked model transports only; no real key, nothing reaches a network."""
 import json
@@ -15,7 +16,7 @@ from test_cloud_services_and_direct_ask import CLAUDE, CLAUDE_KEY, OLLAMA, OPENA
 from test_ai_compaction import pages_text
 from backend.shared.errors import InvalidInput
 from backend.translation import assistant, model_choice, service
-from backend.translation.transports import CLAUDE_WEB_CONTINUATIONS, MODEL_SERVICES, model_request, web_tools, web_usage
+from backend.translation.transports import CLAUDE_WEB_CONTINUATIONS, MODEL_SERVICES, model_request, web_search_supported, web_tools, web_usage
 
 DEEPSEEK_KEY = 'sk-synthetic-deepseek-key'
 
@@ -61,12 +62,12 @@ def test_claude_body_gets_the_web_search_tool_with_max_uses(settings_file, paper
     assert on['tools'] == [{'type': 'web_search_20260209', 'name': 'web_search', 'max_uses': 5}]
     assert on['system'] == assistant.SYSTEM + assistant.WEB_SYSTEM and on['messages'] == plain['messages']
     assert not {'temperature', 'top_p', 'top_k', 'tool_choice'} & set(on)
-    # Claude Haiku 5.5 is not in the documented model list of the dynamic-filtering variant; it gets the basic one.
+    # Claude Haiku 5.5 keeps the basic tool (transports.CLAUDE_WEB_DYNAMIC).
     assert web_tools({'provider': 'claude', 'model': 'claude-haiku-5-5'})[0]['type'] == 'web_search_20250305'
 
 
-# An OpenAI model outside the four presets (an account model) has no documented web search: not offered.
-@pytest.mark.parametrize('provider,base,model,key', [('openai', OPENAI, 'gpt-5-mini', OPENAI_KEY), ('ollama', OLLAMA, 'qwen3-vl:4b', ''),
+# A model confirmed without web search (gpt-4.1-nano's page lists no web_search) and services without web tools.
+@pytest.mark.parametrize('provider,base,model,key', [('openai', OPENAI, 'gpt-4.1-nano', OPENAI_KEY), ('ollama', OLLAMA, 'qwen3-vl:4b', ''),
                                                       ('compatible', 'https://model.example/v1', 'm', 'k')])
 def test_services_without_web_tools_refuse_web_and_are_marked_in_the_picker(settings_file, paper, provider, base, model, key):
     write(settings_file, provider=provider, base_url=base, model=model, api_key=key, context_window=32768)
@@ -75,7 +76,8 @@ def test_services_without_web_tools_refuse_web_and_are_marked_in_the_picker(sett
     assert '支持联网搜索的模型' in result.json()['detail']
     assert ask(paper).status_code == 200
     entries = model_choice.choices(json.loads(settings_file.read_text()))
-    assert entries and all(e['web_search'] is False for e in entries if e['provider'] == provider and e['model'] == model)
+    assert entries and all(e['web_search'] is False and e['web_search_reason'] == '当前模型不支持联网搜索'
+                           for e in entries if e['provider'] == provider and e['model'] == model)
     with pytest.raises(InvalidInput):
         model_request({'provider': provider, 'base_url': base, 'model': model}, 's', 't', 10, web=True)
 
@@ -86,7 +88,8 @@ def test_picker_marks_deepseek_claude_and_the_openai_presets_as_web_capable(sett
     entries = model_choice.choices(data)
     assert {e['provider'] for e in entries} == {'deepseek', 'claude', 'openai'} and all(e['web_search'] for e in entries)
     assert {e['model'] for e in entries if e['provider'] == 'openai'} == {'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'}
-    assert [p for p, s in MODEL_SERVICES.items() if s.get('web_search')] == ['deepseek', 'openai', 'claude']
+    assert all(e['web_search_reason'] == '' for e in entries)
+    assert [p for p in MODEL_SERVICES if web_search_supported(p, MODEL_SERVICES[p]['model'])] == ['deepseek', 'openai', 'claude']
 
 
 def test_figure_questions_translations_and_bad_values_never_use_web(settings_file, paper):
