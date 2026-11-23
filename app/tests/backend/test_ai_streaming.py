@@ -221,12 +221,16 @@ def test_no_stream_without_a_run_for_web_search_and_for_other_services(settings_
     service = Service(whole)
     with service.patch():
         assert client.post('/api/ai/run', json={'token': ask(paper).json()['token'], 'action': 'ask'}).status_code == 200
+    # A web-search question without a run (no one watches it) is read whole too.
     deepseek(settings_file)
-    assert run_with(ask(paper, web=True).json()['token'], service, 'run-web-1').status_code == 200
+    with service.patch():
+        assert client.post('/api/ai/run', json={'token': ask(paper, web=True).json()['token'], 'action': 'ask'}).status_code == 200
     write(settings_file, provider='compatible', base_url='https://model.example/v1', model='m', api_key='k', context_window=65536)
     assert run_with(ask(paper).json()['token'], service, 'run-compatible-1').status_code == 200
     assert len(service.requests) == 3 and not any(r['json'].get('stream') for r in service.requests)
-    assert streaming.can_stream({'provider': 'deepseek'}, {'kind': 'model_single'}, web=True) is False
+    # Web answers stream from the three services with web tools (DeepSeek too since its web tools guide was read).
+    assert all(streaming.can_stream({'provider': p}, {'kind': 'model_single'}, web=True) for p in ('openai', 'claude', 'deepseek'))
+    assert not streaming.can_stream({'provider': 'compatible'}, {'kind': 'model_single'}, web=True)
 
 
 # Errors, breaks and stop ---------------------------------------------------------------------------------------------

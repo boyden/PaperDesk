@@ -284,13 +284,26 @@ def provider_client(kind, transport=None, timeout=None):
     return httpx.AsyncClient(timeout=timeout, trust_env=False, **({'transport': transport} if transport else {}))
 
 
+def web_refusal(data):
+    """ModelRefused when a DeepSeek web answer ended with finish_reason "content_filter" and no text (api-docs.deepseek.com
+    guides/web_tools.md "Chat Completions API" Output: content review refused, content is ""), else None."""
+    choices = data.get('choices') if isinstance(data, dict) else None
+    choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+    message = choice.get('message') if isinstance(choice.get('message'), dict) else {}
+    content = message.get('content')
+    if choice.get('finish_reason') == 'content_filter' and not (isinstance(content, str) and content.strip()):
+        return ModelRefused('')
+    return None
+
+
 async def send_web_unit(client, settings, unit, sink=None):
     """Send one web-search question exactly as reviewed; (text, truncated, usage, paused).
 
     Claude: a response with stop_reason "pause_turn" (its server-side search loop paused) is continued by sending the
     same request with the returned content appended as an assistant message, at most CLAUDE_WEB_CONTINUATIONS times;
     the answer is the text of all responses, the search count and sources come from all of them. DeepSeek: one request;
-    an `error` in a 200 body is reported as a failure. OpenAI: one Responses API request (transports.responses_answer).
+    an `error` in a 200 body is reported as a failure, finish_reason "content_filter" (content review refused; the
+    content is then "") as a refusal. OpenAI: one Responses API request (transports.responses_answer).
     With a `sink` (a watched run of a service that streams web answers, streaming.can_stream) each request is streamed
     and its text handed to the sink as it arrives; the response rebuilt from the stream (streaming.web_response) is
     read here exactly like a whole one, so sources, counts, notes and errors are the same (HOF-20261123-001)."""
@@ -309,6 +322,9 @@ async def send_web_unit(client, settings, unit, sink=None):
         text, truncated = responses_answer(data)
         return text, truncated, web_usage(provider, data), False
     if model_protocol(provider) != 'anthropic':
+        refused = web_refusal(data)
+        if refused is not None:
+            raise refused
         text, truncated = model_answer(provider, data)
         return text, truncated, web_usage(provider, data), False
     responses = [data]

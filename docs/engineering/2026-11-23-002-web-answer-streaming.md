@@ -32,3 +32,12 @@
 1. “完成后整段显示…”的措辞，以及是否对所有不流式的服务显示（当前如此）。
 2. DeepSeek 联网在文档可读前保持不流式，或经授权用真实接口探测。
 3. 停止或中断的联网回答是否保留已找到的来源（当前不保留，与不联网一致）。
+
+## 追加（2026-11-23）：DeepSeek 联网也流式
+
+- 用户确认 DeepSeek 文档现可读取后要求“接着做”；并指出文档中“使用 deepseek-flash”一句有误，联网**继续对全部 DeepSeek 模型开放**，未限制。上文“DeepSeek 联网仍不流式”及待 PM 第 2 项由此作废。
+- 资料：`https://api-docs.deepseek.com/guides/web_tools.md`（2026-11-23 只读；网页版地址重定向）。PaperDesk 用的 Chat Completions：正文与思考在 `delta.content`／`delta.reasoning_content` 流式；工具进度在 choice 上的 `server_tool_event`（`step_reasoning_done`、`call_started`、`call_completed`）；完整 `server_tool_calls` 与 `annotations` 在带 `finish_reason` 的最后一块一次给出；生成失败时最后一块带 `error`、`choices` 为空且无 `[DONE]`；空闲时发 `: keep-alive` 注释。
+- 实现（子代理）：`streaming.py` 新增 `WebChatStream`，`can_stream(..., web=True)` 对 OpenAI、Claude、DeepSeek 为真（其他服务仍否）；从流重建与非流式相同的响应，保存内容逐字节相同（测试比对）。任一工具调用（含读取链接、打开网页）进行中显示“正在联网搜索…”。错误块 → 已收文字保存为未完成；无结束标记即断开 → 连接中断；`length` → 截断。**行为变化**：`content_filter`（正文为空）原先显示“模型返回为空或格式不符…”，现在流式与非流式都显示“DeepSeek 拒绝了这个请求；未自动重试…”（`service.web_refusal`，仅联网路径）。请求只在审阅内容上加 `stream: true`，未加 `stream_options`。“完成后整段显示…”只剩其他服务与 Ollama /v1。
+- 文件：`backend/translation/{streaming.py,service.py}`、`web/src/reader/aiPendingAsk.js`（仅注释）；测试 `test_ai_web_streaming.py`（DeepSeek 7 项，替换原“不流式”一项）、`test_ai_streaming.py`（改 1 项）。
+- 验证：子代理后端 1276 通过（1 跳过）、网页 876、`lint-imports` 4 项契约；全量 QA `20261123-022111-386235-full` PASS 后构建并重启 8421（前端包未变 `index-CQl_dWFQ.js`）；论文 1176、笔记 4026、聊天 277 部署前后不变。没有正式数据写入。
+- 未测：真实 DeepSeek 调用；不加 `stream_options` 时流中是否带 `usage` 未见文档——若无，搜索次数按调用种类计数，深度搜索时可能与 `tool_search` 不同；`server_tool_event.call` 的确切结构按字段表推定；浏览器；独立 QA。

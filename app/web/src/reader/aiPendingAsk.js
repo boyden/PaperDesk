@@ -8,7 +8,7 @@
 // (GET /api/ai/runs/{id}?from=<server length>, mergeStream) and shows under the question as it grows; thinking shows
 // only as 思考中…; Stop (停止) ends the run. A stopped or broken-off answer keeps its text, marked unfinished, and the
 // saved copy (chats kind 'ai_unfinished') replaces it like any saved answer. HOF-20261123-001: a web search the stream
-// reports shows as 正在联网搜索…, and an answer that is not streamed (DeepSeek with 联网搜索, other services) says it
+// reports shows as 正在联网搜索…, and an answer that is not streamed (其他服务, Ollama through /v1) says it
 // will arrive whole.
 import {tr} from '../shared/i18n.js';
 

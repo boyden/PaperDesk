@@ -4,15 +4,25 @@ HOF-20261123-001).
 The final answer request of a question the web watches (a run with a run_id, asking.py) is sent with `stream: true`
 when its service streams in a documented way, and the text is handed to the run as it arrives; thinking is reported
 only as a state, never as answer text. Everything else keeps waiting for the whole response (service.send_unit):
-compaction summaries, figure questions, translations, DeepSeek web-search questions (its web tools guide could not be
-read to confirm streaming with deepseek_web_search / deepseek_read_url, nor the streamed shape of server_tool_calls,
-annotations and usage.server_tool_use, so its web answers are read whole and the run says so), "其他服务" (an unknown
-OpenAI-compatible service may reject `stream`) and Ollama reached through /v1.
+compaction summaries, figure questions, translations, "其他服务" (an unknown OpenAI-compatible service may reject
+`stream`) and Ollama reached through /v1.
 
 Web-search questions (web_response): the response is rebuilt from the events into the shape of the non-streamed one,
 so service.send_web_unit reads it with the same parsers (responses_answer / model_answer, web_usage: sources, search
 counts, errors, truncation, refusal) and continues a Claude pause_turn the same way; a search the stream reports as
 running is a state (sink.on_search), never text.
+- DeepSeek Chat Completions with deepseek_web_search / deepseek_read_url (api-docs.deepseek.com guides/web_tools.md,
+  read 2026-11-23: "Chat Completions API" Output / Streaming / Usage, "Streaming", "Generation Failures"): the usual
+  chunks; delta.content is the answer text, delta.reasoning_content the thinking of all steps (a state only). The
+  choice-level extension `server_tool_event` (at most one per chunk) reports the calls: call_started (the call with
+  its action) turns the searching state on, call_completed off; step_reasoning_done closes a step's thinking (not
+  shown). Every call kind counts as searching (search, deep_search, image searches, read_link, and open_page /
+  find_in_page inside a deep search), as OpenAI's open_page / find_in_page calls do. The complete server_tool_calls
+  and annotations arrive once, in the delta of the last chunk with finish_reason; `usage` (with server_tool_use) is
+  read from whichever chunk carries it. finish_reason "content_filter" means content review refused: the non-streamed
+  content is then "" and so is the rebuilt one (service.send_web_unit reports both as a refusal). A generation
+  failure ends with a chunk carrying `error` and empty choices, and no [DONE] (ModelBodyError); ": keep-alive"
+  comments are skipped.
 - OpenAI Responses API (developers.openai.com api/reference/resources/responses/streaming-events and guides/
   tools-web-search, read 2026-11-23; the guide streams a web_search request): SSE events with a `type`;
   response.output_text.delta (output_index, content_index, delta) is the answer text; response.output_item.added /
@@ -34,7 +44,8 @@ Protocols (plain HTTP, no SDK):
   against its docs): SSE `data: {chat.completion.chunk}` lines ending with `data: [DONE]`; the answer is
   choices[0].delta.content, `finish_reason` "length" means the output limit was reached. DeepSeek's thinking mode
   sends delta.reasoning_content first: shown only as "thinking". SSE comment lines (": keep-alive") are skipped.
-  No stream_options: the usage chunk is not needed (a chunk with empty `choices` is accepted anyway).
+  No stream_options: the usage chunk is not needed (a chunk with empty `choices` is accepted anyway; a DeepSeek web
+  answer reads `usage` from whichever chunk carries it).
 - Claude Messages API (Anthropic's API reference as bundled, streaming section): SSE events message_start,
   content_block_start/delta/stop, message_delta (stop_reason), message_stop, ping, error. Only text_delta of text
   blocks is answer text; thinking blocks and thinking/signature deltas are "thinking". stop_reason "refusal" is a
@@ -62,13 +73,13 @@ STREAMED_PROVIDERS = ('openai', 'deepseek', 'claude')
 
 def can_stream(settings, unit, web=False):
     """Whether this answer request is streamed: an ordinary answer to OpenAI, DeepSeek, Claude, or to Ollama's native
-    /api/chat; a web-search answer to Claude (server web search) or OpenAI (Responses API), not to DeepSeek; never to
-    another service."""
+    /api/chat; a web-search answer to Claude (server web search), OpenAI (Responses API) or DeepSeek (Chat Completions
+    web tools); never to another service."""
     if unit.get('kind') != 'model_single':
         return False
     provider = settings.get('provider')
     if web:
-        return model_protocol(provider) == 'anthropic' or responses_web(provider)
+        return provider in STREAMED_PROVIDERS
     return unit.get('transport') == 'ollama' or provider in STREAMED_PROVIDERS
 
 
@@ -380,11 +391,91 @@ class WebMessagesStream:
         return {**self.message, 'content': blocks, 'stop_reason': self.stop, 'stop_details': self.details}
 
 
-def _whole_text(data, responses):
+class WebChatStream:
+    """DeepSeek Chat Completions chunks of a web-search question; result() is the chat.completion object, its message
+    with the server_tool_calls and annotations of the last chunk, as the non-streamed response."""
+
+    def __init__(self, sink):
+        self.sink, self.parts, self.head, self.extra, self.running = sink, [], {}, {}, set()
+        # Thinking streamed since the last step_reasoning_done (message.reasoning_content: the last step's), and
+        # whether any was sent (with thinking enabled the field is always a string).
+        self.reasoning, self.thought = [], False
+        self.usage, self.finish, self.done = None, None, False
+
+    def feed(self, event, data):
+        if data.strip() == '[DONE]':
+            self.done = True
+            return
+        chunk = _json(data)
+        if chunk.get('error'):
+            raise ModelBodyError(_error_text(chunk['error']))
+        for key in ('id', 'created', 'model', 'system_fingerprint'):
+            if key in chunk:
+                self.head.setdefault(key, chunk[key])
+        if isinstance(chunk.get('usage'), dict):
+            self.usage = chunk['usage']
+        for choice in chunk.get('choices') or []:
+            if not isinstance(choice, dict) or choice.get('index', 0) != 0:
+                continue
+            delta = choice.get('delta') if isinstance(choice.get('delta'), dict) else {}
+            if isinstance(delta.get('reasoning_content'), str):
+                self.thought = True
+                if delta['reasoning_content']:
+                    self.reasoning.append(str(delta['reasoning_content']))
+                    self.sink.on_thinking()
+            content = delta.get('content')
+            if isinstance(content, str) and content:
+                self.parts.append(content)
+                self.sink.on_text(content)
+            if isinstance(choice.get('server_tool_event'), dict):
+                self._tool_event(choice['server_tool_event'])
+            for key in ('server_tool_calls', 'annotations'):
+                if key in delta:
+                    self.extra[key] = delta[key]
+            if choice.get('finish_reason'):
+                self.finish = choice['finish_reason']
+                if self.running:
+                    # A call without a result when the response ends is failed (its status says so).
+                    self.running.clear()
+                    self.sink.on_search(False)
+
+    def _tool_event(self, note):
+        kind = note.get('type')
+        if kind == 'step_reasoning_done':
+            self.reasoning = []
+            return
+        if kind not in {'call_started', 'call_completed'}:
+            return
+        call = note.get('call')
+        ident = call.get('id', call.get('index')) if isinstance(call, dict) else call
+        key = (json.dumps(note.get('step')), json.dumps(ident))
+        (self.running.add if kind == 'call_started' else self.running.discard)(key)
+        self.sink.on_search(bool(self.running))
+
+    def complete(self):
+        return self.done or self.finish is not None
+
+    def result(self):
+        message = {'role': 'assistant', 'content': '' if self.finish == 'content_filter' else ''.join(self.parts)}
+        if self.thought:
+            message['reasoning_content'] = ''.join(self.reasoning)
+        message.update(self.extra)
+        data = {**self.head, 'object': 'chat.completion', 'choices': [{'index': 0, 'message': message, 'finish_reason': self.finish}]}
+        if self.usage is not None:
+            data['usage'] = self.usage
+        return data
+
+
+def _whole_text(data, provider):
     """The answer text of a whole (non-streamed) web response, shown at once; '' when it has none."""
     if not isinstance(data, dict):
         return ''
-    if responses:
+    if model_protocol(provider) != 'anthropic' and not responses_web(provider):
+        choices = data.get('choices') if isinstance(data.get('choices'), list) else []
+        message = choices[0].get('message') if choices and isinstance(choices[0], dict) else None
+        content = message.get('content') if isinstance(message, dict) else None
+        return content if isinstance(content, str) else ''
+    if responses_web(provider):
         items = data.get('output') if isinstance(data.get('output'), list) else []
         texts = [''.join(p.get('text') or '' for p in item['content'] if isinstance(p, dict) and p.get('type') == 'output_text')
                  for item in items if isinstance(item, dict) and item.get('type') == 'message' and isinstance(item.get('content'), list)]
@@ -405,16 +496,17 @@ async def web_response(client, settings, url, request, sink):
     answer text goes to `sink` as it arrives. Returns the whole response object rebuilt from the events, in the shape
     of the non-streamed response, for service.send_web_unit's parsers. A stream that ends before its documented end
     is a lost connection; an error event a ModelBodyError."""
-    responses = responses_web(settings.get('provider'))
+    provider = settings.get('provider')
     async with client.stream('POST', url, headers=model_headers(settings), json={**request, 'stream': True}) as response:
         await _checked(response)
         if response.headers.get('content-type', '').split(';')[0].strip().lower() == 'application/json':
             data = json.loads(await response.aread())
-            text = _whole_text(data, responses)
+            text = _whole_text(data, provider)
             if text:
                 sink.on_text(text)
             return data
-        parser = (ResponsesStream if responses else WebMessagesStream)(sink)
+        parser = (ResponsesStream if responses_web(provider) else WebMessagesStream if model_protocol(provider) == 'anthropic'
+                  else WebChatStream)(sink)
         async for event, data in sse_events(response):
             parser.feed(event, data)
             if parser.done:
