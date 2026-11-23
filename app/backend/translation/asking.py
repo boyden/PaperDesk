@@ -9,13 +9,15 @@ Progress and cancel: the web passes a `run_id`; while the run lasts, `progress` 
 request already sent may still be processed and billed by the service.
 
 Streaming (PD-AI-001 回答流式显示, HOF-20261122-024): a watched run's final answer request is streamed where the service
-supports it (streaming.py); the run collects the text and `progress(run_id, start)` returns it from character `start`
-on, with `thinking` while the model only reasons. The web polls that short request (no extra long-held connection;
-the /ai/run request stays the one long-held request per question) and `paper_runs` lets a reopened reader find a run
-of its paper that is still going. The answer is saved once, as before, when the stream ends the documented way. When
-the run is stopped, or the stream breaks off with an error or a lost connection after some text arrived, that text is
-saved instead as an unfinished answer (chat_kinds.UNFINISHED, service.unfinished_content): marked as such, deletable,
-never sent as context or compacted, and nothing is resent. A run stopped or failed before any answer text saves nothing.
+supports it (streaming.py; with 联网搜索 for Claude and OpenAI, HOF-20261123-001); the run collects the text and
+`progress(run_id, start)` returns it from character `start` on, with `thinking` while the model only reasons,
+`searching` while a web search the stream reported runs, and `streamed` (False: this answer arrives whole). The web
+polls that short request (no extra long-held connection; the /ai/run request stays the one long-held request per
+question) and `paper_runs` lets a reopened reader find a run of its paper that is still going. The answer is saved
+once, as before, when the stream ends the documented way. When the run is stopped, or the stream breaks off with an
+error or a lost connection after some text arrived, that text is saved instead as an unfinished answer
+(chat_kinds.UNFINISHED, service.unfinished_content): marked as such, deletable, never sent as context or compacted,
+and nothing is resent. A run stopped or failed before any answer text saves nothing.
 
 Retries: a provider's clear "too long" rejection (service.context_too_long: the request was refused, not processed) is
 followed by at most one compaction re-plan and its requests; any other failure, a
@@ -51,7 +53,7 @@ def run_id(value):
 
 class Run:
     """The state a run reports to the web (no question or paper text; the answer text received so far), and the sink
-    of a streamed answer (streaming.py: on_text, on_thinking)."""
+    of a streamed answer (streaming.py: on_text, on_thinking, on_search)."""
 
     def __init__(self, paper_id, plan, question=''):
         self.paper_id, self.question, self.phase, self.done = paper_id, question, 'compact' if plan else 'answer', 0
@@ -64,6 +66,9 @@ class Run:
         # The streamed answer text so far, whether the model is reasoning before it, and how an unfinished answer is
         # saved (set right before the final request: service.unfinished_content with that request's footer and note).
         self.text, self.thinking, self.unfinished, self.saved_unfinished = '', False, None, False
+        # Whether a web search the stream reported is running now (HOF-20261123-001), and whether the final request
+        # streams its text (set by service.send_answer when it is sent; None before): False is shown as "not live".
+        self.searching, self.streamed = False, None
 
     def on_text(self, delta):
         self.text += delta
@@ -71,12 +76,15 @@ class Run:
     def on_thinking(self):
         self.thinking = True
 
+    def on_search(self, running):
+        self.searching = bool(running)
+
     def view(self, start=0):
         """The progress view; `text` is the answer received from character `start` (Python string index) on."""
         start = min(max(0, start), len(self.text))
         return {'paper_id': self.paper_id, 'phase': self.phase, 'done': self.done, 'total': self.total,
                 'final_sent': self.final_sent, 'retried': self.retried, 'thinking': self.thinking and not self.text,
-                'start': start, 'text': self.text[start:], 'length': len(self.text)}
+                'searching': self.searching, 'streamed': self.streamed, 'start': start, 'text': self.text[start:], 'length': len(self.text)}
 
 
 def progress(ctx, run_id, start=0):

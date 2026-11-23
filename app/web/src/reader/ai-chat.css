@@ -54,8 +54,8 @@
 .chat-answer-details>summary{cursor:pointer;width:max-content;list-style-position:inside}
 .chat-answer-details>summary:focus-visible{outline:2px solid #4a7bd0;outline-offset:1px;border-radius:2px}
 .chat-answer-details>p{margin:2px 0 0;overflow-wrap:anywhere}
-/* HOF-20261121-013 r2: a just-sent question shows at once; a failed one keeps its text, reason, retry and edit. */
-.chat-pending-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+/* HOF-20261121-013 r2: a just-sent question shows at once; a failed one keeps its text, reason, retry and edit.
+   HOF-20261123-001: its text is rendered like the saved question (.markdown), with no style of its own. */
 .chat-pending-selection{margin:0 0 4px;font-size:10px;color:#64748b;overflow-wrap:anywhere}
 .chat-pending-error{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0 0;padding:8px;border:1px solid #ecd3d2;border-radius:6px;background:#fdf6f6;font-size:10px;color:#ae4b49;line-height:1.6}
 .chat-pending-error>span{flex:1 1 160px;min-width:0}
@@ -63,7 +63,7 @@
 /* HOF-20261122-001: a question is a compact bubble sized to its text (right side, at most 88% of the panel), with no
    heading row; long questions wrap, nothing is clipped. Answers keep their row (label, delete) with less padding. */
 .chat-message.user{width:fit-content;max-width:88%;margin:8px 0 8px auto;padding:6px 10px;border-radius:10px 10px 3px 10px;line-height:1.6;overflow-wrap:anywhere;user-select:text}
-.chat-message.user .markdown p:last-child,.chat-message.user .chat-pending-text{margin-bottom:0}
+.chat-message.user .markdown p:last-child{margin-bottom:0}
 .chat-message.user.is-failed{width:auto;max-width:100%}
 .chat-message.assistant{margin:8px 0;padding:10px 12px}
 .chat-message.assistant .chat-message-head{margin:-4px 0 2px;min-height:24px}

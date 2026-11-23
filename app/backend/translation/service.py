@@ -284,18 +284,26 @@ def provider_client(kind, transport=None, timeout=None):
     return httpx.AsyncClient(timeout=timeout, trust_env=False, **({'transport': transport} if transport else {}))
 
 
-async def send_web_unit(client, settings, unit):
+async def send_web_unit(client, settings, unit, sink=None):
     """Send one web-search question exactly as reviewed; (text, truncated, usage, paused).
 
     Claude: a response with stop_reason "pause_turn" (its server-side search loop paused) is continued by sending the
     same request with the returned content appended as an assistant message, at most CLAUDE_WEB_CONTINUATIONS times;
     the answer is the text of all responses, the search count and sources come from all of them. DeepSeek: one request;
-    an `error` in a 200 body is reported as a failure. OpenAI: one Responses API request (transports.responses_answer)."""
+    an `error` in a 200 body is reported as a failure. OpenAI: one Responses API request (transports.responses_answer).
+    With a `sink` (a watched run of a service that streams web answers, streaming.can_stream) each request is streamed
+    and its text handed to the sink as it arrives; the response rebuilt from the stream (streaming.web_response) is
+    read here exactly like a whole one, so sources, counts, notes and errors are the same (HOF-20261123-001)."""
     headers = model_headers(settings)
     provider = settings['provider']
-    response = await client.post(model_endpoint(settings, web=True), headers=headers, json=unit['request'])
-    response.raise_for_status()
-    data = response.json()
+
+    async def fetch(url, request):
+        if sink is not None:
+            return await streaming.web_response(client, settings, url, request, sink)
+        response = await client.post(url, headers=headers, json=request)
+        response.raise_for_status()
+        return response.json()
+    data = await fetch(model_endpoint(settings, web=True), unit['request'])
     web_body_error(data)
     if responses_web(provider):
         text, truncated = responses_answer(data)
@@ -308,9 +316,7 @@ async def send_web_unit(client, settings, unit):
     while data.get('stop_reason') == 'pause_turn' and len(responses) <= CLAUDE_WEB_CONTINUATIONS:
         content = data.get('content') if isinstance(data.get('content'), list) else []
         request = {**request, 'messages': request['messages'] + [{'role': 'assistant', 'content': content}]}
-        response = await client.post(model_endpoint(settings), headers=headers, json=request)
-        response.raise_for_status()
-        data = response.json()
+        data = await fetch(model_endpoint(settings), request)
         web_body_error(data)
         responses.append(data)
     paused = data.get('stop_reason') == 'pause_turn'
@@ -602,13 +608,17 @@ async def send_answer(s, unit, web, timeout, retry_too_long=False, sink=None):
     """Send one reviewed answer request exactly as planned; (content, truncated, usage, paused). Errors become the
     user-facing failure of the request's own service (request_failure); nothing is resent. With `retry_too_long`, a
     clear "too long" rejection raises ContextTooLong. With a `sink` (a watched run, asking.Run) a service that streams
-    sends its text there as it arrives (streaming.py); an error or lost connection mid-stream is reported the same way."""
+    sends its text there as it arrives (streaming.py; a web answer too, where its service streams it), and the sink
+    learns whether it does (`streamed`); an error or lost connection mid-stream is reported the same way."""
     usage, paused = None, False
+    stream = sink is not None and streaming.can_stream(s, unit, web)
+    if sink is not None:
+        sink.streamed = stream
     try:
         async with provider_client(unit['kind'], timeout=timeout) as client:
             if web:
-                content, truncated, usage, paused = await send_web_unit(client, s, unit)
-            elif sink is not None and streaming.can_stream(s, unit):
+                content, truncated, usage, paused = await send_web_unit(client, s, unit, sink if stream else None)
+            elif stream:
                 content, truncated = await streaming.send(client, s, unit, sink)
             else:
                 content, truncated = await send_unit(client, s, unit)

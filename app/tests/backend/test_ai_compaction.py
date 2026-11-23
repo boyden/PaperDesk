@@ -307,8 +307,10 @@ def test_progress_reports_compaction_steps_then_the_answer_for_this_paper_only(s
     assert [(v['phase'], v['done'], v['total']) for v in seen] == [('compact', i, count - 1) for i in range(count - 1)] + [('answer', count - 1, count - 1)]
     assert seen[0]['paper_id'] == paper['id'] and seen[0]['final_sent'] is False and seen[-1]['final_sent'] is True
     # No question or paper text; `text` is only the streamed answer (HOF-20261122-024), empty for this unstreamed service.
-    assert set(seen[0]) == {'paper_id', 'phase', 'done', 'total', 'final_sent', 'retried', 'thinking', 'start', 'text', 'length'}
-    assert all(v['text'] == '' and v['length'] == 0 for v in seen)
+    assert set(seen[0]) == {'paper_id', 'phase', 'done', 'total', 'final_sent', 'retried', 'thinking', 'searching', 'streamed', 'start', 'text', 'length'}
+    assert all(v['text'] == '' and v['length'] == 0 and v['searching'] is False for v in seen)
+    # HOF-20261123-001: unknown while summarizing, then "not streamed" once this service's final request is sent.
+    assert all(v['streamed'] is None for v in seen[:-1]) and seen[-1]['streamed'] is False
     assert client.get('/api/ai/runs/run-progress-1').status_code == 404, 'gone once finished'
     assert client.post('/api/ai/runs/run-progress-1/cancel').status_code == 404
     assert ask(paper).status_code == 200 and client.post('/api/ai/run', json={'token': 'x', 'action': 'ask', 'run_id': 'bad id'}).status_code == 400

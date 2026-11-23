@@ -81,7 +81,7 @@ test('a pending question shows as its own message; a failure keeps the text with
   setLanguage('zh');
   const item=pendingAsk({question:'方法是什么？',selection:'Selected text',body:{page:2}});
   const sending=render(AiPendingQuestion,{item});
-  assert.match(sending,/class="chat-message user chat-pending" data-status="preparing" aria-label="你的问题"><p class="chat-pending-selection">所选内容：Selected text<\/p><p class="chat-pending-text">方法是什么？<\/p><\/div>/,'no heading row in the bubble');
+  assert.match(sending,/class="chat-message user chat-pending" data-status="preparing" aria-label="你的问题"><p class="chat-pending-selection">所选内容：Selected text<\/p>方法是什么？<\/div>/,'no heading row in the bubble');
   assert.match(sending,/role="status">.*<span>准备中…<\/span><\/div>$/,'the state follows the question');
   assert.doesNotMatch(sending,/role="alert"|重试|取消/,'no cancel while only planning');
   const failed=render(AiPendingQuestion,{item:{...item,status:'failed',error:'模型服务返回 HTTP 401'}});

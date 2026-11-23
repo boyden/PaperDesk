@@ -48,7 +48,7 @@ test('the pending states: preparing, compacting k/n with cancel, waiting; failur
   assert.deepEqual(plannedState({compaction:{kind:'paper',requests:6}}),{status:'compacting',done:0,total:5});
   assert.deepEqual(plannedState({}),{status:'waiting',done:0,total:0});
   assert.deepEqual(progressState({phase:'compact',done:2,total:5}),{status:'compacting',done:2,total:5});
-  assert.deepEqual(progressState({phase:'answer',done:5,total:5}),{status:'waiting',thinking:false});
+  assert.deepEqual(progressState({phase:'answer',done:5,total:5}),{status:'waiting',thinking:false,searching:false,streamed:null});
   assert.equal(statusText({status:'preparing'}),'准备中…');
   assert.equal(statusText({status:'compacting',done:1,total:5}),'整理上下文…（2/5）');
   assert.equal(statusText({status:'compacting',done:0,total:1}),'整理上下文…');

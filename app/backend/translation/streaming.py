@@ -1,11 +1,32 @@
-"""Streamed answers of ordinary assistant questions (PD-AI-001 回答流式显示, HOF-20261122-024).
+"""Streamed answers of ordinary assistant questions (PD-AI-001 回答流式显示, HOF-20261122-024; 联网时的流式回答,
+HOF-20261123-001).
 
 The final answer request of a question the web watches (a run with a run_id, asking.py) is sent with `stream: true`
 when its service streams in a documented way, and the text is handed to the run as it arrives; thinking is reported
 only as a state, never as answer text. Everything else keeps waiting for the whole response (service.send_unit):
-compaction summaries, figure questions, translations, web-search questions (their server tool blocks, citations and
-pause_turn continuations are read from the complete response), "其他服务" (an unknown OpenAI-compatible service may
-reject `stream`) and Ollama reached through /v1.
+compaction summaries, figure questions, translations, DeepSeek web-search questions (its web tools guide could not be
+read to confirm streaming with deepseek_web_search / deepseek_read_url, nor the streamed shape of server_tool_calls,
+annotations and usage.server_tool_use, so its web answers are read whole and the run says so), "其他服务" (an unknown
+OpenAI-compatible service may reject `stream`) and Ollama reached through /v1.
+
+Web-search questions (web_response): the response is rebuilt from the events into the shape of the non-streamed one,
+so service.send_web_unit reads it with the same parsers (responses_answer / model_answer, web_usage: sources, search
+counts, errors, truncation, refusal) and continues a Claude pause_turn the same way; a search the stream reports as
+running is a state (sink.on_search), never text.
+- OpenAI Responses API (developers.openai.com api/reference/resources/responses/streaming-events and guides/
+  tools-web-search, read 2026-11-23; the guide streams a web_search request): SSE events with a `type`;
+  response.output_text.delta (output_index, content_index, delta) is the answer text; response.output_item.added /
+  .done carry each output item (reasoning, web_search_call, message); response.web_search_call.in_progress /
+  .searching / .completed mark a running search; response.output_text.annotation.added adds a url_citation;
+  response.completed / response.incomplete / response.failed end the stream with the whole Response object
+  (`response`); `error` (code, message) is an error. No [DONE] line is documented. The answer joins the texts of
+  message items with a blank line, as responses_answer does, so the streamed text equals the saved one.
+- Claude Messages API with the server web search tool (platform.claude.com build-with-claude/streaming, citations
+  "Streaming support" and agents-and-tools/tool-use/web-search-tool "Streaming", read 2026-11-23): the usual events;
+  server_tool_use blocks stream their input as input_json_delta; a web_search_tool_result block arrives whole in its
+  content_block_start; citations arrive as citations_delta (delta.citation) on the current text block; a paused turn
+  ends with stop_reason "pause_turn" and is sent back unchanged (the blocks rebuilt here, input parsed at
+  content_block_stop, thinking and signature kept).
 
 Protocols (plain HTTP, no SDK):
 - OpenAI Chat Completions (developers.openai.com API reference, chat streaming events, read 2026-11-22) and DeepSeek
@@ -33,18 +54,22 @@ import json
 import httpx
 
 from backend.translation.transports import (ModelBodyError, ModelOutputExhausted, ModelRefused, model_answer, model_endpoint,
-                                           model_headers, model_protocol)
+                                           model_headers, model_protocol, responses_web)
 
 # Services whose final answer is streamed (besides local Ollama's native /api/chat).
 STREAMED_PROVIDERS = ('openai', 'deepseek', 'claude')
 
 
 def can_stream(settings, unit, web=False):
-    """Whether this answer request is streamed: an ordinary answer (no web tools) to OpenAI, DeepSeek, Claude, or to
-    Ollama's native /api/chat; never to another service."""
-    if web or unit.get('kind') != 'model_single':
+    """Whether this answer request is streamed: an ordinary answer to OpenAI, DeepSeek, Claude, or to Ollama's native
+    /api/chat; a web-search answer to Claude (server web search) or OpenAI (Responses API), not to DeepSeek; never to
+    another service."""
+    if unit.get('kind') != 'model_single':
         return False
-    return unit.get('transport') == 'ollama' or settings.get('provider') in STREAMED_PROVIDERS
+    provider = settings.get('provider')
+    if web:
+        return model_protocol(provider) == 'anthropic' or responses_web(provider)
+    return unit.get('transport') == 'ollama' or provider in STREAMED_PROVIDERS
 
 
 async def lines(response):
@@ -214,16 +239,198 @@ class OllamaStream:
         return text, self.reason == 'length'
 
 
+def _index(value):
+    return value if isinstance(value, int) else 0
+
+
+class ResponsesStream:
+    """OpenAI Responses API events of a web-search question; result() is the Response object."""
+    TERMINAL = {'response.completed': 'completed', 'response.incomplete': 'incomplete', 'response.failed': 'failed'}
+
+    def __init__(self, sink):
+        self.sink, self.items, self.texts, self.notes, self.searching = sink, {}, {}, {}, set()
+        # Output indexes of the message items that produced text, in order (a blank line between two of them).
+        self.texted, self.response, self.done = [], None, False
+
+    def feed(self, event, data):
+        message = _json(data)
+        kind = message.get('type') or event
+        if kind == 'error':
+            raise ModelBodyError(_error_text(message.get('error') if isinstance(message.get('error'), dict) else message))
+        index = _index(message.get('output_index'))
+        if kind in {'response.output_item.added', 'response.output_item.done'}:
+            item = message.get('item')
+            if isinstance(item, dict):
+                self.items[index] = item
+                if item.get('type') == 'reasoning':
+                    self.sink.on_thinking()
+                elif item.get('type') == 'web_search_call':
+                    self._search(index, kind == 'response.output_item.added' and item.get('status') not in {'completed', 'failed'})
+        elif kind in {'response.web_search_call.in_progress', 'response.web_search_call.searching'}:
+            self._search(index, True)
+        elif kind == 'response.web_search_call.completed':
+            self._search(index, False)
+        elif kind.startswith('response.reasoning'):
+            self.sink.on_thinking()
+        elif kind == 'response.output_text.delta':
+            delta = message.get('delta')
+            if isinstance(delta, str) and delta:
+                if index not in self.texted:
+                    if self.texted:
+                        self.sink.on_text('\n\n')
+                    self.texted.append(index)
+                key = (index, _index(message.get('content_index')))
+                self.texts[key] = self.texts.get(key, '') + delta
+                self.sink.on_text(delta)
+        elif kind == 'response.output_text.annotation.added':
+            if isinstance(message.get('annotation'), dict):
+                self.notes.setdefault((index, _index(message.get('content_index'))), []).append(message['annotation'])
+        elif kind in self.TERMINAL:
+            response = message.get('response')
+            self.response = {'status': self.TERMINAL[kind], **(response if isinstance(response, dict) else {})}
+            self.done = True
+
+    def _search(self, index, running):
+        (self.searching.add if running else self.searching.discard)(index)
+        self.sink.on_search(bool(self.searching))
+
+    def complete(self):
+        return self.done
+
+    def result(self):
+        """The final Response; when it carries no output, the output items as streamed (a message item without its
+        done event gets the text and citations that arrived for it)."""
+        response = dict(self.response or {})
+        if not isinstance(response.get('output'), list) or not response['output']:
+            output = []
+            for index in sorted(set(self.items) | {key[0] for key in self.texts}):
+                item = dict(self.items.get(index) or {'type': 'message', 'role': 'assistant', 'content': []})
+                parts = item.get('content') if isinstance(item.get('content'), list) else []
+                streamed = sorted(key for key in self.texts if key[0] == index)
+                if item.get('type') == 'message' and streamed and not any(isinstance(p, dict) and p.get('text') for p in parts):
+                    item['content'] = [{'type': 'output_text', 'text': self.texts[key], 'annotations': self.notes.get(key, [])} for key in streamed]
+                output.append(item)
+            response['output'] = output
+        return response
+
+
+class WebMessagesStream:
+    """Claude Messages API events of a web-search question; result() is the Message object with its content blocks."""
+
+    def __init__(self, sink):
+        self.sink, self.message, self.blocks, self.inputs = sink, {}, {}, {}
+        self.stop, self.details, self.done = None, None, False
+
+    def feed(self, event, data):
+        message = _json(data)
+        kind = message.get('type') or event
+        if kind == 'error':
+            raise ModelBodyError(_error_text(message.get('error')))
+        index = message.get('index')
+        if kind == 'message_start':
+            self.message = dict(message['message']) if isinstance(message.get('message'), dict) else {}
+        elif kind == 'content_block_start':
+            block = dict(message['content_block']) if isinstance(message.get('content_block'), dict) else {}
+            self.blocks[index] = block
+            if block.get('type') in {'thinking', 'redacted_thinking'}:
+                self.sink.on_thinking()
+            elif block.get('type') == 'server_tool_use' and block.get('name') == 'web_search':
+                self.sink.on_search(True)
+            elif block.get('type') == 'web_search_tool_result':
+                self.sink.on_search(False)
+            elif block.get('type') == 'text' and isinstance(block.get('text'), str) and block['text']:
+                self.sink.on_text(block['text'])
+        elif kind == 'content_block_delta':
+            delta = message.get('delta') if isinstance(message.get('delta'), dict) else {}
+            block = self.blocks.setdefault(index, {'type': 'text', 'text': ''})
+            if delta.get('type') == 'text_delta' and isinstance(delta.get('text'), str):
+                block['text'] = (block.get('text') or '') + delta['text']
+                if block.get('type') == 'text' and delta['text']:
+                    self.sink.on_text(delta['text'])
+            elif delta.get('type') == 'citations_delta' and isinstance(delta.get('citation'), dict):
+                block['citations'] = list(block.get('citations') or []) + [delta['citation']]
+            elif delta.get('type') == 'input_json_delta' and isinstance(delta.get('partial_json'), str):
+                self.inputs[index] = self.inputs.get(index, '') + delta['partial_json']
+            elif delta.get('type') == 'thinking_delta':
+                block['thinking'] = (block.get('thinking') or '') + str(delta.get('thinking') or '')
+                self.sink.on_thinking()
+            elif delta.get('type') == 'signature_delta':
+                block['signature'] = delta.get('signature')
+                self.sink.on_thinking()
+        elif kind == 'content_block_stop':
+            partial, block = self.inputs.pop(index, ''), self.blocks.get(index)
+            if block is not None and str(block.get('type', '')).endswith('tool_use'):
+                # The whole input of a tool block (sent back unchanged when the turn paused).
+                block['input'] = json.loads(partial) if partial.strip() else block.get('input') or {}
+        elif kind == 'message_delta':
+            delta = message.get('delta') if isinstance(message.get('delta'), dict) else {}
+            if delta.get('stop_reason'):
+                self.stop = delta['stop_reason']
+                self.details = delta.get('stop_details') or message.get('stop_details')
+            if isinstance(message.get('usage'), dict):
+                self.message['usage'] = {**(self.message.get('usage') or {}), **message['usage']}
+        elif kind == 'message_stop':
+            self.done = True
+
+    def complete(self):
+        return self.done or self.stop is not None
+
+    def result(self):
+        blocks = [self.blocks[i] for i in sorted(self.blocks, key=_index)]
+        return {**self.message, 'content': blocks, 'stop_reason': self.stop, 'stop_details': self.details}
+
+
+def _whole_text(data, responses):
+    """The answer text of a whole (non-streamed) web response, shown at once; '' when it has none."""
+    if not isinstance(data, dict):
+        return ''
+    if responses:
+        items = data.get('output') if isinstance(data.get('output'), list) else []
+        texts = [''.join(p.get('text') or '' for p in item['content'] if isinstance(p, dict) and p.get('type') == 'output_text')
+                 for item in items if isinstance(item, dict) and item.get('type') == 'message' and isinstance(item.get('content'), list)]
+        return '\n\n'.join(t for t in texts if t)
+    blocks = data.get('content') if isinstance(data.get('content'), list) else []
+    return ''.join(b.get('text') or '' for b in blocks if isinstance(b, dict) and b.get('type') == 'text')
+
+
+async def _checked(response):
+    """Raise an HTTP error status after reading its body, so the provider's own message is shown (service.upstream_detail)."""
+    if response.status_code >= 400:
+        await response.aread()
+        response.raise_for_status()
+
+
+async def web_response(client, settings, url, request, sink):
+    """Send one web-search request (the reviewed one, or a Claude pause_turn continuation) with `stream: true`; its
+    answer text goes to `sink` as it arrives. Returns the whole response object rebuilt from the events, in the shape
+    of the non-streamed response, for service.send_web_unit's parsers. A stream that ends before its documented end
+    is a lost connection; an error event a ModelBodyError."""
+    responses = responses_web(settings.get('provider'))
+    async with client.stream('POST', url, headers=model_headers(settings), json={**request, 'stream': True}) as response:
+        await _checked(response)
+        if response.headers.get('content-type', '').split(';')[0].strip().lower() == 'application/json':
+            data = json.loads(await response.aread())
+            text = _whole_text(data, responses)
+            if text:
+                sink.on_text(text)
+            return data
+        parser = (ResponsesStream if responses else WebMessagesStream)(sink)
+        async for event, data in sse_events(response):
+            parser.feed(event, data)
+            if parser.done:
+                break
+        if not parser.complete():
+            raise httpx.RemoteProtocolError('the stream ended before the answer was complete', request=response.request)
+        return parser.result()
+
+
 async def send(client, settings, unit, sink):
     """Send one reviewed answer request as a stream; (text, truncated). `sink` gets on_text(delta) and on_thinking().
     The payload is the reviewed one plus `stream: true`; credentials are added only here."""
     native = unit.get('transport') == 'ollama'
     url = unit['endpoint'] if native else model_endpoint(settings)
     async with client.stream('POST', url, headers=model_headers(settings), json={**unit['request'], 'stream': True}) as response:
-        if response.status_code >= 400:
-            # Read the error body first, so the provider's own message is shown (service.upstream_detail).
-            await response.aread()
-            response.raise_for_status()
+        await _checked(response)
         kind = response.headers.get('content-type', '').split(';')[0].strip().lower()
         if kind == 'application/json':
             # The service answered with one whole response: read it the non-streamed way, show it at once.

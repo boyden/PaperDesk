@@ -3,9 +3,7 @@
 tool); off by default; figure questions and translations never use it.
 
 Synthetic PDFs, temporary settings files and mocked model transports only; no real key, nothing reaches a network."""
-import asyncio
 import json
-from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
@@ -15,9 +13,8 @@ from test_ai_full_text_budget import DEEPSEEK, ask, paper, settings_file  # noqa
 from test_reader_details import clean_added_records  # noqa: F401 (autouse fixture)
 from test_cloud_services_and_direct_ask import CLAUDE, CLAUDE_KEY, OLLAMA, OPENAI, OPENAI_KEY, claude_response, claude_selected, run, write
 from test_ai_compaction import pages_text
-from backend import app as backend
-from backend.shared.errors import Conflict, InvalidInput
-from backend.translation import asking, assistant, model_choice, service
+from backend.shared.errors import InvalidInput
+from backend.translation import assistant, model_choice, service
 from backend.translation.transports import CLAUDE_WEB_CONTINUATIONS, MODEL_SERVICES, model_request, web_tools, web_usage
 
 DEEPSEEK_KEY = 'sk-synthetic-deepseek-key'
@@ -422,36 +419,6 @@ def test_openai_web_question_is_planned_within_the_128k_search_window_and_summar
     assert assistant.WEB_SYSTEM in final['instructions'] and 'messages' not in final
     content = result.json()['content']
     assert '全文' not in content.splitlines()[-1] and content.endswith(' · 联网搜索 1 次')
-
-
-def test_openai_web_question_is_not_streamed_and_cancel_saves_nothing(settings_file, paper):
-    openai_selected(settings_file)
-    preview = ask(paper, web=True).json()
-    item = backend.ctx.previews.pop(preview['token'])
-    before = len(client.get(f"/api/papers/{paper['id']}/chats").json())
-
-    async def scenario():
-        async def post(*args, **kwargs):
-            await asyncio.sleep(30)
-        with patch.object(httpx, 'AsyncClient') as transport:
-            session = AsyncMock()
-            session.post.side_effect = post
-            transport.return_value.__aenter__.return_value = session
-            task = asyncio.ensure_future(asking.run_question(backend.ctx, item, preview['token'], 'run-openai-web-cancel'))
-            for _ in range(200):
-                await asyncio.sleep(0.01)
-                view = asking.progress(backend.ctx, 'run-openai-web-cancel')
-                if view and view['final_sent'] and session.post.call_count:
-                    break
-            assert asking.cancel(backend.ctx, 'run-openai-web-cancel') is not None
-            with pytest.raises(Conflict) as raised:
-                await task
-        return str(raised.value), session
-    message_text, session = asyncio.run(scenario())
-    assert '服务可能仍会处理并计费' in message_text
-    assert session.post.call_args.args[0] == OPENAI + '/responses' and 'stream' not in session.post.call_args.kwargs['json']
-    assert not session.stream.called, 'a web-search answer is read whole, never streamed'
-    assert len(client.get(f"/api/papers/{paper['id']}/chats").json()) == before
 
 
 def test_responses_answer_joins_message_texts():

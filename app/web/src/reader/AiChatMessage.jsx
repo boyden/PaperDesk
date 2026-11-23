@@ -57,6 +57,8 @@ export function AiChatMessage({message,meta='',details='',onSave,onDelete,disabl
  * resends only on click. HOF-20261122-024: the answer text received so far shows under the question as it streams
  * (`renderText` renders it, held back by streamingBody); after a stop or failure it stays, marked 未完成, until the
  * saved copy replaces the whole item. A question found running after the reader reopened has no body to resend.
+ * HOF-20261123-001: the question text goes through `renderText` (Markdown in the reader), exactly like its saved copy,
+ * so its font size, line height and wrapping do not change when the saved copy replaces it.
  */
 export function AiPendingQuestion({item,busy=false,onRetry,onEdit,onDismiss,onCancel,cancelling=false,renderText=text=>text}){
   const failed=item.status==='failed'||item.status==='uncertain'||item.status==='cancelled',active=ACTIVE.has(item.status);
@@ -65,7 +67,7 @@ export function AiPendingQuestion({item,busy=false,onRetry,onEdit,onDismiss,onCa
   return <>
     <div className={'chat-message user chat-pending'+(failed?' is-failed':'')} data-status={item.status} aria-label={tr('你的问题')}>
       {item.selection&&<p className="chat-pending-selection">{tr('所选内容：')}{item.selection.slice(0,75)}</p>}
-      <p className="chat-pending-text">{item.question}</p>
+      {renderText(item.question)}
       {failed&&<div className="chat-pending-error" role="alert"><span>{item.error}</span>
         <div className="chat-delete-actions">
           {item.body&&<button type="button" className="btn small" disabled={busy} onClick={()=>onRetry?.(item)}><RotateCcw size={12} aria-hidden="true"/>{item.status==='uncertain'?tr('再次发送'):tr('重试')}</button>}

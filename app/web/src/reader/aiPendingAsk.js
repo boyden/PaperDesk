@@ -7,7 +7,9 @@
 // HOF-20261122-024 (PD-AI-001 回答流式显示): while the model answers, the run's text arrives by short polls
 // (GET /api/ai/runs/{id}?from=<server length>, mergeStream) and shows under the question as it grows; thinking shows
 // only as 思考中…; Stop (停止) ends the run. A stopped or broken-off answer keeps its text, marked unfinished, and the
-// saved copy (chats kind 'ai_unfinished') replaces it like any saved answer.
+// saved copy (chats kind 'ai_unfinished') replaces it like any saved answer. HOF-20261123-001: a web search the stream
+// reports shows as 正在联网搜索…, and an answer that is not streamed (DeepSeek with 联网搜索, other services) says it
+// will arrive whole.
 import {tr} from '../shared/i18n.js';
 
 let counter=0;
@@ -33,12 +35,15 @@ export function plannedState(preview){
   return plan?{status:'compacting',done:0,total:Math.max(0,(plan.requests||1)-1)}:{status:'waiting',done:0,total:0};
 }
 
-/** The state a backend progress view ({phase, done, total, thinking, length}) shows: compacting k/n, then waiting (or
- *  thinking) until the first answer text, then streaming. */
+/** The state a backend progress view ({phase, done, total, thinking, searching, streamed, length}) shows: compacting
+ *  k/n, then waiting (or thinking) until the first answer text, then streaming. HOF-20261123-001: `searching` while a
+ *  web search the stream reported runs (also between parts of the text); `streamed` false when this answer arrives
+ *  whole (its service's answers are not streamed), null before the final request is sent. */
 export function progressState(view){
   if(!view)return null;
   if(view.phase==='compact')return {status:'compacting',done:view.done||0,total:view.total||0};
-  return view.length>0?{status:'streaming',thinking:false}:{status:'waiting',thinking:!!view.thinking};
+  const known={searching:!!view.searching,streamed:typeof view.streamed==='boolean'?view.streamed:null};
+  return view.length>0?{status:'streaming',thinking:false,...known}:{status:'waiting',thinking:!!view.thinking,...known};
 }
 
 /** The streamed text after one progress view: its `text` continues ours only when it starts at the server length we
@@ -65,7 +70,8 @@ export function streamingBody(text=''){
 export function statusText(item){
   if(item.status==='preparing')return tr('准备中…');
   if(item.status==='compacting')return item.total>1?tr`整理上下文…（${Math.min(item.done+1,item.total)}/${item.total}）`:tr('整理上下文…');
-  if(item.status==='waiting')return item.thinking?tr('思考中…'):tr('等待模型回答…');
+  if(item.searching&&(item.status==='waiting'||item.status==='streaming'))return tr('正在联网搜索…');
+  if(item.status==='waiting')return item.thinking?tr('思考中…'):item.streamed===false?tr('完成后整段显示…'):tr('等待模型回答…');
   if(item.status==='streaming')return tr('正在生成…');
   return '';
 }

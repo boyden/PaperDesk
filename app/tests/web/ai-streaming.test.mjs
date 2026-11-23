@@ -24,8 +24,8 @@ const page=read('reader/ReaderPage.jsx');
 
 test('progress: waiting or thinking until the first text, then streaming; polls every 250 ms, 1 s while compacting',()=>{
   setLanguage('zh');
-  assert.deepEqual(progressState({phase:'answer',thinking:true,length:0}),{status:'waiting',thinking:true});
-  assert.deepEqual(progressState({phase:'answer',thinking:false,length:3}),{status:'streaming',thinking:false});
+  assert.deepEqual(progressState({phase:'answer',thinking:true,length:0}),{status:'waiting',thinking:true,searching:false,streamed:null});
+  assert.deepEqual(progressState({phase:'answer',thinking:false,length:3,streamed:true}),{status:'streaming',thinking:false,searching:false,streamed:true});
   assert.deepEqual(progressState({phase:'compact',done:1,total:3,length:0}),{status:'compacting',done:1,total:3});
   assert.equal(statusText({status:'waiting',thinking:true}),'思考中…');
   assert.equal(statusText({status:'waiting'}),'等待模型回答…');

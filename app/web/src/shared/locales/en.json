@@ -2241,5 +2241,7 @@
   "思考中…": "Thinking…",
   "停止": "Stop",
   "正在停止…": "Stopping…",
-  "这个问题已结束，但没有保存回答（已停止或失败）；未自动重发。": "This question has ended without a saved answer (stopped or failed); it was not resent."
+  "这个问题已结束，但没有保存回答（已停止或失败）；未自动重发。": "This question has ended without a saved answer (stopped or failed); it was not resent.",
+  "正在联网搜索…": "Searching the web…",
+  "完成后整段显示…": "Shown in full when done…"
 }
