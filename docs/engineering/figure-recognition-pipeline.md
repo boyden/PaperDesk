@@ -36,34 +36,34 @@
 
 ## 总流程
 
-代码都在 `app/backend/analysis/figures.py`。下图每一步后面是对应的函数名，在文件里搜索函数名即可找到（不写行号，行号会随修改变动）。
+代码都在 `app/backend/analysis/figures.py`。下图每一步后面是对应的函数名，在文件里搜索函数名即可找到（不写行号，行号会随修改变动）。函数名不加下划线：名字直接说明做什么（`find_rules` 找横线、`pair_figures` 给图注配图、`vote_table_side` 投票判断表注方向）。
 
 ```
 一篇 PDF ──────────────────────────────────────── scan
 │
-├─ 1. 整篇预扫描（每篇一次） ─────────────────── _layout
-│     读文字块，表注到表格顶线为止，编号并标题 ─ _blocks、_caption_cut、_join_titles
+├─ 1. 整篇预扫描（每篇一次） ─────────────────── read_layout
+│     读文字块，表注到表格顶线为止，编号并标题 ─ read_blocks、caption_cut、join_titles
 │     正文字号、页眉页脚、单栏/双栏
-│     表注在表格上方还是下方（投票） ─────────── _table_side
+│     表注在表格上方还是下方（投票） ─────────── vote_table_side
 │
-├─ 每一页 ────────────────────────────────────── _scan_page
-│  ├─ 2. 每页分类 ─────────────────────────────── _Page
-│  │     图注 / 正文 / 小字 / 页面杂项 ───────── _sort_text、_caption_label、_is_body
-│  │     位图 / 矢量图 ───────────────────────── _collect_graphics
-│  │     色条、文本框、图内文字 ─────────────── _mark_bars、_mark_textboxes、_settle_text
-│  ├─ 表格线索（本页有表注时） ───────────────── _tables
-│  │     网格表 ────────────────────────────── _unrotated_tables（PyMuPDF find_tables）
-│  │     三线表 ────────────────────────────── _ruled_tables、_rules、_header_top、_ruled_cells
+├─ 每一页 ────────────────────────────────────── scan_page
+│  ├─ 2. 每页分类 ─────────────────────────────── PageView
+│  │     图注 / 正文 / 小字 / 页面杂项 ───────── sort_text、caption_label、is_body
+│  │     位图 / 矢量图 ───────────────────────── collect_graphics
+│  │     色条、文本框、图内文字 ─────────────── mark_bars、mark_textboxes、settle_text
+│  ├─ 表格线索（本页有表注时） ───────────────── table_evidence
+│  │     网格表 ────────────────────────────── unrotated_table_evidence（PyMuPDF find_tables）
+│  │     三线表 ────────────────────────────── find_ruled_tables、find_rules、header_top、ruled_cells
 │  ├─ 3. 配对（固定顺序，先配先占）
-│  │     a 有线表格 ─────────────────────────── _pair_line_tables（_owned、_beside）
-│  │     b 图 ───────────────────────────────── _pair_figures（_Page.grow、with_labels）
-│  │     c 无线表格 ─────────────────────────── _pair_text_tables（_Page.text_rows、_text_cells）
-│  │     d 侧边 ─────────────────────────────── _pair_side（_Page.side）
-│  │     e 图片表格 ─────────────────────────── _pair_picture_tables
-│  ├─ 4. 同号去重，留框大的 ─────────────────── _one_per_label
-│  └─ 5. 无图注大图形（界面不显示） ─────────── _uncaptioned
+│  │     a 有线表格 ─────────────────────────── pair_line_tables（owned_by_other、is_beside）
+│  │     b 图 ───────────────────────────────── pair_figures（PageView.grow、with_labels）
+│  │     c 无线表格 ─────────────────────────── pair_text_tables（PageView.text_rows、text_cells）
+│  │     d 侧边 ─────────────────────────────── pair_side（PageView.side）
+│  │     e 图片表格 ─────────────────────────── pair_picture_tables
+│  ├─ 4. 同号去重，留框大的 ─────────────────── one_per_label
+│  └─ 5. 无图注大图形（界面不显示） ─────────── find_uncaptioned
 │
-├─ 6. 跨页图注（整篇再看一遍） ──────────────── _facing
+├─ 6. 跨页图注（整篇再看一遍） ──────────────── pair_facing_pages
 │
 → 图表列表（页码、位置、类型、单元格、图注）
 → 按 PDF 字节和规则代码指纹存缓存 ─────────── backend/analysis/jobs.py 的 rules_version
@@ -74,19 +74,19 @@
 
 | 步骤 | 入口函数 | 这一步用到的规则函数 |
 |---|---|---|
-| 总入口 | `scan` | 逐页调用 `_scan_page` |
+| 总入口 | `scan` | 逐页调用 `scan_page` |
 | 阈值数字 | 文件开头的常量 | `FIGURE_GAP`、`TABLE_GAP`、`NEAR`、`SIDE` 等 |
-| 1 整篇预扫描 | `_layout` | 读文字块 `_blocks`；表注到顶线为止 `_caption_cut`、`_table_rule`；编号并标题 `_label_only`、`_join_titles`；表注方向 `_table_side` |
-| 2 每页分类 | `_Page` | 认图注 `_caption_label`；文字分类 `_Page._sort_text`；认正文 `_is_body`；图形 `_Page._collect_graphics`、`_visible_drawings`；色条 `_Page._mark_bars`；文本框 `_Page._mark_textboxes` |
-| 表格线索 | `_tables` | 横线 `_rules`；三线表 `_ruled_tables`；补表头 `_header_top`；切单元格 `_ruled_cells`、`_cells` |
-| 3a 有线表格 | `_pair_line_tables` | 不拿别人的表 `_owned`；侧边判断 `_beside`、`_side_gap` |
-| 3b 图 | `_pair_figures` | 串图形 `_Page.grow`；图内文字 `_Page.with_labels`；本栏范围 `_Page.span`；停止位置 `_Page.band` |
-| 3c 无线表格 | `_pair_text_tables` | 串行 `_Page.text_rows`；切列 `_text_cells` |
-| 3d 侧边 | `_pair_side` | 旁边的图形 `_Page.side` |
-| 3e 图片表格 | `_pair_picture_tables` | 复用 `_Page.grow`、`_rules` |
-| 4 同号去重 | `_one_per_label` | |
-| 5 无图注大图形 | `_uncaptioned` | |
-| 6 跨页图注 | `_facing` | |
+| 1 整篇预扫描 | `read_layout` | 读文字块 `read_blocks`；表注到顶线为止 `caption_cut`、`is_table_rule`；编号并标题 `is_label_only`、`join_titles`；表注方向 `vote_table_side` |
+| 2 每页分类 | `PageView` | 认图注 `caption_label`；文字分类 `PageView.sort_text`；认正文 `is_body`；图形 `PageView.collect_graphics`、`visible_drawings`；色条 `PageView.mark_bars`；文本框 `PageView.mark_textboxes` |
+| 表格线索 | `table_evidence` | 横线 `find_rules`；三线表 `find_ruled_tables`；补表头 `header_top`；切单元格 `ruled_cells`、`table_cells` |
+| 3a 有线表格 | `pair_line_tables` | 不拿别人的表 `owned_by_other`；侧边判断 `is_beside`、`side_gap` |
+| 3b 图 | `pair_figures` | 串图形 `PageView.grow`；图内文字 `PageView.with_labels`；本栏范围 `PageView.span`；停止位置 `PageView.band` |
+| 3c 无线表格 | `pair_text_tables` | 串行 `PageView.text_rows`；切列 `text_cells` |
+| 3d 侧边 | `pair_side` | 旁边的图形 `PageView.side` |
+| 3e 图片表格 | `pair_picture_tables` | 复用 `PageView.grow`、`find_rules` |
+| 4 同号去重 | `one_per_label` | |
+| 5 无图注大图形 | `find_uncaptioned` | |
+| 6 跨页图注 | `pair_facing_pages` | |
 | 缓存指纹 | `backend/analysis/jobs.py` 的 `rules_version` | |
 | 叠加人工校正 | `FigureCatalog.overlay` | |
 | 测试 | `app/tests/backend/test_figure_catalog.py` | |
@@ -95,7 +95,7 @@
 
 ---
 
-## 1. 整篇预扫描 `_layout`
+## 1. 整篇预扫描 `read_layout`
 
 **做什么：** 先把整篇看一遍，得出全文统一的事实，后面每页都要用到。
 
@@ -104,7 +104,7 @@
 - **正文字号：** 横排文字里字数最多的那个字号（按 0.5pt 取整）。
 - **重复的页眉页脚：** 在页面上下各 12%（`HEADER_ZONE`）的范围内，同一段文字（数字都当成“#”，只取前 60 个字）出现在同一高度，并且至少出现在四分之一的页面上（最少 2 页），而且含有字母或汉字。
 - **单栏还是双栏：** 看长段落（至少 150 字、至少 3 行）。宽度不到页宽 55% 的段落多于更宽的段落，就判为双栏。
-- **表注在表格上方还是下方（`_table_side`）：** 每个表注投一票：下方 20pt 内有横线（表格的顶线），票投“上方”；上方 20pt 内有横线（表格的底线），票投“下方”。两边都有或都没有的不投。票多的一方为准，平票按“上方”。第 3a 步配对时先看这个方向，再比距离。
+- **表注在表格上方还是下方（`vote_table_side`）：** 每个表注投一票：下方 20pt 内有横线（表格的顶线），票投“上方”；上方 20pt 内有横线（表格的底线），票投“下方”。两边都有或都没有的不投。票多的一方为准，平票按“上方”。第 3a 步配对时先看这个方向，再比距离。
 
 **库：** `page.get_text('dict')`、`page.get_drawings()`（只在有表注的页上读一次画线）、`re`。
 
@@ -112,7 +112,7 @@
 - 结果：正文字号 10.0pt；双栏；重复页眉页脚有 3 条，分别是页脚的期刊引用行“azarianpour s, et al. j immunother cancer #;#:e#…”和两条“open access”。
 - 图中红色虚线是页面上下 12% 和 6% 两条界线，红框是被认出的重复页眉页脚，灰底是参与单栏/双栏判断的长段落。
 
-## 2. 每页分类 `_Page`
+## 2. 每页分类 `PageView`
 
 **做什么：** 把一页上的每个文字块和每个图形归类，并决定哪些东西会挡住后面找图。
 
@@ -145,7 +145,7 @@
 
 四小步按 a→b→c→d 的顺序做。一个图形一旦被某个图注占走，后面的图注就不能再用；已经配好的区域也算障碍物。
 
-### 3a. 有线表格 `_pair_line_tables`
+### 3a. 有线表格 `pair_line_tables`
 
 **做什么：** 把表注配给它旁边画了线的表格。
 
@@ -174,7 +174,7 @@
 
 **实例 2（2.1.0 有错，2.2.0 已修正）：** `step3ac-tables.jpg`。*Machine learning classification of texture features…*（BioMed Eng OnLine）第 6 页。Table 4 只框住了 AUC 一列，Table 5 只框住了 Features type 一列。原因是三线表规则在表注下方 85pt 内找“第一条横线”时，先碰到的是表头里某一列下面的短横线（比如 AUC 那一列），再往下又找到同样宽度的几条短线，于是凑出了一张只有一列宽的“三线表”（线索来源为 `ruled`），又因为离表注最近而先配上。只看“有没有找到 Table 4”的统计发现不了这类“框不全”的错，必须看图。
 
-### 3b. 图 `_pair_figures`（核心）
+### 3b. 图 `pair_figures`（核心）
 
 **做什么：** 从图注出发，把它上方或下方属于这张图的所有图形块串起来。
 
@@ -193,7 +193,7 @@
 
 **实例 2（失败）：** `fail-b-none.jpg`。*Evaluating the role of pretraining dataset size…*（Nature Methods）第 7 页 Fig. 5。图注上方 b 部分的热图与图注之间空了 47pt，比 45pt 的上限多 2pt。中间那排斜着写的药名标签本来可以当桥，但第 2 步只认横排文字，斜排的被丢掉了，所以没串上。决策记录：b 步 `none`，d 步 `none`，6 步 `none`。
 
-### 3c. 无线表格 `_pair_text_tables`
+### 3c. 无线表格 `pair_text_tables`
 
 **做什么：** 第 a 步没配上的表注，把它下方（找不到再找上方）对齐的文字行串成一张表。
 
@@ -203,7 +203,7 @@
 
 **实例：** `step3ac-tables.jpg` 中的 Table 3。表下方的线不足以构成三线表，于是在这一步按文字行配上，框完整。决策记录：`table 3 paired, text rows below the caption`。
 
-### 3d. 侧边 `_pair_side`
+### 3d. 侧边 `pair_side`
 
 **做什么：** 以上都没配上的图注或表注，到左右两侧找。适用于图注排在图旁边的期刊（如 European Radiology、Springer）。
 
@@ -216,7 +216,7 @@
 
 **实例 2：** `step3d-side-table.jpg`。*Swin Transformer*（ICCV）第 6 页 Table 1，表注在表格旁边，d 步配上。
 
-### 3e. 图片表格 `_pair_picture_tables`（2.3.0 新增）
+### 3e. 图片表格 `pair_picture_tables`（2.3.0 新增）
 
 - 对象：前四步之后仍没配上的表注。表格是贴进来的图片，或者文字被画成矢量路径（如部分 IEEE 论文），页面上读不出字。
 - 做法：从表注出发，用找图形的同一个方法（`grow`，间隔不超过 25pt）向上、向下各试一次。整页只用一个方向：哪个方向能给更多表注配上图形就用哪个；一样多时，按整篇的表注方向，而且只有在有横线作证时才用（否则一张也不配，宁缺不错）。
@@ -225,7 +225,7 @@
 
 **实例：** *IEEE TIP 2022*（8508d341）第 10 页，TABLE IV、V、VI 的表格都是矢量画的字，前四步都配不上；e 步向下配上，三张表各自完整。*Point cloud oversegmentation*（4f74e3d0）第 8 页，三张表都在表注上方，向上能配三张、向下只能配两张，所以向上。
 
-## 4. 同号去重 `_one_per_label`
+## 4. 同号去重 `one_per_label`
 
 **规则：** 同一页上同一种类型（图或表）、同一个编号出现两次，只保留面积大的那个。这一步本来是为图注被切成两块的情况准备的。
 
@@ -235,7 +235,7 @@
 - Table 2：一次配上了下方真正的三线表；另一次在 c 步把上方的中文正文当成了“表格文字行”。中文正文每行只有约 20 个字，达不到第 2 步“每行至少 30 字”的正文标准，被当成了其他小字。留大的时，留下了那块正文，真正的 Table 2 丢了。
 - 决策记录里两次 `merged` 都出现了。
 
-## 5. 无图注的大图形 `_uncaptioned`
+## 5. 无图注的大图形 `find_uncaptioned`
 
 **规则：** 没被任何图注占用的位图或矢量图（不含文本框和色条），满足以下条件就记为无图注候选：
 - 面积至少占页面 1.5%（`SMALLEST_LEFTOVER`）；
@@ -247,7 +247,7 @@
 
 **实例：** `step5-uncaptioned.jpg`。BMC 论文首页顶部的“RESEARCH / Open Access”条与标题区域成了一个候选（灰色虚框）。它离页顶约 12%，超出了色条要求的 9%，所以没有被当作色条。由于没有图注，界面不显示它。
 
-## 6. 跨页图注 `_facing`
+## 6. 跨页图注 `pair_facing_pages`
 
 **规则：** 整篇再看一遍。某页的图注在本页 a–d 都没配上（并且同一编号在本页没有别的图注配上），就先看前一页、再看后一页。如果那一页没有自己的图注，又有一个占页面至少 25%（`FACING`）的无图注候选，就把图注给面积最大的那个候选。每页最多借出一次。结果的页码是图所在的页，图注来自另一页。
 

@@ -20,18 +20,18 @@ from backend.shared.export import Export
 from backend.reading.pdf import extracted_bounds, extracted_rect, normalized_rect
 
 # Automatic recognition of one PDF, in this order (each step is one function below):
-#   1. _layout        whole document: text blocks of every page, body font size, running headers/footers, columns
-#   2. _Page          one page's ingredients: captions, body prose, other text, page furniture, graphics
+#   1. read_layout        whole document: text blocks of every page, body font size, running headers/footers, columns
+#   2. PageView          one page's ingredients: captions, body prose, other text, page furniture, graphics
 #   3. pairing, in a fixed order on each page; every caption takes unclaimed graphics only:
-#        a. _pair_line_tables   table captions with a grid or ruled table within NEAR
-#        b. _pair_figures       figure captions with the graphics chained above or below them
-#        c. _pair_text_tables   remaining table captions with aligned text rows (tables without lines)
-#        d. _pair_side          captions still unpaired with the table or graphics beside them
-#        e. _pair_picture_tables  table captions still unpaired with the graphics on their table side (a table
+#        a. pair_line_tables   table captions with a grid or ruled table within NEAR
+#        b. pair_figures       figure captions with the graphics chained above or below them
+#        c. pair_text_tables   remaining table captions with aligned text rows (tables without lines)
+#        d. pair_side          captions still unpaired with the table or graphics beside them
+#        e. pair_picture_tables  table captions still unpaired with the graphics on their table side (a table
 #                               printed as a picture or as outlined glyphs, with no text to read)
-#   4. _one_per_label  a label found twice on a page keeps the larger region
-#   5. _uncaptioned    large graphics no caption took; listed for the record, hidden by the catalog (PD-FIG-001)
-#   6. _facing         whole document again: a figure caption that found nothing on its page takes the
+#   4. one_per_label  a label found twice on a page keeps the larger region
+#   5. find_uncaptioned    large graphics no caption took; listed for the record, hidden by the catalog (PD-FIG-001)
+#   6. pair_facing_pages         whole document again: a figure caption that found nothing on its page takes the
 #                      full-page uncaptioned figure on the page before or after it
 # `scan(doc, progress, trace)` appends one entry per decision to `trace` when a list is given (debugging and QA);
 # results never depend on it.
@@ -69,11 +69,11 @@ BELOW_BIAS = 8      # a figure caption sits below its figure unless the graphics
 SMALLEST_LEFTOVER = .015  # an uncaptioned graphic covers at least this share of the page
 
 
-def _quiet(**entry):
+def no_log(**entry):
     pass
 
 
-def _caption_label(text):
+def caption_label(text):
     """('figure'|'table', label) when a text block starts with a reliable figure or table caption."""
     match = LABEL.match(text)
     if not match or PROSE.match(match.group('rest')) or PROSE_NEXT_LINE.match(match.group('rest')):
@@ -81,13 +81,13 @@ def _caption_label(text):
     return ('table' if match.group('table') else 'figure'), match.group('number').upper()
 
 
-def _ratio(a, b):
+def inside_share(a, b):
     area = min(a.width*a.height, b.width*b.height)
     intersection = a & b
     return intersection.width*intersection.height / area if area > 0 else 0
 
 
-def _overlaps(a, b, share=.3):
+def overlaps(a, b, share=.3):
     """Horizontal overlap of two rects (or (x0, x1) spans) as a share of the narrower one."""
     a0, a1 = (a.x0, a.x1) if isinstance(a, fitz.Rect) else a
     b0, b1 = (b.x0, b.x1) if isinstance(b, fitz.Rect) else b
@@ -97,7 +97,7 @@ def _overlaps(a, b, share=.3):
 
 # ---- 1. Whole document ----
 
-def _summary(lines):
+def summarize_lines(lines):
     sizes, rows, horizontal = {}, set(), True
     for line in lines:
         horizontal = horizontal and abs(line['dir'][1]) < .1 and line['dir'][0] > 0
@@ -113,41 +113,41 @@ def _summary(lines):
             'size': max(sizes, key=sizes.get) if sizes else 0, 'rows': len(rows), 'horizontal': horizontal}
 
 
-def _starts_caption(line, previous):
+def starts_caption(line, previous):
     """A line inside a block that begins a caption in a different font (e.g. under a table note)."""
     spans = [span for span in line['spans'] if span['text'].strip()]
     before = [span for span in previous['spans'] if span['text'].strip()]
-    if not spans or not _caption_label(''.join(span['text'] for span in line['spans'])):
+    if not spans or not caption_label(''.join(span['text'] for span in line['spans'])):
         return False
     return not before or (spans[0]['font'], round(spans[0]['size'])) != (before[-1]['font'], round(before[-1]['size']))
 
 
-def _table_caption(text):
-    label = _caption_label(text)
+def is_table_caption(text):
+    label = caption_label(text)
     return label is not None and label[0] == 'table'
 
 
-def _label_only(text):
+def is_label_only(text):
     """A table caption that is just its number ("TABLE V"), its title printed as a separate block below."""
     match = LABEL.match(text)
-    return _table_caption(text) and not match.group('rest').strip(' .:：|\n')
+    return is_table_caption(text) and not match.group('rest').strip(' .:：|\n')
 
 
-def _table_rule(rule, rules):
+def is_table_rule(rule, rules):
     """A rule that starts a table: more rules of the same width follow under it (an underline or the edge of
     highlighted text inside a caption has none)."""
-    return sum(1 for r in rules if _same(r, rule) and rule[2] < r[2] <= rule[2]+RULED_DEPTH) >= MIN_RULES-1
+    return sum(1 for r in rules if same_width(r, rule) and rule[2] < r[2] <= rule[2]+RULED_DEPTH) >= MIN_RULES-1
 
 
-def _caption_cut(rect, rules):
+def caption_cut(rect, rules):
     """Where a table caption's block runs on into its table: the height of the first table rule drawn inside
     the block across most of it, with a text line still under it; None when no such rule cuts the block."""
     cuts = [r[2] for r in rules if rect.y0+3 < r[2] < rect.y1-6
-            and min(r[1], rect.x1)-max(r[0], rect.x0) >= rect.width*.5 and _table_rule(r, rules)]
+            and min(r[1], rect.x1)-max(r[0], rect.x0) >= rect.width*.5 and is_table_rule(r, rules)]
     return min(cuts) if cuts else None
 
 
-def _blocks(page):
+def read_blocks(page):
     """Compact text blocks of one page: rect, text, main font size, line count, stacked rows, horizontal.
     A table caption ends where a rule is drawn under it, even if the PDF stores the table's text in the same
     block; a table caption that is only its number takes the title block printed just under it."""
@@ -157,36 +157,36 @@ def _blocks(page):
             continue
         parts = [[block['lines'][0]]]
         for previous, line in zip(block['lines'], block['lines'][1:]):
-            if _starts_caption(line, previous):
+            if starts_caption(line, previous):
                 parts.append([])
             parts[-1].append(line)
         for lines in parts:
-            summary = _summary(lines)
+            summary = summarize_lines(lines)
             if not summary['text']:
                 continue
-            if len(lines) > 1 and _table_caption(summary['text']):
-                rules = _rules(page)[0] if rules is None else rules
-                cut = _caption_cut(summary['rect'], rules)
+            if len(lines) > 1 and is_table_caption(summary['text']):
+                rules = find_rules(page)[0] if rules is None else rules
+                cut = caption_cut(summary['rect'], rules)
                 caption = [line for line in lines if line['bbox'][3] <= cut+1] if cut else []
                 if caption and len(caption) < len(lines):
-                    result.extend(_summary(part) for part in (caption, [line for line in lines if line not in caption]))
+                    result.extend(summarize_lines(part) for part in (caption, [line for line in lines if line not in caption]))
                     continue
             result.append(summary)
-    if any(_label_only(b['text']) for b in result):
-        _join_titles(result, _rules(page)[0] if rules is None else rules)
+    if any(is_label_only(b['text']) for b in result):
+        join_titles(result, find_rules(page)[0] if rules is None else rules)
     return result
 
 
-def _join_titles(blocks, rules):
+def join_titles(blocks, rules):
     """A table caption that is only its number takes the block printed just under it as its title, unless a
     rule lies between them (then what follows is the table). Changes `blocks` in place."""
-    for caption in [b for b in blocks if _label_only(b['text'])]:
-        under = [b for b in blocks if b is not caption and b['horizontal'] and not _caption_label(b['text'])
-                 and -3 <= b['rect'].y0-caption['rect'].y1 < CAPTION_PAIR and _overlaps(b['rect'], caption['rect'], 0)]
+    for caption in [b for b in blocks if is_label_only(b['text'])]:
+        under = [b for b in blocks if b is not caption and b['horizontal'] and not caption_label(b['text'])
+                 and -3 <= b['rect'].y0-caption['rect'].y1 < CAPTION_PAIR and overlaps(b['rect'], caption['rect'], 0)]
         if not under:
             continue
         title = min(under, key=lambda b: b['rect'].y0)
-        if any(caption['rect'].y1-1 <= y <= title['rect'].y0+1 and _overlaps((x0, x1), title['rect'], .5) for x0, x1, y in rules):
+        if any(caption['rect'].y1-1 <= y <= title['rect'].y0+1 and overlaps((x0, x1), title['rect'], .5) for x0, x1, y in rules):
             continue
         blocks.remove(title)
         caption['rect'] = caption['rect'] | title['rect']
@@ -196,17 +196,17 @@ def _join_titles(blocks, rules):
                 caption[count] += title[count]
 
 
-def _furniture_key(block):
+def furniture_key(block):
     # Running headers and footers repeat the same words at the same height; page numbers vary.
     return re.sub(r'\d+', '#', block['text'].lower()).strip()[:60], round(block['rect'].y0/4)
 
 
-def _layout(doc):
+def read_layout(doc):
     """Per-page text blocks and document-wide facts: body font size, repeated running headers/footers and
     whether prose is set in two columns."""
     pages, sizes, furniture, widths = [], {}, {}, [0, 0]
     for page in doc:
-        blocks = _blocks(page)
+        blocks = read_blocks(page)
         bounds = extracted_bounds(page)
         pages.append(blocks)
         for block in blocks:
@@ -216,16 +216,16 @@ def _layout(doc):
                     widths[block['rect'].width < bounds.width*.55] += 1
             rect = block['rect']
             if rect.y1 < bounds.y0+bounds.height*HEADER_ZONE or rect.y0 > bounds.y1-bounds.height*HEADER_ZONE:
-                furniture.setdefault(_furniture_key(block), set()).add(page.number)
+                furniture.setdefault(furniture_key(block), set()).add(page.number)
     body = max(sizes, key=sizes.get) if sizes else 0
     # Words (not bare numbers such as axis ticks) repeated on a good share of the pages.
     least = max(2, len(pages)*.25)
     repeated = {key for key, numbers in furniture.items() if len(numbers) >= least and re.search(r'[^\W\d_]', key[0])}
     return pages, {'body': body, 'repeated': repeated, 'columns': widths[1] > widths[0],
-                   **_table_side(doc, pages)}
+                   **vote_table_side(doc, pages)}
 
 
-def _is_body(block, body):
+def is_body(block, body):
     """Running prose: body-sized, horizontal, paragraph-like and not mostly numbers (table rows are not prose)."""
     if not block['horizontal'] or abs(block['size']-body) > .6:
         return False
@@ -241,7 +241,7 @@ def _is_body(block, body):
 
 # ---- Table evidence (also used when the user boxes a table by hand) ----
 
-def _cells(table):
+def table_cells(table):
     values = table.extract()
     if len(values) > 500 or any(len(row) > 60 for row in values):
         return []
@@ -251,7 +251,7 @@ def _cells(table):
     return rows
 
 
-def _rules(page):
+def find_rules(page):
     """Horizontal rules longer than 60pt as (x0, x1, y), sorted top to bottom, plus filled shapes taller than
     3pt (chart bars). A rule may be a line or a thin filled rectangle, and may be drawn in pieces (one per
     column); pieces at the same height that touch are joined."""
@@ -277,31 +277,31 @@ def _rules(page):
     return sorted({r for r in joined if r[1]-r[0] > 60}, key=lambda v: (v[2], v[0])), bars
 
 
-def _levels(band, reverse=False):
+def start_levels(band, reverse=False):
     """One start rule per distinct width in a band of rules next to a caption (side-by-side parts start at
     slightly different heights); a narrow rule lying under a wider one is a column underline, not a start."""
     band = sorted(band, key=lambda r: -r[2] if reverse else r[2])
     starts = []
     for r in band:
-        if not any(_same(r, s) for s in starts):
+        if not any(same_width(r, s) for s in starts):
             starts.append(r)
     return [r for r in starts if not any(s is not r and s[0] <= r[0]+5 and r[1] <= s[1]+5 and s[1]-s[0] > r[1]-r[0]+10
                                          for s in starts)]
 
 
-def _same(a, b):
+def same_width(a, b):
     return abs(a[0]-b[0]) < 5 and abs(a[1]-b[1]) < 5
 
 
-def _ruled_tables(page, clip=None, log=_quiet):
+def find_ruled_tables(page, clip=None, log=no_log):
     """Ruled tables as (rect, cells, 'ruled'): at least MIN_RULES rules of one width under, over or beside a
     table caption (or inside a user's box). Parts found from one caption in one direction (side-by-side halves,
     a grid of sub-tables) form one table."""
-    rules, bars = _rules(page)
+    rules, bars = find_rules(page)
     blocks = [{'rect': fitz.Rect(b[:4]), 'text': str(b[4]).strip(), 'horizontal': True} for b in page.get_text('blocks')]
-    _join_titles(blocks, rules)  # "TABLE V" and its title are one caption: a table's header starts under both
-    for b in blocks:  # a caption stored with its table's text ends at the rule under it, as in _blocks
-        cut = _caption_cut(b['rect'], rules) if _table_caption(b['text']) else None
+    join_titles(blocks, rules)  # "TABLE V" and its title are one caption: a table's header starts under both
+    for b in blocks:  # a caption stored with its table's text ends at the rule under it, as in read_blocks
+        cut = caption_cut(b['rect'], rules) if is_table_caption(b['text']) else None
         if cut:
             b['rect'] = fitz.Rect(b['rect'].x0, b['rect'].y0, b['rect'].x1, cut)
     captions = [b['rect'] for b in blocks if re.match(r'^\s*(?:Table|表)\s*[\dIVX]+', b['text'], re.I)]
@@ -309,16 +309,16 @@ def _ruled_tables(page, clip=None, log=_quiet):
     if clip is not None:
         starts = [r for r in rules if r[0] >= clip.x0-2 and r[1] <= clip.x1+2 and clip.y0-2 <= r[2] <= clip.y1+2][:1]
         for start in starts:
-            groups.append((('clip', 'below'), [r for r in rules if _same(r, start) and start[2] <= r[2] < clip.y1+2]))
+            groups.append((('clip', 'below'), [r for r in rules if same_width(r, start) and start[2] <= r[2] < clip.y1+2]))
     for key, caption in enumerate(captions if clip is None else []):
         starts = []
-        below = [r for r in rules if 0 <= r[2]-caption.y1 < RULE_REACH and _overlaps((r[0], r[1]), caption, 0)]
+        below = [r for r in rules if 0 <= r[2]-caption.y1 < RULE_REACH and overlaps((r[0], r[1]), caption, 0)]
         if below:
-            starts += [(r, 'below') for r in _levels([r for r in below if r[2] <= below[0][2]+RULE_BAND])]
-        above = [r for r in rules if 0 <= caption.y0-r[2] < RULE_REACH and _overlaps((r[0], r[1]), caption, 0)]
+            starts += [(r, 'below') for r in start_levels([r for r in below if r[2] <= below[0][2]+RULE_BAND])]
+        above = [r for r in rules if 0 <= caption.y0-r[2] < RULE_REACH and overlaps((r[0], r[1]), caption, 0)]
         if above:
             last = max(r[2] for r in above)
-            starts += [(r, 'above') for r in _levels([r for r in above if r[2] >= last-RULE_BAND], reverse=True)]
+            starts += [(r, 'above') for r in start_levels([r for r in above if r[2] >= last-RULE_BAND], reverse=True)]
         side = [r for r in rules if caption.y0-RULE_REACH <= r[2] <= caption.y1 and
                 (-5 < r[0]-caption.x1 < SIDE or -5 < caption.x0-r[1] < SIDE)]
         if side:
@@ -328,22 +328,22 @@ def _ruled_tables(page, clip=None, log=_quiet):
             if way != 'above':
                 stop = min([c.y0 for c in captions if c.y0 > start[2]]+[page.rect.y1])
                 limit = min(stop, start[2]+RULED_DEPTH)
-                matching = [r for r in rules if _same(r, start) and start[2] <= r[2] < limit]
-                for r in [r for r in rules if _same(r, start) and limit <= r[2] < stop] if matching else []:
+                matching = [r for r in rules if same_width(r, start) and start[2] <= r[2] < limit]
+                for r in [r for r in rules if same_width(r, start) and limit <= r[2] < stop] if matching else []:
                     if r[2]-matching[-1][2] > RULED_ROW:
                         break
                     matching.append(r)  # a table ruled row by row continues past the depth limit
                 lo, hi = start[2], limit
             else:
                 limit = max([c.y1 for c in captions if c.y1 < start[2]]+[start[2]-RULED_DEPTH])
-                matching = [r for r in rules if _same(r, start) and limit < r[2] <= start[2]]
+                matching = [r for r in rules if same_width(r, start) and limit < r[2] <= start[2]]
                 lo, hi = limit, start[2]
             if len(matching) >= MIN_RULES:
                 groups.append(((key, way), matching))
                 continue
             # A spanning rule over side-by-side parts: each part has its own narrower rules under it, and together the
             # parts fill most of the spanning rule (one narrow group alone is a column underline, not a part).
-            inner = [r for r in rules if lo < r[2] < hi and r[0] >= start[0]-5 and r[1] <= start[1]+5 and not _same(r, start)]
+            inner = [r for r in rules if lo < r[2] < hi and r[0] >= start[0]-5 and r[1] <= start[1]+5 and not same_width(r, start)]
             parts = []
             for part in sorted({(round(r[0]/5), round(r[1]/5)) for r in inner}):
                 same = [r for r in inner if (round(r[0]/5), round(r[1]/5)) == part]
@@ -358,13 +358,13 @@ def _ruled_tables(page, clip=None, log=_quiet):
         region = fitz.Rect(min(r[0] for r in matching)-2, min(r[2] for r in matching)-2,
                            max(r[1] for r in matching)+2, max(r[2] for r in matching)+2) & page.rect
         if key[1] == 'below' and key[0] != 'clip':
-            region.y0 = _header_top(page, region, captions)
+            region.y0 = header_top(page, region, captions)
         words = [fitz.Point((w[0]+w[2])/2, (w[1]+w[3])/2) for w in page.get_text('words', clip=region)]
         if sum(1 for b in bars if b in region + (-2, -2, 2, 2) and b.width < region.width*.15
                and not any(pt in b for pt in words)) >= 8:
             log(step='ruled table', result='skipped', why='narrow filled shapes without text inside: a chart', rect=list(region))
             continue
-        cells = _ruled_cells(page, region, log, ones=len(matching) >= 4)
+        cells = ruled_cells(page, region, log, ones=len(matching) >= 4)
         if cells:
             pieces.setdefault(key, []).append((region, cells))
     result = []
@@ -375,14 +375,14 @@ def _ruled_tables(page, clip=None, log=_quiet):
         union = fitz.Rect()
         for region, _ in found:
             union |= region
-        result.append((union, _ruled_cells(page, union, log) or max(found, key=lambda v: abs(v[0]))[1], 'ruled'))
+        result.append((union, ruled_cells(page, union, log) or max(found, key=lambda v: abs(v[0]))[1], 'ruled'))
     return result
 
 
-def _header_top(page, region, captions):
+def header_top(page, region, captions):
     """A header row printed on a shaded band has no rule above it: header lines chained upward from the first
     rule (gaps up to HEADER_GAP), never past the nearest caption above."""
-    top = max([c.y1 for c in captions if c.y1 <= region.y0+2 and _overlaps(c, region, 0)] + [page.rect.y0])
+    top = max([c.y1 for c in captions if c.y1 <= region.y0+2 and overlaps(c, region, 0)] + [page.rect.y0])
     edge = region.y0+2
     for word in sorted((fitz.Rect(w[:4]) for w in page.get_text('words', clip=fitz.Rect(region.x0, top, region.x1, region.y0))
                         if w[1] >= top-1), key=lambda w: -w.y1):
@@ -392,12 +392,12 @@ def _header_top(page, region, captions):
     return min(region.y0, edge-2)
 
 
-def _ruled_cells(page, region, log, ones=False):
+def ruled_cells(page, region, log, ones=False):
     """Cells between the rules: 3+ rows and 2-30 columns, or one column (`ones`, a table with 4+ rules)."""
     try:
         # Text separators are used only inside the ruled/caption-bounded area.
         tables = page.find_tables(clip=region, vertical_strategy='text', horizontal_strategy='text').tables
-        cells = [row for row in _cells(tables[0]) if any(row)] if len(tables) == 1 else []
+        cells = [row for row in table_cells(tables[0]) if any(row)] if len(tables) == 1 else []
     except (ValueError, RuntimeError, IndexError, TypeError) as error:
         log(step='ruled table', result='skipped', why='table reading failed: %r' % error, rect=list(region))
         return []
@@ -408,7 +408,7 @@ def _ruled_cells(page, region, log, ones=False):
     return cells if len(cells) >= 3 and (2 if not ones else 1) <= widest <= 30 else []
 
 
-def _tables(page, clip=None, log=_quiet):
+def table_evidence(page, clip=None, log=no_log):
     """Grid tables (drawn cell borders) and three-line ruled tables as (rect, cells, source)."""
     # find_tables auto-derotates some versions internally. Analyze a temporary
     # unrotated view explicitly so its boxes and text stay in extraction space.
@@ -416,13 +416,13 @@ def _tables(page, clip=None, log=_quiet):
     if rotation:
         page.set_rotation(0)
     try:
-        return _unrotated_tables(page, clip, log)
+        return unrotated_table_evidence(page, clip, log)
     finally:
         if rotation:
             page.set_rotation(rotation)
 
 
-def _unrotated_tables(page, clip, log):
+def unrotated_table_evidence(page, clip, log):
     # Grid detection is intentionally conservative: text columns alone can be prose.
     try:
         finder = page.find_tables(clip=clip, strategy='lines_strict')
@@ -430,12 +430,12 @@ def _unrotated_tables(page, clip, log):
         for table in finder.tables:
             if table.row_count < 2 or table.col_count < 2:
                 continue
-            cells = _cells(table)
+            cells = table_cells(table)
             if sum(bool(v) for row in cells for v in row) < 2:
                 continue
             result.append((fitz.Rect(table.bbox), cells, 'grid'))
-        for region, cells, source in _ruled_tables(page, clip, log):
-            if not any(_ratio(region, existing[0]) > .7 for existing in result):
+        for region, cells, source in find_ruled_tables(page, clip, log):
+            if not any(inside_share(region, existing[0]) > .7 for existing in result):
                 result.append((region, cells, source))
         return result
     except (ValueError, RuntimeError, IndexError, TypeError) as error:
@@ -443,7 +443,7 @@ def _unrotated_tables(page, clip, log):
         return []
 
 
-def _text_cells(page, region):
+def text_cells(page, region):
     """Cells of a caption-anchored table without grid lines: words grouped into rows by baseline and into
     columns by vertical gaps that almost no row crosses (a few spanning group labels may cross them)."""
     words = [w for w in page.get_text('words', clip=region) if w[4].strip()]
@@ -485,14 +485,14 @@ def _text_cells(page, region):
     return cells if len(cells) >= 2 else []
 
 
-def _item(number, page, rect, kind, source, cells=None, caption=''):
+def make_item(number, page, rect, kind, source, cells=None, caption=''):
     # Paper-independent: identical PDF bytes share one cached result (06 D5).
     rect = rect & extracted_bounds(page)
     norm = [round(value, 6) for value in normalized_rect(page, rect)]
     return {'page': number, 'rect': norm, 'kind': kind, 'source': source, 'cells': cells or [], 'caption': caption}
 
 
-def _automatic_id(pid, item):
+def automatic_id(pid, item):
     # Same formula as before the cache existed, so stored corrections keep matching.
     key = json.dumps([pid, item['page'], item['kind'], item['rect']], separators=(',', ':'))
     return 'auto_' + hashlib.sha256(key.encode()).hexdigest()[:24]
@@ -500,7 +500,7 @@ def _automatic_id(pid, item):
 
 # ---- 2. One page's ingredients ----
 
-def _visible_drawings(page):
+def visible_drawings(page):
     """Drawn paths with their boxes cut to the active clip; parts clipped away entirely are dropped.
     Without this a figure whose paths overflow its clip reaches over headers and neighbouring text."""
     clips, result = [], []
@@ -524,7 +524,7 @@ def _visible_drawings(page):
     return result
 
 
-class _Graphic:
+class Graphic:
     """A picture ('raster'), a cluster of drawn paths ('vector'), a frame or shading around prose ('textbox') or a
     header or footer bar ('furniture'). `claimed` once a caption's region has taken it."""
     __slots__ = ('rect', 'source', 'claimed')
@@ -533,14 +533,14 @@ class _Graphic:
         self.rect, self.source, self.claimed = rect, source, False
 
 
-class _Page:
+class PageView:
     """One page's captions, prose, page furniture and graphics in extraction space.
 
     captions  [{'kind', 'label', 'rect', 'text', 'order'}]; order is the reading order on the page
     body      rects of running prose outside figures
     text      rects of other text (labels, table cells, figure text)
     obstacles rects a region never grows across: captions, body prose, page furniture, header and footer bars
-    graphics  [_Graphic]
+    graphics  [Graphic]
     notes     rects of table notes, which end a table without lines
     """
 
@@ -550,14 +550,14 @@ class _Page:
         self.columns = facts['columns']
         self.bounds = extracted_bounds(page)
         self.mid = (self.bounds.x0+self.bounds.x1)/2
-        furniture = self._sort_text(blocks, facts)
-        drawings = self._collect_graphics()
-        self._mark_bars()
-        self._mark_textboxes(drawings)
-        self._settle_text(furniture)
+        furniture = self.sort_text(blocks, facts)
+        drawings = self.collect_graphics()
+        self.mark_bars()
+        self.mark_textboxes(drawings)
+        self.settle_text(furniture)
         self.notes = [b['rect'] for b in blocks if b['horizontal'] and TABLE_NOTE.match(b['text'])]
 
-    def _sort_text(self, blocks, facts):
+    def sort_text(self, blocks, facts):
         """Each horizontal text block is a caption, page furniture, body prose or other text."""
         bounds, body, repeated = self.bounds, facts['body'], facts['repeated']
         self.captions, self.body, self.text, self.obstacles, furniture = [], [], [], [], []
@@ -565,15 +565,15 @@ class _Page:
         for block in blocks:
             if not block['horizontal']:
                 continue  # margin stamps such as "Downloaded from ..." run vertically
-            rect, label = block['rect'], _caption_label(block['text'])
+            rect, label = block['rect'], caption_label(block['text'])
             if label:
                 self.captions.append({'kind': label[0], 'label': label[1], 'rect': rect, 'text': block['text'][:1800],
                                       'order': len(self.captions)})
                 self.obstacles.append(rect)
-            elif rect.y1 < top or rect.y0 > bottom or _furniture_key(block) in repeated and (
+            elif rect.y1 < top or rect.y0 > bottom or furniture_key(block) in repeated and (
                     rect.y1 < bounds.y0+bounds.height*HEADER_ZONE or rect.y0 > bounds.y1-bounds.height*HEADER_ZONE):
                 furniture.append(rect)
-            elif _is_body(block, body):
+            elif is_body(block, body):
                 self.body.append(rect)
             else:
                 self.text.append(rect)
@@ -582,7 +582,7 @@ class _Page:
         for c in self.captions:
             p = merged[-1] if merged else None
             if p and (p['kind'], p['label']) == (c['kind'], c['label']) and -3 <= c['rect'].y0-p['rect'].y1 < CAPTION_PAIR \
-                    and _overlaps(p['rect'], c['rect'], 0):
+                    and overlaps(p['rect'], c['rect'], 0):
                 self.obstacles.remove(c['rect'])
                 self.obstacles.remove(p['rect'])
                 p['rect'] = p['rect'] | c['rect']
@@ -595,15 +595,15 @@ class _Page:
         self.captions = merged
         return furniture
 
-    def _collect_graphics(self):
+    def collect_graphics(self):
         """Pictures and clusters of drawn paths; returns the visible drawings for the text-box test."""
         page, bounds = self.page, self.bounds
         self.graphics = []
         for image in page.get_image_info():
             rect = fitz.Rect(image['bbox']) & bounds
             if rect.width >= 8 and rect.height >= 8:
-                self.graphics.append(_Graphic(rect, 'raster'))
-        drawings = _visible_drawings(page)
+                self.graphics.append(Graphic(rect, 'raster'))
+        drawings = visible_drawings(page)
         if drawings:
             area = bounds.width*bounds.height
             # Page-wide hairlines (header rules, column separators) would join unrelated drawings.
@@ -613,10 +613,10 @@ class _Page:
                 rect = rect & bounds
                 # Page frames and hairlines are not figure parts.
                 if rect.width*rect.height < area*.85 and max(rect.width, rect.height) >= 8:
-                    self.graphics.append(_Graphic(rect, 'vector'))
+                    self.graphics.append(Graphic(rect, 'vector'))
         return drawings
 
-    def _mark_bars(self):
+    def mark_bars(self):
         """A low graphic in the top or bottom band (journal colour bar, "Open access" strip, header rule) is page
         furniture: never a figure part or candidate, and figures stop growing at it."""
         bounds, height = self.bounds, self.bounds.height
@@ -626,20 +626,20 @@ class _Page:
                 graphic.source = 'furniture'
                 self.obstacles.append(rect)
 
-    def _mark_textboxes(self, drawings):
+    def mark_textboxes(self, drawings):
         """Body prose inside a drawing is a framed or shaded text box (A04), not part of a figure; prose
         printed over a raster or a vector diagram stays figure text."""
         rasters = [g.rect for g in self.graphics if g.source == 'raster']
         for graphic in self.graphics:
             rect = graphic.rect
-            if graphic.source != 'vector' or any(_ratio(r, rect) > .5 for r in rasters):
+            if graphic.source != 'vector' or any(inside_share(r, rect) > .5 for r in rasters):
                 continue
             inner = [b for b in self.body if b in rect + (-2, -2, 2, 2)]
             if inner and sum(b.width*b.height for b in inner) > rect.width*rect.height*.3 and \
                     sum(1 for d in drawings if fitz.Rect(d['rect']) in rect + (-2, -2, 2, 2)) <= 6:
                 graphic.source = 'textbox'  # a frame or shading around prose, not a drawing with many parts
 
-    def _settle_text(self, furniture):
+    def settle_text(self, furniture):
         """Prose inside a figure is figure text; the remaining prose and the furniture outside figures block
         regions. Repeated words inside a drawing (axis titles of similar plots on many pages) are figure text;
         header words on a furniture bar are not."""
@@ -659,7 +659,7 @@ class _Page:
         """Shading, rules and images inside a table or figure region are part of it, not separate candidates."""
         for graphic in self.graphics:
             rect = graphic.rect
-            if not graphic.claimed and _ratio(rect, region) > .6 and rect.width*rect.height <= region.width*region.height*1.2:
+            if not graphic.claimed and inside_share(rect, region) > .6 and rect.width*rect.height <= region.width*region.height*1.2:
                 graphic.claimed = True
 
     def span(self, rect):
@@ -672,7 +672,7 @@ class _Page:
 
     def band(self, anchor, up, span, regions):
         """Vertical limit from the caption to the nearest prose, caption, furniture or region in its columns."""
-        blockers = [r for r in self.obstacles + regions if r != anchor and _overlaps(r, span)]
+        blockers = [r for r in self.obstacles + regions if r != anchor and overlaps(r, span)]
         if up:
             return max([r.y1 for r in blockers if r.y1 <= anchor.y0+2] + [self.bounds.y0])
         return min([r.y0 for r in blockers if r.y0 >= anchor.y1-2] + [self.bounds.y1])
@@ -690,17 +690,17 @@ class _Page:
             parts = []
             for index, graphic in enumerate(self.graphics):
                 rect = graphic.rect
-                if graphic.claimed or graphic.source not in sources or not _overlaps(rect, span, share):
+                if graphic.claimed or graphic.source not in sources or not overlaps(rect, span, share):
                     continue
                 # A frame around figure and caption is cut at the caption; a graphic beside the caption is a side
                 # figure, not a frame (`side`).
-                if up and rect.y0 < anchor.y0-10 < anchor.y0 < rect.y1 and _overlaps(rect, anchor, 0):
+                if up and rect.y0 < anchor.y0-10 < anchor.y0 < rect.y1 and overlaps(rect, anchor, 0):
                     rect = fitz.Rect(rect.x0, rect.y0, rect.x1, anchor.y0-1)
-                elif not up and rect.y0 < anchor.y1 < anchor.y1+10 < rect.y1 and _overlaps(rect, anchor, 0):
+                elif not up and rect.y0 < anchor.y1 < anchor.y1+10 < rect.y1 and overlaps(rect, anchor, 0):
                     rect = fitz.Rect(rect.x0, anchor.y1+1, rect.x1, rect.y1)
                 if inside(rect):
                     parts.append((rect, index))
-            bridges = [(r, None) for r in self.text if inside(r) and _overlaps(r, span)]
+            bridges = [(r, None) for r in self.text if inside(r) and overlaps(r, span)]
             chain = sorted(parts+bridges, key=(lambda v: -v[0].y1) if up else (lambda v: v[0].y0))
             edge, first, members, region = anchor.y0 if up else anchor.y1, None, [], fitz.Rect()
             for rect, index in chain:
@@ -742,8 +742,8 @@ class _Page:
             limit = self.band(anchor, up, extent, regions)
             inside = (lambda r: r.y0 >= limit-2 and r.y1 <= anchor.y0+2) if up else (
                 lambda r: r.y1 <= limit+2 and r.y0 >= anchor.y1-2)
-            rows = [(r, None) for r in self.text if inside(r) and _overlaps(r, span)]
-            rows += [(g.rect, i) for i, g in enumerate(self.graphics) if not g.claimed and inside(g.rect) and _overlaps(g.rect, span, .5)]
+            rows = [(r, None) for r in self.text if inside(r) and overlaps(r, span)]
+            rows += [(g.rect, i) for i, g in enumerate(self.graphics) if not g.claimed and inside(g.rect) and overlaps(g.rect, span, .5)]
             chain = sorted(rows, key=(lambda v: -v[0].y1) if up else (lambda v: v[0].y0))
             edge, region, members, texts = anchor.y0 if up else anchor.y1, fitz.Rect(), [], 0
             for rect, index in chain:
@@ -769,7 +769,7 @@ class _Page:
         stacked above or below it on the same side within FIGURE_GAP, as long as no prose paragraph is taken in.
         Returns (region, members) or None."""
         free = [(index, g.rect) for index, g in enumerate(self.graphics) if not g.claimed and g.source in ('raster', 'vector')]
-        seeds = [(index, rect) for index, rect in free if _beside(rect, anchor)]
+        seeds = [(index, rect) for index, rect in free if is_beside(rect, anchor)]
         if not seeds:
             return None
         # Largest first; equal areas keep reading order (graphic index), so a page always pairs the same way.
@@ -779,7 +779,7 @@ class _Page:
         while grew:
             grew = False
             for other, rect in free:
-                if other in members or not _overlaps(rect, region, .3):
+                if other in members or not overlaps(rect, region, .3):
                     continue
                 union = region | rect
                 if (union.x1 > anchor.x0+5) if left else (union.x0 < anchor.x1-5):
@@ -791,26 +791,26 @@ class _Page:
         return region, members
 
 
-def _side_gap(rect, anchor):
+def side_gap(rect, anchor):
     return max(rect.x0-anchor.x1, anchor.x0-rect.x1)
 
 
-def _owned(rect, caption, captions, side):
+def owned_by_other(rect, caption, captions, side):
     """A table right under another table caption (right over it where this document puts captions below), or
     holding that caption inside its frame, is that caption's table, never a side table of this one. A caption
     with the same number (a continued table) is the same table."""
     def holds(other):
         r = other['rect']
         near = 0 <= rect.y0-r.y1+4 < NEAR if side == 'above' else 0 <= r.y0-rect.y1+4 < NEAR
-        return near or _ratio(r, rect) > .8
+        return near or inside_share(r, rect) > .8
     return any(other is not caption and other['kind'] == 'table' and other['label'] != caption['label']
-               and _overlaps(rect, other['rect'], 0) and holds(other) for other in captions)
+               and overlaps(rect, other['rect'], 0) and holds(other) for other in captions)
 
 
-def _beside(rect, anchor):
+def is_beside(rect, anchor):
     """Left or right of the caption within SIDE (5pt overlap allowed), sharing more than half the shorter height."""
     shared = min(rect.y1, anchor.y1)-max(rect.y0, anchor.y0)
-    return -5 < _side_gap(rect, anchor) < SIDE and shared > .5*min(rect.height, anchor.height)
+    return -5 < side_gap(rect, anchor) < SIDE and shared > .5*min(rect.height, anchor.height)
 
 
 # ---- 3. Pairing captions with regions ----
@@ -818,11 +818,11 @@ def _beside(rect, anchor):
 # steps treat as occupied, and the caption's reading order to `matched`. Table evidence (grid and ruled tables)
 # is read once per page and shared by steps a and d.
 
-def _name(caption):
+def caption_name(caption):
     return '%s %s' % (caption['kind'], caption['label'])
 
 
-def _pair_line_tables(view, tables, evidence, regions, found, matched, log):
+def pair_line_tables(view, tables, evidence, regions, found, matched, log):
     """a. Table captions with a grid or ruled table within NEAR in their column. A ruled table between two
     table captions belongs to the caption with no other table text on its far side; otherwise to the caption
     above it. Ties are broken by reading order, never by object identity, so a page always pairs the same way
@@ -831,19 +831,19 @@ def _pair_line_tables(view, tables, evidence, regions, found, matched, log):
     for order, caption in enumerate(tables):
         anchor = caption['rect']
         for index, (rect, _, _, _) in enumerate(evidence):
-            if not _overlaps(rect, view.span(anchor), 0):
+            if not overlaps(rect, view.span(anchor), 0):
                 continue
-            if not _overlaps(rect, anchor, 0) and any(_beside(rect, other['rect']) for other in tables if other is not caption):
+            if not overlaps(rect, anchor, 0) and any(is_beside(rect, other['rect']) for other in tables if other is not caption):
                 continue  # a table standing beside another table caption belongs to that caption
             if view.table_side == 'above' and rect.y1 <= anchor.y0+4 and any(
-                    0 <= rect.y0-other['rect'].y1+4 < NEAR and _overlaps(rect, other['rect'], 0) for other in tables if other is not caption):
+                    0 <= rect.y0-other['rect'].y1+4 < NEAR and overlaps(rect, other['rect'], 0) for other in tables if other is not caption):
                 continue  # captions sit above tables here: a table under another caption is that caption's
             if view.table_side == 'below' and rect.y0 >= anchor.y1-4 and any(
-                    0 <= other['rect'].y0-rect.y1+4 < NEAR and _overlaps(rect, other['rect'], 0) for other in tables if other is not caption):
+                    0 <= other['rect'].y0-rect.y1+4 < NEAR and overlaps(rect, other['rect'], 0) for other in tables if other is not caption):
                 continue  # captions sit below tables here: a table over another caption is that caption's
             below = rect.y0 >= anchor.y1-4
             distance = rect.y0-anchor.y1 if below else anchor.y0-rect.y1 if rect.y1 <= anchor.y0+4 else None
-            if distance is None and _ratio(anchor, rect) > .8:
+            if distance is None and inside_share(anchor, rect) > .8:
                 distance = 0  # the caption is printed inside the table's frame (a caption bar)
             if distance is not None and distance < NEAR:
                 far_side = view.text_rows(anchor, below, [r for r, *_ in evidence])
@@ -860,14 +860,14 @@ def _pair_line_tables(view, tables, evidence, regions, found, matched, log):
         view.absorb(rect)
         found.append((rect, 'table', source, cells, caption['text']))
         matched.add(caption['order'])
-        log(step='a line table', caption=_name(caption), result='paired', why='%s table %.0fpt away' % (source, distance))
+        log(step='a line table', caption=caption_name(caption), result='paired', why='%s table %.0fpt away' % (source, distance))
     # A side caption takes the line table beside it before any text-row table is tried.
     for order, caption in enumerate(tables):
         if order in done:
             continue
         anchor = caption['rect']
-        beside = [(_side_gap(e[0], anchor), index) for index, e in enumerate(evidence)
-                  if not e[3] and _beside(e[0], anchor) and not _owned(e[0], caption, tables, view.table_side)]
+        beside = [(side_gap(e[0], anchor), index) for index, e in enumerate(evidence)
+                  if not e[3] and is_beside(e[0], anchor) and not owned_by_other(e[0], caption, tables, view.table_side)]
         if beside:
             index = min(beside)[1]
             rect, cells, source, _ = evidence[index]
@@ -877,24 +877,24 @@ def _pair_line_tables(view, tables, evidence, regions, found, matched, log):
             view.absorb(rect)
             found.append((rect, 'table', source, cells, caption['text']))
             matched.add(caption['order'])
-            log(step='a line table', caption=_name(caption), result='paired', why='%s table beside the caption' % source)
+            log(step='a line table', caption=caption_name(caption), result='paired', why='%s table beside the caption' % source)
     return [caption for order, caption in enumerate(tables) if order not in done]
 
 
-def _pair_figures(view, figures, regions, found, matched, log):
+def pair_figures(view, figures, regions, found, matched, log):
     """b. Figure captions with every raster and vector part chained to them, nearest side first."""
     for caption in figures:
         anchor = caption['rect']
         options = [(grown, up) for up in (True, False)
                    for grown in [view.grow(anchor, up, FIGURE_GAP, ('raster', 'vector'), regions)] if grown]
         if not options:
-            log(step='b figure', caption=_name(caption), result='none',
+            log(step='b figure', caption=caption_name(caption), result='none',
                 why='no free graphic chained above or below within %dpt' % FIGURE_GAP)
             continue
         (first, parts, region), up = min(options, key=lambda v: v[0][0] - (BELOW_BIAS if v[1] else 0))
         # Parts under the caption come first; a further part joins only if the region then still holds no
         # prose paragraph (a page-edge tab or a neighbour's drawing must not pull text in).
-        core = [p for p in parts if _overlaps(p[1], anchor, .3)] or parts[:1]
+        core = [p for p in parts if overlaps(p[1], anchor, .3)] or parts[:1]
         region, members = fitz.Rect(), []
         for index, rect in core:
             region |= rect
@@ -916,12 +916,12 @@ def _pair_figures(view, figures, regions, found, matched, log):
         regions.append(region)
         found.append((region, 'image', sources.pop() if len(sources) == 1 else 'mixed', [], caption['text']))
         matched.add(caption['order'])
-        log(step='b figure', caption=_name(caption), result='paired',
+        log(step='b figure', caption=caption_name(caption), result='paired',
             why='%d of %d parts %s the caption, first %.0fpt away%s' % (
                 len(members), len(parts), 'above' if up else 'below', first, ', cut to its column' if cut else ''))
 
 
-def _pair_text_tables(view, pending, regions, found, matched, log):
+def pair_text_tables(view, pending, regions, found, matched, log):
     """c. Table captions still unpaired with aligned text rows (and shading) below them, or above them."""
     for caption in pending:
         anchor = caption['rect']
@@ -929,30 +929,30 @@ def _pair_text_tables(view, pending, regions, found, matched, log):
         up = rows is None
         rows = rows or view.text_rows(anchor, True, regions)
         if not rows:
-            log(step='c text table', caption=_name(caption), result='none',
+            log(step='c text table', caption=caption_name(caption), result='none',
                 why='fewer than 2 text rows within %dpt above or below' % TABLE_GAP)
             continue
         region, members = rows
         view.claim(members)
         view.absorb(region)
         regions.append(region)
-        found.append((region, 'table', 'mixed', _text_cells(view.page, region), caption['text']))
+        found.append((region, 'table', 'mixed', text_cells(view.page, region), caption['text']))
         matched.add(caption['order'])
-        log(step='c text table', caption=_name(caption), result='paired', why='text rows %s the caption' % ('above' if up else 'below'))
+        log(step='c text table', caption=caption_name(caption), result='paired', why='text rows %s the caption' % ('above' if up else 'below'))
 
 
-def _pair_side(view, evidence, regions, found, matched, log):
+def pair_side(view, evidence, regions, found, matched, log):
     """d. A caption that found nothing above or below takes what stands beside it: a table caption the nearest
-    unused grid or ruled table there, a figure caption the graphics there (`_Page.side`)."""
+    unused grid or ruled table there, a figure caption the graphics there (`PageView.side`)."""
     for caption in view.captions:
         if caption['order'] in matched:
             continue
         anchor = caption['rect']
         if caption['kind'] == 'table':
-            beside = [(_side_gap(e[0], anchor), index) for index, e in enumerate(evidence)
-                      if not e[3] and _beside(e[0], anchor) and not _owned(e[0], caption, view.captions, view.table_side)]
+            beside = [(side_gap(e[0], anchor), index) for index, e in enumerate(evidence)
+                      if not e[3] and is_beside(e[0], anchor) and not owned_by_other(e[0], caption, view.captions, view.table_side)]
             if not beside:
-                log(step='d side', caption=_name(caption), result='none', why='no unused table within %dpt beside it' % SIDE)
+                log(step='d side', caption=caption_name(caption), result='none', why='no unused table within %dpt beside it' % SIDE)
                 continue
             index = min(beside)[1]
             rect, cells, source, _ = evidence[index]
@@ -963,7 +963,7 @@ def _pair_side(view, evidence, regions, found, matched, log):
         else:
             beside = view.side(anchor)
             if not beside:
-                log(step='d side', caption=_name(caption), result='none', why='no free graphic within %dpt beside it' % SIDE)
+                log(step='d side', caption=caption_name(caption), result='none', why='no free graphic within %dpt beside it' % SIDE)
                 continue
             region, members = beside
             sources = {view.graphics[i].source for i in members}
@@ -972,10 +972,10 @@ def _pair_side(view, evidence, regions, found, matched, log):
             regions.append(region)
             found.append((region, 'image', sources.pop() if len(sources) == 1 else 'mixed', [], caption['text']))
         matched.add(caption['order'])
-        log(step='d side', caption=_name(caption), result='paired', why='%s beside the caption' % caption['kind'])
+        log(step='d side', caption=caption_name(caption), result='paired', why='%s beside the caption' % caption['kind'])
 
 
-def _pair_picture_tables(view, regions, found, matched, log):
+def pair_picture_tables(view, regions, found, matched, log):
     """e. Table captions that found no table take the free graphics chained to them: the table is a picture (an
     image, or text drawn as outlines). One direction serves the whole page, the one that gives more of these
     captions a picture (a page of tables each over its caption pairs every caption looking up, and leaves the
@@ -995,15 +995,15 @@ def _pair_picture_tables(view, regions, found, matched, log):
         up = view.table_side == 'below'
     else:
         for caption in pending:
-            log(step='e picture table', caption=_name(caption), result='none',
+            log(step='e picture table', caption=caption_name(caption), result='none',
                 why='no free graphic within %dpt, or as many above as below on an undecided page' % TABLE_GAP)
         return
-    rules = _rules(view.page)[0]
+    rules = find_rules(view.page)[0]
     taken = set()
     for caption, (first, parts, region) in plans[up]:
         members = [i for i, _ in parts]
         if taken & set(members):
-            log(step='e picture table', caption=_name(caption), result='none', why='its graphics belong to another caption')
+            log(step='e picture table', caption=caption_name(caption), result='none', why='its graphics belong to another caption')
             continue
         anchor = caption['rect']
         limit = view.band(anchor, up, (region.x0, region.x1), regions)
@@ -1018,17 +1018,17 @@ def _pair_picture_tables(view, regions, found, matched, log):
         regions.append(region)
         found.append((region, 'table', sources.pop() if len(sources) == 1 else 'mixed', [], caption['text']))
         matched.add(caption['order'])
-        log(step='e picture table', caption=_name(caption), result='paired',
+        log(step='e picture table', caption=caption_name(caption), result='paired',
             why='%d graphics %s the caption, first %.0fpt away' % (len(parts), 'above' if up else 'below', first))
 
 
 # ---- 4. and 5. ----
 
-def _one_per_label(found, log):
+def one_per_label(found, log):
     """The same label twice on a page (a caption split over blocks) keeps the larger region."""
     result = {}
     for position, (rect, kind, source, cells, caption) in enumerate(found):
-        key = (kind, (_caption_label(caption) or ('', position))[1])
+        key = (kind, (caption_label(caption) or ('', position))[1])
         if key in result:
             log(step='4 one per label', caption='%s %s' % key, result='merged', why='same label twice; larger region kept')
         if key not in result or rect.width*rect.height > result[key][0].width*result[key][0].height:
@@ -1036,7 +1036,7 @@ def _one_per_label(found, log):
     return list(result.values())
 
 
-def _uncaptioned(view, regions, log):
+def find_uncaptioned(view, regions, log):
     """Large graphics no caption took, as (rect, source): pictures and drawings, not text boxes or bars."""
     area, accepted = view.bounds.width*view.bounds.height, []
     for graphic in sorted(view.graphics, key=lambda g: g.rect.width*g.rect.height, reverse=True):
@@ -1045,7 +1045,7 @@ def _uncaptioned(view, regions, log):
             continue
         if (source == 'raster' and (rect.width < 60 or rect.height < 40)) or (source == 'vector' and (rect.width < 50 or rect.height < 35)):
             continue
-        if any(_ratio(rect, r) > .65 for r in regions) or any(_ratio(rect, r) > .85 for r, _ in accepted):
+        if any(inside_share(rect, r) > .65 for r in regions) or any(inside_share(rect, r) > .85 for r, _ in accepted):
             continue
         # A framed or shaded box that mostly holds text is a text box, not a figure (A04).
         words = [r for r in view.text+view.body if r in rect + (-2, -2, 2, 2)]
@@ -1057,29 +1057,29 @@ def _uncaptioned(view, regions, log):
     return accepted
 
 
-def _scan_page(number, page, blocks, facts, log=_quiet):
+def scan_page(number, page, blocks, facts, log=no_log):
     """Captioned and uncaptioned items of one page, plus the figure captions that found nothing here (for the
     facing-page step) and whether the page has any figure caption of its own."""
-    view = _Page(page, blocks, facts)
+    view = PageView(page, blocks, facts)
     regions, found, matched = [], [], set()
     figures = [c for c in view.captions if c['kind'] == 'figure']
     tables = [c for c in view.captions if c['kind'] == 'table']
-    evidence = [[rect, cells, source, False] for rect, cells, source in _tables(page, log=log)] if tables else []
-    pending = _pair_line_tables(view, tables, evidence, regions, found, matched, log)
-    _pair_figures(view, figures, regions, found, matched, log)
-    _pair_text_tables(view, pending, regions, found, matched, log)
-    _pair_side(view, evidence, regions, found, matched, log)
-    _pair_picture_tables(view, regions, found, matched, log)
-    items = [_item(number, page, rect, kind, source, cells, caption)
-             for rect, kind, source, cells, caption in _one_per_label(found, log)]
-    items += [_item(number, page, rect, 'image', source) for rect, source in _uncaptioned(view, regions, log)]
+    evidence = [[rect, cells, source, False] for rect, cells, source in table_evidence(page, log=log)] if tables else []
+    pending = pair_line_tables(view, tables, evidence, regions, found, matched, log)
+    pair_figures(view, figures, regions, found, matched, log)
+    pair_text_tables(view, pending, regions, found, matched, log)
+    pair_side(view, evidence, regions, found, matched, log)
+    pair_picture_tables(view, regions, found, matched, log)
+    items = [make_item(number, page, rect, kind, source, cells, caption)
+             for rect, kind, source, cells, caption in one_per_label(found, log)]
+    items += [make_item(number, page, rect, 'image', source) for rect, source in find_uncaptioned(view, regions, log)]
     # A second block with the label of a figure already found here (a caption split over blocks) is not unmatched.
     labels = {c['label'] for c in figures if c['order'] in matched}
     unmatched = [c['text'] for c in figures if c['order'] not in matched and c['label'] not in labels]
     return sorted(items, key=lambda v: (v['rect'][1], v['rect'][0])), unmatched, bool(figures)
 
 
-def _facing(pages, log=_quiet):
+def pair_facing_pages(pages, log=no_log):
     """6. Figure captions printed on the page before or after their full-page figure (Cell, Nature): a figure
     caption that found nothing on its own page takes the largest uncaptioned region covering at least FACING of
     the previous page, else of the next page, when that page has no figure caption of its own. Each page lends
@@ -1105,19 +1105,19 @@ def _facing(pages, log=_quiet):
                     why='no free full-page figure on the page before or after')
 
 
-def _table_side(doc, layout):
+def vote_table_side(doc, layout):
     """Whether this document puts table captions above or below its tables: each table caption votes by the
     horizontal rule that touches it (a top rule just under the caption, or a bottom rule just over it). With no
     vote at all the side is assumed to be above and `table_side_sure` is False."""
     above = below = 0
     for page, blocks in zip(doc, layout):
-        captions = [b['rect'] for b in blocks if b['horizontal'] and (_caption_label(b['text']) or ('',))[0] == 'table']
+        captions = [b['rect'] for b in blocks if b['horizontal'] and (caption_label(b['text']) or ('',))[0] == 'table']
         if not captions:
             continue
-        rules, _ = _rules(page)
+        rules, _ = find_rules(page)
         for c in captions:
-            near_below = any(0 <= r[2]-c.y1 < 20 and _overlaps((r[0], r[1]), c, 0) for r in rules)
-            near_above = any(0 <= c.y0-r[2] < 20 and _overlaps((r[0], r[1]), c, 0) for r in rules)
+            near_below = any(0 <= r[2]-c.y1 < 20 and overlaps((r[0], r[1]), c, 0) for r in rules)
+            near_above = any(0 <= c.y0-r[2] < 20 and overlaps((r[0], r[1]), c, 0) for r in rules)
             above += near_below and not near_above
             below += near_above and not near_below
     return {'table_side': 'below' if below > above else 'above', 'table_side_sure': above != below}
@@ -1126,7 +1126,7 @@ def _table_side(doc, layout):
 def scan(doc, progress, trace=None):
     """Analysis-process task: every automatic figure/table of one open PDF. With a list as `trace`, each
     pairing decision is appended to it as {'page', 'step', 'caption', 'result', 'why'}."""
-    layout, facts = _layout(doc)
+    layout, facts = read_layout(doc)
     if trace is not None:
         trace.append({'page': 0, 'step': '1 layout', 'result': facts['table_side'],
                       'why': 'table captions sit %s their tables%s' % (
@@ -1134,10 +1134,10 @@ def scan(doc, progress, trace=None):
     pages = []
     total = len(doc)
     for number, page in enumerate(doc, 1):
-        log = _quiet if trace is None else (lambda number=number, **entry: trace.append({'page': number, **entry}))
-        pages.append(_scan_page(number, page, layout[number-1], facts, log))
+        log = no_log if trace is None else (lambda number=number, **entry: trace.append({'page': number, **entry}))
+        pages.append(scan_page(number, page, layout[number-1], facts, log))
         progress(number, total)
-    _facing(pages, _quiet if trace is None else (lambda **entry: trace.append(entry)))
+    pair_facing_pages(pages, no_log if trace is None else (lambda **entry: trace.append(entry)))
     return [item for items, _, _ in pages for item in items]
 
 
@@ -1152,7 +1152,7 @@ def migrate(c):
       FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE)''')
 
 
-def _stored(row):
+def stored_item(row):
     # A stored region is a complete copy: manual regions, or corrected/hidden automatic ones.
     manual = row['source'] == 'manual'
     return {'id': row['id'], 'page': row['page'], 'rect': json.loads(row['rect']), 'caption': row['caption'],
@@ -1160,23 +1160,23 @@ def _stored(row):
             'hidden': row['hidden'], 'manual': manual, 'corrected': not manual}
 
 
-def _norm_rect(rect):
+def norm_rect(rect):
     x, y, w, h = rect
     return fitz.Rect(x, y, x+w, y+h)
 
 
-def _iou(a, b):
+def iou(a, b):
     inter = a & b
     shared = inter.width*inter.height if not inter.is_empty else 0
     union = a.width*a.height + b.width*b.height - shared
     return shared/union if union > 0 else 0
 
 
-def _sorted(items):
+def sorted_items(items):
     return sorted(items, key=lambda v: (v['page'], v['rect'][1], v['rect'][0]))
 
 
-def _region(body, paper):
+def region_from_body(body, paper):
     page = body.get('page')
     if type(page) is not int or not 1 <= page <= paper['pages']:
         raise InvalidInput('图表页码无效')
@@ -1192,7 +1192,7 @@ def _region(body, paper):
     return page, rect, kind, str(body.get('caption', '')).strip()[:1800]
 
 
-def _spreadsheet_value(value):
+def spreadsheet_value(value):
     # Spreadsheet programs may execute a cell starting with a formula marker.
     return "'"+value if value.lstrip().startswith(('=', '+', '-', '@')) else value
 
@@ -1211,9 +1211,9 @@ class FigureCatalog:
     def overlay(self, pid, automatic, include_hidden=False):
         """Visible list: automatic results with manual corrections, hidden flags and manual regions applied.
         include_hidden keeps hidden entries (MCP get_figure / include_hidden reads)."""
-        result = [{**item, 'id': _automatic_id(pid, item), 'hidden': 0, 'manual': False, 'corrected': False} for item in automatic]
+        result = [{**item, 'id': automatic_id(pid, item), 'hidden': 0, 'manual': False, 'corrected': False} for item in automatic]
         with self.ctx.connect() as c:
-            stored = {r['id']: _stored(r) for r in c.execute('SELECT * FROM figure_regions WHERE paper_id=?', (pid,))}
+            stored = {r['id']: stored_item(r) for r in c.execute('SELECT * FROM figure_regions WHERE paper_id=?', (pid,))}
         automatic_ids = {v['id'] for v in result}
         # A correction or hide of an automatic region whose id no longer comes back (re-analysis after a rule change
         # moves regions) is still the user's decision: it stays as stored and replaces any new
@@ -1223,19 +1223,19 @@ class FigureCatalog:
         def replaced(item):
             if item['id'] in stored:
                 return False
-            rect = _norm_rect(item['rect'])
-            return any(o['page'] == item['page'] and o['kind'] == item['kind'] and _iou(_norm_rect(o['rect']), rect) >= .5
+            rect = norm_rect(item['rect'])
+            return any(o['page'] == item['page'] and o['kind'] == item['kind'] and iou(norm_rect(o['rect']), rect) >= .5
                        for o in orphans)
         result = [stored.get(item['id'], item) for item in result if not replaced(item)]
         result.extend(item for fid, item in stored.items() if fid not in automatic_ids)
-        return _sorted(v for v in result if include_hidden or not v['hidden'])
+        return sorted_items(v for v in result if include_hidden or not v['hidden'])
 
     def visible_figure(self, pid, fid):
         """One visible figure. Manual regions never wait for automatic analysis."""
         with self.ctx.connect() as c:
             row = c.execute('SELECT * FROM figure_regions WHERE paper_id=? AND id=?', (pid, fid)).fetchone()
         if row is not None and row['source'] == 'manual':
-            return None if row['hidden'] else _stored(row)
+            return None if row['hidden'] else stored_item(row)
         state = self.automatic_state(pid)
         if state['status'] != 'complete':
             # Automatic figures are edited from a loaded list; this only happens after cache loss.
@@ -1244,7 +1244,7 @@ class FigureCatalog:
 
     def save(self, pid, body):
         paper = self.ctx.paper(pid)
-        page, rect, kind, caption = _region(body, paper)
+        page, rect, kind, caption = region_from_body(body, paper)
         fid = body.get('id')
         if fid:
             known = self.visible_figure(pid, fid)
@@ -1260,7 +1260,7 @@ class FigureCatalog:
                 clip = fitz.Rect(rect[0]*p.rect.width, rect[1]*p.rect.height,
                                  (rect[0]+rect[2])*p.rect.width, (rect[1]+rect[3])*p.rect.height)
                 clip = extracted_rect(p, clip)
-                candidates = _tables(p, clip)
+                candidates = table_evidence(p, clip)
                 if len(candidates) == 1:
                     cells = candidates[0][1]
         now = time.time()
@@ -1283,7 +1283,7 @@ class FigureCatalog:
         self.ctx.paper(pid)
         with self.ctx.connect() as c:
             rows = c.execute('SELECT * FROM figure_regions WHERE paper_id=? AND hidden=1', (pid,)).fetchall()
-        items = _sorted(_stored(row) for row in rows)
+        items = sorted_items(stored_item(row) for row in rows)
         return {'count': len(items), 'items': items}
 
     def restore(self, pid, body):
@@ -1318,7 +1318,7 @@ class FigureCatalog:
             raise NotFound('没有可导出的表格单元格，请先核对或框选表格范围')
         out = io.StringIO(newline='')
         writer = csv.writer(out)
-        writer.writerows([_spreadsheet_value(v) for v in row] for row in figure['cells'])
+        writer.writerows([spreadsheet_value(v) for v in row] for row in figure['cells'])
         return Export('table-page-%d.csv' % figure['page'], 'text/csv; charset=utf-8', ('﻿' + out.getvalue()).encode('utf-8'),
                       details={'figure_id': fid, 'page': figure['page'], 'rows': len(figure['cells']),
                                'columns': max(map(len, figure['cells'])), 'complete': True})

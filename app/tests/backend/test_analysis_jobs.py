@@ -219,10 +219,10 @@ def test_cache_evicts_least_recently_read_results_over_the_budget(tmp_path):
 
 
 def test_automatic_ids_keep_the_pre_cache_formula_so_corrections_still_match(imported):
-    from backend.analysis.figures import _automatic_id
+    from backend.analysis.figures import automatic_id
     item = {'page': 2, 'kind': 'image', 'rect': [0.1, 0.123457, 0.5, 0.25]}
     legacy = 'auto_' + hashlib.sha256(json.dumps([imported['id'], 2, 'image', [0.1, 0.123457, 0.5, 0.25]], separators=(',', ':')).encode()).hexdigest()[:24]
-    assert _automatic_id(imported['id'], item) == legacy
+    assert automatic_id(imported['id'], item) == legacy
 
 
 def test_prioritize_validates_kind_and_retries_failed_analysis(imported, monkeypatch):

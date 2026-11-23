@@ -12,7 +12,7 @@ import pymupdf as fitz
 import pytest
 from test_core_api import client, connect, ctx
 from api_contract_helpers import restore_backup, figure_items
-from backend.analysis.figures import scan, _caption_label
+from backend.analysis.figures import scan, caption_label
 
 
 @pytest.fixture
@@ -226,12 +226,12 @@ def _png(width, height, value=90):
 
 
 def test_caption_labels_skip_prose_references():
-    assert _caption_label('Figure 3. Integration of patterns') == ('figure', '3')
-    assert _caption_label('Fig. 2 | a, Overview') == ('figure', '2')
-    assert _caption_label('TABLE IV Results') == ('table', 'IV')
-    assert _caption_label('Table S2: Extra') == ('table', 'S2')
+    assert caption_label('Figure 3. Integration of patterns') == ('figure', '3')
+    assert caption_label('Fig. 2 | a, Overview') == ('figure', '2')
+    assert caption_label('TABLE IV Results') == ('table', 'IV')
+    assert caption_label('Table S2: Extra') == ('table', 'S2')
     for prose in ('Figure 5 shows distances', 'Table 1 summarizes the cohort', 'Figure 3) and', 'Figure is shown'):
-        assert _caption_label(prose) is None
+        assert caption_label(prose) is None
 
 
 def test_multi_panel_figure_with_one_caption_is_one_complete_item():
@@ -608,9 +608,9 @@ def test_a_bare_table_number_takes_its_title_and_a_table_printed_as_outlines_is_
 
 
 def test_a_title_line_starting_with_a_digit_still_makes_a_caption():
-    assert _caption_label('TABLE 7\n1:1 verification on IJB-B and IJB-C.') == ('table', '7')
-    assert _caption_label('Table 2\nshows that the model ...') is None  # prose continues on the next line
-    assert _caption_label('Table 2 1:1 verification') is None
+    assert caption_label('TABLE 7\n1:1 verification on IJB-B and IJB-C.') == ('table', '7')
+    assert caption_label('Table 2\nshows that the model ...') is None  # prose continues on the next line
+    assert caption_label('Table 2 1:1 verification') is None
 
 
 def _outlined_table(page, top, rows=5):
