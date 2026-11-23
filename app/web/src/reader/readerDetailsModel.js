@@ -74,24 +74,6 @@ export function readerSource(source) {
   return url?{kind:'web',url}:source?.kind==='local'?{kind:'uploaded'}:{kind:'unknown'};
 }
 
-// 核对作者 (HOF-20261122-023, PD-LIB-016): what the reader shows for one metadata-repair check result. Rows are the
-// proposed ordered list with the added names marked; only a 'complete' result can be saved, and the save writes the
-// server's completed list (stored spellings kept). 'same', 'conflict' (possibly a manual edit) and a missing candidate
-// show the server's reason and offer nothing to save.
-export function authorCheckView(result) {
-  const candidate=result?.author_candidate||null;
-  const added=new Set(Array.isArray(candidate?.added)?candidate.added:[]);
-  const names=Array.isArray(candidate?.proposed)?candidate.proposed:[];
-  return {
-    status:candidate?.status||'unconfirmed',
-    rows:names.map((name,index)=>({name,added:added.has(index)})),
-    added:added.size,
-    canSave:Boolean(result?.authors_eligible&&candidate?.status==='complete'&&added.size),
-    source:result?.author_source||candidate?.source||'',
-    reason:result?.author_reason||'',
-  };
-}
-
 // PD-RDR-002 / PD-LIB-011: the summary stars use the same 0–5 importance as the library list.
 export function readerImportance(value) {
   const number=Number(value);

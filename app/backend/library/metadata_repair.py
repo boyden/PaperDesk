@@ -5,13 +5,11 @@ Both are local preview -> explicit Send -> result. Discovery previews live in th
 `ctx.repair_batches`. The web endpoints are in library/routes.py.
 
 Authors (PD-LIB-016, HOF-20261122-023): a paper is an author target when it has no authors, when it has exactly one
-author and a DOI (one name may be only the first author of an incomplete import), or when the user asks to check its
-authors (`check_authors`, the reader's 核对作者). The reliable list (Crossref by DOI with matching DOI, title and
+author and a DOI (one name may be only the first author of an incomplete import). The reliable list (Crossref by DOI with matching DOI, title and
 authors; without a DOI the clue-selected arXiv / DBLP / preprint API) goes through `rules.author_completion`: only a
 'complete' result (every stored name found in order; missing names added, stored spellings kept) can be saved, after
 the user's review, and only while the stored authors are still the ones previewed. 'same' changes nothing; 'conflict'
-(a stored name the reliable list does not have, possibly a manual edit) is shown but never written. A `check_authors`
-preview looks up authors alone, and `only_authors` makes an apply write the authors alone."""
+(a stored name the reliable list does not have, possibly a manual edit) is shown but never written."""
 import asyncio
 import re
 import secrets
@@ -100,8 +98,8 @@ def _author_target(row):
 
 
 def _standard_gap(row):
-    """DOI, year or venue to fill; never for the reader's author check (`authors_only`), which looks up authors alone."""
-    return not row.get('authors_only') and any(not str(row[k] or '').strip() for k in FIELDS)
+    """DOI, year or venue to fill."""
+    return any(not str(row[k] or '').strip() for k in FIELDS)
 
 
 AUTHOR_REASONS = {'same': '作者与可靠题录一致，无需修改',
@@ -228,9 +226,6 @@ def preview(ctx, body):
     ids = body.get('ids')
     if not isinstance(ids, list) or not ids or len(ids) > 50 or not all(isinstance(pid, str) for pid in ids):
         raise InvalidInput('每批请选择 1–50 篇文献')
-    check = body.get('check_authors', False)
-    if not isinstance(check, bool):
-        raise InvalidInput('核对作者参数无效')
     with ctx.connect() as c:
         rows = [dict(r) for pid in dict.fromkeys(ids) for r in c.execute('SELECT id,title,authors,doi,year,journal FROM papers WHERE id=?', (pid,))]
         for row in rows:
@@ -238,8 +233,7 @@ def preview(ctx, body):
             row['authors'] = library_rules.author_names(row.get('authors'))
             current = library_service.paper_source(c, row['id'])
             row['source_urls'] = [current['url']] if current and current['kind'] == 'web' else []
-            row['check_authors'] = check or (len(row['authors']) == 1 and bool(str(row['doi'] or '').strip()))
-            row['authors_only'] = check
+            row['check_authors'] = len(row['authors']) == 1 and bool(str(row['doi'] or '').strip())
     rows = [r for r in rows if _standard_gap(r) or _author_target(r)]
     if not rows:
         raise InvalidInput('所选文献没有待补全字段')
@@ -343,10 +337,7 @@ def apply(ctx, body):
     ids = body.get('ids')
     if not isinstance(ids, list) or not all(isinstance(pid, str) for pid in ids):
         raise InvalidInput('请选择已核对的候选')
-    only_authors = body.get('only_authors', False)
-    if not isinstance(only_authors, bool):
-        raise InvalidInput('请选择已核对的候选')
-    eligible = {r['id']: r for r in item['results'] if r['authors_eligible'] or r['eligible'] and not only_authors}
+    eligible = {r['id']: r for r in item['results'] if r['authors_eligible'] or r['eligible']}
     if any(pid not in eligible for pid in ids):
         raise InvalidInput('存在需要手工核对的候选')
     updated, stale = 0, 0
@@ -357,7 +348,7 @@ def apply(ctx, body):
             if not current or any(current[k] != (r['before']['authors_raw'] if k == 'authors' else r['before'][k]) for k in ('title', *FIELDS, 'authors')):
                 stale += 1
                 continue
-            values = {k: r['candidate'][k] for k in FIELDS if r['eligible'] and not only_authors and not str(current[k] or '').strip() and r['candidate'] and r['candidate'][k]}
+            values = {k: r['candidate'][k] for k in FIELDS if r['eligible'] and not str(current[k] or '').strip() and r['candidate'] and r['candidate'][k]}
             if r['authors_eligible']:
                 # The stored authors are still the previewed ones (checked above): the completed list keeps them.
                 values['authors'] = library_rules.encode_authors(r['author_candidate']['proposed'])
