@@ -26,6 +26,8 @@
 | 2026-11-23 版面读取原型评估（不实现，仅作取舍依据） | 以 576 份 XMP 名单为答案 | 第一版完全一致 222（39%）、错 76；收紧后完全一致 157、错 102 | 同上 |
 | 2026-11-23 `pytest test_page_authors.py test_pdf_import_authors.py test_venue_recognition.py test_extension_same_title.py test_browser_extension.py` | 临时库 | PASS（新增 5 项） | 命令输出 |
 | 2026-11-23 `node --test tests/extension/detect.test.mjs tests/extension/tasks.test.mjs` | — | PASS（新增 2 项） | 命令输出 |
+| 2026-11-23 `run_qa.py full` | 临时构建与临时库 | PASS | `archive/qa/runs/20261123-144134-432268-full/RESULT.md` |
+| 2026-11-23 重启 8421 后端（前端未改） | 本机服务 | 14:43 启动；`/openapi.json` 含 `page_authors`；论文 1176、笔记 4026 不变 | 命令输出 |
 
 ## 数据、备份与恢复
 
