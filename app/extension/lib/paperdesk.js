@@ -87,9 +87,10 @@ export function createClient({server, secret = '', fetchImpl = globalThis.fetch,
     // compares with the PDF's own title for the same-title check (PD-EXT-001); never the tab title.
     // folderIds: the folders the user chose before "保存到文献库" (PD-EXT-001 r18); none means 未分类.
     // pageVenue: that checked page's structured venue; PaperDesk uses it only when the page title matches the PDF.
+    // pageAuthors: that checked page's author list (citation_author / DC.creator), sent as a JSON array under the same rule.
     // updateOf: the paper id of a "检查更新" (PD-EXT-001 r25): identical bytes answer existing for that paper, changed bytes
     // wait for Replace / Keep on that paper only and never create a paper. Never sent together with folders.
-    submit(requestId, bytes, filename, pageUrl = '', pageTitle = '', folderIds = [], pageVenue = '', updateOf = '') {
+    submit(requestId, bytes, filename, pageUrl = '', pageTitle = '', folderIds = [], pageVenue = '', updateOf = '', pageAuthors = []) {
       const form = new FormData();
       form.append('request_id', requestId);
       const page = safeSourceUrl(pageUrl);
@@ -98,6 +99,8 @@ export function createClient({server, secret = '', fetchImpl = globalThis.fetch,
       if (Array.isArray(folderIds) && folderIds.length) form.append('folder_ids', JSON.stringify(folderIds));
       if (typeof pageVenue === 'string' && pageVenue.trim()) form.append('page_venue', pageVenue.trim().slice(0, 1000));
       if (typeof updateOf === 'string' && updateOf) form.append('update_of', updateOf);
+      const authors = Array.isArray(pageAuthors) ? pageAuthors.filter(name => typeof name === 'string' && name.trim()) : [];
+      if (authors.length) form.append('page_authors', JSON.stringify(authors));
       form.append('file', new Blob([bytes], {type: 'application/pdf'}), filename);
       return call('imports', {form});
     },

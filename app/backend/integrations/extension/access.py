@@ -401,7 +401,16 @@ class ExtensionAccess:
                 raise HTTPException(404, pending_imports.UPDATE_GONE)
         return update_of
 
-    def submit(self, request, request_id, upload, page_url='', page_title='', folder_ids='', page_venue='', update_of=''):
+    @staticmethod
+    def _page_authors(value):
+        if not isinstance(value, str) or not value or len(value) > 200_000:
+            return []
+        try:
+            return library_rules.page_authors(json.loads(value))
+        except ValueError:
+            return []
+
+    def submit(self, request, request_id, upload, page_url='', page_title='', folder_ids='', page_venue='', update_of='', page_authors=''):
         c = self.authenticate(request)
         request_id = self._request_id(request_id)
         folders = self._folder_ids(folder_ids)
@@ -430,9 +439,12 @@ class ExtensionAccess:
             url = library_rules.safe_source_url(page_url)
             # page_venue: the article page's structured venue (optional; PD-LIB-003). Unusable or unmatched values are ignored.
             venue = page_venue if isinstance(page_venue, str) and len(page_venue) <= 1000 else ''
+            # page_authors: the article page's author values as a JSON array (optional; PD-EXT-001). Unusable or
+            # unmatched values are ignored and the PDF's own authors are used.
+            authors = self._page_authors(page_authors)
             result = pending_imports.submit(self.ctx, raw, name, c['id'], request_id, page_title if isinstance(page_title, str) else '',
                                             ('web', url) if url else None, folders=folders, record=self._recorder(c['id'], request_id, outcome),
-                                            page_venue=venue, update_of=target, ask_same_file=True)
+                                            page_venue=venue, page_authors=authors, update_of=target, ask_same_file=True)
         except DomainError as error:
             self._note(c['id'], error=error.message)
             raise

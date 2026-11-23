@@ -263,3 +263,16 @@ test('the client sends the page venue only when given (PD-LIB-003)', async () =>
   assert.equal(calls[0][1].body.get('page_venue'), 'Cell');
   assert.equal(calls[1][1].body.has('page_venue'), false);
 });
+
+test('the page authors travel with the task and are sent as a JSON array only when present (PD-EXT-001)', async () => {
+  const task = T.createTask({url: 'https://j.example/a.pdf', source: 'page', title: 'T', authors: ['Ann Lee', 'Bo Chen']}, {id: 'req-a1'});
+  assert.deepEqual(task.authors, ['Ann Lee', 'Bo Chen']);
+  assert.deepEqual(T.createTask({url: 'https://j.example/b.pdf', source: 'download'}, {id: 'req-a2'}).authors, []);
+  const calls = [];
+  const fetchImpl = async (url, options) => { calls.push([url, options]); return new Response('{"status":"imported"}', {status: 200}); };
+  const api = createClient({server: 'http://127.0.0.1:8421', secret: 's', fetchImpl});
+  await api.submit('req-a1', new Uint8Array([37]), 'a.pdf', '', 'Title', [], '', '', ['Ann Lee', ' ', 'Bo Chen']);
+  await api.submit('req-a2', new Uint8Array([37]), 'a.pdf', '', 'Title');
+  assert.deepEqual(JSON.parse(calls[0][1].body.get('page_authors')), ['Ann Lee', 'Bo Chen']);
+  assert.equal(calls[1][1].body.has('page_authors'), false);
+});

@@ -35,6 +35,7 @@ touched: the browser uploads a copy.
 Venue (PD-LIB-003, HOF-20261121-003): the extension may send the article page's structured venue (`page_venue`). It is
 kept with the decision only when the page's title is this PDF's trusted title (`rules.page_venue_matches`), and every
 write (import, attach, replace) passes it to `pdf_import`, which combines it with the PDF's own venue by one rule.
+The page's authors (`page_authors`, PD-EXT-001) are kept under the same condition and used only for a new paper.
 
 Update check (PD-EXT-001 同一网址再次检查更新, HOF-20261119-001 r25): the extension may name the paper an upload is a
 newer copy of (`update_of`, a paper id the caller has already checked it may name). Identical bytes follow the same-file
@@ -282,7 +283,7 @@ def _import(ctx, raw, name, meta, record, title=None, parsed=None):
         if record is not None:
             record(c, 'existing' if result['duplicate'] else 'imported', result['paper'])
     result = pdf_import.ingest(ctx, raw, name, meta['folders'], record=wrapped, source=_source(meta), parsed=parsed, title=title,
-                               page_venue=meta.get('page_venue', ''))
+                               page_venue=meta.get('page_venue', ''), page_authors=meta.get('page_authors', []))
     return {'status': 'existing' if result['duplicate'] else 'imported', 'paper': result['paper']}
 
 
@@ -307,7 +308,7 @@ def _attach(ctx, raw, name, meta, pid, record):
 
 
 def submit(ctx, raw, name, owner, key, page_title='', source=None, folders=(), record=None, limit=None, page_venue='', update_of=None,
-           ask_same_file=False):
+           ask_same_file=False, page_authors=()):
     """Judge one uploaded PDF: {'status': 'imported'|'existing', 'paper'} or {'status': 'pending', 'pending': view}.
     A key that is already waiting answers its pending state again (`replayed`) without reading the new bytes.
     `update_of` (an existing paper's id) makes it an update check: see the module docstring; never a new paper.
@@ -332,6 +333,8 @@ def submit(ctx, raw, name, owner, key, page_title='', source=None, folders=(), r
         return _import(ctx, raw, name, meta, record)
     parsed = pdf_import.read_pdf(raw, name)  # validation: readable, unencrypted, page limit
     judged = rules.comparison_titles(page_title, parsed['title_evidence'], name)
+    if rules.page_venue_matches(page_title, judged, name):
+        meta['page_authors'] = rules.page_authors(list(page_authors))
     if known:
         meta['page_venue'] = rules.clean_venue(page_venue) if rules.page_venue_matches(page_title, judged, name) else ''
         _same_file(meta, known['id'], judged, update_of)

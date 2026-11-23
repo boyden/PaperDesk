@@ -500,13 +500,15 @@ def valid_short_id(value):
 # A PDF's Author metadata often holds only the first author (Elsevier sets it so) or a whole list in one string
 # (HOF-20261122-023: a one-name value is never taken as the complete list when the PDF says more). In order:
 # 1. the XMP dc:creator sequence, the publisher's ordered list, when it has two or more entries and its first entry is
-#    the metadata author (or there is no metadata author);
+#    the metadata author, degrees and titles ignored ("Liron Pantanowitz MD"), or there is no metadata author;
 # 2. the metadata value split into names when it holds a list;
 # 3. the PDF's own author line starting with the metadata name and closed by "and"/"&" before the last author, or
 #    (Elsevier style, no "and") a comma list whose last line ends without a separator and is followed by a blank line,
 #    an affiliation or an e-mail. Affiliation marks (letters a, b, digits, *, ∗, †) after a name are dropped. Every
 #    entry must read as a person's name; a list with an ellipsis ("Zi-Yu Qiu, ..., Ding Ma") or anything else
 #    uncertain is never used and the metadata name stays.
+# 4. A metadata name that the first two pages never print ("Administrator", a computer user name) is not an author:
+#    the list stays empty rather than recording it. A PDF without a text layer cannot be checked and keeps the value.
 # Nothing is fetched: a list that may still be incomplete is completed only by the user's own author check
 # (metadata_repair, `author_completion`).
 _MARK = r'(?:\d{1,3}|[*∗⁎†‡§¶#])'
@@ -588,7 +590,8 @@ def _creator_list(creators, meta):
     if any(len(name) > 300 or '@' in name or '://' in name or not re.search(r'[^\W\d_]', name) for name in names):
         return []
     if meta:
-        first = (_metadata_list(meta) or [meta])[0]
+        # "Liron Pantanowitz MD" is the same person as the XMP entry "Liron Pantanowitz" (degrees and titles dropped).
+        first = _without_titles((_metadata_list(meta) or [meta])[0])
         if not same_author(first, names[0]):
             return []
     return names
@@ -639,8 +642,11 @@ def pdf_authors(meta_author, page_texts, creators=()):
     listed = _metadata_list(meta)
     if listed:
         return listed
+    if not _printed(meta, page_texts):
+        # "Administrator" or a computer user name set by the PDF tool, not printed in the paper: no author.
+        return []
     if not _person(meta):
-        return [meta]
+        return [_without_titles(meta)]
     for text in page_texts[:2]:
         lines = (text or '').splitlines()
         for index, line in enumerate(lines):
@@ -663,7 +669,51 @@ def pdf_authors(meta_author, page_texts, creators=()):
                 names = _comma_list(lines, index)
             if names and _same_name(names[0], meta):
                 return names
-    return [meta]
+    return [_without_titles(meta)]
+
+
+def _squeezed(text):
+    text = unicodedata.normalize('NFKD', unicodedata.normalize('NFKC', str(text or '')))
+    return re.sub(r'[\W_]+', '', ''.join(ch for ch in text if not unicodedata.combining(ch))).casefold()
+
+
+def _printed(name, page_texts):
+    """True when the first two pages print this name (case, accents, spaces and punctuation ignored; degrees and
+    titles dropped; also family name first, "Yu Sheng" printed as "Sheng Yu")."""
+    words = _without_titles(name).split()
+    keys = {_squeezed(' '.join(words)), _squeezed(' '.join(words[1:] + words[:1])), _squeezed(' '.join(words[-1:] + words[:-1]))} - {''}
+    pages = [_squeezed(text) for text in page_texts[:2]]
+    if sum(len(page) for page in pages) < 200:
+        return True  # a scanned PDF without a text layer: nothing to check against, the value stays
+    return any(key in page for key in keys for page in pages)
+
+
+# Authors from the article page (PD-EXT-001): the extension sends the page's Highwire `citation_author` values (or
+# Dublin Core `dc.creator` without them), the publisher's printed byline in order. They are used for a new paper only
+# when the page's title is this PDF's trusted title (`page_venue_matches`), and then instead of the PDF's own guess.
+# "Family, Given" values become "Given Family"; blank, over-long and repeated values are dropped.
+
+def page_authors(values):
+    """The page's author values as a clean ordered list ([] when unusable)."""
+    if not isinstance(values, list):
+        return []
+    names = []
+    for value in values[:MAX_AUTHORS]:
+        if not isinstance(value, str):
+            continue
+        name = ' '.join(value.split())
+        parts = [part.strip() for part in name.split(',')]
+        if len(parts) == 2 and all(parts) and not _degree(parts[1]):
+            name = parts[1] + ' ' + parts[0]
+        name = _without_titles(name.strip(' ,;'))
+        if name and len(name) <= MAX_NAME and re.search(r'[^\W\d_]', name) and not any(_same_name(name, n) for n in names):
+            names.append(name)
+    return names
+
+
+def import_authors(page_names, pdf_names):
+    """The authors a new paper records: the matched page's list, else the PDF's own."""
+    return list(page_names) if page_names else list(pdf_names)
 
 
 # Author check (HOF-20261122-023, PD-LIB-016): the user's explicit check of a paper's stored authors against a

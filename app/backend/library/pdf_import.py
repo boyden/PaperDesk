@@ -118,7 +118,8 @@ def _paper_result(c, pid):
     return library_folders.memberships(c, [unpack(c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone())])[0]
 
 
-def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, source=None, parsed=None, title=None, page_venue=''):
+def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, source=None, parsed=None, title=None, page_venue='',
+           page_authors=()):
     """Import one PDF. Returns {'paper', 'duplicate'}; same bytes return the existing record (never a second copy).
 
     attach_to binds the PDF to an existing record without one. When the same bytes already belong to another
@@ -126,7 +127,9 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
     `parsed` is this file's `read_pdf` result when the caller already read it; `title` (a title the user confirmed in
     in pending_imports) replaces the extracted title of a new paper. The venue is `rules.import_venue` of
     `page_venue` (the matched article page's structured venue, extension only) and the PDF's own: a new paper stores
-    it as automatic; an added PDF applies `rules.venue_change` to the record's venue (PD-LIB-003)."""
+    it as automatic; an added PDF applies `rules.venue_change` to the record's venue (PD-LIB-003). A new paper's
+    authors are `rules.import_authors` of `page_authors` (the matched page's list, extension only) and the PDF's own;
+    an added PDF never changes the record's authors."""
     if len(raw) > MAX_BYTES:
         raise TooLarge('单个 PDF 最大 80 MB')
     folders = list(folders)
@@ -173,8 +176,8 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
                     records.apply_venue(c, pid, venue)
                 else:
                     records.insert_paper(c, records.new_paper_row({
-                        'id': pid, 'title': (title or parsed['title'])[:600], 'authors': parsed['authors'], 'year': parsed['year'], 'doi': parsed['doi'],
-                        'journal': venue, 'journal_provenance': 'auto' if venue else '',
+                        'id': pid, 'title': (title or parsed['title'])[:600], 'authors': library_rules.import_authors(page_authors, parsed['authors']),
+                        'year': parsed['year'], 'doi': parsed['doi'], 'journal': venue, 'journal_provenance': 'auto' if venue else '',
                         'filename': filename, 'sha256': digest, 'pages': parsed['pages'], 'created': now, 'updated': now,
                         'fulltext': parsed['full'], 'demo': int(demo)}, 'source'))
                 c.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid, fid) for fid in folders])

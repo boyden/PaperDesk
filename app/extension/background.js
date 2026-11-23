@@ -308,7 +308,7 @@ async function runTask(task) {
   try {
     // The checked page's structured title helps PaperDesk find a paper with the same title (PD-EXT-001); a PDF opened
     // directly or downloaded has none and PaperDesk reads the PDF's own title.
-    const result = await api.submit(task.id, fetched.bytes, filename, pageUrl(task), task.source === 'page' ? task.title || '' : '', task.update ? [] : task.folders || [], task.source === 'page' ? task.venue || '' : '', task.update?.of || '');
+    const result = await api.submit(task.id, fetched.bytes, filename, pageUrl(task), task.source === 'page' ? task.title || '' : '', task.update ? [] : task.folders || [], task.source === 'page' ? task.venue || '' : '', task.update?.of || '', task.source === 'page' ? task.authors || [] : []);
     await mutate(current => { current.tasks = T.replace(current.tasks, T.settle(findTask(task.id), result)); });
     return true;
   } catch (error) {

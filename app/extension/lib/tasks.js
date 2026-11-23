@@ -92,6 +92,7 @@ export function createTask(candidate, {id, now = Date.now()} = {}) {
   const blocked = candidate.blocked === 'generated';
   return {
     id, url: candidate.url, source: candidate.source, filename: candidate.filename || 'document.pdf', title: candidate.title || '', venue: candidate.venue || '',
+    authors: Array.isArray(candidate.authors) ? candidate.authors : [],
     pageUrl: candidate.pageUrl || '', host: hostOf(candidate.pageUrl || candidate.url),
     status: blocked ? 'failed' : 'discovered',
     reason: blocked ? 'generated' : '', retryable: !blocked, reconcile: false, attempts: 0,

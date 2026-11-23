@@ -156,3 +156,9 @@ test('content-disposition names, restricted pages and site patterns', () => {
   assert.equal(sitePattern('chrome://settings'), '');
   assert.equal(normalizeUrl('https://a.example/x.pdf#page=3'), 'https://a.example/x.pdf');
 });
+
+test('a paper page passes its declared authors in order, trimmed (PD-EXT-001)', () => {
+  const page = {url: 'https://journal.example/article/7', citation: ['/article/7.pdf'], authors: ['  Ann\n Lee ', '', 'Bo Chen', 7]};
+  assert.deepEqual(candidatesFromPage(page, own)[0].authors, ['Ann Lee', 'Bo Chen', '7']);
+  assert.deepEqual(candidatesFromPage({...page, authors: undefined}, own)[0].authors, []);
+});

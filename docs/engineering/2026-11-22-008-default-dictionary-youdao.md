@@ -36,7 +36,7 @@
 
 ## 限制与下一步
 
-- 编号核对：ENG-20261122-006、007 各有两份记录（本人 `translation-sources-all-listed`、`english-dictionaries` 先入库；另一会话 `a39caf0` 的 `figures-caption-anchored`、`settings-and-title-column` 后入库）。按规则应由后入库方改号并更新其引用；本人未改他人记录，已告知用户。
+- 编号核对：当时 ENG-20261122-006、007 各有两份记录；另一会话已将其后入库的两份改为 009、010，现无重号。
 
 ## 追加记录
 

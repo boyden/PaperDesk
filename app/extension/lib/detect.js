@@ -182,7 +182,8 @@ function decodeURIComponentSafe(text) {
  * Explicit paper PDF links declared by a paper page: Highwire `citation_pdf_url` meta tags and
  * `<link rel="alternate" type="application/pdf">`; only without either, the page's own same-site PDF download link
  * (anchorPdfLinks). Other links (supplements, references, other sites) are never guessed.
- * page = {url, title, venue, citation: [string], alternates: [string], links: [{href, text}]} as read from the DOM.
+ * page = {url, title, venue, authors: [string], citation: [string], alternates: [string], links: [{href, text}]} as read
+ * from the DOM.
  */
 export function candidatesFromPage(page, own, limit = 3) {
   if (!page || !isWebUrl(page.url) || isOwnUrl(page.url, own)) return [];
@@ -192,12 +193,15 @@ export function candidatesFromPage(page, own, limit = 3) {
   // The page's declared article title names its candidates; a bare file name like 9.pdf is not readable.
   const title = String(page.title || '').replace(/\s+/g, ' ').trim().slice(0, 300);
   const venue = String(page.venue || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  // The page's declared authors in order; PaperDesk uses them only when the page title matches the PDF (PD-EXT-001).
+  const authors = (Array.isArray(page.authors) ? page.authors : []).map(name => String(name || '').replace(/\s+/g, ' ').trim().slice(0, 300))
+    .filter(Boolean).slice(0, 3000);
   for (const raw of declared) {
     let url;
     try { url = normalizeUrl(new URL(String(raw).trim(), page.url).href); } catch { continue; }
     if (!url || !isWebUrl(url) || isOwnUrl(url, own) || seen.has(url)) continue;
     seen.add(url);
-    found.push({url, source: 'page', filename: displayFilename(urlFilename(url)), title, venue, pageUrl: normalizeUrl(page.url)});
+    found.push({url, source: 'page', filename: displayFilename(urlFilename(url)), title, venue, authors, pageUrl: normalizeUrl(page.url)});
     if (found.length >= limit) break;
   }
   return found;
@@ -249,6 +253,8 @@ export function readDeclaredPdfLinks() {
     title: values('meta[name="citation_title" i]')[0] || values('meta[name="dc.title" i]')[0] || values('meta[property="og:title" i]')[0] || '',
     // The article's structured venue (PD-LIB-003): journal, conference, PRISM, or a non-URL Dublin Core source.
     venue: values('meta[name="citation_journal_title" i]')[0] || values('meta[name="citation_conference_title" i]')[0] || values('meta[name="prism.publicationName" i]')[0] || values('meta[name="dc.source" i]').find(v => !/^https?:/i.test(v)) || (values('meta[name="citation_arxiv_id" i]')[0] ? 'arXiv' : ''),
+    // The article's printed byline in order (PD-EXT-001): Highwire citation_author, else Dublin Core creators.
+    authors: (() => { const listed = values('meta[name="citation_author" i]'); return listed.length ? listed : values('meta[name="dc.creator" i]'); })(),
     citation: values('meta[name="citation_pdf_url" i]'),
     alternates: values('link[rel~="alternate" i][type="application/pdf" i]'),
     links,
