@@ -36,17 +36,60 @@
 
 ## 总流程
 
+代码都在 `app/backend/analysis/figures.py`。下图每一步后面是对应的函数名，在文件里搜索函数名即可找到（不写行号，行号会随修改变动）。
+
 ```
-一篇 PDF
- 1. 整篇预扫描（每篇一次）     → 每页文字块 + 正文字号、重复页眉页脚、单栏/双栏、表注在表格上方还是下方
- 2. 每页分类                   → 图注 / 正文 / 其他小字 / 页面杂项；位图 / 矢量图 / 文本框 / 色条
- 3. 每页配对（固定顺序，先配先占）
-      a 有线表格  b 图  c 无线表格  d 侧边  e 图片表格
- 4. 同一页同一编号出现两次：留框大的
- 5. 剩下没人要的大图形：记为无图注候选（界面不显示）
- 6. 跨页（整篇再看一遍）：本页没配上的图注，借前后页的整页图
+一篇 PDF ──────────────────────────────────────── scan
+│
+├─ 1. 整篇预扫描（每篇一次） ─────────────────── _layout
+│     读文字块，表注到表格顶线为止，编号并标题 ─ _blocks、_caption_cut、_join_titles
+│     正文字号、页眉页脚、单栏/双栏
+│     表注在表格上方还是下方（投票） ─────────── _table_side
+│
+├─ 每一页 ────────────────────────────────────── _scan_page
+│  ├─ 2. 每页分类 ─────────────────────────────── _Page
+│  │     图注 / 正文 / 小字 / 页面杂项 ───────── _sort_text、_caption_label、_is_body
+│  │     位图 / 矢量图 ───────────────────────── _collect_graphics
+│  │     色条、文本框、图内文字 ─────────────── _mark_bars、_mark_textboxes、_settle_text
+│  ├─ 表格线索（本页有表注时） ───────────────── _tables
+│  │     网格表 ────────────────────────────── _unrotated_tables（PyMuPDF find_tables）
+│  │     三线表 ────────────────────────────── _ruled_tables、_rules、_header_top、_ruled_cells
+│  ├─ 3. 配对（固定顺序，先配先占）
+│  │     a 有线表格 ─────────────────────────── _pair_line_tables（_owned、_beside）
+│  │     b 图 ───────────────────────────────── _pair_figures（_Page.grow、with_labels）
+│  │     c 无线表格 ─────────────────────────── _pair_text_tables（_Page.text_rows、_text_cells）
+│  │     d 侧边 ─────────────────────────────── _pair_side（_Page.side）
+│  │     e 图片表格 ─────────────────────────── _pair_picture_tables
+│  ├─ 4. 同号去重，留框大的 ─────────────────── _one_per_label
+│  └─ 5. 无图注大图形（界面不显示） ─────────── _uncaptioned
+│
+├─ 6. 跨页图注（整篇再看一遍） ──────────────── _facing
+│
 → 图表列表（页码、位置、类型、单元格、图注）
+→ 按 PDF 字节和规则代码指纹存缓存 ─────────── backend/analysis/jobs.py 的 rules_version
+→ 打开论文时叠加人工校正 ─────────────────── FigureCatalog.overlay
 ```
+
+### 代码位置
+
+| 步骤 | 入口函数 | 这一步用到的规则函数 |
+|---|---|---|
+| 总入口 | `scan` | 逐页调用 `_scan_page` |
+| 阈值数字 | 文件开头的常量 | `FIGURE_GAP`、`TABLE_GAP`、`NEAR`、`SIDE` 等 |
+| 1 整篇预扫描 | `_layout` | 读文字块 `_blocks`；表注到顶线为止 `_caption_cut`、`_table_rule`；编号并标题 `_label_only`、`_join_titles`；表注方向 `_table_side` |
+| 2 每页分类 | `_Page` | 认图注 `_caption_label`；文字分类 `_Page._sort_text`；认正文 `_is_body`；图形 `_Page._collect_graphics`、`_visible_drawings`；色条 `_Page._mark_bars`；文本框 `_Page._mark_textboxes` |
+| 表格线索 | `_tables` | 横线 `_rules`；三线表 `_ruled_tables`；补表头 `_header_top`；切单元格 `_ruled_cells`、`_cells` |
+| 3a 有线表格 | `_pair_line_tables` | 不拿别人的表 `_owned`；侧边判断 `_beside`、`_side_gap` |
+| 3b 图 | `_pair_figures` | 串图形 `_Page.grow`；图内文字 `_Page.with_labels`；本栏范围 `_Page.span`；停止位置 `_Page.band` |
+| 3c 无线表格 | `_pair_text_tables` | 串行 `_Page.text_rows`；切列 `_text_cells` |
+| 3d 侧边 | `_pair_side` | 旁边的图形 `_Page.side` |
+| 3e 图片表格 | `_pair_picture_tables` | 复用 `_Page.grow`、`_rules` |
+| 4 同号去重 | `_one_per_label` | |
+| 5 无图注大图形 | `_uncaptioned` | |
+| 6 跨页图注 | `_facing` | |
+| 缓存指纹 | `backend/analysis/jobs.py` 的 `rules_version` | |
+| 叠加人工校正 | `FigureCatalog.overlay` | |
+| 测试 | `app/tests/backend/test_figure_catalog.py` | |
 
 调用 `scan(doc, progress, trace=[])` 时，每个决定都会以 `{'page', 'step', 'caption', 'result', 'why'}` 的形式写进 `trace`，例如 `{'page': 3, 'step': 'b figure', 'caption': 'figure 1', 'result': 'paired', 'why': '1 of 1 parts above the caption, first 3pt away'}`。产品运行时不开启，结果与是否开启无关。
 
