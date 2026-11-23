@@ -2,7 +2,7 @@
 
 本页说明 PaperDesk 自动识别论文图表的完整流程：每一步做什么、用什么规则和数字、调用哪个库，并配有真实论文页上的效果。代码在 `app/backend/analysis/figures.py`，文件开头的注释与本页的步骤编号一一对应。工作记录见 [ENG-20261123-001](2026-11-23-001-figures-structure.md)。
 
-- 适用版本：`ALGORITHM = '2026-11-23 tables'`（表格修补版，ENG-20261123-005）。规则变化时更新本页并更换 `ALGORITHM`（按日期和内容命名，不用递增版本号）。
+- 适用版本：识别规则版本 `ALGORITHM = '2026-11-23'`（表格修补，ENG-20261123-005）。规则变化时更新本页并更换 `ALGORITHM`：只用改动日期命名（同一天再改加 b、c），不用 figures-N 这类递增编号，也不用像“图”“表”的词，免得被当成论文里的图号或表号。
 - 实例图：用论文页面截图标注，不进 Git，保存在本机 `archive/engineering/2026-11-23-001-figures-structure/steps/`（生成脚本 `render_steps.py`、`render_extra.py`，各步的决策记录在 `steps.json`）。同样的图和决策记录也发在私有 artifact [图表识别流程](https://claude.ai/artifact/CEGyWaWD78AbkhPwCEnU8H)（由 `build_page.py` 生成）。
 - 图例：橙框为图注；绿实框为识别结果；灰色虚框为无图注候选（界面不显示）；蓝色虚框为表格线索；灰色底为正文；红框为页眉页脚或色条；紫框为位图；青框为矢量图。
 

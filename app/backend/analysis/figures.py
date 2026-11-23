@@ -34,14 +34,16 @@ from backend.reading.pdf import extracted_bounds, extracted_rect, normalized_rec
 # `scan(doc, progress, trace)` appends one entry per decision to `trace` when a list is given (debugging and QA);
 # results never depend on it.
 
-# Bump when automatic results change for the same PDF; old cache entries then stop matching.
+# The rule version: change it when automatic results change for the same PDF, so old cache entries stop matching.
+# Named by the date of the rule change (a second change that day adds b, c ...), never a word that reads like
+# a figure or table label.
 # figures-2: regions are anchored on reliable "Figure N" / "Table N" captions (QA-20261122-001 A01-A06).
 # figures-3: header/footer bars are page furniture, side captions, captions facing a full-page figure
 # (HOF-20261122-025).
-# 2026-11-23 tables: table captions above or below their tables per document, ruled tables found above, below and
+# 2026-11-23: table captions above or below their tables per document, ruled tables found above, below and
 # beside their caption, rules drawn as thin rectangles or in pieces, side-by-side parts, header bands, bilingual
 # captions, one-column tables (QA-20261122-001; ENG-20261123-005).
-ALGORITHM = '2026-11-23 tables'
+ALGORITHM = '2026-11-23'
 # A reliable caption starts its text block with the label; "Figure 3 shows ..." in prose is not a caption.
 LABEL = re.compile(r'^\s*(?:(?P<figure>Fig(?:ure)?\.?|图)|(?P<table>Table|表))\s*'
                    r'(?P<number>S?\d+|(?-i:[IVX]+))(?P<suffix>[A-Za-z]?)(?P<rest>.*)', re.I | re.S)
