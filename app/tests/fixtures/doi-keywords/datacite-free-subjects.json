@@ -1,0 +1,48 @@
+{
+ "data": {
+  "id": "10.5281/zenodo.22826831",
+  "type": "dois",
+  "attributes": {
+   "doi": "10.5281/zenodo.22826831",
+   "titles": [
+    {
+     "title": "Supplementary data and reproduction script for \"Explainable Machine Learning for Compressive Strength Prediction of Geopolymer Concrete: A Systematic Review of Methods, Interpretability, and Research Gaps\""
+    }
+   ],
+   "subjects": [
+    {
+     "subject": "geopolymer concrete"
+    },
+    {
+     "subject": "compressive strength"
+    },
+    {
+     "subject": "machine learning"
+    },
+    {
+     "subject": "explainable artificial intelligence"
+    },
+    {
+     "subject": "SHAP"
+    },
+    {
+     "subject": "systematic review"
+    },
+    {
+     "subject": "PRISMA"
+    },
+    {
+     "subject": "risk of bias"
+    }
+   ],
+   "types": {
+    "ris": "DATA",
+    "bibtex": "misc",
+    "citeproc": "dataset",
+    "schemaOrg": "Dataset",
+    "resourceType": "",
+    "resourceTypeGeneral": "Dataset"
+   }
+  }
+ }
+}

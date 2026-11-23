@@ -1,0 +1,43 @@
+{
+ "data": {
+  "id": "10.48550/arxiv.1706.03762",
+  "type": "dois",
+  "attributes": {
+   "doi": "10.48550/arxiv.1706.03762",
+   "titles": [
+    {
+     "title": "Attention Is All You Need"
+    }
+   ],
+   "subjects": [
+    {
+     "lang": "en",
+     "subject": "Computation and Language (cs.CL)",
+     "subjectScheme": "arXiv"
+    },
+    {
+     "lang": "en",
+     "subject": "Machine Learning (cs.LG)",
+     "subjectScheme": "arXiv"
+    },
+    {
+     "subject": "FOS: Computer and information sciences",
+     "subjectScheme": "Fields of Science and Technology (FOS)"
+    },
+    {
+     "subject": "FOS: Computer and information sciences",
+     "schemeUri": "http://www.oecd.org/science/inno/38235147.pdf",
+     "subjectScheme": "Fields of Science and Technology (FOS)"
+    }
+   ],
+   "types": {
+    "ris": "GEN",
+    "bibtex": "misc",
+    "citeproc": "article",
+    "schemaOrg": "CreativeWork",
+    "resourceType": "Article",
+    "resourceTypeGeneral": "Preprint"
+   }
+  }
+ }
+}

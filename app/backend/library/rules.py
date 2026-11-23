@@ -8,8 +8,11 @@ are converted once (PD-DAT-009, storage/schema_upgrades.authors_list): text that
 
 Keywords and affiliations (PD-LIB-017): structured, manually edited bibliographic lists, stored as papers.keywords /
 papers.affiliations, each a JSON array of strings. NULL means "never filled" and reads as []. Values only come from
-the user (forms, MCP update_paper) or a restored backup; nothing is inferred from title, PDF text or AI, and nothing
-is fetched online. Order is kept; surrounding whitespace is trimmed and an exact repeat within one paper is kept once.
+the user (forms, MCP update_paper, the keywords they pick after 按 DOI 查找关键词 in library/doi_keywords.py) or a
+restored backup; nothing is inferred from title, PDF text or AI, and nothing is fetched without the user's Send. Order
+is kept; surrounding whitespace is trimmed and an exact repeat within one paper is kept once. Keywords picked from a
+DOI lookup are appended by `merge_terms`: stored items keep their order and spelling, an item equal to one already
+there up to case/width/inner spaces (`term_key`) is not added again.
 
 Paper tags (PD-LIB-004 文献标签统一, PD-LIB-012, PD-MCP-004): one rule for the single-paper edit, the bulk add and
 REST/MCP writes. Each tag is trimmed and loses its leading `#`; empty items are ignored; tags equal up to case are
@@ -228,6 +231,40 @@ def encode_terms(items):
 def term_values(value):
     """Items of a paper row whether it was unpacked (list) or read raw (stored JSON / NULL)."""
     return list(value) if isinstance(value, list) else decode_terms(value)
+
+
+def term_key(text):
+    """Comparison key for keyword duplicates (按 DOI 查找关键词): NFKC, case and inner whitespace ignored."""
+    return ' '.join(unicodedata.normalize('NFKC', str(text)).casefold().split())
+
+
+def merge_terms(existing, additions):
+    """(merged, added): the stored list unchanged in order and spelling, then each addition whose key is new."""
+    merged, seen, added = list(existing), {term_key(item) for item in existing}, []
+    for item in additions:
+        text = ' '.join(str(item).split())
+        if text and term_key(text) not in seen:
+            seen.add(term_key(text))
+            merged.append(text)
+            added.append(text)
+    return merged, added
+
+
+# ---------------------------------------------------------------- DOI lookup key
+
+DOI_PREFIX = re.compile(r'^(?:(?:https?://)?(?:dx\.)?doi\.org/|doi:\s*)', re.I)
+DOI_SHAPE = re.compile(r'10\.\d{4,9}(?:\.\d+)*/[^\s"]+')
+
+
+def doi_key(value):
+    """A DOI as remote lookups send and compare it: doi.org link / doi: prefix removed, trailing '/' dropped, lower
+    case (DOIs are case-insensitive). The stored DOI keeps its own spelling."""
+    return DOI_PREFIX.sub('', str(value or '').strip()).strip().rstrip('/').casefold()
+
+
+def valid_doi(key):
+    """True for a lookup key shaped like a DOI: '10.' registrant code, '/', a suffix without spaces or quotes."""
+    return len(key) <= 300 and DOI_SHAPE.fullmatch(key) is not None
 
 
 # ---------------------------------------------------------------- paper titles (comparison only)

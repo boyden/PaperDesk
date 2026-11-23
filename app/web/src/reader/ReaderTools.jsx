@@ -9,6 +9,7 @@ import {ImportanceStars} from '../library/PaperTable.jsx';
 import './reader-info.css';
 import {paperEditSnapshot,paperEditForm,paperEditPatch,planPaperEdit,resolvePaperEdit,paperEditSubmission,PAPER_EDIT_LABELS} from '../shared/paperEditModel';
 import {PaperConflictChoices} from '../shared/PaperConflictChoices';
+import {keywordsSavedForm} from '../shared/doiKeywordsModel.js';
 import {TakeawayField} from '../shared/TakeawayField';
 import {AttachmentManager} from '../notes/AttachmentManager';
 import {FolderMemberships} from '../library/FolderTree';
@@ -42,6 +43,11 @@ export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard
   function updateForm(next){formRef.current=next;setForm(next);setError('');}
   function beginEdit(){baseline.current=paperEditSnapshot(viewPaper);updateForm(paperEditForm(viewPaper));setConflictState(null);setChoices({});setLeaving(false);pendingLeave.current=null;setEditing(true);}
   function finishEdit(saved){baseline.current=paperEditSnapshot(saved);updateForm(paperEditForm(saved));setViewPaper(saved);setConflictState(null);setChoices({});setEditing(false);setLeaving(false);}
+  // 按 DOI 查找关键词 saved keywords at once: the shown paper and the form's keywords baseline follow (doiKeywordsModel).
+  function keywordsSaved(latest,stored,added){
+    const next=keywordsSavedForm(baseline.current,formRef.current,stored,added);
+    baseline.current=next.baseline;updateForm(next.form);setViewPaper(current=>({...current,...latest,keywords:stored}));
+  }
   function requestLeave(action){return attachmentGuard.current?attachmentGuard.current.requestLeave(()=>requestMetadataLeave(action)):requestMetadataLeave(action);}
   function requestMetadataLeave(action){
     if(saving.current||busy)return false;
@@ -89,7 +95,7 @@ export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard
     {!editing?<div className="reader-info-summary"><button type="button" className="icon-btn reader-info-edit" aria-label={tr('编辑信息')} title={tr('编辑信息')} onClick={beginEdit}><Pencil size={16}/></button><dl className="reader-paper-details">{presentReaderDetails(readable).map(([key,value])=><div key={key} className={key==='importance'?'reader-importance-row':key==='folder_ids'?'reader-folder-row':key==='journal'?'reader-venue-row':undefined}><dt>{tr(SUMMARY_LABELS[key]||key)}</dt><dd>{key==='doi'?<DoiValue value={value}/>:key==='source'?<SourceValue source={value}/>:key==='journal'?<ReaderVenueRow paper={viewPaper} onUpdate={onUpdate} notify={notify} onLatest={latest=>setViewPaper(current=>({...current,...latest}))}/>:key==='folder_ids'?<ReaderFolderRow paper={viewPaper} folders={availableFolders} onUpdate={onUpdate} notify={notify} onLatest={latest=>setViewPaper(current=>({...current,folder_ids:latest.folder_ids||[]}))}/>:key==='importance'?<ReaderImportance value={value} saving={importanceBusy} onSet={setImportance}/>:key==='authors'?<span className="reader-authors-value">{value} <ReaderAuthorCheck paper={viewPaper} notify={notify} onLatest={latest=>setViewPaper(current=>({...current,authors:latest.authors||[]}))}/></span>:value}</dd></div>)}</dl>
       {onReplacePdf&&canReplacePdf(viewPaper)&&<div className="reader-info-file"><button type="button" className="btn small" disabled={replacingPdf} aria-busy={replacingPdf||undefined} title={tr('选择新的 PDF 替换当前文件；题录、笔记和附件保留，旧文件不再保留')} onClick={onReplacePdf}><FileUp size={13}/>{tr(replacingPdf?'正在替换 PDF…':'替换 PDF')}</button></div>}</div>:<>
       <form ref={formElement} onSubmit={e=>{e.preventDefault();save();}}><fieldset disabled={busy||!!conflictState} style={{border:0,padding:0,margin:0}}>
-        {field('title',tr('标题'),{required:true})}<AuthorFormField value={form.authors} onChange={authors=>updateForm({...formRef.current,authors})}/><div className="form-row">{field('year',tr('年份'))}{field('journal',tr('发表载体'))}</div>{field('doi','DOI')}<TermListFields value={form} onChange={values=>updateForm({...formRef.current,...values})}/><TakeawayField value={form.takeaway||''} onChange={takeaway=>updateForm({...form,takeaway})}/>{field('tags',tr('标签（逗号分隔）'))}
+        {field('title',tr('标题'),{required:true})}<AuthorFormField value={form.authors} onChange={authors=>updateForm({...formRef.current,authors})}/><div className="form-row">{field('year',tr('年份'))}{field('journal',tr('发表载体'))}</div>{field('doi','DOI')}<TermListFields value={form} onChange={values=>updateForm({...formRef.current,...values})} paper={viewPaper} onKeywordsSaved={keywordsSaved}/><TakeawayField value={form.takeaway||''} onChange={takeaway=>updateForm({...form,takeaway})}/>{field('tags',tr('标签（逗号分隔）'))}
         <label className="field">{tr('备注')}<textarea value={form.remarks||''} onChange={e=>updateForm({...form,remarks:e.target.value})} rows={3}/></label><div className="form-row"><label className="field">{tr('阅读状态')}<select value={form.status} onChange={e=>updateForm({...form,status:e.target.value})}>{Object.entries(statusNames).map(([key,v])=><option key={key} value={key}>{v}</option>)}</select></label><label className="field">{tr('重要度')}<select value={form.importance||0} onChange={e=>updateForm({...form,importance:Number(e.target.value)})}>{[0,1,2,3,4,5].map(n=><option key={n} value={n}>{n?'★'.repeat(n):tr('未评级')}</option>)}</select></label></div>
         <FolderMemberships folders={availableFolders} value={form} onChange={folder_ids=>updateForm({...form,folder_ids})}/><details><summary>{tr('期刊指标（手工记录）')}</summary>{field('impact_factor',tr('影响因子'))}{field('quartile',tr('分区'))}{field('metric_year',tr('指标年份'))}<p className="fineprint">{tr('按你核实的资料填写，不自动更新。')}</p></details>
       </fieldset>{error&&<p role="alert">{error}</p>}

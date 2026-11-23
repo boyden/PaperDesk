@@ -119,7 +119,7 @@ def _completed(row, found):
 
 
 def _normalize_doi(value):
-    return re.sub(r'^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)', '', str(value or '').strip(), flags=re.I).rstrip('/').casefold()
+    return library_rules.doi_key(value)
 
 
 def _author_lookup_plan(row, source_urls):

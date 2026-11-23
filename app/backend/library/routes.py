@@ -1,9 +1,11 @@
-"""Library routes: import, paper records, folders, global search, BibTeX, per-paper exports, discovery, metadata and demo.
+"""Library routes: import, paper records, folders, global search, BibTeX, per-paper exports, discovery, metadata,
+DOI keyword lookup and demo.
 
 Adapters only (ADR-07 D9): parse the request, call one library function, wrap the response."""
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 
+from backend.library import doi_keywords
 from backend.library import folders as library_folders
 from backend.library import metadata_repair
 from backend.library import pdf_import as paper_import
@@ -154,5 +156,18 @@ def router(ctx):
     @api.post('/api/metadata-repair/apply')
     def apply(body: dict):
         return metadata_repair.apply(ctx, body)
+
+    # 按 DOI 查找关键词 (PD-LIB-017): preview of the exact requests -> explicit Send -> the user's picks are appended.
+    @api.post('/api/papers/{pid}/doi-keywords/preview')
+    def keyword_preview(pid: str):
+        return doi_keywords.preview(ctx, pid)
+
+    @api.post('/api/doi-keywords/run')
+    async def keyword_run(body: dict):
+        return await doi_keywords.run(ctx, body)
+
+    @api.post('/api/doi-keywords/apply')
+    def keyword_apply(body: dict):
+        return doi_keywords.apply(ctx, body)
 
     return api
