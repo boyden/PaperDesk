@@ -16,10 +16,11 @@ ones to the paper already there; a same-title wait keeps them for a new paper on
 never change memberships); a folder deleted before the save fails the whole save and writes nothing. The folder tree for that choice is read through `folders` (any paired connection; no paper needed).
 Each upload carries a client `request_id`; its outcome is recorded in `extension_imports` in the same
 transaction, so a retry after a lost response returns the recorded result instead of importing again.
-`page_url` is the page the user was on when the PDF was found: the article page (检查此页) or the PDF page itself. It
-becomes the current source of the PDF this request writes, in that same transaction (PD-EXT-001 来源记录,
-library.service). Never the downloaded file's address, a referrer or a DOI; a missing, non-http(s) or over-long value
-records nothing and never fails the import.
+`page_url` is the page the user was on when the PDF was found: the article page (检查此页) or the PDF page itself. Its
+safe form (`library.rules.safe_source_url`: credentials and secret parameters removed; a temporary signed link has
+none) becomes the current source of the PDF this request writes, in that same transaction (PD-EXT-001 来源记录,
+library.service). Never the downloaded file's address, a referrer or a DOI; a missing, non-http(s), signed or over-long
+value records nothing (the source stays unknown) and never fails the import.
 
 Update check (PD-EXT-001 同一网址再次检查更新, HOF-20261119-001 r25): the user's "检查更新" on a row already in the library
 fetches that URL's current PDF again and uploads it under a new `request_id` with `update_of`, the id of the paper that
@@ -70,6 +71,7 @@ from backend.library import folders as library_folders
 from backend.library import pending_imports
 from backend.library import pdf_import as paper_import
 from backend.library import records as library_records
+from backend.library import rules as library_rules
 from backend.library import service as library_service
 from backend.settings.service import SESSION_SECONDS, BrowserAdmin
 from backend.shared.errors import Conflict, DomainError, InvalidInput, TooLarge
@@ -424,7 +426,8 @@ class ExtensionAccess:
                 raise TooLarge('单个 PDF 最大 80 MB')
             if b'%PDF-' not in raw[:1024]:
                 raise InvalidInput(NOT_PDF)
-            url = library_service.web_url(page_url)
+            # Only the safe address (no credentials, signatures or tokens) ever reaches staging or the library.
+            url = library_rules.safe_source_url(page_url)
             # page_venue: the article page's structured venue (optional; PD-LIB-003). Unusable or unmatched values are ignored.
             venue = page_venue if isinstance(page_venue, str) and len(page_venue) <= 1000 else ''
             result = pending_imports.submit(self.ctx, raw, name, c['id'], request_id, page_title if isinstance(page_title, str) else '',

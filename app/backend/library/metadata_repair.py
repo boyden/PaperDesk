@@ -2,7 +2,16 @@
 
 Both are local preview -> explicit Send -> result. Discovery previews live in the data directory's request previews
 (`ctx.previews`, engine 'discovery'); pending repair batches (preview -> run -> review -> apply) in
-`ctx.repair_batches`. The web endpoints are in library/routes.py."""
+`ctx.repair_batches`. The web endpoints are in library/routes.py.
+
+Authors (PD-LIB-016, HOF-20261122-023): a paper is an author target when it has no authors, when it has exactly one
+author and a DOI (one name may be only the first author of an incomplete import), or when the user asks to check its
+authors (`check_authors`, the reader's 核对作者). The reliable list (Crossref by DOI with matching DOI, title and
+authors; without a DOI the clue-selected arXiv / DBLP / preprint API) goes through `rules.author_completion`: only a
+'complete' result (every stored name found in order; missing names added, stored spellings kept) can be saved, after
+the user's review, and only while the stored authors are still the ones previewed. 'same' changes nothing; 'conflict'
+(a stored name the reliable list does not have, possibly a manual edit) is shown but never written. A `check_authors`
+preview looks up authors alone, and `only_authors` makes an apply write the authors alone."""
 import asyncio
 import re
 import secrets
@@ -84,6 +93,29 @@ def candidate(item, title):
 
 def _missing_authors(value):
     return not library_rules.author_names(value)
+
+
+def _author_target(row):
+    return _missing_authors(row['authors']) or bool(row.get('check_authors'))
+
+
+def _standard_gap(row):
+    """DOI, year or venue to fill; never for the reader's author check (`authors_only`), which looks up authors alone."""
+    return not row.get('authors_only') and any(not str(row[k] or '').strip() for k in FIELDS)
+
+
+AUTHOR_REASONS = {'same': '作者与可靠题录一致，无需修改',
+                  'conflict': '现有作者与可靠题录不一致（可能经过人工修改），不会自动替换；可在作者列表中手动核对'}
+
+
+def _completed(row, found):
+    """(candidate with its completion against the stored list, reason) — see the module docstring."""
+    if not found:
+        return None, ''
+    completion = library_rules.author_completion(row['authors'], found['authors'])
+    result = dict(found, status=completion['status'], proposed=completion['proposed'], added=completion['added'])
+    result['eligible'] = completion['status'] == 'complete'
+    return result, AUTHOR_REASONS.get(completion['status'], '')
 
 
 def _normalize_doi(value):
@@ -196,6 +228,9 @@ def preview(ctx, body):
     ids = body.get('ids')
     if not isinstance(ids, list) or not ids or len(ids) > 50 or not all(isinstance(pid, str) for pid in ids):
         raise InvalidInput('每批请选择 1–50 篇文献')
+    check = body.get('check_authors', False)
+    if not isinstance(check, bool):
+        raise InvalidInput('核对作者参数无效')
     with ctx.connect() as c:
         rows = [dict(r) for pid in dict.fromkeys(ids) for r in c.execute('SELECT id,title,authors,doi,year,journal FROM papers WHERE id=?', (pid,))]
         for row in rows:
@@ -203,7 +238,9 @@ def preview(ctx, body):
             row['authors'] = library_rules.author_names(row.get('authors'))
             current = library_service.paper_source(c, row['id'])
             row['source_urls'] = [current['url']] if current and current['kind'] == 'web' else []
-    rows = [r for r in rows if any(not str(r[k] or '').strip() for k in FIELDS) or _missing_authors(r['authors'])]
+            row['check_authors'] = check or (len(row['authors']) == 1 and bool(str(row['doi'] or '').strip()))
+            row['authors_only'] = check
+    rows = [r for r in rows if _standard_gap(r) or _author_target(r)]
     if not rows:
         raise InvalidInput('所选文献没有待补全字段')
     for key in list(previews):
@@ -212,18 +249,18 @@ def preview(ctx, body):
     if len(previews) >= 30:
         raise Busy('待确认批次过多，请稍后重试')
     for row in rows:
-        row['author_lookups'] = _author_lookup_plan(row, row['source_urls']) if _missing_authors(row['authors']) and not str(row['doi'] or '').strip() else []
+        row['author_lookups'] = _author_lookup_plan(row, row['source_urls']) if _author_target(row) and not str(row['doi'] or '').strip() else []
     token = secrets.token_urlsafe(28)
     previews[token] = dict(rows=rows, expires=time.time()+1800, stage='preview')
     requests = []
     for row in rows:
-        if str(row['doi'] or '').strip() and (any(not str(row[k] or '').strip() for k in FIELDS) or _missing_authors(row['authors'])):
+        if str(row['doi'] or '').strip() and (_standard_gap(row) or _author_target(row)):
             requests.append(dict(title=row['title'], source='Crossref（DOI 精确查询）', query=str(row['doi'] or '').strip()))
-        elif any(not str(row[k] or '').strip() for k in FIELDS):
+        elif _standard_gap(row):
             requests.append(dict(title=row['title'], source='Crossref（标题查询）', query=row['title']))
         for lookup in row['author_lookups']:
             requests.append(dict(title=row['title'], source=lookup['source'], query=lookup['query']))
-    unresolved_authors = [r['title'] for r in rows if _missing_authors(r['authors']) and not str(r['doi'] or '').strip() and not r['author_lookups']]
+    unresolved_authors = [r['title'] for r in rows if _author_target(r) and not str(r['doi'] or '').strip() and not r['author_lookups']]
     return dict(token=token, endpoint=ENDPOINT, titles=[r['title'] for r in rows], requests=requests,
                 unresolved_authors=unresolved_authors, count=len(rows))
 
@@ -243,8 +280,8 @@ async def run(ctx, body):
             author_candidate, author_reason = None, ''
             standard_reason = ''
             try:
-                missing_standard = any(not str(row[k] or '').strip() for k in FIELDS)
-                if str(row['doi'] or '').strip() and (missing_standard or _missing_authors(row['authors'])):
+                missing_standard = _standard_gap(row)
+                if str(row['doi'] or '').strip() and (missing_standard or _author_target(row)):
                     if not crossref_limited:
                         response = await client.get(ENDPOINT + '/' + quote(str(row['doi'] or '').strip(), safe=''), headers={'User-Agent': 'PaperDeskLocal/0.1'})
                         if response.status_code == 429:
@@ -255,12 +292,12 @@ async def run(ctx, body):
                         best = exact_candidate
                         safe = bool(missing_standard and exact_candidate['doi'] and exact_candidate['similarity'] >= .92 and
                                     _normalize_doi(exact_candidate['doi']) == _normalize_doi(row['doi']))
-                        if _missing_authors(row['authors']):
-                            author_candidate = exact_candidate if exact_candidate['eligible'] else None
+                        if _author_target(row):
+                            author_candidate, author_reason = _completed(row, exact_candidate if exact_candidate['eligible'] else None)
                             if not author_candidate:
                                 author_reason = exact_candidate['reason']
-                    elif _missing_authors(row['authors']):
-                        author_reason = 'Crossref 达到请求限额；作者保留空值，请稍后重试'
+                    elif _author_target(row):
+                        author_reason = 'Crossref 达到请求限额；作者保持不变，请稍后重试'
                 elif missing_standard:
                     if not crossref_limited:
                         try:
@@ -280,21 +317,22 @@ async def run(ctx, body):
                     else:
                         best, safe = None, False
                         standard_reason = 'Crossref 达到请求限额；这些字段未确认'
-                if _missing_authors(row['authors']) and not str(row['doi'] or '').strip():
+                if _author_target(row) and not str(row['doi'] or '').strip():
                     for lookup in row.get('author_lookups', []):
                         author_candidate = await _author_candidate(client, lookup, row)
                         if author_candidate:
                             break
+                    author_candidate, author_reason = _completed(row, author_candidate)
                     if not author_candidate:
-                        author_reason = '没有明确的适用来源线索，或适用 API 未返回唯一匹配；作者保留空值'
+                        author_reason = '没有明确的适用来源线索，或适用 API 未返回唯一匹配；作者保持不变'
                 results.append(dict(id=row['id'], title=row['title'], before=row, candidate=best,
                                     eligible=safe, reason='' if safe else (standard_reason or ('候选不够确定，请手工核对' if missing_standard else '')),
-                                    author_candidate=author_candidate, authors_eligible=bool(author_candidate),
+                                    author_candidate=author_candidate, authors_eligible=bool(author_candidate and author_candidate['eligible']),
                                     author_source=(author_candidate or {}).get('source', ''), author_reason=author_reason))
             except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
                 results.append(dict(id=row['id'], title=row['title'], before=row, candidate=None, eligible=False,
                                     reason='Crossref 查询失败，可重新预览并重试', author_candidate=None,
-                                    authors_eligible=False, author_source='', author_reason='查询失败或未能确认，作者保留空值'))
+                                    authors_eligible=False, author_source='', author_reason='查询失败或未能确认，作者保持不变'))
             await asyncio.sleep(.2)
     item.update(stage='review', results=results, expires=time.time()+3600)
     return dict(token=body['token'], results=results)
@@ -305,7 +343,10 @@ def apply(ctx, body):
     ids = body.get('ids')
     if not isinstance(ids, list) or not all(isinstance(pid, str) for pid in ids):
         raise InvalidInput('请选择已核对的候选')
-    eligible = {r['id']: r for r in item['results'] if r['eligible'] or r['authors_eligible']}
+    only_authors = body.get('only_authors', False)
+    if not isinstance(only_authors, bool):
+        raise InvalidInput('请选择已核对的候选')
+    eligible = {r['id']: r for r in item['results'] if r['authors_eligible'] or r['eligible'] and not only_authors}
     if any(pid not in eligible for pid in ids):
         raise InvalidInput('存在需要手工核对的候选')
     updated, stale = 0, 0
@@ -316,9 +357,10 @@ def apply(ctx, body):
             if not current or any(current[k] != (r['before']['authors_raw'] if k == 'authors' else r['before'][k]) for k in ('title', *FIELDS, 'authors')):
                 stale += 1
                 continue
-            values = {k: r['candidate'][k] for k in FIELDS if r['eligible'] and not str(current[k] or '').strip() and r['candidate'] and r['candidate'][k]}
-            if r['authors_eligible'] and not library_rules.author_names(current['authors']):
-                values['authors'] = library_rules.encode_authors(r['author_candidate']['authors'])
+            values = {k: r['candidate'][k] for k in FIELDS if r['eligible'] and not only_authors and not str(current[k] or '').strip() and r['candidate'] and r['candidate'][k]}
+            if r['authors_eligible']:
+                # The stored authors are still the previewed ones (checked above): the completed list keeps them.
+                values['authors'] = library_rules.encode_authors(r['author_candidate']['proposed'])
             if 'journal' in values:
                 # A venue the user reviewed and applied is theirs: later imports only offer theirs (rules.venue_change).
                 values.update(journal_provenance='manual', journal_candidate='')

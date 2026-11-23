@@ -201,6 +201,32 @@ test('Youdao audio plays its own accent on click, names Youdao as the source, an
   }finally{h.destroy();}
 }));
 
+// HOF-20261122-014 r2/r3: Bing Dictionary's own UK / US mediamp3 links, placed by the backend on the 英 / 美 line.
+const BING='https://cn.bing.com/dict/mediamp3?blob=audio%2F',BUK=BING+'george%2F25%2Fe9%2F25E9679F1BC26843707126B399EDF9F8.mp3',BUS=BING+'tom%2F25%2Fe9%2F25E9679F1BC26843707126B399EDF9F8.mp3';
+test('Bing UK/US lines accept only the mediamp3 path on a 英 or 美 line, and copies drop it',()=>{
+  assert.equal(dictionaryAudioSource(BUK),'bing_dict');assert.equal(dictionaryAudioSource(BUS),'bing_dict');
+  for(const url of [BUK.replace('https:','http:'),BUK.replace('cn.bing.com','cn.bing.com.evil'),BUK.replace('cn.bing.com','www.bing.com'),BUK+'&x=1',BUK.replace('%2F25%2F','%2F..%2F'),BING+'george%2F25%2Fe9%2Fx.mp3','https://cn.bing.com/dict/search?q=a'])
+    assert.equal(dictionaryAudioSource(url),'',url);
+  assert.deepEqual(dictionaryPhonetic("英 /'welkəm/ "+BUK).variants,[{text:"'welkəm",sep:'',audio:BUK}]);
+  assert.equal(dictionaryPhonetic('美 /ˈwelkəm/ '+BUS).variants[0].audio,BUS);
+  for(const line of ['音标 /a/ '+BUK,'韦氏 \\a\\ '+BUK])assert.equal(dictionaryPhonetic(line),null,line);
+  const text="英 /'welkəm/ "+BUK+'\n\n美 /ˈwelkəm/ '+BUS+'\n\nn. 欢迎；迎接\n\n网络释义：欢迎光临\n\n词形变化：\n复数：welcomes';
+  assert.equal(dictionaryCopyText(text),"英 /'welkəm/\n\n美 /ˈwelkəm/\n\nn. 欢迎；迎接\n\n网络释义：欢迎光临\n\n词形变化：\n复数：welcomes");
+  assert.equal(historyNoteContent({mode:'dictionary',translated:text}),dictionaryCopyText(text),'notes never carry the address');
+  assert.deepEqual(dictionarySections(text).wordForms,['复数：welcomes']);
+});
+
+test('Bing audio plays its own accent on click and names Bing Dictionary as the source',()=>withWindow(()=>{
+  audios.length=0;spoken.length=0;voices.splice(0,voices.length,US);
+  const h=lifecycle(DictionaryResult,{text:"英 /'welkəm/ "+BUK+'\n\n美 /ˈwelkəm/ '+BUS+'\n\nn. 欢迎',word:'welcome',active:true});
+  try{
+    h.render();const tree=h.render();const buttons=speakers(tree);assert.equal(buttons.length,2);
+    assert.ok(!text(tree).includes('mediamp3'));assert.equal(audios.length,0,'nothing is prefetched');
+    assert.deepEqual(nodes(tree,node=>node.props?.reason&&node.props.children?.props?.className==='dictionary-speak').map(node=>node.props.reason),['单击后从必应词典获取原声','单击后从必应词典获取原声']);
+    buttons[1].props.onClick();assert.equal(audios[0].src,BUS,'the 美 button plays the US link');assert.equal(spoken.length,0);
+  }finally{h.destroy();}
+}));
+
 test('compact lookup sizes (PD-STC-006, HOF-20261122-022) with no fixed heights or colour blocks',()=>{
   const css=readFileSync(new URL('../../web/src/translation/dictionary-result.css',import.meta.url),'utf8');
   const jsx=readFileSync(new URL('../../web/src/translation/DictionaryResult.jsx',import.meta.url),'utf8');

@@ -120,10 +120,10 @@ test('translation and dictionary forms each submit only their own fields', () =>
 
 test('dictionary engine options show names only; one capability line follows the saved choice', () => {
   const render=provider=>renderToStaticMarkup(React.createElement(DictionarySettings,{initial:{...settings,dictionary_provider:provider},notify(){}}));
-  for(const [provider,shown,hidden] of [['microsoft','提供译文，不保证音标或词典释义，联网查询。','提供音标和释义，联网查询。'],['youdao_dict','提供音标和释义，联网查询。','提供译文，不保证音标或词典释义，联网查询。']]){
+  for(const [provider,shown,hidden] of [['microsoft','提供译文，不保证音标或词典释义，联网查询。','提供音标和释义，联网查询。'],['youdao_dict','提供音标和释义，联网查询。','提供译文，不保证音标或词典释义，联网查询。'],['bing_dict','英汉释义、英美音标和原声；解析必应网页，非官方，可能失效，联网查询。','提供音标和释义，联网查询。']]){
     const html=render(provider);
     const options=[...html.matchAll(/<option value="([^"]+)"[^>]*>([^<]*)<\/option>/g)].map(m=>[m[1],m[2]]);
-    assert.deepEqual(options,[['youdao_dict','有道词典'],['microsoft','微软翻译'],['free_dictionary','Free Dictionary'],['merriam_webster','韦氏词典']]);
+    assert.deepEqual(options,[['youdao_dict','有道词典'],['microsoft','微软翻译'],['free_dictionary','Free Dictionary'],['merriam_webster','韦氏词典'],['bing_dict','必应词典']]);
     assert.match(html,new RegExp(`<option value="${provider}" selected="">`));
     assert.equal((html.match(/class="fineprint"/g)||[]).length,1);
     assert.ok(html.includes(shown)&&!html.includes(hidden),provider);

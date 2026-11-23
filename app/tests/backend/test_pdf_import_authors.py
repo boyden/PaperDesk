@@ -1,6 +1,8 @@
-"""Authors of an imported PDF: the Author metadata, completed from the PDF's own author line only when that line starts
-with the same name, ends with "and"/"&" before the last author and every entry reads as a name. No network; anything
-uncertain keeps the metadata value as before. Nothing touches app/data."""
+"""Authors of an imported PDF: the XMP dc:creator list when it starts with the Author metadata name, else the Author
+metadata, completed from the PDF's own author line only when that line starts with the same name, ends with "and"/"&"
+before the last author (or, Elsevier style, is a comma list closed by a blank line or an affiliation) and every entry
+reads as a name (HOF-20261122-023). No network; anything uncertain keeps the metadata value as before. Nothing touches
+app/data."""
 import pymupdf
 
 from backend.library import rules
@@ -65,3 +67,93 @@ def test_comma_separated_metadata_splits_only_full_names():
 
 def test_organisation_entries_are_dropped():
     assert rules.pdf_authors('Ann Lee; Bo Chen; Salesforce Research', []) == ['Ann Lee', 'Bo Chen']
+
+
+# HOF-20261122-023: an Elsevier first page (Author metadata = first author only, letter/asterisk affiliation marks, no
+# "and"), synthetic names. Eleven authors in order.
+ELSEVIER_NAMES = ['Ann Lee', 'Bo Chen', 'Cara Diaz', 'Dan Evans', 'Eve Fox', 'Fay Gold', 'Gus Hale', 'Hana Ito',
+                  'Ian Jones', 'Jo Kim', 'Kai Long']
+ELSEVIER_PAGE = ('Medical Image Analysis 101 (2025) 103456\nA synthetic title for a multi-author paper\n'
+                 'Ann Lee a,1, Bo Chen a,1, Cara Diaz b, Dan Evans a, Eve Fox a, Fay Gold c,\n'
+                 'Gus Hale c, Hana Ito a,∗, Ian Jones b ,d, Jo Kim a, Kai Long c,d,∗\n\n'
+                 'a School of Things, Some University, City, Country\nb Another Institute, City, Country')
+
+
+def test_elsevier_comma_list_with_letter_marks_is_read_in_order():
+    assert rules.pdf_authors('Ann Lee', [ELSEVIER_PAGE]) == ELSEVIER_NAMES
+    # Directly followed by the affiliation line (no blank line) closes the list as well.
+    assert rules.pdf_authors('Ann Lee', [ELSEVIER_PAGE.replace('\n\na School', '\na School')]) == ELSEVIER_NAMES
+
+
+def test_comma_lists_that_are_not_clearly_closed_keep_the_metadata_name():
+    # The last line runs straight into more text: not a clear end of the list.
+    assert rules.pdf_authors('Ann Lee', ['Ann Lee a, Bo Chen b,\nCara Diaz c\nAbstract text follows here']) == ['Ann Lee']
+    # A middle line without a separator is not a list either.
+    assert rules.pdf_authors('Ann Lee', ['Ann Lee a, Bo Chen b\nCara Diaz c\n\n']) == ['Ann Lee']
+    # An abbreviated list ("..."), a non-name entry, or a list that starts with another name stays unused.
+    assert rules.pdf_authors('Ann Lee', ['Ann Lee a, ..., Kai Long c\n\n']) == ['Ann Lee']
+    assert rules.pdf_authors('Bo Chen', [ELSEVIER_PAGE]) == ['Bo Chen']
+
+
+def test_a_single_author_paper_stays_single():
+    assert rules.pdf_authors('Ann Lee', ['A synthetic title\nAnn Lee a,∗\n\na School of Things']) == ['Ann Lee']
+    assert rules.pdf_authors('Ann Lee', ['A synthetic title\nAnn Lee\nSome University']) == ['Ann Lee']
+
+
+XMP = ('''<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator><rdf:Seq>%s</rdf:Seq></dc:creator>
+</rdf:Description></rdf:RDF></x:xmpmeta>''')
+
+
+def xmp(names):
+    return XMP % ''.join('<rdf:li>%s</rdf:li>' % name for name in names)
+
+
+def test_the_xmp_creator_sequence_is_the_ordered_list_when_it_starts_with_the_metadata_author():
+    names = ['Ann Lee', 'Bo&#160;Chen', 'Prof Cara Diaz MD', 'TCGA Research Network', 'Dan  O&apos;Neil Jr.']
+    assert rules.xmp_creators(xmp(names)) == ['Ann Lee', 'Bo Chen', 'Prof Cara Diaz MD', 'TCGA Research Network', "Dan O'Neil Jr."]
+    expected = ['Ann Lee', 'Bo Chen', 'Cara Diaz', 'TCGA Research Network', "Dan O'Neil Jr."]
+    assert rules.pdf_authors('Ann Lee', [], rules.xmp_creators(xmp(names))) == expected
+    assert rules.pdf_authors('', [], rules.xmp_creators(xmp(names))) == expected  # no metadata author
+    assert rules.pdf_authors('Lee, A.', [], rules.xmp_creators(xmp(names))) == expected  # same person, other form
+    # Not used: a list that starts with someone else, a single entry, or junk entries.
+    assert rules.pdf_authors('Zoe Young', [], rules.xmp_creators(xmp(names))) == ['Zoe Young']
+    assert rules.pdf_authors('Ann Lee', [], rules.xmp_creators(xmp(['Ann Lee']))) == ['Ann Lee']
+    assert rules.pdf_authors('Ann Lee', [], rules.xmp_creators(xmp(['Ann Lee', 'https://x.org']))) == ['Ann Lee']
+    assert rules.xmp_creators('') == [] and rules.xmp_creators(None) == []
+
+
+def synthetic_pdf(author, page_text, creators=None):
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    for n, line in enumerate(page_text.splitlines()):
+        page.insert_text((72, 80 + 14 * n), line, fontsize=9)
+    doc.set_metadata({'author': author, 'title': 'A synthetic title for a multi-author paper'})
+    if creators:
+        doc.set_xml_metadata(xmp(creators))
+    raw = doc.tobytes()
+    doc.close()
+    return raw
+
+
+def test_read_pdf_reads_the_xmp_list_and_the_elsevier_line():
+    assert read_pdf(synthetic_pdf('Ann Lee', 'A synthetic title\nAnn Lee a\n\n', ELSEVIER_NAMES), 'x.pdf')['authors'] == ELSEVIER_NAMES
+    # Elsevier-style first page without XMP; '*' stands in for the asterisk mark the built-in font can draw.
+    assert read_pdf(synthetic_pdf('Ann Lee', ELSEVIER_PAGE.replace('∗', '*')), 'x.pdf')['authors'] == ELSEVIER_NAMES
+    assert read_pdf(synthetic_pdf('Ann Lee', 'A synthetic title\nAnn Lee a,*\n\na School of Things'), 'x.pdf')['authors'] == ['Ann Lee']
+
+
+def test_names_compare_loosely_and_completion_keeps_stored_spellings():
+    assert rules.same_author('Y. Niu', 'Yi Niu') and rules.same_author('Niu, Yi', 'Yi Niu') and rules.same_author('NIU Yi', 'Yi Niu')
+    assert rules.same_author('Ramón Viñas', 'Ramon Vinas') and rules.same_author('Jia-Qiang Ma', 'Jiaqiang Ma')
+    assert rules.same_author('Nasir M. Rajpoot', 'Nasir Rajpoot')
+    assert not rules.same_author('Yi Niu', 'Yu Niu') and not rules.same_author('Yi Niu', 'Yi Liu') and not rules.same_author('', 'Yi Niu')
+    reliable = ['Yi Niu', 'Jia Liu', 'Ying Zhan', 'Zeyu Gao']
+    assert rules.author_completion(['Yi Niu'], reliable) == {'status': 'complete', 'proposed': reliable, 'added': [1, 2, 3]}
+    assert rules.author_completion(['Y. Niu', 'Zeyu Gao'], reliable) == {'status': 'complete', 'proposed': ['Y. Niu', 'Jia Liu', 'Ying Zhan', 'Zeyu Gao'], 'added': [1, 2]}
+    assert rules.author_completion([], reliable)['status'] == 'complete'
+    assert rules.author_completion(reliable, reliable) == {'status': 'same', 'proposed': reliable, 'added': []}
+    # A stored name the reliable list lacks, or the wrong order: possibly a manual edit, never completed.
+    assert rules.author_completion(['Yi Niu', 'Someone Else'], reliable)['status'] == 'conflict'
+    assert rules.author_completion(['Zeyu Gao', 'Yi Niu'], reliable)['status'] == 'conflict'
+    assert rules.author_completion(['Yi Niu'], [])['status'] == 'unconfirmed'

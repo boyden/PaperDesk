@@ -22,12 +22,14 @@ the PDF that import brought, and the current source is the row whose `pdf_sha256
 become current without its PDF: a new paper, an added PDF or a successful replacement records it; identical bytes
 (no replacement), keep-existing, cancel and failures record nothing. Rows of earlier PDFs stay as history (never
 deleted). MCP directory imports, ReadPaper imports and papers whose current source cannot be proven have none:
-`paper_source` answers None, which the reader shows as Uploaded without rewriting the stored facts.
+`paper_source` answers None, which the reader shows as 来源未知 / Source unknown without rewriting the stored facts
+(HOF-20261122-023: only a real local upload reads Uploaded). A web address is stored and shown only in its safe form
+(`rules.safe_source_url`: no credentials, no temporary signatures or tokens); a temporary signed link with no safe
+address leaves the source unknown, and an older stored row is shown in its safe form or as unknown.
 `migrate_sources` is the one-time upgrade of rows recorded before `pdf_sha256` existed (see its docstring)."""
 import re
 import time
 from datetime import datetime, timedelta
-from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from backend.shared.errors import InvalidInput, Unavailable
@@ -125,29 +127,16 @@ def replace_page_texts(c, pid, texts):
 
 # Where a paper's PDF came from (paper_sources; see the module docstring).
 
-MAX_SOURCE_URL = 2048
-
-
-def web_url(value):
-    """The URL if it is a usable http(s) address of at most 2048 characters, else '' (ignored, never an error)."""
-    if not isinstance(value, str):
-        return ''
-    value = value.strip()
-    if not value or len(value) > MAX_SOURCE_URL or any(ord(ch) < 33 for ch in value):
-        return ''
-    try:
-        parts = urlsplit(value)
-    except ValueError:
-        return ''
-    return value if parts.scheme in ('http', 'https') and parts.hostname else ''
-
-
 def record_source(c, pid, kind, url, pdf_sha256):
     """Make (kind, url) the paper's current source for the PDF with this SHA-256, inside the caller's transaction (the
-    one that writes that PDF). Another row tied to the same PDF becomes history; rows are never deleted."""
-    if kind not in ('web', 'local') or kind == 'web' and not web_url(url) or not pdf_sha256:
+    one that writes that PDF). Another row tied to the same PDF becomes history; rows are never deleted. A web address
+    is stored in its safe form; one without a safe form (a temporary signed link) records nothing, so the new PDF's
+    source is unknown."""
+    if kind not in ('web', 'local') or not pdf_sha256:
         raise ValueError('invalid paper source')
-    url = url if kind == 'web' else ''
+    url = library_rules.safe_source_url(url) if kind == 'web' else ''
+    if kind == 'web' and not url:
+        return
     c.execute("UPDATE paper_sources SET pdf_sha256='' WHERE paper_id=? AND pdf_sha256=? AND NOT (kind=? AND url=?)",
               (pid, pdf_sha256, kind, url))
     c.execute('INSERT INTO paper_sources(paper_id,kind,url,created,pdf_sha256) VALUES(?,?,?,?,?) '
@@ -160,7 +149,11 @@ def paper_source(c, pid):
                     "AND s.pdf_sha256<>'' AND s.pdf_sha256=p.sha256 ORDER BY s.created DESC LIMIT 1", (pid,)).fetchone()
     if row is None:
         return None
-    return {'kind': 'web', 'url': row['url']} if row['kind'] == 'web' else {'kind': 'local'}
+    if row['kind'] == 'local':
+        return {'kind': 'local'}
+    # A row stored before addresses were made safe is shown in its safe form, or as unknown (never rewritten here).
+    url = library_rules.safe_source_url(row['url'])
+    return {'kind': 'web', 'url': url} if url else None
 
 
 def _mark_provable_sources(c, pids=None):

@@ -16,6 +16,7 @@ export const DICTIONARY_ENGINES=[
   {id:'microsoft',name:'微软翻译',capability:'提供译文，不保证音标或词典释义，联网查询。'},
   {id:'free_dictionary',name:'Free Dictionary',capability:'英英释义、音标和例句，免费无需密钥，联网查询。'},
   {id:'merriam_webster',name:'韦氏词典',capability:'韦氏英英释义、音标和词形变化；需要在下方填写免费申请的 API 密钥，联网查询。'},
+  {id:'bing_dict',name:'必应词典',capability:'英汉释义、英美音标和原声；解析必应网页，非官方，可能失效，联网查询。'},
 ];
 /** PD-NET-004: what the "高级" disclosure must not hide: an empty required address opens it; a custom address is shown. */
 export function translationAdvanced(config){

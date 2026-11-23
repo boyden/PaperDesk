@@ -71,3 +71,6 @@
 .ai-working.ai-ask-status{padding:2px 0 8px;font-size:10px}
 .ai-ask-cancel{font-size:10px;color:#2563eb;padding:2px 6px;border-radius:4px}
 .ai-ask-cancel:hover{background:#eff4ff}
+/* HOF-20261122-024: an answer stopped or broken off mid-stream is marked 未完成 beside its label. */
+.chat-unfinished{margin-left:6px;padding:0 5px;border-radius:3px;background:#fef3c7;color:#92400e;font-style:normal;font-size:9px}
+.chat-message.assistant.is-unfinished{border-style:dashed}

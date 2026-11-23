@@ -54,6 +54,7 @@ import html
 import json
 import re
 import unicodedata
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 # ---------------------------------------------------------------- paper tags
 
@@ -459,14 +460,26 @@ def valid_short_id(value):
 
 
 # Authors of an imported PDF ---------------------------------------------------------------------------------------
-# A PDF's Author metadata often holds only the first author (Elsevier sets it so) or a whole list in one string. The
-# import keeps the metadata name unless the PDF's own author line starts with that same name and every entry reads as
-# a person's name; a list with an ellipsis ("Zi-Yu Qiu, ..., Ding Ma") or anything else uncertain is never used.
-_AUTHOR_MARKS = re.compile(r'[\d*†‡§¶#]+(?:\s*,\s*[\d*†‡§¶#]+)*')
+# A PDF's Author metadata often holds only the first author (Elsevier sets it so) or a whole list in one string
+# (HOF-20261122-023: a one-name value is never taken as the complete list when the PDF says more). In order:
+# 1. the XMP dc:creator sequence, the publisher's ordered list, when it has two or more entries and its first entry is
+#    the metadata author (or there is no metadata author);
+# 2. the metadata value split into names when it holds a list;
+# 3. the PDF's own author line starting with the metadata name and closed by "and"/"&" before the last author, or
+#    (Elsevier style, no "and") a comma list whose last line ends without a separator and is followed by a blank line,
+#    an affiliation or an e-mail. Affiliation marks (letters a, b, digits, *, ∗, †) after a name are dropped. Every
+#    entry must read as a person's name; a list with an ellipsis ("Zi-Yu Qiu, ..., Ding Ma") or anything else
+#    uncertain is never used and the metadata name stays.
+# Nothing is fetched: a list that may still be incomplete is completed only by the user's own author check
+# (metadata_repair, `author_completion`).
+_MARK = r'(?:\d{1,3}|[*∗⁎†‡§¶#])'
+_AUTHOR_MARKS = re.compile(r'[\d*∗⁎†‡§¶#]+(?:\s*,\s*[\d*∗⁎†‡§¶#]+)*')
+# Marks set after a name ("Simon Graham a,b ,1 ,∗," / "Shao1,2"): a lone lowercase letter needs a space before it.
+_TRAILING_MARKS = re.compile(rf'(?<=[^\W\d_.]|\.)(?:\s+[a-z]|\s*{_MARK})(?:\s*,?\s*(?:[a-z]|{_MARK}))*(?=\s*(?:[,;&]|\band\b|$))')
 _AUTHOR_SPLIT = re.compile(r'\s*(?:,|;|&|\band\b)\s*')
 _NAME_WORD = r"[^\W\d_][^\W\d_'’.\-]*(?:[.'’\-][^\W\d_]*)*\.?"
 _PERSON = re.compile(rf'{_NAME_WORD}(?:\s+{_NAME_WORD}){{0,4}}')
-_AFFILIATION_START = re.compile(r'^\s*[\d*†‡§¶#]')
+_AFFILIATION_START = re.compile(r'^\s*(?:[\d*∗†‡§¶#]|[a-z]\s+[A-Z])')
 _MAX_AUTHOR_LINES = 8
 _CONTINUES = re.compile(r',\s*(?:[\d*†‡§¶#]+\s*,?\s*)*$')
 
@@ -507,17 +520,86 @@ def split_author_list(text):
     return [' '.join(part.split()) for part in parts]
 
 
-def pdf_authors(meta_author, page_texts):
-    """Authors for a new paper from the PDF's Author metadata and the text of its first pages (see above)."""
-    meta = ' '.join(str(meta_author or '').split())
-    if not meta:
+def xmp_creators(xmp):
+    """The ordered dc:creator entries of a PDF's XMP packet (whitespace collapsed, entities decoded), or []."""
+    match = re.search(r'<dc:creator\b[^>]*>\s*<rdf:(Seq|Bag)\b[^>]*>(.*?)</rdf:\1>', xmp if isinstance(xmp, str) else '', re.S)
+    if not match:
         return []
+    names = [' '.join(html.unescape(re.sub(r'<[^>]+>', '', item)).split())
+             for item in re.findall(r'<rdf:li\b[^>]*>(.*?)</rdf:li>', match.group(2), re.S)]
+    return [name for name in names if name]
+
+
+_NAME_SUFFIXES = {'jr', 'sr', 'ii', 'iii'}
+
+
+def _without_titles(name):
+    """A creator entry without academic degrees after it ("Liron Pantanowitz MD") or a title before it ("Prof")."""
+    words = ' '.join(str(name or '').split()).split(' ')
+    while len(words) > 2 and words[-1].strip(',').replace('.', '').casefold() in _DEGREES - _NAME_SUFFIXES:
+        words.pop()
+    while len(words) > 2 and words[0].replace('.', '').casefold() in {'prof', 'professor', 'dr'}:
+        words.pop(0)
+    return ' '.join(words).strip(' ,')
+
+
+def _creator_list(creators, meta):
+    """XMP creators when they are a trustworthy ordered list for this PDF (see above), else []."""
+    names = [_without_titles(name) for name in creators or () if str(name or '').strip()]
+    if len(names) < 2 or len(names) > MAX_AUTHORS:
+        return []
+    if any(len(name) > 300 or '@' in name or '://' in name or not re.search(r'[^\W\d_]', name) for name in names):
+        return []
+    if meta:
+        first = (_metadata_list(meta) or [meta])[0]
+        if not same_author(first, names[0]):
+            return []
+    return names
+
+
+def _strip_marks(line):
+    return _TRAILING_MARKS.sub('', line)
+
+
+def _comma_list(lines, index):
+    """Elsevier-style author lines from `index`: every line but the last ends with a separator; the last ends without
+    one and is followed by a blank line, an affiliation, an e-mail or the end of the page. Else []."""
+    block = []
+    for offset, follow in enumerate(lines[index:index + _MAX_AUTHOR_LINES]):
+        if not follow.strip() or '@' in follow or (block and _AFFILIATION_START.match(follow)):
+            return []
+        clean = _strip_marks(follow.strip())
+        block.append(clean)
+        if re.search(r'[,;]\s*$', clean):
+            continue
+        after = lines[index + offset + 1] if index + offset + 1 < len(lines) else ''
+        if after.strip() and '@' not in after and not _AFFILIATION_START.match(after):
+            return []
+        return split_author_list(' '.join(block))
+    return []
+
+
+def _metadata_list(meta):
+    """The Author metadata split into names when it holds a list, else []."""
     listed = split_author_list(meta) if re.search(r';|&|\band\b', meta) else []
     if not listed and ',' in meta:
         # "A B, C D, E F": split only when every part has two or more words ("Smith, J." stays one value).
         commas = [part.strip() for part in meta.split(',') if part.strip()]
         if all(len(part.split()) >= 2 for part in commas):
             listed = split_author_list(meta)
+    return listed
+
+
+def pdf_authors(meta_author, page_texts, creators=()):
+    """Authors for a new paper from the PDF's Author metadata, its XMP dc:creator list and the text of its first pages
+    (see above)."""
+    meta = ' '.join(str(meta_author or '').split())
+    listed = _creator_list(creators, meta)
+    if listed:
+        return listed
+    if not meta:
+        return []
+    listed = _metadata_list(meta)
     if listed:
         return listed
     if not _person(meta):
@@ -535,11 +617,101 @@ def pdf_authors(meta_author, page_texts):
             for follow in lines[index:index + _MAX_AUTHOR_LINES]:
                 if not follow.strip() or '@' in follow or (block and _AFFILIATION_START.match(follow)):
                     break
-                block.append(follow.strip())
+                block.append(_strip_marks(follow.strip()))
                 if re.search(r'\band\b|&', follow):
                     closed = True
                     break
             names = split_author_list(' '.join(block)) if closed else []
+            if not names:
+                names = _comma_list(lines, index)
             if names and _same_name(names[0], meta):
                 return names
     return [meta]
+
+
+# Author check (HOF-20261122-023, PD-LIB-016): the user's explicit check of a paper's stored authors against a
+# reliable ordered list (Crossref by DOI). Names compare loosely (case, accents, punctuation, "Family, Given" order,
+# initials); the stored names must all appear in the reliable list in the same order. Then the list is completed:
+# the stored names keep their spelling at their places and the missing names are added in order ('complete'), or
+# nothing is missing ('same'). A stored name that is not in the reliable list, or out of order, may be a manual edit:
+# 'conflict', and nothing is offered for writing. An empty stored list is completed like any other.
+
+def _name_words(name):
+    text = unicodedata.normalize('NFKD', unicodedata.normalize('NFKC', str(name or '')))
+    text = ''.join(ch for ch in text if not unicodedata.combining(ch)).casefold()
+    return re.findall(r'[^\W_]+', text)
+
+
+def same_author(a, b):
+    """True when two author names are the same person's name up to case, accents, punctuation, word order and
+    initials and middle names ("Y. Niu", "Niu, Yi", "Yi Niu"; "Nasir M. Rajpoot", "Nasir Rajpoot")."""
+    x, y = _name_words(a), _name_words(b)
+    if not x or not y:
+        return False
+    if x == y or sorted(x) == sorted(y) or ''.join(x) == ''.join(y):
+        return True  # also "Jia-Qiang Ma" / "Jiaqiang Ma"
+    if len(x) < 2 or len(y) < 2:
+        return False
+    if x[-1] == y[-1] and (x[0] == y[0] or x[0][0] == y[0][0] and (len(x[0]) == 1 or len(y[0]) == 1)):
+        return True  # "Y. Niu" / "Yi Niu", "Nasir M. Rajpoot" / "Nasir Rajpoot"
+    for p, q in ((x, y), (y, x)):
+        if p[0] == q[-1] and p[-1][0] == q[0][0] and (len(p[-1]) == 1 or p[-1] == q[0]):
+            return True  # "Niu Y" / "Yi Niu"
+    return False
+
+
+def author_completion(current, reliable):
+    """{'status': 'same'|'complete'|'conflict'|'unconfirmed', 'proposed': [...], 'added': [indices into proposed]}."""
+    current, reliable = list(current or []), [name for name in (reliable or []) if str(name).strip()]
+    if not reliable:
+        return {'status': 'unconfirmed', 'proposed': [], 'added': []}
+    places, start = [], 0
+    for name in current:
+        found = next((j for j in range(start, len(reliable)) if same_author(name, reliable[j])), None)
+        if found is None:
+            return {'status': 'conflict', 'proposed': list(reliable), 'added': []}
+        places.append(found)
+        start = found + 1
+    proposed = list(reliable)
+    for name, place in zip(current, places):
+        proposed[place] = name
+    added = [j for j in range(len(reliable)) if j not in set(places)]
+    return {'status': 'complete' if added else 'same', 'proposed': proposed, 'added': added}
+
+
+# Paper source addresses (PD-EXT-001 来源记录, PD-RDR-002; HOF-20261122-023). A web source is the page the user was on;
+# it is stored and shown only without credentials or temporary signatures. `safe_source_url` drops the fragment and
+# any user:password part. A pre-signed link (S3/CloudFront/Google/Azure signature parameters) stops working once it
+# expires and its address without them is not a page the user can open, so it is no source at all (''): the paper's
+# source stays unknown. Other secret-bearing parameters (tokens, sessions, keys, codes, passwords, hashes) are
+# removed and the rest of the address is kept. Over-long or non-http(s) values are ''.
+MAX_SOURCE_URL = 2048
+_SIGNED_PARAMS = re.compile(r'^(?:x-amz-.*|x-goog-.*|awsaccesskeyid|signature|key-pair-id|policy|sig|se|sp|sv|skoid|sktid)$', re.I)
+_SECRET_PARAMS = re.compile(r'^(?:.*token.*|.*secret.*|.*passw.*|pwd|auth|authorization|.*session.*|.*sessid|sid|tid|'
+                            r'code|state|ticket|key|.*api[-_]?key.*|apikey|access[-_]?key|credential.*|.*signature.*|'
+                            r'expires?|exp|hash|md5|hmac|nonce|otp|login|user(?:name)?|email)$', re.I)
+
+
+def safe_source_url(value):
+    """The address to store or show as a web source, or '' when there is none (see above)."""
+    if not isinstance(value, str):
+        return ''
+    value = value.strip()
+    if not value or len(value) > 64 * 1024 or any(ord(ch) < 33 for ch in value):
+        return ''
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname
+        parts.port  # an invalid port raises ValueError
+    except ValueError:
+        return ''
+    if parts.scheme.lower() not in ('http', 'https') or not host:
+        return ''
+    pairs = parse_qsl(parts.query, keep_blank_values=True)
+    if any(_SIGNED_PARAMS.match(key) for key, _ in pairs):
+        return ''
+    kept = [(key, val) for key, val in pairs if not _SECRET_PARAMS.match(key)]
+    netloc = parts.netloc.rpartition('@')[2]
+    query = parts.query if len(kept) == len(pairs) else urlencode(kept)
+    url = urlunsplit((parts.scheme, netloc, parts.path, query, ''))
+    return url if len(url) <= MAX_SOURCE_URL else ''

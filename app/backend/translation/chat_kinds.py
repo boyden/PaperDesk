@@ -23,8 +23,14 @@ import re
 import time
 
 AI, LOOKUP, TRANSLATION = 'ai', 'lookup', 'translation'
+# An AI question whose streamed answer was stopped or broken off (PD-AI-001 回答流式显示, HOF-20261122-024): the question
+# and the text received, marked unfinished in its content (service.UNFINISHED_NOTE). Shown on the AI page and deletable,
+# but never part of the conversation sent as context or compacted.
+UNFINISHED = 'ai_unfinished'
 # The rows of the AI reading conversation: AI questions and answers, and old rows of unknown kind.
 CONVERSATION = "(kind IS NULL OR kind='ai')"
+# The rows the AI page shows: the conversation and unfinished answers.
+SHOWN = "(kind IS NULL OR kind IN ('ai','ai_unfinished'))"
 UPGRADE = 'chat-kind-r1'
 
 # Questions only PaperDesk wrote for a lookup or translation, as stored (full match), and the kind each records;

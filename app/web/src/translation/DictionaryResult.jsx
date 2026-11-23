@@ -9,7 +9,7 @@ import {createDictionaryAudio} from './dictionaryAudio';
 import './dictionary-result.css';
 
 const LABELS={'英':'英式','美':'美式','音标':'音标','韦氏':'韦氏音标'},LANGS={'英':'en-GB','美':'en-US','韦氏':'en-US'};
-const AUDIO_SOURCE={merriam_webster:'单击后从韦氏词典获取原声',youdao:'单击后从有道词典获取原声'};
+const AUDIO_SOURCE={merriam_webster:'单击后从韦氏词典获取原声',youdao:'单击后从有道词典获取原声',bing_dict:'单击后从必应词典获取原声'};
 // Merriam-Webster's audio is American English, so its local-speech alternative uses a US voice.
 const voiceAccent=label=>label==='韦氏'?'美':label;
 // One playback at a time across cards and history, whether dictionary audio or local speech.

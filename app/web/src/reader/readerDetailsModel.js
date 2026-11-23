@@ -65,11 +65,31 @@ function webUrl(value) {
   try{const url=new URL(value);return (url.protocol==='http:'||url.protocol==='https:')&&url.hostname?value:'';}catch{return '';}
 }
 
-// PD-RDR-002 来源: the current PDF's single source. A usable web page address is shown as a link; a local upload, an
-// unknown source or an unusable address all read "已上传 / Uploaded" (a display rule; the record is not rewritten).
+// PD-RDR-002 来源 (HOF-20261122-023): the current PDF's single source. A usable web page address is shown as a link;
+// only a confirmed local upload reads "已上传 / Uploaded"; an unknown source or an unusable address reads
+// "来源未知 / Source unknown" (a display rule; the record is not rewritten). The server sends web addresses only in
+// their safe form (no credentials, signatures or tokens).
 export function readerSource(source) {
   const url=source?.kind==='web'?webUrl(source.url):'';
-  return url?{kind:'web',url}:{kind:'uploaded'};
+  return url?{kind:'web',url}:source?.kind==='local'?{kind:'uploaded'}:{kind:'unknown'};
+}
+
+// 核对作者 (HOF-20261122-023, PD-LIB-016): what the reader shows for one metadata-repair check result. Rows are the
+// proposed ordered list with the added names marked; only a 'complete' result can be saved, and the save writes the
+// server's completed list (stored spellings kept). 'same', 'conflict' (possibly a manual edit) and a missing candidate
+// show the server's reason and offer nothing to save.
+export function authorCheckView(result) {
+  const candidate=result?.author_candidate||null;
+  const added=new Set(Array.isArray(candidate?.added)?candidate.added:[]);
+  const names=Array.isArray(candidate?.proposed)?candidate.proposed:[];
+  return {
+    status:candidate?.status||'unconfirmed',
+    rows:names.map((name,index)=>({name,added:added.has(index)})),
+    added:added.size,
+    canSave:Boolean(result?.authors_eligible&&candidate?.status==='complete'&&added.size),
+    source:result?.author_source||candidate?.source||'',
+    reason:result?.author_reason||'',
+  };
 }
 
 // PD-RDR-002 / PD-LIB-011: the summary stars use the same 0–5 importance as the library list.

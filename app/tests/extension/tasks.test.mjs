@@ -178,7 +178,12 @@ test('PaperDesk client: loopback addresses only, bearer only to PaperDesk, error
   assert.equal(options.body.has('page_url'), false); // optional: a download has no known page and sends none
   assert.equal(options.body.has('folder_ids'), false, 'no folder chosen: 未分类');
   for (const [page, sent] of [['https://a.example/article/1', 'https://a.example/article/1'], ['https://a.example/paper.pdf', 'https://a.example/paper.pdf'],
-                              ['blob:https://a.example/1', null], ['https://a.example/' + 'x'.repeat(2031), null]]) {
+                              ['blob:https://a.example/1', null], ['https://a.example/' + 'x'.repeat(2031), null],
+                              // HOF-20261122-023: a signed PDF link is never sent; secrets and credentials are removed.
+                              ['https://pdf.assets.example/main.pdf?X-Amz-Security-Token=SECRET&X-Amz-Signature=SECRET&pii=S1', null],
+                              ['https://cdn.example/a.pdf?Expires=1&Signature=SECRET&Key-Pair-Id=K', null],
+                              ['https://u:SECRET@j.example/doi/10.1/x?access_token=SECRET&sessionid=SECRET&lang=en#f', 'https://j.example/doi/10.1/x?lang=en'],
+                              ['https://www.cell.com/action/showPdf?pii=S1535-6108%2826%2900471-X', 'https://www.cell.com/action/showPdf?pii=S1535-6108%2826%2900471-X']]) {
     await ok.submit('req-12345678', new Uint8Array([37, 80, 68, 70, 45]), 'a.pdf', page);
     assert.equal(calls.at(-1)[1].body.get('page_url'), sent);
     assert.equal(calls.at(-1)[1].body.has('article_url') || calls.at(-1)[1].body.has('source_url'), false, 'one page field only');

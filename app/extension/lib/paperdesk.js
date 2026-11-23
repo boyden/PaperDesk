@@ -15,6 +15,28 @@ export function normalizeServer(value) {
   }
 }
 
+// The page address to send as the source (PD-EXT-001 来源记录, HOF-20261122-023), the same rule as PaperDesk's
+// library.rules.safe_source_url: no fragment and no user:password; a pre-signed link (S3 / CloudFront / Google / Azure
+// signature parameters) has no usable address and is not sent at all (the source stays unknown); other secret-bearing
+// parameters (tokens, sessions, keys, codes, passwords, hashes) are removed and the rest of the address kept. '' when
+// nothing safe remains or the result is over 2048 characters. PaperDesk applies the same rule again on its side.
+const SIGNED_PARAM = /^(?:x-amz-.*|x-goog-.*|awsaccesskeyid|signature|key-pair-id|policy|sig|se|sp|sv|skoid|sktid)$/i;
+const SECRET_PARAM = /^(?:.*token.*|.*secret.*|.*passw.*|pwd|auth|authorization|.*session.*|.*sessid|sid|tid|code|state|ticket|key|.*api[-_]?key.*|apikey|access[-_]?key|credential.*|.*signature.*|expires?|exp|hash|md5|hmac|nonce|otp|login|user(?:name)?|email)$/i;
+export function safeSourceUrl(value) {
+  if (typeof value !== 'string' || !/^https?:\/\//i.test(value.trim())) return '';
+  let url;
+  try { url = new URL(value.trim()); } catch { return ''; }
+  if (!url.hostname) return '';
+  const keys = [...url.searchParams.keys()];
+  if (keys.some(key => SIGNED_PARAM.test(key))) return '';
+  url.hash = ''; url.username = ''; url.password = '';
+  if (keys.some(key => SECRET_PARAM.test(key))) {
+    const kept = [...url.searchParams].filter(([key]) => !SECRET_PARAM.test(key));
+    url.search = new URLSearchParams(kept).toString();
+  }
+  return url.href.length <= 2048 ? url.href : '';
+}
+
 export class PaperDeskError extends Error {
   // kind: offline | unpaired | revoked | rejected | server
   constructor(kind, detail = '', status = 0) {
@@ -59,8 +81,8 @@ export function createClient({server, secret = '', fetchImpl = globalThis.fetch,
     lookup: (requestId, paperId) => call('imports/lookup', {json: {request_id: requestId, ...(paperId ? {paper_id: paperId} : {})}}),
     // pageUrl: the page the user was on when this PDF was found, the article page (检查此页) or the PDF page itself
     // (PD-EXT-001 来源记录); PaperDesk makes it the current source of the PDF this request writes. Never the downloaded
-    // file's address, a referrer or a DOI; '' when unknown (a download). Anything but an http(s) URL of at most 2048
-    // characters is left out, and the import goes ahead without it.
+    // file's address, a referrer or a DOI; '' when unknown (a download). Only its safe form is sent (`safeSourceUrl`:
+    // no credentials, signatures or tokens); without one the field is left out and the import goes ahead.
     // pageTitle: that checked page's structured article title (citation_title, DC.title or og:title), which PaperDesk
     // compares with the PDF's own title for the same-title check (PD-EXT-001); never the tab title.
     // folderIds: the folders the user chose before "保存到文献库" (PD-EXT-001 r18); none means 未分类.
@@ -70,7 +92,8 @@ export function createClient({server, secret = '', fetchImpl = globalThis.fetch,
     submit(requestId, bytes, filename, pageUrl = '', pageTitle = '', folderIds = [], pageVenue = '', updateOf = '') {
       const form = new FormData();
       form.append('request_id', requestId);
-      if (typeof pageUrl === 'string' && /^https?:\/\//i.test(pageUrl) && pageUrl.length <= 2048) form.append('page_url', pageUrl);
+      const page = safeSourceUrl(pageUrl);
+      if (page) form.append('page_url', page);
       if (typeof pageTitle === 'string' && pageTitle.trim()) form.append('page_title', pageTitle.trim().slice(0, 1200));
       if (Array.isArray(folderIds) && folderIds.length) form.append('folder_ids', JSON.stringify(folderIds));
       if (typeof pageVenue === 'string' && pageVenue.trim()) form.append('page_venue', pageVenue.trim().slice(0, 1000));

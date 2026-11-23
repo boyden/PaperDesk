@@ -5,8 +5,17 @@ A question whose plan fits is sent as one request (service.run_model_single). On
 Every request goes to the selected service only, after the user's send; compaction requests never carry web tools.
 
 Progress and cancel: the web passes a `run_id`; while the run lasts, `progress` reports the phase ('compact' with done
-/ total, then 'answer') and whether the final request was sent; `cancel` stops the run at its current await. Nothing
-is saved for a cancelled run; a final request already sent may still be processed and billed by the service.
+/ total, then 'answer') and whether the final request was sent; `cancel` stops the run at its current await. A final
+request already sent may still be processed and billed by the service.
+
+Streaming (PD-AI-001 回答流式显示, HOF-20261122-024): a watched run's final answer request is streamed where the service
+supports it (streaming.py); the run collects the text and `progress(run_id, start)` returns it from character `start`
+on, with `thinking` while the model only reasons. The web polls that short request (no extra long-held connection;
+the /ai/run request stays the one long-held request per question) and `paper_runs` lets a reopened reader find a run
+of its paper that is still going. The answer is saved once, as before, when the stream ends the documented way. When
+the run is stopped, or the stream breaks off with an error or a lost connection after some text arrived, that text is
+saved instead as an unfinished answer (chat_kinds.UNFINISHED, service.unfinished_content): marked as such, deletable,
+never sent as context or compacted, and nothing is resent. A run stopped or failed before any answer text saves nothing.
 
 Retries: a provider's clear "too long" rejection (service.context_too_long: the request was refused, not processed) is
 followed by at most one compaction re-plan and its requests; any other failure, a
@@ -23,8 +32,8 @@ import time
 
 import httpx
 
-from backend.shared.errors import Conflict, InvalidInput, UpstreamFailed
-from backend.translation import assistant, compaction, context_memory, service
+from backend.shared.errors import Conflict, DomainError, InvalidInput, UpstreamFailed
+from backend.translation import assistant, chat_kinds, compaction, context_memory, service
 from backend.translation.assistant import model_call
 
 
@@ -41,25 +50,44 @@ def run_id(value):
 
 
 class Run:
-    """The state a run reports to the web (no question or paper text)."""
+    """The state a run reports to the web (no question or paper text; the answer text received so far), and the sink
+    of a streamed answer (streaming.py: on_text, on_thinking)."""
 
-    def __init__(self, paper_id, plan):
-        self.paper_id, self.phase, self.done = paper_id, 'compact' if plan else 'answer', 0
+    def __init__(self, paper_id, plan, question=''):
+        self.paper_id, self.question, self.phase, self.done = paper_id, question, 'compact' if plan else 'answer', 0
         self.total = (plan['requests'] - 1) if plan else 0
         self.final_sent, self.retried, self.task, self.started = False, False, None, time.time()
         # Requests this run sent to the service (summaries, finals, the one retry), for the answer's note.
         self.sent = self.last_size = 0
         # Summary requests among them (the answer's details line).
         self.summaries = 0
+        # The streamed answer text so far, whether the model is reasoning before it, and how an unfinished answer is
+        # saved (set right before the final request: service.unfinished_content with that request's footer and note).
+        self.text, self.thinking, self.unfinished, self.saved_unfinished = '', False, None, False
 
-    def view(self):
+    def on_text(self, delta):
+        self.text += delta
+
+    def on_thinking(self):
+        self.thinking = True
+
+    def view(self, start=0):
+        """The progress view; `text` is the answer received from character `start` (Python string index) on."""
+        start = min(max(0, start), len(self.text))
         return {'paper_id': self.paper_id, 'phase': self.phase, 'done': self.done, 'total': self.total,
-                'final_sent': self.final_sent, 'retried': self.retried}
+                'final_sent': self.final_sent, 'retried': self.retried, 'thinking': self.thinking and not self.text,
+                'start': start, 'text': self.text[start:], 'length': len(self.text)}
 
 
-def progress(ctx, run_id):
+def progress(ctx, run_id, start=0):
     run = ctx.ai_runs.get(run_id)
-    return run.view() if run else None
+    return run.view(start) if run else None
+
+
+def paper_runs(ctx, pid):
+    """The paper's questions still being answered (a reader reopened mid-run shows and follows them)."""
+    return [{'run_id': rid, 'question': run.question, **run.view()} for rid, run in list(ctx.ai_runs.items())
+            if run.paper_id == pid and run.task and not run.task.done()]
 
 
 def cancel(ctx, run_id):
@@ -73,25 +101,62 @@ def cancel(ctx, run_id):
 
 async def run_question(ctx, item, token, run_id=None):
     """Run a reviewed ordinary question (with `run_id`: reported and cancellable) and return the saved answer."""
-    run = Run(item['pid'], item.get('compaction'))
+    run = Run(item['pid'], item.get('compaction'), item.get('question', ''))
     if not run_id:
-        return await answer_question(ctx, item, token, run)
+        return await answer_question(ctx, item, token, run, stream=False)
     if run_id in ctx.ai_runs:
         raise InvalidInput('这个问题已在发送中')
-    run.task = asyncio.ensure_future(answer_question(ctx, item, token, run))
+    run.task = asyncio.ensure_future(watched_answer(ctx, item, token, run))
     ctx.ai_runs[run_id] = run
     try:
-        return await run.task
+        # Shielded: only `cancel` stops the run; if this request itself goes away (the page was left), the run goes on
+        # and saves its answer as usual.
+        return await asyncio.shield(run.task)
     except asyncio.CancelledError:
+        if not run.task.cancelled():
+            raise
+        if run.saved_unfinished:
+            raise Conflict('已停止：已显示的部分已保存并标为未完成；未自动重发。')
         if run.final_sent:
             raise Conflict('已取消等待：问题已发给模型，服务可能仍会处理并计费；回答不会保存，未自动重发。')
         raise Conflict('已取消：最终问题没有发送，没有保存回答%s。' % ('；已发出的整理请求可能已计费' if run.sent else ''))
     finally:
-        ctx.ai_runs.pop(run_id, None)
+        if run.task.done():
+            ctx.ai_runs.pop(run_id, None)
+        else:
+            # The request went away first: the run finishes on its own (its answer or unfinished text is saved there).
+            def forget(task):
+                ctx.ai_runs.pop(run_id, None)
+                if not task.cancelled():
+                    task.exception()
+            run.task.add_done_callback(forget)
 
 
-async def answer_question(ctx, item, token, run):
-    """One question: as planned, then at most one compaction re-plan after a clear "too long" rejection."""
+async def watched_answer(ctx, item, token, run):
+    """A watched run: streamed where possible; stopped or broken off after some text, that text is saved unfinished."""
+    try:
+        return await answer_question(ctx, item, token, run, stream=True)
+    except asyncio.CancelledError:
+        run.saved_unfinished = save_unfinished(ctx, item, run, service.STOPPED)
+        raise
+    except DomainError as e:
+        run.saved_unfinished = save_unfinished(ctx, item, run, e.message)
+        raise
+
+
+def save_unfinished(ctx, item, run, reason):
+    """Record the question and the text received so far as an unfinished answer (chat_kinds.UNFINISHED); False when
+    no answer text arrived (nothing is saved, as before streaming). Context snapshots and paper summaries stay unchanged."""
+    if not run.text.strip() or run.unfinished is None:
+        return False
+    with ctx.connect() as c:
+        service.record_chat(c, item['pid'], item['question'], run.unfinished(run.text, reason), chat_kinds.UNFINISHED)
+    return True
+
+
+async def answer_question(ctx, item, token, run, stream=False):
+    """One question: as planned, then at most one compaction re-plan after a clear "too long" rejection. With
+    `stream`, the final answer request streams its text into `run`."""
     material, plan = item.get('material'), item.get('compaction')
     if material is None:
         return await service.run_model_single(ctx, item, token)
@@ -101,8 +166,8 @@ async def answer_question(ctx, item, token, run):
                 run.phase, run.final_sent = 'answer', True
                 run.sent += 1
                 run.last_size = (item.get('budget') or {}).get('input_tokens', 0) + material['reserve']
-                return await service.run_model_single(ctx, item, token, retry_too_long=True)
-            return await run_plan(ctx, item, plan, run)
+                return await service.run_model_single(ctx, item, token, retry_too_long=True, run=run if stream else None)
+            return await run_plan(ctx, item, plan, run, stream)
         except service.ContextTooLong as e:
             if run.retried:
                 raise UpstreamFailed('模型服务仍报告内容超过窗口（已自动压缩重试一次）%s；未再重发，请选择章节或页码范围后发送。' % (
@@ -127,7 +192,7 @@ async def _summarize(s, m, step, plan):
         return await service.send_unit(client, s, unit)
 
 
-async def run_plan(ctx, item, plan, run):
+async def run_plan(ctx, item, plan, run, stream=False):
     """Send a plan's summary requests in order, then the final answer request; record the answer with its note."""
     s, m = item['settings'], item['material']
     steps = plan['history_steps'] + plan['segments']
@@ -174,16 +239,21 @@ async def run_plan(ctx, item, plan, run):
     run.phase, run.final_sent = 'answer', True
     run.sent += 1
     run.last_size = needed + m['reserve']
-    content, cut, usage, paused = await service.send_answer(s, unit, m['web'], service.answer_timeout(item, needed),
-                                                             retry_too_long=True)
     model, scope = item['answer_parts']
-    requests = run.sent
-    unverifiable = compaction.unverifiable_pages(content, segment_summaries, m['total']) if plan['kind'] == 'paper' else []
     snapshot = m.get('snapshot') or {}
-    note = compaction.note(plan, model, requests, run.retried, unverifiable, truncated, run.summaries,
-                           snapshot if plan['prefix_used'] else None, (m.get('paper_cache') or {}).get('model', ''))
     footer = assistant.ANSWER_FOOTER + '%s · %s' % (model, compaction.scope_label(scope, plan, bool(truncated)))
-    content = service.answer_content(content, cut, usage, paused, footer, note)
+
+    def note(text):
+        # The details line, with the cited pages of this text that the summaries cannot verify (PD-AI-002).
+        unverifiable = compaction.unverifiable_pages(text, segment_summaries, m['total']) if plan['kind'] == 'paper' else []
+        return unverifiable, compaction.note(plan, model, run.sent, run.retried, unverifiable, truncated, run.summaries,
+                                             snapshot if plan['prefix_used'] else None, (m.get('paper_cache') or {}).get('model', ''))
+    run.unfinished = lambda text, reason: service.unfinished_content(text, reason, footer, note(text)[1])
+    content, cut, usage, paused = await service.send_answer(s, unit, m['web'], service.answer_timeout(item, needed),
+                                                             retry_too_long=True, sink=run if stream else None)
+    requests = run.sent
+    unverifiable, details = note(content)
+    content = service.answer_content(content, cut, usage, paused, footer, details)
     with ctx.connect() as c:
         save_context(c, item, plan, history_summaries, segment_summaries, truncated, model)
         service.record_chat(c, item['pid'], item['question'], content, service.chat_kind(item.get('mode')))

@@ -48,14 +48,14 @@ test('the pending states: preparing, compacting k/n with cancel, waiting; failur
   assert.deepEqual(plannedState({compaction:{kind:'paper',requests:6}}),{status:'compacting',done:0,total:5});
   assert.deepEqual(plannedState({}),{status:'waiting',done:0,total:0});
   assert.deepEqual(progressState({phase:'compact',done:2,total:5}),{status:'compacting',done:2,total:5});
-  assert.deepEqual(progressState({phase:'answer',done:5,total:5}),{status:'waiting'});
+  assert.deepEqual(progressState({phase:'answer',done:5,total:5}),{status:'waiting',thinking:false});
   assert.equal(statusText({status:'preparing'}),'准备中…');
   assert.equal(statusText({status:'compacting',done:1,total:5}),'整理上下文…（2/5）');
   assert.equal(statusText({status:'compacting',done:0,total:1}),'整理上下文…');
   assert.equal(statusText({status:'waiting'}),'等待模型回答…');
   const compacting=render(AiPendingQuestion,{item:{...item,status:'compacting',done:1,total:5,runId:'run-1'},onCancel(){}});
-  assert.match(compacting,/<span>整理上下文…（2\/5）<\/span><button type="button" class="ai-ask-cancel">取消<\/button>/);
-  assert.match(render(AiPendingQuestion,{item:{...item,status:'waiting'},onCancel(){},cancelling:true}),/disabled="">正在取消…<\/button>/);
+  assert.match(compacting,/<span>整理上下文…（2\/5）<\/span><button type="button" class="ai-ask-cancel">停止<\/button>/);
+  assert.match(render(AiPendingQuestion,{item:{...item,status:'waiting'},onCancel(){},cancelling:true}),/disabled="">正在停止…<\/button>/);
   const cancelled=render(AiPendingQuestion,{item:{...item,status:'cancelled',error:'已取消：最终问题没有发送'}});
   assert.match(cancelled,/is-failed/);assert.match(cancelled,/已取消：最终问题没有发送/);assert.match(cancelled,/重试<\/button>/);assert.doesNotMatch(cancelled,/role="status"/);
   assert.deepEqual(planFailure(Object.assign(new Error('请先导入可提取文字的 PDF'),{status:400})),{status:'failed',error:'请先导入可提取文字的 PDF'});
@@ -69,8 +69,12 @@ test('ReaderPage: insertion before the plan, one send, progress polling and canc
     "followAnswer.current=true;scrollAiTo('end');","preview=await api('/ai/preview'",'update({...plannedState(preview),runId});','await runAskedQuestion('];
   const at=order.map(text=>askCode.indexOf(text));
   assert.ok(at.every((value,i)=>value>0&&(i===0||value>at[i-1])),'shown, cleared and scrolled before the plan; then planned state, then the single run');
-  assert.match(askCode,/setInterval\(\(\)=>\{api\('\/ai\/runs\/'\+runId\)\.then\(view=>\{if\(polling\)\{const next=progressState\(view\);if\(next\)update\(next,true\);\}\}\)\.catch\(\(\)=>\{\}\);\},1000\)/);
-  assert.equal((askCode.match(/clearInterval\(poll\)/g)||[]).length,2,'polling stops on success and on failure');
+  // HOF-20261122-024: progress and the streamed text come from chained polls (followRun, never two at once).
+  assert.match(askCode,/const follower=followRun\(sent\.key,runId,plannedState\(preview\)\);/);
+  assert.equal((askCode.match(/follower\.stop\(\)/g)||[]).length,2,'polling stops on success and on failure');
+  assert.match(askCode,/api\('\/ai\/runs\/'\+encodeURIComponent\(runId\)\+'\?from='\+stream\.length\)/);
+  assert.match(askCode,/if\(!stopped\)timer=setTimeout\(tick,delay\);/);
+  assert.doesNotMatch(askCode,/setInterval/);
   assert.match(askCode,/const update=\(patch,onlyActive=false\)=>/,'a late progress view never overwrites a failure');
   assert.match(askCode,/api\('\/ai\/runs\/'\+item\.runId\+'\/cancel',json\(\{\}\)\)/);
   assert.match(askCode,/if\(preview\.compaction&&failure\.status==='failed'\)setScopePrompt\(/,'a failed compaction offers the chapter/page choice');
@@ -79,8 +83,10 @@ test('ReaderPage: insertion before the plan, one send, progress polling and canc
 
 test('ReaderPage: the panel follows the answer only while the reader stays at the bottom',()=>{
   assert.match(page,/onScroll=\{e=>\{if\(sideVisible\)tabScrollPositions\.current\[tab\]=e\.currentTarget\.scrollTop;if\(tab==='ai'\)followAnswer\.current=nearBottom\(e\.currentTarget\);\}\}/);
-  assert.match(askCode,/if\(followAnswer\.current\)requestAnimationFrame\(\(\)=>scrollAiTo\('answer'\)\);/);
-  assert.equal((askCode.match(/scrollAiTo\(/g)||[]).length,3,'only on submit and when the answer arrives (plus its definition)');
+  assert.match(askCode,/if\(followAnswer\.current\)requestAnimationFrame\(\(\)=>scrollAiTo\(follower\.streamed\(\)\?'end':'answer'\)\);/);
+  // HOF-20261122-024: while text streams in, only when the reader is still following.
+  assert.match(askCode,/if\(stream\.length>before&&followAnswer\.current\)scrollAiTo\('end'\);/);
+  assert.equal((askCode.match(/scrollAiTo\(/g)||[]).length,4,'only on submit, while following a stream, when the answer arrives (plus its definition)');
   assert.equal(nearBottom({scrollHeight:1000,scrollTop:560,clientHeight:400}),true);
   assert.equal(nearBottom({scrollHeight:1000,scrollTop:300,clientHeight:400}),false,'scrolled up: not followed');
   assert.equal(nearBottom(null),true);

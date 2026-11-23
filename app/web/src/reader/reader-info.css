@@ -54,3 +54,11 @@
 .reader-venue-editor input:focus-visible{outline:2px solid #2563eb;outline-offset:0}
 .reader-venue-actions{display:flex;gap:6px}
 .reader-venue-error{flex-basis:100%;color:#b42318;font-size:12px}
+/* 核对作者 (HOF-20261122-023): a compact text action after the author names; the check runs in a dialog. */
+.reader-author-check{border:0;background:none;padding:0 2px;font:inherit;font-size:12px;color:#2563eb;cursor:pointer;border-radius:3px;white-space:nowrap}
+.reader-author-check:hover{text-decoration:underline}
+.reader-author-check:focus-visible{outline:2px solid #2563eb;outline-offset:1px}
+.reader-author-check-list{margin:0 0 8px;padding-left:22px;max-height:320px;overflow:auto;overflow-wrap:anywhere}
+.reader-author-check-list li.added{color:#166534}
+.reader-author-check-added{color:#64748b;font-size:12px}
+.reader-author-check-source{color:#64748b;font-size:12px;margin:0 0 6px}

@@ -57,7 +57,8 @@ def read_pdf(raw, name):
         lines = [line for b in blocks for line in b.get('lines', [])]
         year = library_rules.pdf_year(texts[0], [''.join(span['text'] for span in line['spans']) for line in lines])
         heading = _heading(blocks)
-        venue = library_rules.pdf_venue(_xmp(doc), meta.get('subject') or '', _margin_lines(doc[0], lines),
+        xmp = _xmp(doc)
+        venue = library_rules.pdf_venue(xmp, meta.get('subject') or '', _margin_lines(doc[0], lines),
                                         doi.group(0).rstrip('.,;') if doi else '', [_line_text(line) for line in lines])
         if not title or title.lower().endswith(('.docx', '.pdf')):
             # The largest span; the whole heading run when it holds that span (a title set over two lines).
@@ -65,7 +66,7 @@ def read_pdf(raw, name):
             title = max(candidates, default=(0, ''))[1]
             if title.strip() and title.strip() in heading and library_rules.usable_title(heading):
                 title = heading
-        return {'pages': len(doc), 'texts': texts, 'full': full, 'title': title or Path(name).stem, 'authors': library_rules.pdf_authors(meta.get('author'), texts[:2]),
+        return {'pages': len(doc), 'texts': texts, 'full': full, 'title': title or Path(name).stem, 'authors': library_rules.pdf_authors(meta.get('author'), texts[:2], library_rules.xmp_creators(xmp)),
                 'year': year, 'doi': doi.group(0).rstrip('.,;') if doi else '', 'venue': venue,
                 # Title evidence for the same-title check of pending_imports (comparison only); never the file name.
                 'title_evidence': [t for t in (meta_title, heading, title) if t]}

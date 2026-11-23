@@ -193,7 +193,7 @@ def test_api_static_assets_and_csp():
     assert 'PaperDesk' in result.text
     assert "connect-src 'self'" in result.headers['content-security-policy']
     # Merriam-Webster pronunciation audio is the only remote media the page may play (PD-STC-006, on click only).
-    assert "media-src 'self' https://media.merriam-webster.com https://dict.youdao.com;" in result.headers['content-security-policy']
+    assert "media-src 'self' https://media.merriam-webster.com https://dict.youdao.com https://cn.bing.com/dict/mediamp3;" in result.headers['content-security-policy']
     assert client.get('/api/health').json()['app'] == 'PaperDesk'
 
 

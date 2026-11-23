@@ -189,14 +189,16 @@ def test_local_same_title_replace_shows_uploaded(server):
 
 def test_record_source_is_strict_and_one_row_per_pdf_is_current(server):
     with pytest.raises(ValueError):
-        library_service.record_source(None, 'p', 'web', 'javascript:x', 'a' * 64)
-    with pytest.raises(ValueError):
         library_service.record_source(None, 'p', 'upload', '', 'a' * 64)
     with pytest.raises(ValueError):
         library_service.record_source(None, 'p', 'local', '', '')
     raw = pdf('One current')
     pid = upload(server, raw)['paper']['id']
     with server.ctx.connect() as c:
+        # An address without a safe form (not http(s), a temporary signed link) records nothing (HOF-20261122-023).
+        library_service.record_source(c, pid, 'web', 'javascript:x', sha(raw))
+        library_service.record_source(c, pid, 'web', 'https://s3.example.org/a.pdf?X-Amz-Signature=abc', sha(raw))
+        assert rows(server, pid) == [('local', '', 1)]
         library_service.record_source(c, pid, 'web', 'https://example.org/a', sha(raw))
         library_service.record_source(c, pid, 'web', 'https://example.org/a', sha(raw))  # repeating changes nothing
     assert rows(server, pid) == [('local', '', 0), ('web', 'https://example.org/a', 1)]
@@ -277,3 +279,60 @@ def test_a_package_from_before_pdf_sha256_restores_rows_and_proves_the_current_o
         response = restore_backup(other, out.getvalue(), 'old.zip')
         assert response.status_code == 200, response.text
         assert source(other, pid) == {'kind': 'web', 'url': 'https://example.org/abs/old'}
+
+
+# Safe source addresses (HOF-20261122-023, PD-EXT-001 来源记录): no credentials, temporary signatures or tokens are
+# ever stored, staged or shown; a signed PDF link with no safe address leaves the source unknown.
+SIGNED = ('https://pdf.publisher-assets.example/1-s2.0-S1361841525000001/main.pdf?X-Amz-Security-Token=SECRETTOKEN'
+          '&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Date=20261122T000000Z&X-Amz-SignedHeaders=host&X-Amz-Expires=300'
+          '&X-Amz-Credential=SECRETCRED&X-Amz-Signature=SECRETSIG&hash=SECRETHASH&host=abc&pii=S1361841525000001&tid=SECRETTID&sid=SECRETSID&type=client')
+
+
+def _stored_text(server):
+    with server.ctx.connect() as c:
+        return repr(c.execute('SELECT * FROM paper_sources').fetchall())
+
+
+@pytest.mark.parametrize('page_url', [SIGNED, SIGNED.replace('main.pdf?', 'main.pdf?a=1&') + 'x' * 3000])
+def test_a_signed_pdf_link_is_never_stored_and_the_source_is_unknown(server, page_url):
+    secret = pair(server)['secret']
+    result = submit(server, secret, pdf('Signed link'), 'req-sig-00001', page_url)
+    assert result['status'] == 'imported' and source(server, result['paper']['id']) is None
+    assert 'SECRET' not in _stored_text(server) and 'SECRET' not in repr(result)
+
+
+def test_secret_parameters_and_credentials_are_removed_and_the_rest_of_the_page_kept(server):
+    secret = pair(server)['secret']
+    result = submit(server, secret, pdf('Token page'), 'req-tok-00001',
+                    'https://user:SECRETPW@www.journal.example/doi/full/10.1000/x?access_token=SECRETAT&sessionid=SECRETS&lang=en#sec2')
+    assert source(server, result['paper']['id']) == {'kind': 'web', 'url': 'https://www.journal.example/doi/full/10.1000/x?lang=en'}
+    assert 'SECRET' not in _stored_text(server)
+    # The plain article page and a stable PDF link with a non-secret identifier are kept as they are.
+    kept = 'https://www.cell.com/action/showPdf?pii=S1535-6108%2826%2900471-X'
+    assert source(server, submit(server, secret, pdf('Cell page'), 'req-tok-00002', kept)['paper']['id']) == {'kind': 'web', 'url': kept}
+
+
+def test_a_waiting_same_title_upload_stages_only_the_safe_address(server):
+    secret = pair(server)['secret']
+    pid = submit(server, secret, titled_pdf('Staged Source Title', 'one'), 'req-stg-00001', 'https://example.org/abs/s')['paper']['id']
+    held = submit(server, secret, titled_pdf('Staged Source Title', 'two'), 'req-stg-00002', SIGNED)
+    assert held['status'] == 'pending'
+    staged = ''.join(path.read_text(errors='ignore') for path in (server.ctx.data / 'import-staging').iterdir() if path.suffix != '.pdf')
+    assert staged and 'SECRET' not in staged
+    [candidate] = held['pending']['papers']
+    assert resolve(server, secret, 'req-stg-00002', 'replace', paper_id=pid, revision=candidate['revision'])['status'] == 'replaced'
+    # The new PDF came from a signed link: its source is unknown; the earlier page stays as history.
+    assert source(server, pid) is None and rows(server, pid) == [('web', 'https://example.org/abs/s', 0)]
+
+
+def test_an_older_stored_row_with_secrets_is_shown_safely_and_never_rewritten(server):
+    raw = pdf('Legacy row')
+    pid = upload(server, raw)['paper']['id']
+    with server.ctx.connect() as c:
+        c.execute("UPDATE paper_sources SET pdf_sha256='' WHERE paper_id=?", (pid,))
+        c.execute('INSERT INTO paper_sources(paper_id,kind,url,created,pdf_sha256) VALUES(?,?,?,?,?)', (pid, 'web', SIGNED, 1e10, sha(raw)))
+    assert source(server, pid) is None
+    with server.ctx.connect() as c:
+        c.execute("UPDATE paper_sources SET url=? WHERE paper_id=? AND kind='web'", ('https://example.org/p?token=SECRET&id=7', pid))
+    assert source(server, pid) == {'kind': 'web', 'url': 'https://example.org/p?id=7'}
+    assert ('web', 'https://example.org/p?token=SECRET&id=7', 1) in rows(server, pid)

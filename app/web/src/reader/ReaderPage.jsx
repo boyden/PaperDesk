@@ -34,7 +34,7 @@ import {isLongSelection,mergeSelection} from '../shared/selectionActions';
 import {UserRequestPreview} from '../translation/UserRequestPreview';
 import {AiChatMessage,AiPendingQuestion} from './AiChatMessage';
 import {answerFooter,answerNoteContent} from './aiAnswerFooter.js';
-import {ACTIVE,askFailure,clearSentDraft,nearBottom,newRunId,pendingAsk,planFailure,plannedState,progressState,reconcilePending} from './aiPendingAsk.js';
+import {ACTIVE,askFailure,clearSentDraft,mergeStream,nearBottom,newRunId,pendingAsk,planFailure,plannedState,pollDelay,progressState,reconcilePending} from './aiPendingAsk.js';
 import {readIncludeHistory} from '../shared/aiHistoryPreference.js';
 import {AiModelPicker} from './AiModelPicker';
 import {currentModel,modelChoiceField,previewModelChanged} from './aiModelChoice.js';
@@ -119,6 +119,8 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
   const asking=useRef(false),[scopePrompt,setScopePrompt]=useState(null);
   // HOF-20261122-001: the panel follows a new question and its answer only while the reader stays at the bottom.
   const followAnswer=useRef(true),[cancelling,setCancelling]=useState(null);
+  // Streamed-answer polls stop when the reader closes (HOF-20261122-024); the run itself goes on and is saved as usual.
+  const mounted=useRef(true);useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   // 联网搜索 (aiWebSearch.js): off by default, remembered per browser, usable only for a model with web tools and no figure.
   const [webSearch,setWebSearch]=useState(()=>readWebSearch(localStorage));
   function toggleWebSearch(){setWebSearch(v=>{const next=!v;saveWebSearch(localStorage,next);return next;});}
@@ -185,7 +187,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
   useEffect(()=>{for(const kind of immediateAnalysisKinds({tab,sideOpen:side,pinnedFigureId:layoutPreference.pinnedFigureId}))analysis.current.ensure(kind,{priority:true}).catch(()=>{});},[tab,side,layoutPreference.pinnedFigureId]);
   useEffect(()=>{loadTranslations().catch(e=>notify(e.message));refreshReaderSettings().then(s=>setLookupEngine(value=>value||s.dictionary_provider||'youdao_dict')).catch(e=>notify(e.message));},[]);
   useEffect(()=>{const refresh=()=>refreshReaderSettings().catch(()=>{});window.addEventListener('focus',refresh);return()=>window.removeEventListener('focus',refresh);},[]);
-  useEffect(() => { loadNotes().catch(e => notify(e.message)); api('/papers/' + p.id + '/chats').then(setMessages).catch(e => notify(e.message)); }, []);
+  useEffect(() => { loadNotes().catch(e => notify(e.message)); api('/papers/' + p.id + '/chats').then(list=>{setMessages(list);resumeRuns(list);}).catch(e => notify(e.message)); }, []);
   useEffect(()=>{
     const session=createReadingProgressSession({position:()=>documentRef.current?.position(),pdfSha,write:body=>api('/papers/'+initial.id+'/reading-position',json(body)),onSaved:saved=>{setP(v=>({...v,...saved}));setClosePositionError('');},onError:error=>notify(error.message)});readingSession.current=session;
     const leaving=()=>{if(leaveWithoutPosition.current)return;const body=session.pendingSnapshot();if(body)fetch('/api/papers/'+initial.id+'/reading-position',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),keepalive:true}).catch(()=>{});};window.addEventListener('pagehide',leaving);
@@ -319,12 +321,11 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
     if(!preview.token||!preview.direct){update({status:'failed',error:overCapacityLine(preview)});setScopePrompt(prepared);return;}
     const runId=newRunId();
     update({...plannedState(preview),runId});
-    let polling=true;
-    const poll=setInterval(()=>{api('/ai/runs/'+runId).then(view=>{if(polling){const next=progressState(view);if(next)update(next,true);}}).catch(()=>{});},1000);
+    const follower=followRun(sent.key,runId,plannedState(preview));
     let result;
     try{result=await runAskedQuestion(prepared,(path,request)=>api(path,json(request)),{runId});}
     catch(e){
-      polling=false;clearInterval(poll);
+      follower.stop();
       const failure=askFailure(e);
       update(failure);
       // A compaction that did not finish keeps the chapter/page choice at hand (PD-AI-001 压缩失败与边界).
@@ -333,11 +334,50 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
       await showChats().catch(()=>{});
       return;
     }
-    polling=false;clearInterval(poll);
+    follower.stop();
     try{await showChats();}
     catch{update({status:'answered',answer:result?.content||''});}
-    // The answer is brought into view only when the reader did not scroll away while it was generated.
-    if(followAnswer.current)requestAnimationFrame(()=>scrollAiTo('answer'));
+    // The answer is brought into view only when the reader did not scroll away while it was generated; a streamed answer
+    // was already followed at the bottom, so the view stays there.
+    if(followAnswer.current)requestAnimationFrame(()=>scrollAiTo(follower.streamed()?'end':'answer'));
+  }
+  // HOF-20261122-024 (PD-AI-001 回答流式显示): the phase and the streamed text of a run, by short polls chained one after
+  // another (never two at once), each asking only for the text after what it already has (mergeStream). The panel
+  // follows the growing answer only while the reader stays at the bottom. The run's own /ai/run request (or, for a run
+  // found after reopening, the run's end: 404 once seen) decides the result; nothing here ever resends.
+  function followRun(key,runId,state,onEnd=null){
+    let stream={text:'',length:0},stopped=false,seen=false,timer=0;
+    const tick=async()=>{
+      if(stopped||!mounted.current)return;
+      let delay=pollDelay(state);
+      try{
+        const view=await api('/ai/runs/'+encodeURIComponent(runId)+'?from='+stream.length);
+        seen=true;
+        if(stopped)return;
+        const before=stream.length;
+        stream=mergeStream(stream,view);state=progressState(view)||state;delay=pollDelay(state);
+        setPendingAsks(list=>list.map(item=>item.key===key&&ACTIVE.has(item.status)?{...item,...state,text:stream.text}:item));
+        if(stream.length>before&&followAnswer.current)scrollAiTo('end');
+      }catch(e){if(e?.status===404&&seen&&onEnd){stopped=true;onEnd();return;}}
+      if(!stopped)timer=setTimeout(tick,delay);
+    };
+    timer=setTimeout(tick,pollDelay(state));
+    return {stop(){stopped=true;clearTimeout(timer);},streamed:()=>stream.length>0};
+  }
+  // A question of this paper still being answered when the reader opened (a refresh or a paper switch mid-run): shown
+  // and followed like one just sent; when it ends, the saved chat replaces it. If nothing was saved (stopped before any
+  // text, or failed), it says so; it has no request body to resend.
+  async function resumeRuns(list){
+    let runs=[];
+    try{runs=await api('/papers/'+p.id+'/ai-runs');}catch{return;}
+    for(const run of Array.isArray(runs)?runs:[]){
+      const item={...pendingAsk({question:run.question,body:null,knownIds:list.map(m=>m.id)}),runId:run.run_id,...progressState(run),text:''};
+      setPendingAsks(items=>items.some(x=>x.runId===run.run_id)?items:[...items,item]);
+      followRun(item.key,run.run_id,progressState(run),async()=>{
+        await showChats().catch(()=>{});
+        setPendingAsks(items=>items.map(x=>x.key===item.key&&ACTIVE.has(x.status)?{...x,status:'failed',error:tr('这个问题已结束，但没有保存回答（已停止或失败）；未自动重发。')}:x));
+      });
+    }
   }
   async function cancelAsk(item){
     if(!item.runId||cancelling)return;
@@ -491,7 +531,7 @@ export function ReaderPage({ initial, folders, onClose, notify, onUpdate, onPdfR
         <div hidden={tab!=='figures'} inert={tab!=='figures'}><FigureCatalog pid={p.id} pdfSha={pdfSha} figures={catalog} loading={figuresLoading} analysis={analysisState.figures} onRetry={()=>retryAnalysis('figures')} onFigure={setFigureView} onLocate={go} onPin={setPin} onCapture={captureFigure} reload={loadFigures} notify={notify}/></div>
         {tab==='references'&&<><div className="side-heading"><h3>{tr("参考文献 ")}<small>{refs.items.length}</small></h3></div><AnalysisStatus state={analysisState.references} running={tr("正在识别参考文献…")} onRetry={()=>retryAnalysis('references')}/><div className="reference-rows">{refs.items.map(r=><ReferenceRow key={r.id||r.label} item={r} onLocate={locateReference} notify={notify} onDetails={item=>setReferenceView([item])}/>)}</div>{!refs.items.length&&!analysisState.references&&<SideEmpty text={tr("尚未识别出参考文献")}><button className="btn small" disabled={!p.pages} onClick={()=>go(p.pages)}>{tr("跳到文末")}</button><button className="btn small" onClick={()=>{setSearch('References');openSearch();}}><Search size={14}/>{tr("搜索 References")}</button></SideEmpty>}</>}
 
-        <div hidden={tab!=='ai'} inert={tab!=='ai'}><AiSuggestions chatting={messages.length>0} notes={notes} page={page} compose={compose} ask={ask} busy={aiBusy}/>{messages.map(m => {const shown=m.role==='assistant'?answerFooter(m.content,aiModels):{body:m.content,meta:''};return <AiChatMessage key={m.id} message={m} meta={shown.meta} details={shown.details} onSave={() => compose({ page, content: answerNoteContent(m.content,aiModels), kind: 'summary' }, 'summary')} onDelete={deleteAnswer}><Markdown text={shown.body} /></AiChatMessage>;})}{pendingAsks.map(item=><React.Fragment key={item.key}><AiPendingQuestion item={item} busy={aiBusy} cancelling={cancelling===item.key} onCancel={cancelAsk} onRetry={failed=>ask('chat',failed.question,failed.selection,null,null,failed.body.scope||null,failed)} onEdit={editPending} onDismiss={failed=>setPendingAsks(list=>list.filter(x=>x.key!==failed.key))}/>{item.status==='answered'&&<div className="chat-message assistant"><Markdown text={answerFooter(item.answer,aiModels).body}/></div>}</React.Fragment>)}{aiBusy&&!pendingAsks.some(item=>ACTIVE.has(item.status)) && <div className="ai-working"><LoaderCircle size={17} className="spin" />{tr(" 正在等待模型回应…")}</div>}<div className="question-box">{aiFigure && <div className="context-chip"><Image size={12} /><span>{tr("已附上第 ")}{aiFigure.page}{tr(" 页图表 · 需要视觉模型")}</span><button onClick={() => setAiFigure(null)}><X size={12} /></button></div>}{aiSelection && <div className="context-chip"><Quote size={12} /><span>{aiSelection.slice(0, 75)}</span><button onClick={() => setAiSelection('')}><X size={12} /></button></div>}{scopePrompt&&<AiScopePrompt key={scopePrompt.token||JSON.stringify([scopePrompt.scope,scopePrompt.budget?.available])} preview={scopePrompt} busy={aiBusy} onCancel={()=>setScopePrompt(null)} onSend={scope=>ask('chat',scopePrompt.queryBody.question,scopePrompt.queryBody.selection,null,null,scope,scopePrompt.retry)}/>}<textarea value={question} onChange={e => setQuestion(e.target.value)} onKeyDown={questionKeyDown} aria-keyshortcuts="Enter" placeholder={aiSelection?tr("就所选内容提问；Enter 发送，Shift+Enter 换行"):tr("就全文提问；Enter 发送，Shift+Enter 换行")} rows="3" /><footer><AiModelPicker entries={aiModels} choice={modelChoice} onChoose={chooseModel} loading={readerSettingsBusy} loadError={readerSettingsError} onReload={()=>refreshReaderSettings().catch(()=>{})}/><span className="ai-input-toggles"><ActionHint label={!webState.available?tr("联网搜索"):webSearch?tr("联网搜索：开"):tr("联网搜索：关")} reason={webState.available?undefined:tr(webState.reason)} disabled={!webState.available}><button type="button" className={'ai-web-toggle'+(webSearch&&webState.available?' active':'')} aria-pressed={webSearch&&webState.available} aria-label={tr("联网搜索")} onClick={toggleWebSearch}><Globe size={14}/></button></ActionHint></span><ActionHint label={tr("发送（Enter）")} reason={sendBlocked} disabled={!!sendBlocked}><button className="ai-send" onClick={() => ask()} aria-label={tr("发送")}><Send size={16} /></button></ActionHint></footer></div></div>
+        <div hidden={tab!=='ai'} inert={tab!=='ai'}><AiSuggestions chatting={messages.length>0} notes={notes} page={page} compose={compose} ask={ask} busy={aiBusy}/>{messages.map(m => {const shown=m.role==='assistant'?answerFooter(m.content,aiModels):{body:m.content,meta:''};return <AiChatMessage key={m.id} message={m} unfinished={m.kind==='ai_unfinished'} meta={shown.meta} details={shown.details} onSave={() => compose({ page, content: answerNoteContent(m.content,aiModels), kind: 'summary' }, 'summary')} onDelete={deleteAnswer}><Markdown text={shown.body} /></AiChatMessage>;})}{pendingAsks.map(item=><React.Fragment key={item.key}><AiPendingQuestion item={item} busy={aiBusy} cancelling={cancelling===item.key} onCancel={cancelAsk} renderText={text=><Markdown text={text}/>} onRetry={failed=>ask('chat',failed.question,failed.selection,null,null,failed.body.scope||null,failed)} onEdit={editPending} onDismiss={failed=>setPendingAsks(list=>list.filter(x=>x.key!==failed.key))}/>{item.status==='answered'&&<div className="chat-message assistant"><Markdown text={answerFooter(item.answer,aiModels).body}/></div>}</React.Fragment>)}{aiBusy&&!pendingAsks.some(item=>ACTIVE.has(item.status)) && <div className="ai-working"><LoaderCircle size={17} className="spin" />{tr(" 正在等待模型回应…")}</div>}<div className="question-box">{aiFigure && <div className="context-chip"><Image size={12} /><span>{tr("已附上第 ")}{aiFigure.page}{tr(" 页图表 · 需要视觉模型")}</span><button onClick={() => setAiFigure(null)}><X size={12} /></button></div>}{aiSelection && <div className="context-chip"><Quote size={12} /><span>{aiSelection.slice(0, 75)}</span><button onClick={() => setAiSelection('')}><X size={12} /></button></div>}{scopePrompt&&<AiScopePrompt key={scopePrompt.token||JSON.stringify([scopePrompt.scope,scopePrompt.budget?.available])} preview={scopePrompt} busy={aiBusy} onCancel={()=>setScopePrompt(null)} onSend={scope=>ask('chat',scopePrompt.queryBody.question,scopePrompt.queryBody.selection,null,null,scope,scopePrompt.retry)}/>}<textarea value={question} onChange={e => setQuestion(e.target.value)} onKeyDown={questionKeyDown} aria-keyshortcuts="Enter" placeholder={aiSelection?tr("就所选内容提问；Enter 发送，Shift+Enter 换行"):tr("就全文提问；Enter 发送，Shift+Enter 换行")} rows="3" /><footer><AiModelPicker entries={aiModels} choice={modelChoice} onChoose={chooseModel} loading={readerSettingsBusy} loadError={readerSettingsError} onReload={()=>refreshReaderSettings().catch(()=>{})}/><span className="ai-input-toggles"><ActionHint label={!webState.available?tr("联网搜索"):webSearch?tr("联网搜索：开"):tr("联网搜索：关")} reason={webState.available?undefined:tr(webState.reason)} disabled={!webState.available}><button type="button" className={'ai-web-toggle'+(webSearch&&webState.available?' active':'')} aria-pressed={webSearch&&webState.available} aria-label={tr("联网搜索")} onClick={toggleWebSearch}><Globe size={14}/></button></ActionHint></span><ActionHint label={tr("发送（Enter）")} reason={sendBlocked} disabled={!!sendBlocked}><button className="ai-send" onClick={() => ask()} aria-label={tr("发送")}><Send size={16} /></button></ActionHint></footer></div></div>
       </div>{tab==='notes'&&<footer className="reader-side-footer"><ShieldCheck size={12} />{tr(" 笔记自动保存在本机")}</footer>}</aside>
     </div>
     {figureEdit&&<FigureRegionEditor pid={p.id} pdfSha={pdfSha} figures={figures} figure={figureEdit} onClose={()=>setFigureEdit(null)} onSaved={async()=>{try{await loadFigures();}catch{notify(tr('图表已保存，但列表暂未刷新。'));}setFigureEdit(null);changeTab('figures');setSide(true);}}/>}

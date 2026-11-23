@@ -47,7 +47,7 @@ def test_settings_dictionary_catalog_is_local_and_contains_only_supported_servic
     with patch.object(httpx,'AsyncClient') as transport:
         settings=client.get('/api/settings').json()
         transport.assert_not_called()
-    assert set(settings['dictionary_engines'])=={'microsoft','youdao_dict','free_dictionary','merriam_webster'}
+    assert set(settings['dictionary_engines'])=={'microsoft','youdao_dict','free_dictionary','merriam_webster','bing_dict'}
     assert set(settings['dictionary_engines']) < set(settings['translation_engines'])
     for key,item in settings['dictionary_engines'].items():
         assert item['name'] and item['name']!=key and item['remote'] is True

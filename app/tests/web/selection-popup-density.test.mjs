@@ -43,7 +43,7 @@ test('the source menu is compact: names, tick and unavailable reasons, 28 px row
   assert.match(css,/\.dictionary-menu-popup\{[^}]*width:max-content;min-width:160px;max-width:min\(280px,calc\(100vw - 24px\)\)/);
   assert.doesNotMatch(css,/dictionary-menu-scope/);
   // The dictionary list itself is unchanged: Microsoft Translator stays a choice, defaults are not touched here.
-  assert.match(read('../../backend/translation/transports.py'),/DICTIONARY_PROVIDERS = \('microsoft', 'youdao_dict', 'free_dictionary', 'merriam_webster'\)/);
+  assert.match(read('../../backend/translation/transports.py'),/DICTIONARY_PROVIDERS = \('microsoft', 'youdao_dict', 'free_dictionary', 'merriam_webster', 'bing_dict'\)/);
 });
 
 test('translation text is 12/20 px and lookup sizes follow PD-STC-006; the card body is 12 px',()=>{

@@ -2,7 +2,7 @@
 
 Glue only: previews are planned in translation/plans.py and runs are sent and recorded in translation/service.py; this
 module keeps the web entry's own checks (preview token, settings fingerprint, explicit action or Send approval)."""
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from backend.translation import asking, assistant, budget
 from backend.translation import jobs as translation_jobs
@@ -60,12 +60,18 @@ def router(ctx):
         return await translation.run_model_single(ctx, item, body['token'])
 
     @api.get('/api/ai/runs/{rid}')
-    def ai_run_progress(rid: str):
-        # The phase of a running question (整理上下文 k/n, then waiting for the answer); no question or paper text.
-        view = asking.progress(ctx, rid)
+    def ai_run_progress(rid: str, start: int = Query(0, alias='from', ge=0)):
+        # The phase of a running question (整理上下文 k/n, then thinking / waiting for the answer) and the streamed answer
+        # text from character `from` on (HOF-20261122-024); no question or paper text.
+        view = asking.progress(ctx, rid, start)
         if view is None:
             raise HTTPException(404, '这个提问已结束')
         return view
+
+    @api.get('/api/papers/{pid}/ai-runs')
+    def ai_paper_runs(pid: str):
+        # Questions of this paper still being answered, so a reopened reader shows and follows them (HOF-20261122-024).
+        return asking.paper_runs(ctx, pid)
 
     @api.post('/api/ai/runs/{rid}/cancel')
     def ai_run_cancel(rid: str):

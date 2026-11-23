@@ -39,20 +39,23 @@ export async function runSelectionTranslation(preview,send,{signal}={}){
   return send(preview.engine==='translation'?'/translation/run':'/ai/run',{token:preview.token,action:'translate_selection'},signal);
 }
 
-// Dictionary audio as the backend writes it (transports.merriam_webster_audio_url / youdao_audio_url): Merriam-Webster's
-// official files and Youdao's UK (type=1) / US (type=2) dictvoice address. The page's CSP media-src allows only these
-// hosts, and nothing else in a result is ever played.
+// Dictionary audio as the backend writes it (transports.merriam_webster_audio_url / youdao_audio_url / bing_audio_url):
+// Merriam-Webster's official files, Youdao's UK (type=1) / US (type=2) dictvoice address and Bing Dictionary's mediamp3
+// path (the page's own UK / US link, placed by the backend on the 英 / 美 line). The page's CSP media-src allows only
+// these, and nothing else in a result is ever played.
 const MW_AUDIO=/^https:\/\/media\.merriam-webster\.com\/audio\/prons\/en\/us\/mp3\/(?:bix|gg|number|[A-Za-z])\/[A-Za-z0-9_-]+\.mp3$/;
 const YOUDAO_AUDIO=/^https:\/\/dict\.youdao\.com\/dictvoice\?audio=[A-Za-z0-9%._~-]+&type=([12])$/;
+const BING_AUDIO=/^https:\/\/cn\.bing\.com\/dict\/mediamp3\?blob=audio%2F[a-z]+%2F[0-9a-f]{2}%2F[0-9a-f]{2}%2F[0-9A-Fa-f]{32}\.mp3$/;
 export function dictionaryAudioSource(url){
   const value=String(url||'');
-  return MW_AUDIO.test(value)?'merriam_webster':YOUDAO_AUDIO.test(value)?'youdao':'';
+  return MW_AUDIO.test(value)?'merriam_webster':YOUDAO_AUDIO.test(value)?'youdao':BING_AUDIO.test(value)?'bing_dict':'';
 }
 const SLASH_LINE=/^(英|美|音标)\s*\/([^\n]+?)\/(?:\s+(\S+))?$/,MW_LINE=/^(韦氏)(?:\s+([^\\\n]+?))?\s*\\([^\n\\]+)\\((?:\s+\S+)*)$/;
 const YOUDAO_TYPE={'英':'1','美':'2'};
 const mwNotation=variants=>'\\'+variants.map((v,i)=>(i?v.sep+' ':'')+v.text).join('')+'\\';
 
-// One pronunciation paragraph. 英/美/音标 lines carry IPA between slashes and, for Youdao's UK/US, that accent's audio.
+// One pronunciation paragraph. 英/美/音标 lines carry IPA between slashes and, for Youdao's or Bing's UK/US, that
+// accent's audio (Youdao's type must match the line; a Bing link sits only on a 英 or 美 line).
 // 韦氏 lines carry one Merriam-Webster pronunciation group between backslashes (never IPA), optionally named by part
 // of speech, then one audio token per variant in order (its URL, or "-" for none); a variant never gets another's
 // audio, and a group whose tokens do not match its variants plays nothing. Old history lines (one variant, at most one
@@ -61,7 +64,7 @@ export function dictionaryPhonetic(line=''){
   const value=String(line).trim(),slash=SLASH_LINE.exec(value);
   if(slash){
     const [,label,ipa,audio='']=slash,type=YOUDAO_AUDIO.exec(audio)?.[1];
-    if(audio&&type!==YOUDAO_TYPE[label])return null;
+    if(audio&&!(type?type===YOUDAO_TYPE[label]:BING_AUDIO.test(audio)&&(label==='英'||label==='美')))return null;
     const notation='/'+ipa+'/';
     return {label,pos:'',notation,text:label+' '+notation,variants:[{text:ipa,sep:'',audio}]};
   }

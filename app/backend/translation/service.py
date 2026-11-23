@@ -20,7 +20,7 @@ from urllib.parse import urlparse
 import httpx
 
 from backend.shared.errors import InvalidInput, NotFound, UpstreamFailed, UpstreamTimeout
-from backend.translation import assistant, chat_kinds
+from backend.translation import assistant, chat_kinds, streaming
 from backend.translation.transports import (CLAUDE_WEB_CONTINUATIONS, ENGINES, LABELS, MODEL_SERVICES, ModelBodyError, ModelOutputExhausted, ModelRefused,
                                            local_ollama, model_answer, model_endpoint, model_headers, model_protocol, parse_response,
                                            web_body_error, web_usage, with_credentials, LookupFailed, NOT_FOUND)
@@ -335,6 +335,9 @@ async def send_unit(client, settings, unit):
                                    if 'key' in response.text.lower() else '词典返回的内容无法识别，请稍后重试。')
             return html.unescape(parse_response(provider, data, unit.get('original', ''))), False
         response.raise_for_status()
+        if ENGINES[provider].get('html'):
+            # A dictionary read from its web page (Bing): the parser already decoded the page's entities.
+            return parse_response(provider, response.text, unit.get('original', '')), False
         return html.unescape(parse_response(provider, response.json())), False
     headers = model_headers(settings)
     if unit.get('transport') == 'ollama':
@@ -397,10 +400,10 @@ def record_coverage(c, pid, batch, completed, total):
 
 
 def chats(ctx, pid):
-    """The paper's AI reading conversation, oldest first: AI questions and answers and old rows of unknown kind; lookups
-    and translations are in the translation history (chat_kinds.py)."""
+    """The paper's AI reading conversation, oldest first: AI questions and answers, unfinished answers (kind
+    'ai_unfinished') and old rows of unknown kind; lookups and translations are in the translation history (chat_kinds.py)."""
     with ctx.connect() as c:
-        return [dict(r) for r in c.execute('SELECT * FROM chats WHERE paper_id=? AND ' + chat_kinds.CONVERSATION + ' ORDER BY created', (pid,))]
+        return [dict(r) for r in c.execute('SELECT * FROM chats WHERE paper_id=? AND ' + chat_kinds.SHOWN + ' ORDER BY created', (pid,))]
 
 
 def translations(ctx, pid):
@@ -411,8 +414,9 @@ def translations(ctx, pid):
 
 
 def record_chat(c, pid, question, content, kind):
-    """Record one question and its answer as chats rows of `kind` ('ai', 'lookup' or 'translation', chat_kind)."""
-    if kind not in {chat_kinds.AI, chat_kinds.LOOKUP, chat_kinds.TRANSLATION}:
+    """Record one question and its answer as chats rows of `kind` ('ai', 'lookup' or 'translation', chat_kind; or
+    'ai_unfinished' for an answer stopped mid-stream, asking.save_unfinished)."""
+    if kind not in {chat_kinds.AI, chat_kinds.LOOKUP, chat_kinds.TRANSLATION, chat_kinds.UNFINISHED}:
         raise RuntimeError('unknown chat kind: %r' % kind)
     now = time.time()
     c.executemany('INSERT INTO chats(id,paper_id,role,content,created,kind) VALUES(?,?,?,?,?,?)',
@@ -590,15 +594,18 @@ def answer_timeout(item, input_tokens):
     return min(REMOTE_TIMEOUT_CAP, remote_model_timeout(input_tokens) + (HIGH_EFFORT_EXTRA_TIMEOUT if high else 0))
 
 
-async def send_answer(s, unit, web, timeout, retry_too_long=False):
+async def send_answer(s, unit, web, timeout, retry_too_long=False, sink=None):
     """Send one reviewed answer request exactly as planned; (content, truncated, usage, paused). Errors become the
     user-facing failure of the request's own service (request_failure); nothing is resent. With `retry_too_long`, a
-    clear "too long" rejection raises ContextTooLong."""
+    clear "too long" rejection raises ContextTooLong. With a `sink` (a watched run, asking.Run) a service that streams
+    sends its text there as it arrives (streaming.py); an error or lost connection mid-stream is reported the same way."""
     usage, paused = None, False
     try:
         async with provider_client(unit['kind'], timeout=timeout) as client:
             if web:
                 content, truncated, usage, paused = await send_web_unit(client, s, unit)
+            elif sink is not None and streaming.can_stream(s, unit):
+                content, truncated = await streaming.send(client, s, unit, sink)
             else:
                 content, truncated = await send_unit(client, s, unit)
     except httpx.HTTPStatusError as e:
@@ -619,6 +626,20 @@ async def send_answer(s, unit, web, timeout, retry_too_long=False):
     return content, truncated, usage, paused
 
 
+# PD-AI-001 回答流式显示 (HOF-20261122-024): the line an answer stopped or broken off mid-stream is saved with, before its
+# compaction details and footer. Such an answer is recorded as chat_kinds.UNFINISHED: shown and deletable, never sent
+# as conversation context or compacted.
+UNFINISHED_NOTE = '\n\n> 回答未完成：%s以上是停止前已收到的部分，不是完整回答，也不会作为之后提问的对话上下文。'
+STOPPED = '已停止生成，未自动重发。'
+
+
+def unfinished_content(text, reason, footer, note=''):
+    """The saved form of an unfinished answer: the text received, the unfinished line naming why, then as usual."""
+    reason = ' '.join(str(reason or '').split())
+    return answer_content(text.rstrip() + UNFINISHED_NOTE % (reason + ('' if reason.endswith(('。', '.')) else '。') if reason else ''),
+                          False, None, False, footer, note)
+
+
 def answer_content(content, truncated, usage, paused, footer, note=''):
     """The saved answer: the model's text, a truncation or pause note, a web answer's sources, the compaction note,
     then one footer line naming its model and scope (assistant.ANSWER_FOOTER, HOF-20261121-011/014) and, for a web
@@ -635,16 +656,19 @@ def answer_content(content, truncated, usage, paused, footer, note=''):
     return content
 
 
-async def run_model_single(ctx, item, token, retry_too_long=False):
+async def run_model_single(ctx, item, token, retry_too_long=False, run=None):
     """Send one reviewed model request (assistant answer or selection translation) and record it.
 
     An assistant answer ends with one line naming its model and the scope it was given (`answer_footer`); a provider
-    error is shown as is and nothing is resent (PD-AI-001 异常); asking.py may compact once after a clear "too long"."""
+    error is shown as is and nothing is resent (PD-AI-001 异常); asking.py may compact once after a clear "too long".
+    A watched `run` (asking.Run) receives the streamed text and how an unfinished answer would be saved."""
     s = item['settings']
     unit = plan_units(item)[0]
     translating = item.get('mode', '').startswith('translate')
     timeout = answer_timeout(item, (item.get('budget') or {}).get('input_tokens'))
-    content, truncated, usage, paused = await send_answer(s, unit, bool(item.get('web')), timeout, retry_too_long)
+    if run is not None:
+        run.unfinished = lambda text, reason: unfinished_content(text, reason, item.get('answer_footer'), item.get('answer_note', ''))
+    content, truncated, usage, paused = await send_answer(s, unit, bool(item.get('web')), timeout, retry_too_long, sink=run)
     # An ordinary question sent with the saved conversation summary carries its details line (answer_note).
     content = answer_content(content, truncated, usage, paused, item.get('answer_footer'), item.get('answer_note', ''))
     with ctx.connect() as c:

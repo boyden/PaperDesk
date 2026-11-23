@@ -21,10 +21,14 @@ test('the AI page lists exactly the conversation the chats endpoint returns, wit
   const reader=read('web/src/reader/ReaderPage.jsx');
   assert.equal((reader.match(/api\('\/papers\/' ?\+ ?p\.id ?\+ ?'\/chats'\)/g)||[]).length,2);
   assert.match(reader,/\{messages\.map\(m => \{/);
-  assert.doesNotMatch(reader,/查询所选内容|翻译所选文字|m\.kind|messages\.filter/);
+  assert.doesNotMatch(reader,/查询所选内容|翻译所选文字|messages\.filter/);
+  // The kind is read only to mark an unfinished answer (HOF-20261122-024), never to hide a row.
+  assert.deepEqual(reader.match(/m\.kind[^ }]*/g),["m.kind==='ai_unfinished'"]);
   const backend=read('backend/translation/service.py');
-  assert.match(backend,/FROM chats WHERE paper_id=\? AND ' \+ chat_kinds\.CONVERSATION/);
-  assert.match(read('backend/translation/chat_kinds.py'),/CONVERSATION = "\(kind IS NULL OR kind='ai'\)"/);
+  assert.match(backend,/FROM chats WHERE paper_id=\? AND ' \+ chat_kinds\.SHOWN/);
+  const kinds=read('backend/translation/chat_kinds.py');
+  assert.match(kinds,/CONVERSATION = "\(kind IS NULL OR kind='ai'\)"/);
+  assert.match(kinds,/SHOWN = "\(kind IS NULL OR kind IN \('ai','ai_unfinished'\)\)"/);
 });
 
 test('a one-word AI question replaces its pending copy once saved, and an unknown old row shows like any question',()=>{

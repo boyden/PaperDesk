@@ -3,6 +3,7 @@
 Credentials are injected only after request approval; availability never probes a provider."""
 import re
 from copy import deepcopy
+from html.parser import HTMLParser
 from urllib.parse import parse_qs, quote, unquote_plus, urlparse
 
 
@@ -13,7 +14,7 @@ from backend.shared.errors import DomainError, InvalidInput
 LABELS = {'microsoft': '微软翻译', 'youdao_dict': '有道词典', 'youdao': '有道翻译',
           'ollama': '本机 Ollama', 'compatible': '其他服务', 'deepseek': 'DeepSeek', 'openai': 'OpenAI', 'claude': 'Claude',
           'tencent': '腾讯翻译', 'baidu': '百度翻译', 'deepl': 'DeepL',
-          'free_dictionary': 'Free Dictionary', 'merriam_webster': '韦氏词典'}
+          'free_dictionary': 'Free Dictionary', 'merriam_webster': '韦氏词典', 'bing_dict': '必应词典'}
 
 ENGINES = {
     'microsoft': {'name': '微软翻译 · 默认', 'url': 'https://edge.microsoft.com/translate/translatetext'},
@@ -29,6 +30,8 @@ ENGINES = {
     'free_dictionary': {'name': 'Free Dictionary API', 'url': 'https://api.dictionaryapi.dev/api/v2/entries/en', 'dictionary': True},
     'merriam_webster': {'name': '韦氏词典 Merriam-Webster', 'url': 'https://www.dictionaryapi.com/api/v3/references/collegiate/json',
                         'dictionary': True, 'key_label': 'API 密钥', 'required_key': True},
+    # Bing Dictionary read from its web page (unofficial; `html`: the answer is a page, parsed by bing_dictionary_result).
+    'bing_dict': {'name': '必应词典 Bing Dictionary', 'url': 'https://cn.bing.com/dict/search', 'dictionary': True, 'html': True},
     'google': {'name': 'Google Cloud 官方 API', 'url': 'https://translation.googleapis.com/language/translate/v2', 'key_label': 'API 密钥', 'required_key': True, 'custom_url': True},
 }
 
@@ -425,6 +428,8 @@ def build_request(provider, text, target):
     elif provider in {'youdao', 'youdao_dict'}:
         request.update(method='GET', params={'q': text, 'doctype': 'json', 'jsonversion': '4' if provider == 'youdao' else '2'})
         request['headers'] = {'Accept': 'application/json'}
+    elif provider == 'bing_dict':
+        request.update(method='GET', params={'q': text.strip(), 'mkt': 'zh-CN'}, headers=dict(BING_HEADERS))
     elif provider == 'tencent':
         request['json'] = {'header': {'fn': 'auto_translation'}, 'type': 'plain', 'model_category': 'normal',
                            'source': {'lang': 'auto', 'text_list': [text]}, 'target': {'lang': target}}
@@ -654,6 +659,112 @@ def merriam_webster_result(data, word=''):
     return '\n\n'.join(sections)
 
 
+# Bing Dictionary from its public result page (PD-NET-003, HOF-20261122-014 r2/r3): the user authorised this unofficial
+# route; there is no API or licence and the page may change at any time. `mkt=zh-CN` is required (without it the page
+# says "No results found" outside China). Only the word is sent; the run's client starts without cookies. The legacy
+# dict.bing.com.cn JSON API no longer answers (TLS name mismatch; plain HTTP redirects to the dictionary home page).
+BING_ORIGIN = 'https://cn.bing.com'
+BING_HEADERS = {'Accept': 'text/html', 'Accept-Language': 'zh-CN,zh;q=0.9',
+                'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) '
+                              'Chrome/130.0.0.0 Safari/537.36'}
+# `#bigaud_uk` / `#bigaud_us` data-mp3link: a site path whose blob names a voice folder and a hashed mp3. The browser
+# fetches it only when the reader clicks play (CSP media-src allows exactly this path).
+BING_AUDIO_PATH = re.compile(r'/dict/mediamp3\?blob=audio%2F[a-z]+%2F[0-9a-f]{2}%2F[0-9a-f]{2}%2F[0-9A-Fa-f]{32}\.mp3')
+BING_SUMMARY = re.compile(r'必应词典为您提供(.+?)的释义，(.*)', re.S)
+BING_PHONETIC = re.compile(r'([^\s\[\]，；]{1,4})\[([^\]\n]*)\]，\s*')
+BING_UNREADABLE = '无法识别必应词典网页的内容，网页可能已改版；请稍后重试或改用其他词典。'
+
+
+class BingDictionaryPage(HTMLParser):
+    """The parts of a cn.bing.com/dict result page PaperDesk reads: the description meta (phonetics and Chinese
+    definitions), the two audio links, the word forms in `div.hd_if`, and whether the page has an entry (`div.qdef`) or
+    says it found nothing. Script and style text is never parsed as markup."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.description, self.audio, self.forms = None, {}, []
+        self.entry = self.no_results = self.forms_read = False
+        self.forms_depth, self.label = 0, False
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = str(attrs.get('class') or '').split()
+        if tag == 'meta' and attrs.get('name') == 'description' and self.description is None:
+            self.description = str(attrs.get('content') or '')
+        if attrs.get('id') in {'bigaud_uk', 'bigaud_us'}:
+            self.audio.setdefault(attrs['id'][-2:], str(attrs.get('data-mp3link') or ''))
+        if tag == 'div' and 'qdef' in classes:
+            self.entry = True
+        if self.forms_depth:
+            self.forms_depth += tag == 'div'
+            if tag == 'span' and 'b_primtxt' in classes:
+                self.label = True
+                self.forms.append(['', ''])
+        elif tag == 'div' and 'hd_if' in classes and not self.forms_read:
+            self.forms_depth, self.forms_read = 1, True
+
+    def handle_endtag(self, tag):
+        if self.forms_depth and tag == 'div':
+            self.forms_depth -= 1
+        if tag == 'span':
+            self.label = False
+
+    def handle_data(self, data):
+        if self.forms_depth and self.forms:
+            self.forms[-1][0 if self.label else 1] += data
+        if 'No results found for' in data or '没有找到与' in data:
+            self.no_results = True
+
+
+def bing_audio_url(path):
+    """The absolute https URL of one data-mp3link site path, or '' when it is not the expected mediamp3 path."""
+    path = str(path or '').strip()
+    return BING_ORIGIN + path if BING_AUDIO_PATH.fullmatch(path) else ''
+
+
+def bing_dictionary_result(page, word=''):
+    """`英 /…/ <audio>` and `美 /…/ <audio>` lines (only for a phonetic the page states; each with the page's own audio
+    for that accent), the definitions as the page states them per part of speech, then 网络释义 and word forms.
+    Nothing is guessed: a page this parser does not recognise is an error, not an empty or invented result."""
+    parser = BingDictionaryPage()
+    try:
+        parser.feed(page if isinstance(page, str) else '')
+        parser.close()
+    except (ValueError, AssertionError):
+        raise LookupFailed(BING_UNREADABLE)
+    summary = BING_SUMMARY.match((parser.description or '').strip())
+    if not summary:
+        raise LookupFailed(NOT_FOUND if parser.no_results and not parser.entry else BING_UNREADABLE)
+    rest, phonetics, extra = summary.group(2).strip(), {}, []
+    while match := BING_PHONETIC.match(rest):
+        label, notation = match.group(1), match.group(2).strip()
+        if label in {'英', '美'}:
+            if notation:
+                phonetics.setdefault(label, notation)
+        elif notation:
+            extra.append(label + ' [' + notation + ']')
+        rest = rest[match.end():]
+    meanings = []
+    for part in re.split(r'；\s+', rest):
+        part = part.strip().rstrip('；').strip()
+        web = re.fullmatch(r'网络释义：\s*(.+)', part, re.S)
+        if part:
+            meanings.append('网络释义：' + web.group(1).strip() if web else part)
+    if not meanings:
+        raise LookupFailed(NOT_FOUND)
+    lines = []
+    for label, accent in (('英', 'uk'), ('美', 'us')):
+        if phonetics.get(label):
+            url = bing_audio_url(parser.audio.get(accent))
+            lines.append(label + ' /' + phonetics[label] + '/' + (' ' + url if url else ''))
+    forms = [' '.join(label.split()).rstrip('：:') + '：' + ' '.join(value.split())
+             for label, value in parser.forms if label.strip().rstrip('：:') and value.strip()]
+    sections = list(dict.fromkeys(lines + extra + meanings))
+    if forms:
+        sections.append('词形变化：\n' + '\n'.join(dict.fromkeys(forms)))
+    return '\n\n'.join(sections)
+
+
 def parse_response(provider, data, word=''):
     if provider == 'microsoft':
         result = data[0]['translations'][0]['text']
@@ -673,6 +784,8 @@ def parse_response(provider, data, word=''):
         result = free_dictionary_result(data)
     elif provider == 'merriam_webster':
         result = merriam_webster_result(data, word)
+    elif provider == 'bing_dict':
+        result = bing_dictionary_result(data, word)
     elif provider == 'youdao':
         result = data['fanyi']['tran']
     elif provider == 'deepl':
@@ -686,7 +799,7 @@ def parse_response(provider, data, word=''):
     return result
 
 
-DICTIONARY_PROVIDERS = ('microsoft', 'youdao_dict', 'free_dictionary', 'merriam_webster')
+DICTIONARY_PROVIDERS = ('microsoft', 'youdao_dict', 'free_dictionary', 'merriam_webster', 'bing_dict')
 
 
 def model_translation_target(settings):

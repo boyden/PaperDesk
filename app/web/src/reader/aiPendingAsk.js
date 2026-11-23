@@ -4,6 +4,10 @@
 // the saved chat replaces it, so a refresh never shows it twice. A failed plan or a send failure keeps the question
 // and its selection for edit/retry; a timeout or a lost connection is uncertain: the service may have received it,
 // so it is said honestly and never resent by itself. A cancel says what was already sent.
+// HOF-20261122-024 (PD-AI-001 回答流式显示): while the model answers, the run's text arrives by short polls
+// (GET /api/ai/runs/{id}?from=<server length>, mergeStream) and shows under the question as it grows; thinking shows
+// only as 思考中…; Stop (停止) ends the run. A stopped or broken-off answer keeps its text, marked unfinished, and the
+// saved copy (chats kind 'ai_unfinished') replaces it like any saved answer.
 import {tr} from '../shared/i18n.js';
 
 let counter=0;
@@ -21,7 +25,7 @@ export function newRunId(){
   return 'run-'+Date.now().toString(36)+'-'+counter+'-'+Math.random().toString(36).slice(2,8);
 }
 
-export const ACTIVE=new Set(['preparing','compacting','waiting']);
+export const ACTIVE=new Set(['preparing','compacting','waiting','streaming']);
 
 /** The state after the plan passed: compacting when the backend planned compaction, else waiting for the model. */
 export function plannedState(preview){
@@ -29,17 +33,40 @@ export function plannedState(preview){
   return plan?{status:'compacting',done:0,total:Math.max(0,(plan.requests||1)-1)}:{status:'waiting',done:0,total:0};
 }
 
-/** The state a backend progress view ({phase, done, total}) shows. */
+/** The state a backend progress view ({phase, done, total, thinking, length}) shows: compacting k/n, then waiting (or
+ *  thinking) until the first answer text, then streaming. */
 export function progressState(view){
   if(!view)return null;
-  return view.phase==='compact'?{status:'compacting',done:view.done||0,total:view.total||0}:{status:'waiting'};
+  if(view.phase==='compact')return {status:'compacting',done:view.done||0,total:view.total||0};
+  return view.length>0?{status:'streaming',thinking:false}:{status:'waiting',thinking:!!view.thinking};
+}
+
+/** The streamed text after one progress view: its `text` continues ours only when it starts at the server length we
+ *  asked from (`length` counts the server's characters, so it is never mixed with JavaScript string lengths). A late or
+ *  repeated view changes nothing, so text is never doubled. */
+export function mergeStream(stream,view){
+  if(!view||typeof view.text!=='string'||!Number.isInteger(view.start)||!Number.isInteger(view.length))return stream;
+  return view.start===stream.length&&view.length>=stream.length?{text:stream.text+view.text,length:view.length}:stream;
+}
+
+/** How long to wait before the next progress poll: a second while compacting, a quarter second while the answer
+ *  is awaited or arriving (each poll is one short request; the long-held one stays the question's own /ai/run). */
+export function pollDelay(state){
+  return state?.status==='compacting'?1000:250;
+}
+
+/** Streamed text as shown: a web address still arriving at its very end is held back until it is complete, so a
+ *  half address never becomes a link; everything else (unclosed emphasis, code or formulas) stays readable as text. */
+export function streamingBody(text=''){
+  return String(text).replace(/(?:https?:\/\/|www\.)\S*$/i,'');
 }
 
 /** One short status line of an active question (no technical numbers beyond k/n). */
 export function statusText(item){
   if(item.status==='preparing')return tr('准备中…');
   if(item.status==='compacting')return item.total>1?tr`整理上下文…（${Math.min(item.done+1,item.total)}/${item.total}）`:tr('整理上下文…');
-  if(item.status==='waiting')return tr('等待模型回答…');
+  if(item.status==='waiting')return item.thinking?tr('思考中…'):tr('等待模型回答…');
+  if(item.status==='streaming')return tr('正在生成…');
   return '';
 }
 

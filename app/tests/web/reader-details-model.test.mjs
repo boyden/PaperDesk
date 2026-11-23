@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import {build} from 'esbuild';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {doiHref,presentReaderDetails,readerFolderRow,folderTreeOrder,folderMembershipPatch,saveReaderFolders,readerSource,readerImportance,saveReaderImportance,venuePatch,venueCandidate,adoptVenueCandidatePatch,dismissVenueCandidatePatch,saveReaderVenue} from '../../web/src/reader/readerDetailsModel.js';
+import {doiHref,presentReaderDetails,readerFolderRow,folderTreeOrder,folderMembershipPatch,saveReaderFolders,readerSource,authorCheckView,readerImportance,saveReaderImportance,venuePatch,venueCandidate,adoptVenueCandidatePatch,dismissVenueCandidatePatch,saveReaderVenue} from '../../web/src/reader/readerDetailsModel.js';
 
 test('reader summary hides only empty fields while keeping zero and user values',()=>{
   assert.deepEqual(presentReaderDetails({title:'Paper',year:'',doi:null,score:0,notes:'  ',status:'Reading'}),[['title','Paper'],['score',0],['status','Reading']]);
@@ -69,27 +69,43 @@ test('DOI forms normalize to one doi.org address and unrecognized values get no 
     assert.equal(doiHref(value),'',String(value));
 });
 
-test('one source: a usable web address, otherwise uploaded for local, unknown and unusable values',()=>{
+test('one source: a usable web address, uploaded only for a local upload, otherwise unknown (HOF-20261122-023)',()=>{
   assert.deepEqual(readerSource({kind:'web',url:'https://a.org/article'}),{kind:'web',url:'https://a.org/article'});
   assert.deepEqual(readerSource({kind:'web',url:'http://b.org/q'}),{kind:'web',url:'http://b.org/q'});
-  for(const value of [{kind:'local'},null,undefined,{kind:'web',url:''},{kind:'web',url:'javascript:alert(1)'},{kind:'web',url:'file:///x.pdf'},{kind:'web'},{kind:'local',url:'https://a.org'}])
+  for(const value of [{kind:'local'},{kind:'local',url:'https://a.org'}])
     assert.deepEqual(readerSource(value),{kind:'uploaded'},JSON.stringify(value));
+  for(const value of [null,undefined,{},{kind:'web',url:''},{kind:'web',url:'javascript:alert(1)'},{kind:'web',url:'file:///x.pdf'},{kind:'web'},{kind:'upload'}])
+    assert.deepEqual(readerSource(value),{kind:'unknown'},JSON.stringify(value));
+});
+
+test('author check view: only a complete result with added names can be saved; others show the reason',()=>{
+  const complete={authors_eligible:true,author_source:'Crossref（DOI）',author_reason:'',author_candidate:{status:'complete',proposed:['Y. Niu','Jia Liu','Zeyu Gao'],added:[1,2],source:'Crossref（DOI）'}};
+  assert.deepEqual(authorCheckView(complete),{status:'complete',rows:[{name:'Y. Niu',added:false},{name:'Jia Liu',added:true},{name:'Zeyu Gao',added:true}],added:2,canSave:true,source:'Crossref（DOI）',reason:''});
+  const conflict={authors_eligible:false,author_reason:'现有作者与可靠题录不一致（可能经过人工修改），不会自动替换；可在作者列表中手动核对',author_candidate:{status:'conflict',proposed:['Yi Niu','Jia Liu'],added:[]}};
+  const view=authorCheckView(conflict);
+  assert.equal(view.canSave,false);assert.equal(view.status,'conflict');assert.equal(view.rows.length,2);assert.match(view.reason,/不会自动替换/);
+  assert.equal(authorCheckView({authors_eligible:false,author_candidate:{status:'same',proposed:['A'],added:[]}}).canSave,false);
+  // A result the server did not mark eligible is never saveable, whatever the candidate says.
+  assert.equal(authorCheckView({...complete,authors_eligible:false}).canSave,false);
+  for(const value of [null,undefined,{},{author_candidate:null,author_reason:'查询失败'}])
+    assert.deepEqual({...authorCheckView(value),reason:''},{status:'unconfirmed',rows:[],added:0,canSave:false,source:'',reason:''});
 });
 
 const require=createRequire(new URL('../../package.json',import.meta.url));
-const output=await build({stdin:{contents:"export {DoiValue,SourceValue,ReaderImportance} from './reader/ReaderTools';export {FolderRowValue} from './reader/ReaderFolderRow';export {VenueRowValue,VenueCandidate} from './reader/ReaderVenueRow';export {ImportanceStars} from './library/PaperTable.jsx';export {setLanguage} from './shared/i18n';",resolveDir:fileURLToPath(new URL('../../web/src',import.meta.url)),loader:'jsx'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'dompurify-browser-boundary',setup(builder){builder.onResolve({filter:/^dompurify$/},()=>({path:'dompurify',namespace:'test-boundary'}));builder.onLoad({filter:/.*/,namespace:'test-boundary'},()=>({contents:'export default {sanitize: value=>value};',loader:'js'}));}}]});
+const output=await build({stdin:{contents:"export {DoiValue,SourceValue,ReaderImportance} from './reader/ReaderTools';export {AuthorCheckResult,ReaderAuthorCheck} from './reader/ReaderAuthorCheck';export {FolderRowValue} from './reader/ReaderFolderRow';export {VenueRowValue,VenueCandidate} from './reader/ReaderVenueRow';export {ImportanceStars} from './library/PaperTable.jsx';export {setLanguage} from './shared/i18n';",resolveDir:fileURLToPath(new URL('../../web/src',import.meta.url)),loader:'jsx'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'dompurify-browser-boundary',setup(builder){builder.onResolve({filter:/^dompurify$/},()=>({path:'dompurify',namespace:'test-boundary'}));builder.onLoad({filter:/.*/,namespace:'test-boundary'},()=>({contents:'export default {sanitize: value=>value};',loader:'js'}));}}]});
 const bundle={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,bundle,bundle.exports);
-const {DoiValue,SourceValue,FolderRowValue,VenueRowValue,VenueCandidate,ReaderImportance,ImportanceStars,setLanguage}=bundle.exports;
+const {DoiValue,SourceValue,AuthorCheckResult,ReaderAuthorCheck,FolderRowValue,VenueRowValue,VenueCandidate,ReaderImportance,ImportanceStars,setLanguage}=bundle.exports;
 const render=(component,props)=>renderToStaticMarkup(React.createElement(component,props));
 
 test('summary DOI and sources open real addresses in a new tab and never show empty links',()=>{
   assert.equal(render(DoiValue,{value:'doi:10.1000/ABC'}),'<a class="reader-info-link" href="https://doi.org/10.1000/ABC" target="_blank" rel="noopener noreferrer">doi:10.1000/ABC</a>');
   assert.equal(render(DoiValue,{value:'legacy value'}),'legacy value');
-  for(const [language,uploaded] of [['zh','已上传'],['en','Uploaded']]){
+  for(const [language,uploaded,unknown] of [['zh','已上传','来源未知'],['en','Uploaded','Source unknown']]){
     setLanguage(language);
     assert.equal(render(SourceValue,{source:readerSource({kind:'web',url:'https://a.org/p?x=1&y=2'})}),'<a class="reader-info-link" href="https://a.org/p?x=1&amp;y=2" target="_blank" rel="noopener noreferrer">https://a.org/p?x=1&amp;y=2</a>');
-    for(const source of [{kind:'local'},null,{kind:'web',url:'javascript:alert(1)'}])
-      assert.equal(render(SourceValue,{source:readerSource(source)}),uploaded);
+    assert.equal(render(SourceValue,{source:readerSource({kind:'local'})}),uploaded);
+    for(const source of [null,{kind:'web',url:'javascript:alert(1)'}])
+      assert.equal(render(SourceValue,{source:readerSource(source)}),unknown);
   }
   setLanguage('zh');
 });
@@ -254,4 +270,19 @@ test('venue editor: Enter saves, Esc and cancel write nothing, the summary wires
   assert.match(row,/saveReaderVenue\(\{patch,save:onUpdate/);
   const tools=readFileSync(new URL('../../web/src/reader/ReaderTools.jsx',import.meta.url),'utf8');
   assert.match(tools,/key==='journal'\?<ReaderVenueRow paper=\{viewPaper\} onUpdate=\{onUpdate\}/);
+});
+
+test('author check: a compact 核对作者 action and an ordered result with the added names marked',()=>{
+  for(const [language,label,added,note] of [['zh','核对作者','新增','将补全 1 位作者'],['en','Check authors','Added','1 authors will be added']]){
+    setLanguage(language);
+    const button=render(ReaderAuthorCheck,{paper:{id:'p1',authors:['Ann Lee']}});
+    assert.match(button,new RegExp('<button type="button" class="reader-author-check"[^>]*>'+label+'</button>'));
+    const html=render(AuthorCheckResult,{view:authorCheckView({authors_eligible:true,author_source:'Crossref（DOI）',author_candidate:{status:'complete',proposed:['Ann Lee','Bo Chen'],added:[1]}})});
+    assert.match(html,/<ol class="reader-author-check-list"><li>Ann Lee<\/li><li class="added">Bo Chen<span class="reader-author-check-added"> · /);
+    assert.ok(html.includes(added)&&html.includes(note),html);
+  }
+  setLanguage('en');
+  const conflict=render(AuthorCheckResult,{view:authorCheckView({authors_eligible:false,author_reason:'现有作者与可靠题录不一致（可能经过人工修改），不会自动替换；可在作者列表中手动核对',author_candidate:{status:'conflict',proposed:['Yi Niu'],added:[]}})});
+  assert.match(conflict,/will not be replaced/);
+  setLanguage('zh');
 });
