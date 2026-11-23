@@ -464,3 +464,24 @@ def test_figures_3_scan_is_deterministic():
         with fitz.open(stream=data, filetype='pdf') as copy:
             runs.append(json.dumps(_scan(copy), sort_keys=True))
     assert runs[0] == runs[1]
+
+
+def test_decision_trace_records_each_caption_and_never_changes_results():
+    doc = fitz.open()
+    _bar_page(doc)
+    _caption_page(doc, 'Figure 2. Legend printed on the page before its figure.')
+    _full_page_figure(doc)
+    page = doc.new_page(width=600, height=800)  # several large graphics no caption takes
+    for y in (60, 300, 540):
+        page.insert_image(fitz.Rect(60, y, 300, y+200), stream=_png(120, 100))
+    data = doc.tobytes()
+    with fitz.open(stream=data, filetype='pdf') as copy:
+        plain = _scan(copy)
+    trace = []
+    with fitz.open(stream=data, filetype='pdf') as copy:
+        traced = scan(copy, lambda done, total: None, trace)
+    assert traced == plain
+    assert sorted(f['page'] for f in plain if not f['caption']) == [4, 4, 4]
+    decisions = {(e['page'], e['step'], e['result']) for e in trace}
+    assert (1, 'b figure', 'paired') in decisions and (2, '6 facing page', 'paired') in decisions
+    assert (4, '5 uncaptioned', 'kept') in decisions
