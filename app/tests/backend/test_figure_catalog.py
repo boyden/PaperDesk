@@ -566,3 +566,90 @@ def test_chart_gridlines_are_not_a_ruled_table():
     for i in range(12):
         page.draw_rect(fitz.Rect(70+i*38, 190-20-i*5, 90+i*38, 190), color=None, fill=(.3, .5, .8))
     assert not [f for f in _scan(doc) if f['kind'] == 'table' and f['source'] == 'ruled']
+
+
+def test_a_caption_stored_in_one_block_with_its_table_ends_at_the_rule_under_it():
+    # QA-20261122-001 round 2: the PDF keeps the caption and the table's rows in one text block.
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    text = 'Table 2: Ablation results with the caption glued to the table text.\n' + '\n'.join(
+        '    '.join(row) for row in ROWS)
+    page.insert_text((60, 100), text, fontsize=9, lineheight=1.4)
+    assert len(page.get_text('blocks')) == 1, 'the test needs caption and rows in one block'
+    for y in (103, 115.5, 140.5, 153):  # rules under the caption, under the header, a midrule, bottom
+        page.draw_line((55, y), (545, y), width=.6)
+    _prose(page, fitz.Rect(50, 300, 550, 420))
+    tables = [f for f in _scan(doc) if f['kind'] == 'table']
+    assert len(tables) == 1 and tables[0]['caption'].startswith('Table 2: Ablation results')
+    assert 'Gamma' not in tables[0]['caption'], 'the rows are the table, not the caption'
+    box = _box(tables[0], page)
+    assert box.y0 > 95 and box.contains(fitz.Rect(60, 104, 200, 152))  # the caption line (90-103) stays out
+
+
+def test_a_bare_table_number_takes_its_title_and_a_table_printed_as_outlines_is_found():
+    # IEEE style: "TABLE V" and its title are separate blocks; the table itself is drawn glyph by glyph, so
+    # there is no text to read under the rules (QA-20261122-001 round 2).
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((280, 60), 'TABLE V', fontsize=8)
+    page.insert_text((150, 72), 'C-INDEX COMPARISON OF THE SAME SETTINGS ON THREE DATASETS', fontsize=8)
+    for y in (80, 92, 150):
+        page.draw_line((80, y), (520, y), width=.6)
+    for row in range(6):  # glyph outlines: small filled shapes, no text
+        for col in range(5):
+            page.draw_rect(fitz.Rect(90+col*85, 84+row*10, 140+col*85, 90+row*10), color=None, fill=(0, 0, 0))
+    _prose(page, fitz.Rect(50, 250, 550, 380))
+    trace = []
+    items = scan(doc, lambda done, total: None, trace)
+    tables = [f for f in items if f['kind'] == 'table']
+    assert len(tables) == 1 and tables[0]['caption'] == 'TABLE V\nC-INDEX COMPARISON OF THE SAME SETTINGS ON THREE DATASETS'
+    assert _box(tables[0], page).contains(fitz.Rect(90, 84, 480, 140)) and _box(tables[0], page).y0 > 75
+    assert any(t['step'] == 'e picture table' and t['result'] == 'paired' for t in trace)
+
+
+def test_a_title_line_starting_with_a_digit_still_makes_a_caption():
+    assert _caption_label('TABLE 7\n1:1 verification on IJB-B and IJB-C.') == ('table', '7')
+    assert _caption_label('Table 2\nshows that the model ...') is None  # prose continues on the next line
+    assert _caption_label('Table 2 1:1 verification') is None
+
+
+def _outlined_table(page, top, rows=5):
+    """A table drawn as glyph outlines (small filled shapes, no text) between a top and a bottom rule."""
+    page.draw_line((80, top), (520, top), width=.6)
+    for row in range(rows):
+        for col in range(5):
+            page.draw_rect(fitz.Rect(90+col*85, top+4+row*10, 140+col*85, top+10+row*10), color=None, fill=(0, 0, 0))
+    page.draw_line((80, top+8+rows*10), (520, top+8+rows*10), width=.6)
+
+
+def test_picture_tables_over_their_captions_keep_their_own_numbers():
+    # QA-20261122-001 round 2: tables printed as pictures, each caption under its table; looking down from a
+    # caption would give it the next caption's table, so the page's direction is the one that pairs every caption.
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    for n, top in enumerate((80, 200, 320), 1):
+        _outlined_table(page, top)
+        page.insert_text((80, top+70), 'Table %d. Results printed as a picture, caption under the table.' % n, fontsize=8)
+    _prose(page, fitz.Rect(50, 450, 550, 560))
+    tables = {f['caption'][:7]: _box(f, page) for f in _scan(doc) if f['kind'] == 'table'}
+    assert set(tables) == {'Table 1', 'Table 2', 'Table 3'}
+    for n, top in enumerate((80, 200, 320), 1):
+        box = tables['Table %d' % n]
+        assert box.contains(fitz.Rect(90, top+4, 480, top+50)) and box.y1 < top+64, (n, box)
+
+
+def test_a_caption_printed_inside_its_tables_frame_takes_that_table():
+    # Radiology style: the caption bar sits inside the table's frame, two such tables side by side.
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    for x0, x1, n in ((50, 280, 2), (310, 550, 3)):
+        page.insert_text((x0+6, 92), 'Table %d' % n, fontsize=9)
+        page.insert_text((x0+6, 104), 'Title of table %d over its rows' % n, fontsize=8)
+        page.draw_rect(fitz.Rect(x0, 82, x1, 200), color=None, fill=(.9, .9, .95), overlay=False)  # shaded frame
+        _ruled(page, x0, x1, [86, 112, 130, 190], ROWS)  # the frame's top rule runs through the caption bar
+    _prose(page, fitz.Rect(50, 300, 550, 420))
+    trace = []
+    tables = {f['caption'][:7]: _box(f, page) for f in scan(doc, lambda done, total: None, trace) if f['kind'] == 'table'}
+    assert set(tables) == {'Table 2', 'Table 3'}
+    assert tables['Table 2'].x1 < 300 and tables['Table 3'].x0 > 290
+    assert [t['why'] for t in trace if t['step'] == 'a line table'] == ['ruled table 0pt away'] * 2
