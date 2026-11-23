@@ -485,3 +485,84 @@ def test_decision_trace_records_each_caption_and_never_changes_results():
     decisions = {(e['page'], e['step'], e['result']) for e in trace}
     assert (1, 'b figure', 'paired') in decisions and (2, '6 facing page', 'paired') in decisions
     assert (4, '5 uncaptioned', 'kept') in decisions
+
+
+# 2026-11-23 tables (QA-20261122-001 box annotation): caption side per document, rules in pieces, parts, bilingual.
+
+def _ruled(page, x0, x1, ys, rows, pieces=1, size=9):
+    """A three-line style table: full rules at ys (each drawn in `pieces` touching segments) and text rows."""
+    for y in ys:
+        step = (x1-x0)/pieces
+        for i in range(pieces):
+            page.draw_line((x0+i*step, y), (x0+(i+1)*step, y), width=.6)
+    top = ys[0]
+    for r, row in enumerate(rows):
+        for c, value in enumerate(row):
+            page.insert_text((x0+4+c*(x1-x0)/len(row), top+14+r*16), value, fontsize=size)
+
+
+ROWS = [['Method', 'AUC', 'n'], ['Alpha', '0.75', '120'], ['Beta', '0.88', '118'], ['Gamma', '0.91', '97']]
+
+
+def test_tables_with_captions_below_them_are_found_and_kept_apart():
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    _ruled(page, 60, 540, [60, 78, 130], ROWS)
+    page.insert_text((60, 145), 'Table 1. Scores with the caption under the table.', fontsize=9)
+    _ruled(page, 60, 540, [200, 218, 270], ROWS)
+    page.insert_text((60, 285), 'Table 2. A second table, caption under it too.', fontsize=9)
+    _prose(page, fitz.Rect(50, 330, 550, 450))
+    trace = []
+    items = scan(doc, lambda done, total: None, trace)
+    tables = {f['caption'][:7]: _box(f, page) for f in items if f['kind'] == 'table'}
+    assert set(tables) == {'Table 1', 'Table 2'}
+    assert tables['Table 1'].contains(fitz.Rect(61, 61, 539, 129)) and tables['Table 1'].y1 < 140
+    assert tables['Table 2'].contains(fitz.Rect(61, 201, 539, 269)) and tables['Table 2'].y0 > 150
+    assert {'page': 0, 'step': '1 layout', 'result': 'below', 'why': 'table captions sit below their tables'} in trace
+
+
+def test_a_table_in_two_side_by_side_halves_is_one_table():
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((60, 70), 'Table 3. Two halves printed side by side under one caption.', fontsize=9)
+    page.draw_line((60, 80), (540, 80), width=.6)  # one rule across both halves
+    _ruled(page, 60, 290, [92, 110, 170], ROWS)
+    _ruled(page, 310, 540, [92, 110, 170], ROWS)
+    _prose(page, fitz.Rect(50, 220, 550, 330))
+    tables = [f for f in _scan(doc) if f['kind'] == 'table']
+    assert len(tables) == 1 and _box(tables[0], page).contains(fitz.Rect(61, 81, 539, 169))
+
+
+def test_rules_drawn_in_pieces_make_one_full_width_table():
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((60, 50), 'Table 4. Rules drawn one segment per column.', fontsize=9)
+    _ruled(page, 60, 540, [60, 78, 130], ROWS, pieces=6)  # each segment 80pt; a short column underline too
+    page.draw_line((380, 74), (430, 74), width=.4)
+    _prose(page, fitz.Rect(50, 180, 550, 280))
+    tables = [f for f in _scan(doc) if f['kind'] == 'table']
+    assert len(tables) == 1 and _box(tables[0], page).contains(fitz.Rect(61, 61, 539, 129))
+
+
+def test_bilingual_caption_is_one_caption_and_takes_the_table_not_the_prose():
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    _prose(page, fitz.Rect(50, 40, 550, 140), size=8)
+    page.insert_text((60, 160), '表 3 评价标准', fontsize=9, fontname='china-s')
+    page.insert_text((60, 171), 'Table 3 The evaluation criteria', fontsize=9)
+    _ruled(page, 60, 540, [180, 198, 250], ROWS)
+    tables = [f for f in _scan(doc) if f['kind'] == 'table']
+    assert len(tables) == 1 and '\n' in tables[0]['caption']
+    box = _box(tables[0], page)
+    assert box.contains(fitz.Rect(61, 181, 539, 249)) and box.y0 > 150
+
+
+def test_chart_gridlines_are_not_a_ruled_table():
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((60, 50), 'Table 5. A table caption above a bar chart that has gridlines.', fontsize=9)
+    for y in (70, 100, 130, 160, 190):
+        page.draw_line((60, y), (540, y), width=.3)
+    for i in range(12):
+        page.draw_rect(fitz.Rect(70+i*38, 190-20-i*5, 90+i*38, 190), color=None, fill=(.3, .5, .8))
+    assert not [f for f in _scan(doc) if f['kind'] == 'table' and f['source'] == 'ruled']
