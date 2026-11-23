@@ -12,7 +12,7 @@ from api_contract_helpers import analysis, figure_items
 from test_core_api import client
 import backend.app as server
 from backend.analysis.cache import AnalysisCache
-from backend.analysis.jobs import AnalysisService
+from backend.analysis.jobs import AnalysisService, rules_version
 
 TASKS = {name: ('analysis_tasks', name, 'test-1', '{}') for name in ('pages', 'sleepy', 'brief', 'burn', 'crash', 'broken')}
 
@@ -252,3 +252,10 @@ def test_deleting_a_paper_drops_its_cached_analysis(imported):
     assert server.ctx.analysis.cache.get(key) is not None
     assert client.delete('/api/papers/' + pid).status_code == 200
     assert server.ctx.analysis.cache.get(key) is None
+
+
+def test_rules_version_is_a_fingerprint_of_the_rule_files_not_a_hand_written_name():
+    figures = rules_version('backend.analysis.figures', 'backend.reading.pdf')
+    assert figures == rules_version('backend.analysis.figures', 'backend.reading.pdf')
+    assert figures != rules_version('backend.analysis.references', 'backend.reading.pdf')
+    assert len(figures) == 16 and int(figures, 16) >= 0

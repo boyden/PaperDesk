@@ -2,7 +2,7 @@
 
 本页说明 PaperDesk 自动识别论文图表的完整流程：每一步做什么、用什么规则和数字、调用哪个库，并配有真实论文页上的效果。代码在 `app/backend/analysis/figures.py`，文件开头的注释与本页的步骤编号一一对应。工作记录见 [ENG-20261123-001](2026-11-23-001-figures-structure.md)。
 
-- 适用版本：识别规则版本 `ALGORITHM = '2026-11-23'`（表格修补，ENG-20261123-005）。规则变化时更新本页并更换 `ALGORITHM`：只用改动日期命名（同一天再改加 b、c），不用 figures-N 这类递增编号，也不用像“图”“表”的词，免得被当成论文里的图号或表号。
+- 适用范围：表格修补后的规则（ENG-20261123-005）。规则变化时更新本页。识别结果没有人工起的版本名：缓存按规则代码文件的指纹自动区分（`backend.analysis.jobs.rules_version`），代码一改，每篇论文下次打开时自动重新识别一次。
 - 实例图：用论文页面截图标注，不进 Git，保存在本机 `archive/engineering/2026-11-23-001-figures-structure/steps/`（生成脚本 `render_steps.py`、`render_extra.py`，各步的决策记录在 `steps.json`）。同样的图和决策记录也发在私有 artifact [图表识别流程](https://claude.ai/artifact/CEGyWaWD78AbkhPwCEnU8H)（由 `build_page.py` 生成）。
 - 图例：橙框为图注；绿实框为识别结果；灰色虚框为无图注候选（界面不显示）；蓝色虚框为表格线索；灰色底为正文；红框为页眉页脚或色条；紫框为位图；青框为矢量图。
 
@@ -17,7 +17,7 @@
 | 无线表格切单元格 | PyMuPDF `page.get_text('words', clip=…)` | 按基线分行，按竖向空白切列（本模块自写） |
 | 坐标换算 | `backend.reading.pdf` 的 `extracted_bounds`、`normalized_rect` | 页面旋转时的坐标转换；结果存为相对页面的 0–1 坐标 |
 | 图注判断、页眉比对 | Python 标准库 `re` | 正则表达式 |
-| 结果缓存 | `backend.analysis` 分析服务 | 按 PDF 字节的 sha256 和 `ALGORITHM` 缓存，在独立子进程中运行 |
+| 结果缓存 | `backend.analysis` 分析服务 | 按 PDF 字节的 sha256 和规则代码指纹缓存，在独立子进程中运行 |
 
 **模型：不使用任何机器学习模型。** 全部是基于 PDF 内部结构（文字、图片、画线）的规则。QA 曾试过版面检测模型（Docling heron / heron-101 / egret-m），只在测试原型中使用，没有进入产品（见 QA-20261122-001）。
 

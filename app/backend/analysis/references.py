@@ -16,8 +16,6 @@ NUMBER = re.compile(r'^\s*(?:\[(\d{1,3})\]|(\d{1,3})[.)](?=\s|$))\s*')
 BARE_NUMBER = re.compile(r'^\s*(\d{1,3})\s+(?=\S)')
 YEAR = re.compile(r'\b(?:19|20)\d{2}[a-z]?\b')
 DOI = re.compile(r'\b10\.\d{4,9}/[^\s<>"\]]+', re.I)
-# Bump when parsed entries change for the same PDF; old cache entries then stop matching.
-ALGORITHM = 'references-2'
 ARXIV = re.compile(r'(?:arxiv\s*:\s*|arxiv\.org/(?:abs|pdf)/|10\.48550/arxiv\.)(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?)', re.I)
 
 

@@ -487,7 +487,7 @@ def test_decision_trace_records_each_caption_and_never_changes_results():
     assert (4, '5 uncaptioned', 'kept') in decisions
 
 
-# Rule version 2026-11-23 (QA-20261122-001 box annotation): caption side per document, rules in pieces, parts, bilingual.
+# Table fixes (QA-20261122-001 box annotation; ENG-20261123-005): caption side per document, rules in pieces, parts, bilingual.
 
 def _ruled(page, x0, x1, ys, rows, pieces=1, size=9):
     """A three-line style table: full rules at ys (each drawn in `pieces` touching segments) and text rows."""

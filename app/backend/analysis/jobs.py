@@ -5,6 +5,8 @@ The API process stays the only Uvicorn process. One analysis process (see
 shares work between tabs, enforces time limits, restarts the process after a
 crash or timeout and publishes complete results to the persistent cache.
 """
+import hashlib
+import importlib.util
 import multiprocessing
 import threading
 import time
@@ -18,6 +20,17 @@ TOTAL_TIMEOUT = 120.0
 PAGE_TIMEOUT = 30.0
 STOP_GRACE = 2.0
 STARTUP_TIMEOUT = 60.0
+
+
+def rules_version(*modules):
+    """Cache stamp of an analysis: a fingerprint of the source files its results come from.
+
+    Nobody names or bumps a version by hand: any change to these files makes the old cache entries stop
+    matching, so each paper is analysed again once when next opened."""
+    digest = hashlib.sha256()
+    for name in modules:
+        digest.update(open(importlib.util.find_spec(name).origin, 'rb').read())
+    return digest.hexdigest()[:16]
 
 
 class Job:
@@ -35,7 +48,7 @@ class Job:
 
 
 class AnalysisService:
-    """`tasks` maps a kind to (module, function, algorithm version, options)."""
+    """`tasks` maps a kind to (module, function, rules version, options); see rules_version."""
 
     def __init__(self, cache_path, tasks, engine, total_timeout=TOTAL_TIMEOUT, page_timeout=PAGE_TIMEOUT):
         self.cache = AnalysisCache(cache_path)

@@ -30,7 +30,7 @@ from backend.translation import jobs as translation_jobs
 from backend.translation import context_memory as translation_context
 from backend.translation import chat_kinds as translation_chat_kinds
 from backend.analysis import figures, references
-from backend.analysis.jobs import AnalysisService
+from backend.analysis.jobs import AnalysisService, rules_version
 from backend.translation.transports import ENGINES, LEGACY_MODEL, NEW_INSTALL_MODEL
 
 
@@ -47,8 +47,8 @@ class AppContext:
         # Full-PDF analysis runs in one separate process with a disposable cache (architecture 06, D3–D5).
         # Task modules are named by import path because the spawned analysis process imports them itself.
         self.analysis = AnalysisService(self.data / 'analysis-cache.sqlite3', {
-            'figures': ('backend.analysis.figures', 'scan', figures.ALGORITHM, '{}'),
-            'references': ('backend.analysis.references', 'parse', references.ALGORITHM, '{}'),
+            'figures': ('backend.analysis.figures', 'scan', rules_version('backend.analysis.figures', 'backend.reading.pdf'), '{}'),
+            'references': ('backend.analysis.references', 'parse', rules_version('backend.analysis.references', 'backend.reading.pdf'), '{}'),
         }, engine='pymupdf-' + fitz.VersionBind)
         # Figure corrections of this data directory over its own analysis results.
         self.figures = figures.FigureCatalog(self)
