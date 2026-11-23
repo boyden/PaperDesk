@@ -23,7 +23,7 @@ from backend.shared.errors import InvalidInput, NotFound, UpstreamFailed, Upstre
 from backend.translation import assistant, chat_kinds, streaming
 from backend.translation.transports import (CLAUDE_WEB_CONTINUATIONS, ENGINES, LABELS, MODEL_SERVICES, ModelBodyError, ModelOutputExhausted, ModelRefused,
                                            local_ollama, model_answer, model_endpoint, model_headers, model_protocol, parse_response,
-                                           web_body_error, web_usage, with_credentials, LookupFailed, NOT_FOUND)
+                                           responses_answer, responses_web, web_body_error, web_usage, with_credentials, LookupFailed, NOT_FOUND)
 
 MODES = {'dictionary', 'translate_selection', 'translate_page', 'translate_full', 'unknown'}
 
@@ -261,9 +261,10 @@ def web_model_timeout(input_tokens):
 WEB_PAUSED_NOTE = '\n\n> 联网搜索在续接 %d 次后仍未结束，以上回答可能不完整；未继续发送。' % CLAUDE_WEB_CONTINUATIONS
 
 
-def refusal_message(exc):
+def refusal_message(exc, provider='claude'):
+    """The refusal of the request's own service (Claude stop_reason "refusal", OpenAI Responses `refusal` part)."""
     category = str(exc.args[0]) if exc.args and exc.args[0] else ''
-    return 'Claude 拒绝了这个请求%s；未自动重试，可换个问法或换用其他模型' % ('（类别：' + category + '）' if category else '')
+    return '%s 拒绝了这个请求%s；未自动重试，可换个问法或换用其他模型' % (LABELS.get(provider, 'Claude'), '（类别：' + category + '）' if category else '')
 TRUNCATED_NOTE = '\n\n> 模型输出达到长度限制，以上内容可能不完整。请缩小范围后继续。'
 
 
@@ -289,13 +290,16 @@ async def send_web_unit(client, settings, unit):
     Claude: a response with stop_reason "pause_turn" (its server-side search loop paused) is continued by sending the
     same request with the returned content appended as an assistant message, at most CLAUDE_WEB_CONTINUATIONS times;
     the answer is the text of all responses, the search count and sources come from all of them. DeepSeek: one request;
-    an `error` in a 200 body is reported as a failure."""
+    an `error` in a 200 body is reported as a failure. OpenAI: one Responses API request (transports.responses_answer)."""
     headers = model_headers(settings)
     provider = settings['provider']
-    response = await client.post(model_endpoint(settings), headers=headers, json=unit['request'])
+    response = await client.post(model_endpoint(settings, web=True), headers=headers, json=unit['request'])
     response.raise_for_status()
     data = response.json()
     web_body_error(data)
+    if responses_web(provider):
+        text, truncated = responses_answer(data)
+        return text, truncated, web_usage(provider, data), False
     if model_protocol(provider) != 'anthropic':
         text, truncated = model_answer(provider, data)
         return text, truncated, web_usage(provider, data), False
@@ -615,14 +619,16 @@ async def send_answer(s, unit, web, timeout, retry_too_long=False, sink=None):
     except httpx.RequestError as e:
         raise request_failure(s, e, timeout or MODEL_TIMEOUT)
     except ModelRefused as e:
-        raise UpstreamFailed(refusal_message(e))
+        raise UpstreamFailed(refusal_message(e, s.get('provider')))
     except ModelOutputExhausted:
         raise UpstreamFailed(OUTPUT_EXHAUSTED)
     except ModelBodyError as e:
         detail = upstream_detail_text(str(e), s)
         raise UpstreamFailed('模型服务在生成回答时返回错误%s；未自动重发' % ('：' + detail if detail else ''))
     except (ValueError, KeyError, IndexError, TypeError):
-        raise UpstreamFailed('模型返回为空或格式不符合所选服务的接口（%s）' % ('Claude Messages API' if s.get('provider') == 'claude' else 'OpenAI Chat Completions'))
+        api = ('Claude Messages API' if s.get('provider') == 'claude'
+               else 'OpenAI Responses API' if web and responses_web(s.get('provider')) else 'OpenAI Chat Completions')
+        raise UpstreamFailed('模型返回为空或格式不符合所选服务的接口（%s）' % api)
     return content, truncated, usage, paused
 
 

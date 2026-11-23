@@ -346,3 +346,121 @@ def test_pairing_ties_never_depend_on_object_identity():
     from pathlib import Path
     source = (Path(__file__).resolve().parents[2] / 'backend' / 'analysis' / 'figures.py').read_text(encoding='utf-8')
     assert 'id(caption)' not in source
+
+
+# figures-3 (HOF-20261122-025): header/footer bars, side captions, captions facing a full-page figure.
+
+def _bar_page(doc):
+    page = doc.new_page(width=600, height=800)
+    page.draw_rect(fitz.Rect(0, 15, 600, 45), color=None, fill=(.1, .3, .6))                # journal colour bar
+    page.insert_text((40, 35), 'Nature Machine Intelligence', fontsize=11, color=(1, 1, 1))  # header words on it
+    page.insert_image(fitz.Rect(60, 70, 540, 300), stream=_png(240, 115))                  # figure 25pt under it
+    page.insert_text((60, 320), 'Fig. 1 | Overview of the method.', fontsize=9)
+    _prose(page, fitz.Rect(50, 350, 550, 450))
+    return page
+
+
+def test_header_bar_is_page_furniture_not_part_of_a_figure():
+    doc = fitz.open()
+    page = _bar_page(doc)
+    items = _scan(doc)
+    figure = next(f for f in items if f['caption'].startswith('Fig. 1'))
+    box = _box(figure, page)
+    assert box.contains(fitz.Rect(60, 70, 540, 300)) and box.y0 >= 44  # the bar and its header words stay out
+    assert [f['caption'] for f in items] == ['Fig. 1 | Overview of the method.']  # the bar is no candidate either
+
+
+def test_side_caption_takes_the_figure_beside_it_and_stops_at_prose():
+    doc = fitz.open()
+    _prose(doc.new_page(width=600, height=800), fitz.Rect(50, 60, 550, 700))  # fixes the body font size
+    page = doc.new_page(width=600, height=800)
+    _prose(page, fitz.Rect(50, 60, 550, 150))
+    page.insert_image(fitz.Rect(60, 200, 330, 380), stream=_png(135, 90))   # left: the figure
+    page.insert_image(fitz.Rect(60, 395, 330, 430), stream=_png(135, 18))   # a strip stacked under it, same side
+    caption = fitz.Rect(345, 220, 545, 330)
+    assert page.insert_textbox(caption, 'Figure 4. Caption set beside its figure, as some journals do. '
+                               'It runs over several short lines next to the image.', fontsize=9) >= 0
+    _prose(page, fitz.Rect(50, 480, 550, 600))
+    items = _scan(doc)
+    figure = next(f for f in items if f['caption'].startswith('Figure 4'))
+    box = _box(figure, page)
+    assert figure['page'] == 2 and figure['source'] == 'raster'
+    assert box.contains(fitz.Rect(60, 200, 330, 430)) and box.x1 < 346 and box.y1 < 480  # not the caption or prose
+
+
+def test_side_table_caption_takes_the_grid_beside_it():
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    _prose(page, fitz.Rect(50, 60, 550, 150))
+    assert page.insert_textbox(fitz.Rect(50, 195, 160, 300), 'Table 2. Scores of the three methods on the held-out '
+                               'cohort, set to the left of the table.', fontsize=9) >= 0
+    for y in (200, 230, 260, 290):
+        page.draw_line((180, y), (540, y), width=.7)
+    for x in (180, 300, 420, 540):
+        page.draw_line((x, 200), (x, 290), width=.7)
+    rows = [['Method', 'AUC', 'n'], ['Alpha', '0.75', '120'], ['Beta', '0.88', '118']]
+    for ri, row in enumerate(rows):
+        for ci, value in enumerate(row):
+            page.insert_text((186+ci*120, 219+ri*30), value, fontsize=9)
+    _prose(page, fitz.Rect(50, 340, 550, 440))
+    tables = [f for f in _scan(doc) if f['kind'] == 'table']
+    assert len(tables) == 1 and tables[0]['caption'].startswith('Table 2') and tables[0]['cells'] == rows
+    assert _box(tables[0], page).contains(fitz.Rect(181, 201, 539, 289))
+
+
+def _caption_page(doc, caption):
+    page = doc.new_page(width=600, height=800)
+    _prose(page, fitz.Rect(50, 60, 550, 300))
+    page.insert_text((50, 330), caption, fontsize=9)
+    _prose(page, fitz.Rect(50, 360, 550, 600))
+    return page
+
+
+def _full_page_figure(doc):
+    page = doc.new_page(width=600, height=800)
+    page.insert_image(fitz.Rect(40, 60, 560, 740), stream=_png(260, 340))
+    return page
+
+
+def test_caption_facing_a_full_page_figure_pairs_and_each_page_lends_once():
+    doc = fitz.open()
+    _caption_page(doc, 'Figure 2. Legend printed on the page before its figure.')
+    _full_page_figure(doc)
+    _caption_page(doc, 'Figure 3. A second caption that finds no figure of its own.')
+    items = _scan(doc)
+    captioned = [(f['page'], f['caption'][:8]) for f in items if f['caption']]
+    # The item stays on the figure's page with the caption from page 1; page 2 is not lent again to Figure 3.
+    assert captioned == [(2, 'Figure 2')]
+    assert next(f for f in items if f['caption'])['source'] == 'raster'
+
+
+def test_caption_with_a_region_on_its_own_page_is_not_paired_across_pages():
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_image(fitz.Rect(60, 80, 540, 300), stream=_png(240, 110))
+    page.insert_text((60, 320), 'Figure 1. A figure on the same page as its caption.', fontsize=9)
+    _prose(page, fitz.Rect(50, 350, 550, 600))
+    _full_page_figure(doc)  # uncaptioned; must not take Figure 1
+    _prose(doc.new_page(width=600, height=800), fitz.Rect(50, 60, 550, 700))
+    # A page with a figure caption of its own does not lend its figure, even when its own caption found nothing.
+    _caption_page(doc, 'Figure 2. Caption with nothing near it.')
+    lender = doc.new_page(width=600, height=800)
+    lender.insert_image(fitz.Rect(40, 60, 560, 500), stream=_png(260, 220))
+    _prose(lender, fitz.Rect(50, 520, 550, 600))  # its own caption is cut off from the figure by prose
+    lender.insert_text((50, 630), 'Figure 5. A caption of this page that found nothing.', fontsize=9)
+    items = _scan(doc)
+    assert [(f['page'], f['caption'][:8]) for f in items if f['caption']] == [(1, 'Figure 1')]
+    assert sorted(f['page'] for f in items if not f['caption']) == [2, 5]
+
+
+def test_figures_3_scan_is_deterministic():
+    doc = fitz.open()
+    _bar_page(doc)
+    _caption_page(doc, 'Figure 2. Legend printed on the page before its figure.')
+    _full_page_figure(doc)
+    data = doc.tobytes()
+    runs = []
+    for _ in range(2):
+        with fitz.open(stream=data, filetype='pdf') as copy:
+            runs.append(json.dumps(_scan(copy), sort_keys=True))
+    assert runs[0] == runs[1]

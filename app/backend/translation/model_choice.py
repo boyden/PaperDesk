@@ -17,7 +17,7 @@ more than one model, each gets the model's own short name from the service's pre
 "GPT-6.2 Astra", "Claude Opus 5.5"), else the service name and the model id. Names that would still collide get the
 service added. The full model id and service are always part of the entry.
 
-Each entry's `web_search` says whether the service offers 联网搜索 (the input box enables its toggle only then).
+Each entry's `web_search` says whether that model offers 联网搜索 (the input box enables its toggle only then).
 
 Reasoning effort (PD-NET-003 推理强度, HOF-20261122-018/019): each entry carries `efforts`, the levels the provider
 documents for that model ([] = no control, nothing offered or sent), and `effort`, the level it starts with in a
@@ -32,7 +32,7 @@ from urllib.parse import urlsplit
 
 from backend.shared.errors import InvalidInput
 from backend.translation import budget
-from backend.translation.transports import EFFORT_UNSUPPORTED, LABELS, MODEL_SERVICES, model_efforts
+from backend.translation.transports import EFFORT_UNSUPPORTED, LABELS, MODEL_SERVICES, model_efforts, web_search_supported
 
 LOOPBACK = {'localhost', '127.0.0.1', '::1'}
 MODEL_FIELDS = ('provider', 'base_url', 'model', 'api_key', 'context_window', 'reasoning_effort')
@@ -103,8 +103,9 @@ def choices(settings):
             entries.append({'provider': provider, 'model': model, 'service': LABELS.get(provider, provider), 'short': name,
                             'host': host or '', 'local': local, 'available': not reason, 'reason': reason,
                             'default': default and model == saved,
-                            # 联网搜索 is offered only for a service with web tools (DeepSeek, Claude; transports.py).
-                            'web_search': bool(service.get('web_search')),
+                            # 联网搜索 is offered only for a model with web tools (DeepSeek, Claude, the OpenAI presets;
+                            # transports.web_search_supported).
+                            'web_search': web_search_supported(provider, model),
                             # PD-NET-003 推理强度: the documented levels of this model and the one a reader starts with.
                             'efforts': efforts, 'effort': saved_effort if saved_effort in efforts else ''})
     # Names that would collide (e.g. the same model id under two services) get the service as the one needed

@@ -32,7 +32,10 @@ test('off by default, remembered per browser, and storage failures fall back to 
 test('usable only for a model with web tools and never for a figure question',()=>{
   const deepseek={provider:'deepseek',model:'deepseek-flash',available:true,web_search:true};
   const claude={provider:'claude',model:'claude-opus-5-5',available:true,web_search:true};
-  for(const entry of [deepseek,claude])assert.deepEqual(webSearchState(entry),{available:true,reason:''});
+  // HOF-20261122-026: the OpenAI presets are marked web_search by the backend; an OpenAI account model outside them is not.
+  const openai={provider:'openai',model:'gpt-6.1-terra',available:true,web_search:true};
+  for(const entry of [deepseek,claude,openai])assert.deepEqual(webSearchState(entry),{available:true,reason:''});
+  assert.deepEqual(webSearchField(true,webSearchState(openai)),{web:true});
   for(const provider of ['openai','ollama','compatible'])assert.deepEqual(webSearchState({provider,model:'m',available:true,web_search:false}),{available:false,reason:'当前模型不支持联网搜索'});
   assert.equal(webSearchState(null).available,false);
   assert.deepEqual(webSearchState(claude,{figure:true}),{available:false,reason:'图表提问不使用联网搜索'});

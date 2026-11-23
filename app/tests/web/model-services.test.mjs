@@ -125,9 +125,12 @@ test('DeepSeek: official address is read-only and not shown as custom; short mod
 
 // HOF-20261122-009: billing, web search and compaction costs are one short line with details on demand.
 test('one cost line with details on demand; no fixed per-provider price rule; no token or compaction text in the basic area', () => {
-  for(const values of [{},{provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-flash'},{provider:'claude',base_url:'https://api.anthropic.com/v1',model:'claude-opus-5-5'}]){
+  for(const values of [{},{provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-flash'},{provider:'claude',base_url:'https://api.anthropic.com/v1',model:'claude-opus-5-5'},
+    {provider:'openai',base_url:'https://api.openai.com/v1',model:'gpt-6.1-terra'}]){
     const html=render(values);
     assert.match(html,/<details class="settings-cost"><summary>远程服务按用量计费，联网搜索和自动压缩可能产生额外费用<\/summary><ul>/);
+    // HOF-20261122-026: OpenAI also bills web search per call; the generic line covers it without a per-provider rule.
+    assert.match(html,/<li>联网搜索会使回答更慢，部分服务另按搜索次数计费；价格以服务商当前说明为准。<\/li>/);
     assert.equal((html.match(/计费/g)||[]).length,2,'the summary and one detail line');
     assert.doesNotMatch(html,/只按模型用量计费|Claude 的搜索按次计费/);
     const basic=html.slice(0,html.indexOf('<details class="settings-advanced"'));

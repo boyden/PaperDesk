@@ -103,6 +103,14 @@ MODEL_SERVICES = {
                            'gpt-6.2-astra': ['low', 'medium', 'high'], 'gpt-6.2-sol': ['low', 'medium', 'high']},
                'effort': 'medium',
                'output_tokens': 25000, 'fixed_url': True, 'required_key': True,
+               # 联网搜索 (HOF-20261122-026, model pages and the web search guide read 2026-11-22): each of the four
+               # model pages lists web_search under "Tools ... when using the Responses API" (tool calling requires
+               # the Responses API); Chat Completions searches only with dedicated search models. So a web question
+               # to one of these models goes to v1/responses with the `web_search` tool (web_tools); any other
+               # OpenAI model (an account model outside the presets) is not offered web search. The guide limits
+               # the web search context window to 128k even when the model supports more (`web_window`).
+               'web_search': ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'], 'web_api': 'responses',
+               'web_window': 128000,
                # GET <url>/models lists the models the key can use (OpenAI API reference, Models → list).
                'list_models': '/models'},
     # Claude (HOF-20261121-012 r3): the Messages API over plain HTTP (POST <url>/messages with x-api-key and
@@ -152,9 +160,17 @@ def local_ollama(settings):
     return settings.get('provider') == 'ollama' and host in {'localhost', '127.0.0.1', '::1'}
 
 
-def model_endpoint(settings):
-    """The request URL of the selected service's protocol (credentials are never part of it)."""
+def responses_web(provider):
+    """Whether a web-search question to this service goes through the OpenAI Responses API (OpenAI only)."""
+    return MODEL_SERVICES.get(provider, {}).get('web_api') == 'responses'
+
+
+def model_endpoint(settings, web=False):
+    """The request URL of the selected service's protocol (credentials are never part of it); a web-search question
+    to OpenAI goes to /responses."""
     base = str(settings.get('base_url', '')).rstrip('/')
+    if web and responses_web(settings.get('provider')):
+        return base + '/responses'
     return base + ('/messages' if model_protocol(settings.get('provider')) == 'anthropic' else '/chat/completions')
 
 
@@ -203,15 +219,25 @@ def model_request(settings, system, text, max_tokens, image_b64='', extra=None, 
       no temperature/top_p/top_k and no assistant prefill.
     - OpenAI: Chat Completions with max_completion_tokens (max_tokens is deprecated there) and no temperature.
     - Ollama /v1 and other services: Chat Completions as before (temperature 0.2, max_tokens, plus `extra`).
-    - `web` (an assistant question with 联网搜索 on, only for a service with `web_search`): the provider's own web tools
-      are added (web_tools); DeepSeek then gets no temperature and no `extra` sampling fields. Without `web` every
-      payload is exactly as before.
+    - `web` (an assistant question with 联网搜索 on, only for a model with `web_search`): the provider's own web tools
+      are added (web_tools); DeepSeek then gets no temperature and no `extra` sampling fields. OpenAI instead uses the
+      Responses API: {model, instructions: system, input: [one user message], max_output_tokens, tools, reasoning:
+      {effort}} at /responses (max_output_tokens also counts reasoning, like max_completion_tokens). Without `web`
+      every payload is exactly as before.
     - `effort` (assistant questions and their compaction summaries only; translation never passes one): the reasoning
       effort fields of effort_fields, added last; '' adds nothing."""
     provider = settings.get('provider')
     reasoning = effort_fields(provider, settings.get('model'), effort)
-    if web and not web_search_supported(provider):
+    if web and not web_search_supported(provider, settings.get('model')):
         raise InvalidInput(WEB_UNSUPPORTED)
+    if web and responses_web(provider):
+        content = ([{'type': 'input_text', 'text': text}, {'type': 'input_image', 'image_url': 'data:image/png;base64,' + image_b64}]
+                   if image_b64 else text)
+        payload = {'model': settings['model'], 'instructions': system, 'input': [{'role': 'user', 'content': content}],
+                   'max_output_tokens': max_tokens, 'tools': web_tools(settings)}
+        if effort:
+            payload['reasoning'] = {'effort': effort}
+        return payload, model_endpoint(settings, web=True)
     if model_protocol(provider) == 'anthropic':
         content = ([{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': image_b64}},
                     {'type': 'text', 'text': text}] if image_b64 else text)
@@ -232,8 +258,9 @@ def model_request(settings, system, text, max_tokens, image_b64='', extra=None, 
     return {**payload, **reasoning}, model_endpoint(settings)
 
 
-# 联网搜索 / web search for assistant questions (user decision 2026-11-22). Only DeepSeek and Claude offer it
-# (MODEL_SERVICES `web_search`); OpenAI, Ollama and other services do not, figure questions and translations never use it.
+# 联网搜索 / web search for assistant questions (user decision 2026-11-22; OpenAI added by HOF-20261122-026). DeepSeek,
+# Claude and the OpenAI presets offer it (MODEL_SERVICES `web_search`: True for every model of the service, or the list
+# of models that support it); Ollama and other services do not, figure questions and translations never use it.
 WEB_UNSUPPORTED = '当前模型不支持联网搜索'
 # Claude: at most this many searches per request (`max_uses`); DeepSeek documents no per-request limit and no option
 # for one (its web tools guide, read 2026-11-22: deep thinking search makes up to about 20 tool calls).
@@ -244,8 +271,12 @@ CLAUDE_WEB_CONTINUATIONS = 3
 WEB_SOURCES_MAX = 10
 
 
-def web_search_supported(provider):
-    return bool(MODEL_SERVICES.get(provider, {}).get('web_search'))
+def web_search_supported(provider, model=None):
+    """Whether `model` of this service offers 联网搜索 (a service whose `web_search` is True offers it for any model)."""
+    supported = MODEL_SERVICES.get(provider, {}).get('web_search')
+    if isinstance(supported, list):
+        return str(model or '').strip() in supported
+    return bool(supported)
 
 
 def web_tools(settings):
@@ -255,10 +286,17 @@ def web_tools(settings):
       two plain tool objects, no options (allowed/blocked domains are rejected); tool_choice stays unset (auto).
     - Claude Messages API: the server web search tool with max_uses. web_search_20260209 (dynamic filtering) is the
       variant of Claude Opus 5.5 / Sonnet 5.5; Claude Haiku 5.5 is not in its documented model list, so Haiku gets the
-      basic web_search_20250305, which every model accepts."""
-    if model_protocol(settings.get('provider')) == 'anthropic':
+      basic web_search_20250305, which every model accepts.
+    - OpenAI Responses API (developers.openai.com guides/tools-web-search and the Responses reference, read
+      2026-11-22): {"type": "web_search"}, the current tool (web_search_preview is legacy). No options: the default
+      search_context_size (medium), no user_location (the user's location is never sent), no domain filters; the
+      documented default tool_choice "auto" lets the model decide whether to search."""
+    provider = settings.get('provider')
+    if model_protocol(provider) == 'anthropic':
         kind = 'web_search_20250305' if 'haiku' in str(settings.get('model', '')) else 'web_search_20260209'
         return [{'type': kind, 'name': 'web_search', 'max_uses': CLAUDE_WEB_MAX_USES}]
+    if responses_web(provider):
+        return [{'type': 'web_search'}]
     return [{'type': 'deepseek_web_search'}, {'type': 'deepseek_read_url'}]
 
 
@@ -287,9 +325,37 @@ def web_usage(provider, data):
     - DeepSeek: content stays the answer; sources = message.annotations (url_citation items, flat or nested under
       `url_citation`), else the URLs carried by server_tool_calls (each step's `calls`: `sources`, `page` or
       `action.url`); searches/reads = usage.server_tool_use tool_search + tool_image_search / tool_fetch when present,
-      else the calls counted by `kind` (search, deep_search, image_search, deep_image_search / read_link)."""
+      else the calls counted by `kind` (search, deep_search, image_search, deep_image_search / read_link).
+    - OpenAI Responses: `output` items. searches = web_search_call items whose action is a search (the billed
+      calls); reads = their open_page actions (find_in_page searches inside a page already opened and counts as
+      neither); a call with status "failed" is reported. sources = the url_citation annotations of the message's
+      output_text parts, else the URLs of the calls (action.sources when returned, open_page urls)."""
     cited, found, errors, searches, reads = {}, {}, [], 0, 0
-    if model_protocol(provider) == 'anthropic':
+    if responses_web(provider):
+        output = data.get('output') if isinstance(data, dict) else None
+        for item in output if isinstance(output, list) else []:
+            if not isinstance(item, dict):
+                continue
+            if item.get('type') == 'web_search_call':
+                action = item.get('action') if isinstance(item.get('action'), dict) else {}
+                kind = action.get('type') or 'search'
+                if kind == 'search':
+                    searches += 1
+                    for source in action.get('sources') if isinstance(action.get('sources'), list) else []:
+                        if isinstance(source, dict):
+                            _add_source(found, source.get('url'), source.get('title'))
+                elif kind == 'open_page':
+                    reads += 1
+                    _add_source(found, action.get('url'), '')
+                if item.get('status') == 'failed':
+                    errors.append('failed')
+            elif item.get('type') == 'message':
+                for part in item.get('content') if isinstance(item.get('content'), list) else []:
+                    if isinstance(part, dict) and part.get('type') == 'output_text':
+                        for note in part.get('annotations') or []:
+                            if isinstance(note, dict) and note.get('type') == 'url_citation':
+                                _add_source(cited, note.get('url'), note.get('title'))
+    elif model_protocol(provider) == 'anthropic':
         responses = data if isinstance(data, list) else [data]
         for response in responses:
             blocks = response.get('content') if isinstance(response, dict) else None
@@ -403,6 +469,40 @@ def model_answer(provider, data):
             raise ModelOutputExhausted('length')
         raise ValueError('empty model response')
     return content, choice.get('finish_reason') == 'length'
+
+
+def responses_answer(data):
+    """(text, truncated) of an OpenAI Responses API response (Responses reference, read 2026-11-22): the text of the
+    `output_text` parts of its `message` output items (the wire format has no output_text field: that is an SDK
+    helper). status "incomplete" with incomplete_details.reason "max_output_tokens" is a truncation (or
+    ModelOutputExhausted before any text); another incomplete reason, "failed" or "cancelled" is a ModelBodyError;
+    a `refusal` part without text is ModelRefused; ValueError/KeyError on an empty or unknown shape."""
+    output = data['output']
+    if not isinstance(output, list):
+        raise ValueError('unexpected output')
+    texts, refused = [], False
+    for item in output:
+        if isinstance(item, dict) and item.get('type') == 'message' and isinstance(item.get('content'), list):
+            parts = [p for p in item['content'] if isinstance(p, dict)]
+            text = ''.join(p.get('text') or '' for p in parts if p.get('type') == 'output_text')
+            refused = refused or any(p.get('type') == 'refusal' for p in parts)
+            if text:
+                texts.append(text)
+    content = '\n\n'.join(texts)
+    status = data.get('status')
+    details = data.get('incomplete_details')
+    reason = str(details.get('reason') or '') if isinstance(details, dict) else ''
+    if status in {'failed', 'cancelled'}:
+        raise ModelBodyError('status ' + status)
+    if status == 'incomplete' and reason != 'max_output_tokens':
+        raise ModelBodyError('回答未完成（%s）' % (reason or 'incomplete'))
+    if not content.strip():
+        if refused:
+            raise ModelRefused('')
+        if status == 'incomplete':
+            raise ModelOutputExhausted('max_output_tokens')
+        raise ValueError('empty model response')
+    return content, status == 'incomplete'
 
 
 # Range of a model window (tokens) a user may enter for a model without a trusted preset (PD-NET-004).

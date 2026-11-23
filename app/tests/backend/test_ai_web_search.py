@@ -1,8 +1,11 @@
-"""联网搜索 / web search for the reader's AI questions (user decision 2026-11-22): DeepSeek (Chat Completions web tools)
-and Claude (Messages API server web search) only; off by default; figure questions and translations never use it.
+"""联网搜索 / web search for the reader's AI questions (user decision 2026-11-22; OpenAI by HOF-20261122-026): DeepSeek
+(Chat Completions web tools), Claude (Messages API server web search) and the OpenAI presets (Responses API web_search
+tool); off by default; figure questions and translations never use it.
 
 Synthetic PDFs, temporary settings files and mocked model transports only; no real key, nothing reaches a network."""
+import asyncio
 import json
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
@@ -11,8 +14,10 @@ from test_core_api import client
 from test_ai_full_text_budget import DEEPSEEK, ask, paper, settings_file  # noqa: F401 (fixtures)
 from test_reader_details import clean_added_records  # noqa: F401 (autouse fixture)
 from test_cloud_services_and_direct_ask import CLAUDE, CLAUDE_KEY, OLLAMA, OPENAI, OPENAI_KEY, claude_response, claude_selected, run, write
-from backend.shared.errors import InvalidInput
-from backend.translation import assistant, model_choice, service
+from test_ai_compaction import pages_text
+from backend import app as backend
+from backend.shared.errors import Conflict, InvalidInput
+from backend.translation import asking, assistant, model_choice, service
 from backend.translation.transports import CLAUDE_WEB_CONTINUATIONS, MODEL_SERVICES, model_request, web_tools, web_usage
 
 DEEPSEEK_KEY = 'sk-synthetic-deepseek-key'
@@ -63,24 +68,28 @@ def test_claude_body_gets_the_web_search_tool_with_max_uses(settings_file, paper
     assert web_tools({'provider': 'claude', 'model': 'claude-haiku-5-5'})[0]['type'] == 'web_search_20250305'
 
 
-@pytest.mark.parametrize('provider,base,model,key', [('openai', OPENAI, 'gpt-6.2-astra', OPENAI_KEY), ('ollama', OLLAMA, 'qwen3-vl:4b', ''),
+# An OpenAI model outside the four presets (an account model) has no documented web search: not offered.
+@pytest.mark.parametrize('provider,base,model,key', [('openai', OPENAI, 'gpt-5-mini', OPENAI_KEY), ('ollama', OLLAMA, 'qwen3-vl:4b', ''),
                                                       ('compatible', 'https://model.example/v1', 'm', 'k')])
 def test_services_without_web_tools_refuse_web_and_are_marked_in_the_picker(settings_file, paper, provider, base, model, key):
     write(settings_file, provider=provider, base_url=base, model=model, api_key=key, context_window=32768)
     result = ask(paper, web=True)
     assert result.status_code == 400 and '当前模型不支持联网搜索' in result.json()['detail']
+    assert '支持联网搜索的模型' in result.json()['detail']
     assert ask(paper).status_code == 200
     entries = model_choice.choices(json.loads(settings_file.read_text()))
-    assert entries and all(e['web_search'] is False for e in entries if e['provider'] == provider)
+    assert entries and all(e['web_search'] is False for e in entries if e['provider'] == provider and e['model'] == model)
     with pytest.raises(InvalidInput):
         model_request({'provider': provider, 'base_url': base, 'model': model}, 's', 't', 10, web=True)
 
 
-def test_picker_marks_deepseek_and_claude_as_web_capable(settings_file):
-    data = deepseek_selected(settings_file, model_profiles={'claude': {'base_url': CLAUDE, 'model': 'claude-opus-5-5', 'key': CLAUDE_KEY}})
+def test_picker_marks_deepseek_claude_and_the_openai_presets_as_web_capable(settings_file):
+    data = deepseek_selected(settings_file, model_profiles={'claude': {'base_url': CLAUDE, 'model': 'claude-opus-5-5', 'key': CLAUDE_KEY},
+                                                            'openai': {'base_url': OPENAI, 'model': 'gpt-6.1-terra', 'key': OPENAI_KEY}})
     entries = model_choice.choices(data)
-    assert {e['provider'] for e in entries} == {'deepseek', 'claude'} and all(e['web_search'] for e in entries)
-    assert [p for p, s in MODEL_SERVICES.items() if s.get('web_search')] == ['deepseek', 'claude']
+    assert {e['provider'] for e in entries} == {'deepseek', 'claude', 'openai'} and all(e['web_search'] for e in entries)
+    assert {e['model'] for e in entries if e['provider'] == 'openai'} == {'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'}
+    assert [p for p, s in MODEL_SERVICES.items() if s.get('web_search')] == ['deepseek', 'openai', 'claude']
 
 
 def test_figure_questions_translations_and_bad_values_never_use_web(settings_file, paper):
@@ -252,3 +261,199 @@ def test_link_titles_and_urls_are_escaped_for_markdown():
     usage = {'sources': [('https://x.example/a(b)', 'A [b] \\ c')], 'errors': [], 'cited': True, 'searches': 1, 'reads': 0}
     assert assistant.web_answer_section(usage) == '\n\n### 来源\n\n1. [A \\[b\\] \\\\ c](https://x.example/a%28b%29)'
     assert assistant.web_footer_part(usage) == '联网搜索 1 次'
+
+
+# OpenAI (HOF-20261122-026): the Responses API web_search tool ------------------------------------------------------
+
+def openai_selected(settings_file, **overrides):
+    return write(settings_file, **{'provider': 'openai', 'base_url': OPENAI, 'model': 'gpt-6.1-terra', 'api_key': OPENAI_KEY,
+                                   'reasoning_effort': 'medium', **overrides})
+
+
+def responses_body(output, status='completed', **extra):
+    return {'id': 'resp_1', 'object': 'response', 'status': status, 'error': None, 'incomplete_details': None, 'model': 'gpt-6.1-terra',
+            'output': output, 'usage': {'input_tokens': 900, 'output_tokens': 120, 'output_tokens_details': {'reasoning_tokens': 40}}, **extra}
+
+
+def responses_reply(output, status='completed', **extra):
+    return httpx.Response(200, request=httpx.Request('POST', OPENAI + '/responses'), json=responses_body(output, status, **extra))
+
+
+def message(text, annotations=(), extra_parts=()):
+    return {'type': 'message', 'id': 'msg_1', 'status': 'completed', 'role': 'assistant',
+            'content': [{'type': 'output_text', 'text': text, 'annotations': list(annotations)}, *extra_parts]}
+
+
+def citation(url, title):
+    return {'type': 'url_citation', 'url': url, 'title': title, 'start_index': 0, 'end_index': 4}
+
+
+def search_call(kind='search', status='completed', **action):
+    return {'type': 'web_search_call', 'id': 'ws_%s' % kind, 'status': status, 'action': {'type': kind, **action}}
+
+
+def test_openai_off_payload_is_unchanged_and_on_goes_to_the_responses_api(settings_file, paper):
+    openai_selected(settings_file)
+    plain = ask(paper).json()
+    user = plain['payload']['messages'][1]['content']
+    # Off: exactly the Chat Completions request of before (no web field, no tools, reasoning_effort as before).
+    assert plain['endpoint'] == OPENAI + '/chat/completions' and plain['web'] is False
+    assert plain['payload'] == {'model': 'gpt-6.1-terra', 'messages': [{'role': 'system', 'content': assistant.SYSTEM}, {'role': 'user', 'content': user}],
+                                'max_completion_tokens': 25000, 'reasoning_effort': 'medium'}
+    assert ask(paper, web=False).json()['payload'] == plain['payload']
+    on = ask(paper, web=True).json()
+    assert on['web'] is True and on['remote'] is True and on['endpoint'] == OPENAI + '/responses'
+    assert on['payload'] == {'model': 'gpt-6.1-terra', 'instructions': assistant.SYSTEM + assistant.WEB_SYSTEM,
+                             'input': [{'role': 'user', 'content': user}], 'max_output_tokens': 25000,
+                             'tools': [{'type': 'web_search'}], 'reasoning': {'effort': 'medium'}}
+    assert on['review']['effort'] == 'medium' and on['model_choice'] == {'provider': 'openai', 'model': 'gpt-6.1-terra', 'effort': 'medium'}
+    # The chosen effort is kept as chosen: Max reserves the high-effort output; the service default sends no reasoning.
+    openai_selected(settings_file, reasoning_effort='max')
+    assert ask(paper, web=True).json()['payload']['reasoning'] == {'effort': 'max'}
+    assert ask(paper, web=True).json()['payload']['max_output_tokens'] == 64000
+    openai_selected(settings_file, reasoning_effort='')
+    default = ask(paper, web=True).json()['payload']
+    assert 'reasoning' not in default and not {'temperature', 'top_p', 'tool_choice', 'reasoning_effort', 'messages', 'max_completion_tokens'} & set(default)
+    # Every preset model is offered web search, each with its own model id and the effort picked in the reader.
+    for model in ('gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-luna'):
+        picked = ask(paper, web=True, model_choice={'provider': 'openai', 'model': model, 'effort': 'low'}).json()
+        assert picked['payload']['model'] == model and picked['payload']['reasoning'] == {'effort': 'low'}
+    assert json.loads(settings_file.read_text())['reasoning_effort'] == '', 'saved settings are untouched'
+
+
+def test_openai_answer_lists_cited_web_links_and_counts_searches_and_opened_pages(settings_file, paper):
+    openai_selected(settings_file)
+    preview = ask(paper, web=True).json()
+    notes = [citation('https://doi.org/10.1000/x', 'DOI [record]'), citation('https://doi.org/10.1000/x', 'duplicate'),
+             citation('javascript:alert(1)', 'not a web address'), {'type': 'file_citation', 'file_id': 'f'}]
+    notes += [citation('https://site%d.example/' % i, 'Site %d' % i) for i in range(12)]
+    output = [{'type': 'reasoning', 'id': 'rs_1', 'summary': []}, search_call(query='10.1000/x', sources=[{'type': 'url', 'url': 'https://found.example/'}]),
+              search_call(query='second'), search_call('open_page', url='https://doi.org/10.1000/x'), search_call('find_in_page', url='https://doi.org/10.1000/x', pattern='DOI'),
+              message('论文第 2 页给出的 DOI 已登记 [第 2 页]（doi.org）。', notes)]
+    result, session, transport = run(preview['token'], [responses_reply(output)])
+    assert result.status_code == 200, result.text
+    assert session.post.call_count == 1
+    call = session.post.call_args
+    assert call.args[0] == OPENAI + '/responses' and call.kwargs['json'] == preview['payload']
+    assert call.kwargs['headers'] == {'Authorization': 'Bearer ' + OPENAI_KEY}
+    assert transport.call_args.kwargs['timeout'] == service.web_model_timeout(preview['budget']['input_tokens'])
+    body = result.json()
+    content = body['content']
+    assert body['partial'] is False and content.startswith('论文第 2 页给出的 DOI 已登记 [第 2 页]（doi.org）。\n\n### 来源\n\n1. [DOI \\[record\\]](https://doi.org/10.1000/x)\n2. [Site 0]')
+    assert 'javascript' not in content and 'found.example' not in content, 'cited links win over the pages found'
+    assert '10. [Site 8](https://site8.example/)' in content and 'site9' not in content, 'at most 10 links'
+    assert content.endswith('> 回答依据：GPT-6.1 Terra · Medium · 已发送 5/6 页，第 4 页无可提取文字 · 联网搜索 2 次，读取网页 1 次')
+
+
+def test_openai_without_a_search_says_zero_and_uncited_calls_are_the_fallback(settings_file, paper):
+    openai_selected(settings_file)
+    preview = ask(paper, web=True).json()
+    result, _, _ = run(preview['token'], [responses_reply([message('无需搜索即可回答 [第 1 页]。')])])
+    assert result.status_code == 200, result.text
+    content = result.json()['content']
+    assert '### 来源' not in content and content.endswith(' · 联网搜索 0 次')
+    usage = web_usage('openai', responses_body([search_call(sources=[{'type': 'url', 'url': 'https://a.example/1'}, 'junk']),
+                                                search_call('open_page', url='https://b.example/2'), search_call(status='failed'),
+                                                {'type': 'web_search_call', 'id': 'ws_x', 'status': 'completed'}, 'junk', message('x')]))
+    assert (usage['searches'], usage['reads'], usage['cited'], usage['errors']) == (3, 1, False, ['failed'])
+    assert usage['sources'] == [('https://a.example/1', 'https://a.example/1'), ('https://b.example/2', 'https://b.example/2')]
+    assert assistant.web_answer_section(usage).startswith('\n\n### 来源（检索结果，回答未逐条引用）')
+    assert web_usage('openai', {})['searches'] == 0 and web_usage('openai', {'output': None})['sources'] == []
+
+
+@pytest.mark.parametrize('reply,expected', [
+    (responses_body([], status='failed', error={'code': 'server_error', 'message': 'search failed ' + OPENAI_KEY}), '生成回答时返回错误：search failed'),
+    (responses_body([], status='failed'), '生成回答时返回错误'),
+    (responses_body([message('部分')], status='incomplete', incomplete_details={'reason': 'content_filter'}), '回答未完成（content_filter）'),
+    (responses_body([search_call()], status='incomplete', incomplete_details={'reason': 'max_output_tokens'}), '用完了输出上限'),
+    (responses_body([{'type': 'message', 'role': 'assistant', 'content': [{'type': 'refusal', 'refusal': 'no'}]}]), 'OpenAI 拒绝了这个请求'),
+    (responses_body([search_call()]), '格式不符合所选服务的接口（OpenAI Responses API）'),
+    ({'choices': [{'message': {'content': 'a Chat Completions body'}}]}, '格式不符合所选服务的接口（OpenAI Responses API）')])
+def test_openai_failures_are_reported_and_nothing_is_saved(settings_file, paper, reply, expected):
+    openai_selected(settings_file)
+    preview = ask(paper, web=True).json()
+    before = len(client.get(f"/api/papers/{paper['id']}/chats").json())
+    result, session, _ = run(preview['token'], [httpx.Response(200, request=httpx.Request('POST', OPENAI + '/responses'), json=reply)])
+    assert result.status_code == 502 and expected in result.json()['detail'] and OPENAI_KEY not in result.text
+    assert session.post.call_count == 1 and len(client.get(f"/api/papers/{paper['id']}/chats").json()) == before
+
+
+def test_openai_http_errors_keep_their_categories(settings_file, paper):
+    openai_selected(settings_file)
+    preview = ask(paper, web=True).json()
+    error = {'error': {'message': "Tool 'web_search' is not supported with this model.", 'type': 'invalid_request_error', 'code': None}}
+    result, session, _ = run(preview['token'], [httpx.Response(400, request=httpx.Request('POST', OPENAI + '/responses'), json=error)])
+    detail = result.json()['detail']
+    assert result.status_code == 502 and 'HTTP 400' in detail and 'is not supported with this model' in detail and '指定模型不可用' in detail
+    assert session.post.call_count == 1, 'never resent, never another model'
+
+
+def test_openai_truncated_answer_is_kept_and_marked(settings_file, paper):
+    openai_selected(settings_file)
+    preview = ask(paper, web=True).json()
+    cut = responses_reply([search_call(), message('写到一半', [citation('https://doi.org/10.1000/x', 'DOI')])], status='incomplete',
+                          incomplete_details={'reason': 'max_output_tokens'})
+    result, _, _ = run(preview['token'], [cut])
+    assert result.status_code == 200, result.text
+    body = result.json()
+    assert body['partial'] is True and body['content'].startswith('写到一半' + service.TRUNCATED_NOTE + '\n\n### 来源\n\n1. [DOI]')
+    assert body['content'].endswith(' · 联网搜索 1 次')
+
+
+def test_openai_web_question_is_planned_within_the_128k_search_window_and_summaries_carry_no_tools(settings_file, paper):
+    pages_text(paper, 8000)
+    openai_selected(settings_file)
+    off = ask(paper).json()
+    assert off['budget']['window'] == 922000 and 'compaction' not in off, 'without web search the whole paper fits'
+    on = ask(paper, web=True).json()
+    assert on['budget']['window'] == 128000 and on['budget']['window_source'] == assistant.WEB_WINDOW_SOURCE
+    assert on['compaction']['kind'] == 'paper'
+    count = on['compaction']['requests']
+    summary = httpx.Response(200, request=httpx.Request('POST', OPENAI + '/chat/completions'),
+                             json={'choices': [{'message': {'content': '摘要 [第 1 页]'}, 'finish_reason': 'stop'}]})
+    result, session, _ = run(on['token'], [summary] * (count - 1) + [responses_reply([search_call(), message('回答 [第 1 页]')])])
+    assert result.status_code == 200, result.text
+    calls = session.post.call_args_list
+    assert [c.args[0] for c in calls] == [OPENAI + '/chat/completions'] * (count - 1) + [OPENAI + '/responses']
+    for c in calls[:-1]:
+        assert 'tools' not in c.kwargs['json'] and c.kwargs['json']['reasoning_effort'] == 'medium'
+    final = calls[-1].kwargs['json']
+    assert final['tools'] == [{'type': 'web_search'}] and final['reasoning'] == {'effort': 'medium'}
+    assert assistant.WEB_SYSTEM in final['instructions'] and 'messages' not in final
+    content = result.json()['content']
+    assert '全文' not in content.splitlines()[-1] and content.endswith(' · 联网搜索 1 次')
+
+
+def test_openai_web_question_is_not_streamed_and_cancel_saves_nothing(settings_file, paper):
+    openai_selected(settings_file)
+    preview = ask(paper, web=True).json()
+    item = backend.ctx.previews.pop(preview['token'])
+    before = len(client.get(f"/api/papers/{paper['id']}/chats").json())
+
+    async def scenario():
+        async def post(*args, **kwargs):
+            await asyncio.sleep(30)
+        with patch.object(httpx, 'AsyncClient') as transport:
+            session = AsyncMock()
+            session.post.side_effect = post
+            transport.return_value.__aenter__.return_value = session
+            task = asyncio.ensure_future(asking.run_question(backend.ctx, item, preview['token'], 'run-openai-web-cancel'))
+            for _ in range(200):
+                await asyncio.sleep(0.01)
+                view = asking.progress(backend.ctx, 'run-openai-web-cancel')
+                if view and view['final_sent'] and session.post.call_count:
+                    break
+            assert asking.cancel(backend.ctx, 'run-openai-web-cancel') is not None
+            with pytest.raises(Conflict) as raised:
+                await task
+        return str(raised.value), session
+    message_text, session = asyncio.run(scenario())
+    assert '服务可能仍会处理并计费' in message_text
+    assert session.post.call_args.args[0] == OPENAI + '/responses' and 'stream' not in session.post.call_args.kwargs['json']
+    assert not session.stream.called, 'a web-search answer is read whole, never streamed'
+    assert len(client.get(f"/api/papers/{paper['id']}/chats").json()) == before
+
+
+def test_responses_answer_joins_message_texts():
+    from backend.translation.transports import responses_answer
+    assert responses_answer(responses_body([message('一'), search_call(), message('二')])) == ('一\n\n二', False)

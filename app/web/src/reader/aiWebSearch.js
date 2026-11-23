@@ -1,6 +1,6 @@
 // 联网搜索 / Web search in the AI input footer (user decision 2026-11-22), next to the history toggle. Off by default and
-// remembered per browser. It is usable only when the chosen model's service has web tools (the backend marks each
-// picker entry `web_search`: DeepSeek and Claude); a figure question never uses it, and translations never send it.
+// remembered per browser. It is usable only when the chosen model has web tools (the backend marks each picker entry
+// `web_search`: DeepSeek, Claude and the OpenAI presets); a figure question never uses it, and translations never send it.
 // When it is on and usable, the question's preview carries `web: true` and the backend records it; the run sends exactly
 // that preview. Off, the request body is the same as before (no `web` field).
 
