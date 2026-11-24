@@ -118,7 +118,7 @@ def overall():
     row1 = gy+46
     pa = d.box(x0, row1, bw, 'a 有线表格', '', 'pair_line_tables\nis_beside,\nowned_by_other,\ntext_rows', h=114)
     pb = d.box(x0+bw+gap, row1, bw, 'b 图', '', 'pair_figures\ngrow, with_labels\nspan, band', h=114)
-    pc = d.box(x0+2*(bw+gap), row1, bw, 'c 无线表格', '', 'pair_text_tables\ntext_rows, text_cells', h=114)
+    pc = d.box(x0+2*(bw+gap), row1, bw, 'c 无线表格', '', 'pair_text_tables\ntext_rows, rows,\nrow_claim,\ntext_cells', h=114)
     x1 = 380 - (2*bw + gap)/2
     row2 = row1+114+40
     pd = d.box(x1, row2, bw, 'd 侧边', '', 'pair_side\nside, is_beside', h=114)
@@ -162,7 +162,7 @@ def caption_paths():
     tab = d.stack(tx, y0, W, [
         ('③a 上下 60pt 内的有线表格', '网格表或三线表', 'pair_line_tables\ntext_rows, NEAR'),
         ('③a 第二轮：左右 40pt 内', '没被用掉、不属于别的表注', 'pair_line_tables\nis_beside, owned_by_other, SIDE'),
-        ('③c 对齐的文字块', '先下方再上方，块间空白 ≤ 25pt', 'pair_text_tables → text_rows\nTABLE_GAP, TABLE_NOTE'),
+        ('③c 对齐的文字行', '先下方再上方，行间空白 ≤ 25pt\n夹在两个表注间要明显更近', 'pair_text_tables → text_rows\nrow_claim, table_side_clear\nTABLE_GAP, NEARER, TABLE_NOTE'),
         ('③e 图片或画出来的表格', '整页统一方向取图形', 'pair_picture_tables → grow\nTABLE_GAP, table_side_sure'),
         miss], labels=['没配上']*4)
     y = max(fig[-1][1]+fig[-1][3], tab[-1][1]+tab[-1][3]) + 34

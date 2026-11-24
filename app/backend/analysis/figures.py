@@ -39,7 +39,8 @@ from backend.reading.pdf import extracted_bounds, extracted_rect, normalized_rec
 # A reliable caption starts its text block with the label; "Figure 3 shows ..." in prose is not a caption.
 LABEL = re.compile(r'^\s*(?:(?P<figure>Fig(?:ure)?\.?|图)|(?P<table>Table|表))\s*'
                    r'(?P<number>S?\d+|(?-i:[IVX]+))(?P<suffix>[A-Za-z]?)(?P<rest>.*)', re.I | re.S)
-PROSE = re.compile(r'^[ \t]*(?:[a-z]{2,}|[),;]|\d)')
+# Chinese prose names a figure the same way: "表 6 所示的…", "图 2 显示…", "表 1 中的…", "表 1 和表 2…".
+PROSE = re.compile(r'^[ \t]*(?:[a-z]{2,}|[),;]|\d|所示|显示|表明|列出|给出|可见|中的|中所|[，、；和与及])')
 # When the label ends its line, only a lowercase word on the next line is prose; a title there may start with a
 # digit or a bracket ("TABLE 7" / "1:1 verification ...").
 PROSE_NEXT_LINE = re.compile(r'^[ \t]*\n\s*[a-z]{2,}')
@@ -49,6 +50,7 @@ TEXT_FLAGS = fitz.TEXT_PRESERVE_WHITESPACE | fitz.TEXT_PRESERVE_LIGATURES | fitz
 # Thresholds in PDF points, or as a share of the page where noted.
 FIGURE_GAP = 45     # largest blank gap between parts of one figure (panels, legends)
 TABLE_GAP = 25      # largest blank gap between rows of one table
+NEARER = 5          # step c: a caption takes rows only when it is this much nearer to them than another table
 NEAR = 60           # largest gap between a table caption and its ruled or grid table
 SIDE = 40           # largest horizontal gap between a side caption and its figure or table
 FACING = .25        # smallest share of the page a figure on the facing page must cover to take a caption
@@ -547,6 +549,7 @@ class PageView:
     def __init__(self, page, blocks, facts):
         self.page = page
         self.table_side, self.table_side_sure = facts['table_side'], facts['table_side_sure']
+        self.table_side_clear = facts['table_side_clear']
         self.columns = facts['columns']
         self.bounds = extracted_bounds(page)
         self.mid = (self.bounds.x0+self.bounds.x1)/2
@@ -561,6 +564,7 @@ class PageView:
         """Each horizontal text block is a caption, page furniture, body prose or other text."""
         bounds, body, repeated = self.bounds, facts['body'], facts['repeated']
         self.captions, self.body, self.text, self.obstacles, furniture = [], [], [], [], []
+        self.rows = {}  # text rect -> table rows in its block (a whole table may be one block)
         top, bottom = bounds.y0+bounds.height*PAGE_EDGE, bounds.y1-bounds.height*PAGE_EDGE
         for block in blocks:
             if not block['horizontal']:
@@ -577,6 +581,9 @@ class PageView:
                 self.body.append(rect)
             else:
                 self.text.append(rect)
+                # Cells side by side are separate lines on one baseline: a block with more lines than printed
+                # rows is a table and counts its rows; wrapped prose (one line per row) counts once.
+                self.rows[tuple(rect)] = block['rows'] if block['lines'] > block['rows'] else 1
         # A bilingual caption (表 3 printed just above Table 3) is one caption.
         merged = []
         for c in self.captions:
@@ -734,7 +741,8 @@ class PageView:
 
     def text_rows(self, anchor, up, regions):
         """A table without lines: aligned text rows and shading chained to its caption, before any note.
-        Returns (region, [graphic index]) or None when fewer than two text rows chain up. As in grow, prose stops
+        Returns (region, [graphic index]) or None when fewer than two text rows chain up (a block counts its
+        printed rows: a whole table may be one block). As in grow, prose stops
         the rows only where it lies over or under the caption or the rows found so far (a wide caption's column
         span may reach the prose of the next column)."""
         span, extent, found = self.span(anchor), (anchor.x0, anchor.x1), None
@@ -753,7 +761,7 @@ class PageView:
                 edge = min(edge, rect.y0) if up else max(edge, rect.y1)
                 region |= rect
                 if index is None:
-                    texts += 1
+                    texts += self.rows.get(tuple(rect), 1)
                 else:
                     members.append(index)
             found = (region, members) if texts >= 2 else None
@@ -922,23 +930,60 @@ def pair_figures(view, figures, regions, found, matched, log):
 
 
 def pair_text_tables(view, pending, regions, found, matched, log):
-    """c. Table captions still unpaired with aligned text rows (and shading) below them, or above them."""
+    """c. Table captions still unpaired with aligned text rows (and shading) below or above them.
+    Rows are not this caption's when a table already found on their far side is clearly nearer to them (by more
+    than NEARER points). Another table caption on their far side that is not clearly farther contests them,
+    unless that caption has a nearer table of its own on its other side. Uncontested rows win (below first, then
+    above), then rows whose contender has its own table; rows still contested are left to the later steps. When
+    every rule vote of the document agrees on the caption side, rows on that side are never contested."""
+    tables_up = view.table_side == 'below'
     for caption in pending:
         anchor = caption['rect']
-        rows = view.text_rows(anchor, False, regions)
-        up = rows is None
-        rows = rows or view.text_rows(anchor, True, regions)
-        if not rows:
+        others = [c['rect'] for c in view.captions if c['kind'] == 'table' and c is not caption and c['label'] != caption['label']]
+        tables = [f[0] for f in found if f[1] == 'table']
+        options = []
+        for up in (False, True):
+            rows = view.text_rows(anchor, up, regions)
+            if rows:
+                trusted = view.table_side_clear and up == tables_up
+                claim = row_claim(view, rows[0], anchor, up, [] if trusted else others, tables, regions)
+                if claim is not None:
+                    options.append((claim, up, rows))
+        if not options:
             log(step='c text table', caption=caption_name(caption), result='none',
-                why='fewer than 2 text rows within %dpt above or below' % TABLE_GAP)
+                why='fewer than 2 text rows within %dpt above or below, or rows nearer another table' % TABLE_GAP)
             continue
-        region, members = rows
+        _, up, (region, members) = min(options, key=lambda v: v[:2])
         view.claim(members)
         view.absorb(region)
         regions.append(region)
         found.append((region, 'table', 'mixed', text_cells(view.page, region), caption['text']))
         matched.add(caption['order'])
         log(step='c text table', caption=caption_name(caption), result='paired', why='text rows %s the caption' % ('above' if up else 'below'))
+
+
+def row_claim(view, region, anchor, up, captions, tables, regions):
+    """How well the caption `anchor` owns rows found above (up) or below it: 0 uncontested, 1 contested only by
+    captions that have a nearer table of their own on their other side, None when a found table is clearly
+    nearer to the rows or a contender has no nearer table of its own."""
+    gap = anchor.y0-region.y1 if up else region.y0-anchor.y1
+    far = lambda r: region.y0-r.y1 if up else r.y0-region.y1
+    if any(overlaps(region, t, 0) and -3 <= far(t) < gap-NEARER for t in tables):
+        return None
+    claim = 0
+    for other in captions:
+        distance = far(other)
+        if not (overlaps(region, other, 0) and -3 <= distance <= gap+NEARER):
+            continue
+        # The contender's own table: a found table or text rows on its side away from these rows.
+        away = [other.y0-t.y1 if up else t.y0-other.y1 for t in tables if overlaps(t, other, 0)]
+        own = view.text_rows(other, up, regions)
+        if own:
+            away.append(other.y0-own[0].y1 if up else own[0].y0-other.y1)
+        if not any(-3 <= d < distance for d in away):
+            return None
+        claim = 1
+    return claim
 
 
 def pair_side(view, evidence, regions, found, matched, log):
@@ -1108,7 +1153,8 @@ def pair_facing_pages(pages, log=no_log):
 def vote_table_side(doc, layout):
     """Whether this document puts table captions above or below its tables: each table caption votes by the
     horizontal rule that touches it (a top rule just under the caption, or a bottom rule just over it). With no
-    vote at all the side is assumed to be above and `table_side_sure` is False."""
+    vote at all the side is assumed to be above and `table_side_sure` is False. `table_side_clear`: every vote
+    (at least two) went the same way."""
     above = below = 0
     for page, blocks in zip(doc, layout):
         captions = [b['rect'] for b in blocks if b['horizontal'] and (caption_label(b['text']) or ('',))[0] == 'table']
@@ -1120,7 +1166,8 @@ def vote_table_side(doc, layout):
             near_above = any(0 <= c.y0-r[2] < 20 and overlaps((r[0], r[1]), c, 0) for r in rules)
             above += near_below and not near_above
             below += near_above and not near_below
-    return {'table_side': 'below' if below > above else 'above', 'table_side_sure': above != below}
+    return {'table_side': 'below' if below > above else 'above', 'table_side_sure': above != below,
+            'table_side_clear': min(above, below) == 0 and max(above, below) >= 2}
 
 
 def scan(doc, progress, trace=None):

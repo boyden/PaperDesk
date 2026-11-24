@@ -230,7 +230,10 @@ def test_caption_labels_skip_prose_references():
     assert caption_label('Fig. 2 | a, Overview') == ('figure', '2')
     assert caption_label('TABLE IV Results') == ('table', 'IV')
     assert caption_label('Table S2: Extra') == ('table', 'S2')
-    for prose in ('Figure 5 shows distances', 'Table 1 summarizes the cohort', 'Figure 3) and', 'Figure is shown'):
+    assert caption_label('表6. HER2对照玻片特性') == ('table', '6')
+    assert caption_label('图1\u2003乳腺癌组织学观察') == ('figure', '1')
+    for prose in ('Figure 5 shows distances', 'Table 1 summarizes the cohort', 'Figure 3) and', 'Figure is shown',
+                  '表 6 所示的细胞系特性', '图2 显示了结果', '表1 中的数据', '图 3 和图 4'):
         assert caption_label(prose) is None
 
 
@@ -653,3 +656,24 @@ def test_a_caption_printed_inside_its_tables_frame_takes_that_table():
     assert set(tables) == {'Table 2', 'Table 3'}
     assert tables['Table 2'].x1 < 300 and tables['Table 3'].x0 > 290
     assert [t['why'] for t in trace if t['step'] == 'a line table'] == ['ruled table 0pt away'] * 2
+
+
+def test_a_table_stored_as_one_text_block_is_found_whole_and_kept_from_the_caption_above():
+    # A table without rules whose rows are one text block, caption under each table. The upper caption must not
+    # take the lower table's rows: they sit closer to their own caption than to it.
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    for r, cells in enumerate((('Name', 'A', 'B'), ('Base', '0.1', '0.2'))):
+        for x, cell in zip((80, 180, 260), cells):
+            page.insert_text((x, 90+r*9), cell, fontsize=7)
+    page.insert_text((60, 116), 'Table 1. Small table above.', fontsize=8)
+    for r in range(4):  # cells written one by one: one text block, four cells on each baseline
+        for c, x in enumerate((80, 180, 260, 340)):
+            page.insert_text((x, 142+r*9), 'Method %d' % (r+1) if c == 0 else '0.%d%d' % (r, c), fontsize=7)
+    page.insert_text((60, 186), 'Table 2. A table printed as one block of text.', fontsize=8)
+    _prose(page, fitz.Rect(50, 300, 550, 420))
+    trace = []
+    tables = {f['caption'][:7]: _box(f, page) for f in scan(doc, lambda done, total: None, trace) if f['kind'] == 'table'}
+    assert set(tables) == {'Table 1', 'Table 2'}
+    assert tables['Table 1'].y1 < 112 and tables['Table 1'].y0 < 84, tables['Table 1']
+    assert tables['Table 2'].y0 > 120 and tables['Table 2'].y1 > 160, tables['Table 2']
