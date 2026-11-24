@@ -1,53 +1,39 @@
 # PaperDesk 架构文档
 
-维护日期：2026-11-17，America/New_York。维护角色：本聊天的架构审查助手。
+核对日期：2026-11-23（America/New_York）。维护角色：架构师。依据为本次工作区源码；精确 HEAD、源码指纹、文档整理前副本和检查结果见 [本轮记录](../engineering/2026-11-23-011-architecture-doc-refresh.md)。源码核对与文档检查不等于浏览器性能或独立 QA 验收。
 
-PaperDesk 是单用户、本机运行的论文阅读与笔记应用：浏览器中的 React 和 PDF.js 负责交互与阅读，FastAPI 提供本机 API，SQLite 和 PDF 文件保存个人资料；Ollama 和远程服务是可选的辅助能力。
+PaperDesk 是本地优先的模块化单体：React/PDF.js 网页、MCP stdio 客户端和浏览器扩展通过同一个本机 FastAPI 服务访问业务；主库 SQLite 和 PDF 保存原始资料，独立分析进程与可重建缓存承载图表/引文分析。AI、翻译与元数据服务是各自受控的外部边界。
 
-本目录说明系统如何组成、数据如何流动、哪些复杂度值得收敛。2026-11-17 已按当前工作区源码更新 PM-014/r6、PM-015/r2、PM-016/r3 涉及的请求、编辑和阅读位置边界；其余系统观察沿用下方 16:02:32 快照。新增实现说明属于源码核对，未做浏览器验收；唯一例外是第 06 页的 PDF 打开性能隔离实测（架构师自测，非独立 QA）。建议结构不代表已经重构。
+## 按问题查阅
 
-## 阅读顺序
+| 需要回答的问题 | 唯一说明位置 |
+|---|---|
+| 有哪些进程、入口、部署及信任边界？ | [01 · 整体架构](01-system-overview.md) |
+| 文件放哪里、模块负责什么、状态归谁？ | [02 · 模块职责](02-module-boundaries.md) |
+| 数据如何保存、跨模块流动、失败如何恢复？ | [03 · 数据模型与关键流程](03-data-and-flows.md) |
+| 当前还有哪些结构风险值得处理？ | [04 · 评估与优化路线](04-review-and-roadmap.md) |
+| 当前协议和旧资料转换遵循什么原则？ | [05 · 当前协议统一与 Git 分工](05-protocol-and-git.md) |
+| 为什么分析要移出阅读路径，如何重测？ | [06 · PDF 打开性能](06-pdf-opening-performance.md) |
+| 后端边界、写入所有权和检查规则是什么？ | [07 · ADR：后端架构风格](07-backend-architecture-style.md) |
+| 前端、测试、脚本与客户端目录怎样组织？ | [08 · ADR：app 目录组织](08-app-layout.md) |
 
-| 文档 | 内容 | 适合谁看 |
-|---|---|---|
-| [01 · 整体架构](01-system-overview.md) | 系统图、运行进程、技术栈、启动构建、部署边界 | 先了解项目全貌 |
-| [02 · 模块职责](02-module-boundaries.md) | 前后端模块、阅读器分层、依赖与状态归属 | 开发与交接 |
-| [03 · 数据模型与关键流程](03-data-and-flows.md) | 数据表、文件、坐标、阅读、标注、翻译、迁移和恢复 | 修改业务与排查数据问题 |
-| [04 · 评估与优化路线](04-review-and-roadmap.md) | 保留的设计、当前架构问题、历史发现纠正、目标结构与实施顺序 | 决策与排期 |
-| [05 · 当前协议统一与 Git 分工](05-protocol-and-git.md) | 单一当前协议原则、本轮旧入口清理、数据升级退出方式及架构师职责 | 架构与工程治理 |
-| [06 · PDF 打开性能](06-pdf-opening-performance.md) | 2026-11-18 浏览器实测、阅读关键路径、分析任务移出 API 进程与持久缓存的决定 | 性能改造的开发与验收 |
-| [07 · ADR：后端架构风格](07-backend-architecture-style.md) | 模块化单体、DDD 限界上下文、端口与适配器、函数式核心的决定，依赖规则、import-linter 检查与新功能清单 | 新增或修改后端功能前必读 |
-| [08 · ADR：`app/` 目录组织](08-app-layout.md) | 前端按功能分组与依赖方向、测试与脚本的组织、同名目录说明及对应检查 | 新增前端文件、测试或脚本前必读 |
-
-快速结论：保留现有技术栈与本机单体运行方式；优先统一请求契约、数据写入和备份恢复边界，再整理入口文件、阅读器状态与分析任务调度。PDF 打开性能已有 2026-11-18 的隔离实测：慢的原因是全篇分析与阅读请求共用 API 进程，决定见第 06 页（尚未实施）。
-
-各页直接维护当前说明；第 04 页明确标注的历史探针结果保留原验证时间，第 05 页维护单一当前协议。架构师负责技术规则与审查，开发同步实现事实；Git 集成职责见 [角色通信入口](../COMMUNICATION.md#git-维护分工)。
-
-当前文件结构整理的开发实施计划统一见[优化路线第 6 节](04-review-and-roadmap.md#file-structure-plan)，通知与接收查 [ENG-018 / HOF-012](../engineering/2026-11-17-018-file-structure-plan.md#hof-20261117-012-r1)；计划不代表已实施。
+新增/修改后端先看 07，前端或工具先看 08，再查 02/03 中对应领域。AI 生命周期见 [03 §7](03-data-and-flows.md#7-在线翻译查词与-ai)，集成入口见 [01 §5](01-system-overview.md#5-本机与外部边界)，恢复见 [03 §10](03-data-and-flows.md#10-导出备份与合并恢复)。文档关系可用[本机文档网络](../../tools/docgraph/README.md)查看。
 
 ## 文档边界
 
-- 当前文档之间的角色关联、孤立情况与持续变化，可用[文档协作网络](../../tools/docgraph/README.md)查看；图中引用不代表交接已接收。
-- 产品目标和交互规则唯一维护在 [PRODUCT_PROMPT.md](../PRODUCT_PROMPT.md#authority)，这里引用 PD 编号，不另定义需求。
-- 功能完成范围唯一维护在 [FEATURE_STATUS.md](../FEATURE_STATUS.md)，本目录的源码观察不代表功能已经验收。
-- 操作方法见 [USAGE.md](../USAGE.md)，测试运行方法见 [TEST_PLAN.md](../TEST_PLAN.md)。
-- 本轮文档及复核工作见 [ENG-20261117-005](../engineering/2026-11-17-005-architecture-documentation.md)。独立 QA 的结论保留原归属。
-- 当前请求/卡片、同对象编辑和阅读时钟实现分别见 [ENG-015](../engineering/2026-11-17-015-dictionary-interactions.md)、[ENG-016](../engineering/2026-11-17-016-product-structure.md)、[ENG-017](../engineering/2026-11-17-017-opening-position.md)；固定候选及实际验证范围以工程记录为准。
-- 本目录记录架构事实与建议；个人数据、密钥、论文正文和运行日志不进入这些文档。
+- 架构页维护当前系统解释和技术取舍；实现状态及产品验收以[功能状态总表](../FEATURE_STATUS.md)和对应工程/QA 原记录为准。
+- 用户行为与目标唯一见[产品需求](../PRODUCT_PROMPT.md#authority)；操作步骤见[用户手册](../USAGE.md)；角色、Git 主责和交接见[角色通信入口](../COMMUNICATION.md)。
+- 07/08 保存决定、原因、约束及后果；工程记录保存分阶段实施、交接、提交和复测。04 不再复制执行计划，也不因旧任务标题推断当前缺陷。
+- 修改进程、权限、数据、事务、缓存或跨领域接口时，同批更新相应架构段落和约束检查。日期对应本次核对范围，不能把未测部分推成全量验收。
 
 ## 版本与证据
 
-早期快照在混合工作区读取；当时 HEAD 为 `fc18a35682945f8c3258b34066701535aa8bd1e9`，**该提交号不足以重建工作区，也不包含本次更新的全部源码**。
+当前是混合工作区，HEAD 不能代表全部未提交文档。各轮测量只适用于当时实际候选；不得用历史测试数或耗时代替今天的结果。
 
-- [版本身份](../../archive/architecture/20261117-160232/identity.json)：时间、HEAD、快照一致性。
-- [源码指纹](../../archive/architecture/20261117-160232/source-manifest.json) 与 [源码快照](../../archive/architecture/20261117-160232/source/)：包含 117 个源码、配置和依据文件。
-- [隔离探针结果](../../archive/architecture/20261117-160232/probe-output/observations.json) 与 [探针脚本](../../archive/architecture/20261117-160232/probe.py)：合成 PDF、独立库、模拟传输，禁止真实网络。
-- [隔离初始化生成的数据库结构](../../archive/architecture/20261117-160232/probe-output/schema.json)：未读取正式数据库。
+必要历史依据：
 
-`archive/` 是本机忽略目录，不随 Git 分发。换机器时这些证据可能不存在；届时只能依据文档了解观察结果，重新验证需重新取得源码和依赖。
+- [2026-11-17 版本身份](../../archive/architecture/20261117-160232/identity.json)、[源码指纹](../../archive/architecture/20261117-160232/source-manifest.json)、[源码快照](../../archive/architecture/20261117-160232/source/)、[隔离探针脚本](../../archive/architecture/20261117-160232/probe.py)及[结果](../../archive/architecture/20261117-160232/probe-output/observations.json)、[schema](../../archive/architecture/20261117-160232/probe-output/schema.json)、[当次文档核验](../../archive/architecture/20261117-160232/documentation-check.json)。
+- [2026-11-18 PDF 打开计时与脚本](../../archive/architecture/pdf-open-timing-20261118/)，解释见 06。
+- 后端重构：[ADR-07 实施](../engineering/2026-11-20-016-adr07-implementation.md)及[架构复核关闭](../engineering/2026-11-20-015-notes-domain-handoff.md#hof-20261120-005-closure)；前端/工具重组：[实施记录](../engineering/2026-11-20-020-app-layout.md)及[复核关闭](../engineering/2026-11-20-019-app-layout-handoff.md#hof-20261120-012-closure)。
 
-早期文档核验已检测到后续并行源码和 PRD 变化，见 [documentation-check.json](../../archive/architecture/20261117-160232/documentation-check.json)。本次更新直接核对链接的当前源码，未重跑早期隔离探针；源码说明、历史自动验证和真实浏览器验收分别记账。
-
-## 更新约定
-
-修改模块职责、持久数据格式、坐标约定、外部请求边界或任务生命周期时，同步修改对应架构页，并注明依据和验证范围。历史发现的纠正留在评估页；需求变更修改原 PD 条目，功能验收更新状态总表，原始输出继续存入 `archive/`。
+archive 是本机忽略目录，换机器可能缺失；只保存指纹无法重建源码。历史快照和证据不作为第二套当前实现。

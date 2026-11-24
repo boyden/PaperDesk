@@ -10,11 +10,11 @@
 
 [04 第 7 节](04-review-and-roadmap.md#backend-design-20261119)已决定后端采用“按领域分包的模块化单体”。ENG-20261120-013 已把文件移入 `library/`、`reading/`、`notes/`、`translation/`、`analysis/`、`integrations/`、`settings/`、`storage/`。但目录只说明文件放在哪里，没有回答新增功能时业务规则应该写在哪里、谁可以依赖谁。缺少这些规则，系统会继续“加一个功能就加一处实现”。
 
-2026-11-20 对当前源码的静态核对结果如下（只做源码统计，未运行测试）：
+以下是 2026-11-20、交接前基线 `5c2fee1` 的静态观察（只做源码统计，未运行测试）；开发进行中，不能将历史文件和计数直接当作当前状态：
 
 | 观察 | 依据 | 影响 |
 |---|---|---|
-| 笔记的增删改、历史和整理只在 [reader_features.py](../../app/backend/reader_features.py) 实现（783 行，59 处 SQL），文件不在 `notes/` 领域内，并用模块级字典 `C` 保存依赖 | `notes/` 只有导出功能；`library/exports.py`、`reading/routes.py`、`translation/routes.py` 都直接 import `reader_features` | 笔记领域的实际核心游离在领域之外；依赖靠全局状态，同一进程内两个应用实例无法完全隔离 |
+| 笔记的增删改、历史和整理只在 `reader_features.py` 实现（783 行，59 处 SQL），文件不在 `notes/` 领域内，并用模块级字典 `C` 保存依赖 | `notes/` 只有导出功能；`library/exports.py`、`reading/routes.py`、`translation/routes.py` 都直接 import `reader_features` | 笔记领域的实际核心游离在领域之外；依赖靠全局状态，同一进程内两个应用实例无法完全隔离 |
 | MCP 写笔记复用了同一组函数 | [mcp/writes.py](../../app/backend/integrations/mcp/writes.py) 调用 `features.create_note / update_note / delete_note / replay_history` | 这是正确方向，应推广为所有入口共同遵守的规则 |
 | 领域反向依赖了入口适配器 | `library/routes.py` import `integrations.readpaper.report` | 违反“领域不依赖入口”的方向 |
 | 路由层直接写 SQL | `library/routes.py` 15 处、`settings/routes.py` 11 处、`translation/routes.py` 6 处、`reading/routes.py` 4 处 | 业务规则和 HTTP 处理混在一起，网页之外的入口无法复用 |
@@ -89,7 +89,7 @@ app.py（装配） → 驱动方适配器 → 领域公开函数 → 领域核�
 3. `shared/`、`storage/` 不得依赖任何业务领域。
 4. 依赖由 `app.py` 通过 `AppContext` 显式传入；不得有模块级依赖字典、可变全局状态或 `install()` 注册方式。`context.py` 是组装层，可以同时 import 领域和适配器，因此不在 import 契约中。
 
-规则 1–3 由 **import-linter** 自动检查，这对应 Shopify 用 Packwerk 检查模块边界的做法。现行配置以 [app/.importlinter](../../app/.importlinter) 为准，由 `run_qa.py full` 的 `imports` 步骤执行，违反即 QA 失败，共 4 条契约：
+部分依赖规则由 **import-linter** 自动检查；跨领域公开模块另由源码检查测试验证（不是 import-linter 的第 5 条契约）。具体做法对应 Shopify 用 Packwerk 检查模块边界的做法。现行配置以 [app/.importlinter](../../app/.importlinter) 为准，由 `run_qa.py full` 的 `imports` 步骤执行，违反即 QA 失败，共 4 条契约：
 
 | 契约 | 内容 |
 |---|---|
@@ -139,7 +139,7 @@ import 检查覆盖不到的规则（路由和适配器不写业务 SQL、D8–D
 | `library` | `papers`（下列阅读位置列除外）、`folders`、`folder_order`、`paper_folders`、`paper_short_ids`、`paper_sources`、`sidebar_order`、`page_text`、`readpaper_sources`、`readpaper_migrations` |
 | `reading` | `papers` 的阅读位置列 `page`、`read_offset`、`reading_progress`、`last_read_at`、`read_position_known`、`read_position_evidence`；`reading_activity` |
 | `notes` | `notes`、`note_history`、`note_creation_receipts`、`attachments`、`translation_task_notes`、`translation_task_note_members` |
-| `translation` | `translations`、`translation_batches`、`translation_jobs`、`translation_job_units`、`translation_history_upgrades`、`chats` |
+| `translation` | `translations`、`translation_batches`、`translation_jobs`、`translation_job_units`、`translation_history_upgrades`、`chats`、`ai_context_snapshots`、`ai_paper_summaries` |
 | `analysis` | `figure_regions`；分析缓存库中的 `results`、`quarantine` |
 | `storage` | `schema_upgrades` |
 | 入口适配器 | 各自的台账与任务表（`mcp_*`、`extension_imports*`），见源码检查测试中的允许清单 |
@@ -161,7 +161,7 @@ import 检查覆盖不到的规则（路由和适配器不写业务 SQL、D8–D
   | `library` | `service`、`rules`、`records`、`folders`、`pdf_import`、`readpaper_sources` | `records`、`folders`：在调用方事务内批量读写，供导入、恢复和适配器使用，体量大未并入 `service`；`pdf_import`：PDF 文件导入适配；`readpaper_sources`：ReadPaper 适配器访问来源表的唯一入口 |
   | `reading` | `service`、`rules`、`pdf` | `pdf`：PyMuPDF 适配，供笔记导出、分析和翻译预览使用 |
   | `notes` | `service`、`rules`、`exports` | `exports`：笔记与带标注 PDF 导出，由 `library` 的导出分派调用 |
-  | `translation` | `service`、`plans`、`transports` | `plans`：审核快照与设置指纹，供 MCP 翻译复用；`transports`：提供方清单与协议，供设置页和 MCP 使用 |
+  | `translation` | `service`、`plans`、`transports`、`model_choice` | `model_choice`：输入框模型选择供设置响应复用；`plans`：审核快照与设置指纹，供 MCP 翻译复用；`transports`：提供方清单与协议，供设置页和 MCP 使用 |
   | `analysis` | `service` | — |
   | `settings` | `service` | — |
   | `storage` | 无 | 只供装配层使用 |
@@ -218,35 +218,13 @@ import 检查覆盖不到的规则（路由和适配器不写业务 SQL、D8–D
 
 **代价**
 
-- 需要把路由中的 SQL 和 `reader_features.py` 迁入领域，有一次性改动成本和回归测试工作量。
-- 新增开发依赖 import-linter（当前 `requirements.txt` 中没有）。
+- 原路由 SQL 与 reader_features 迁移已完成；后续每次新增规则仍需维护领域归属与回归。
+- 边界检查依赖已安装的 import-linter 和源码测试，开发环境需具备这些工具。
 - 小功能也要先确定归属领域，比直接写在路由里多一步。
 
-**迁移**
+**实施依据**：HOF-20261120-005 已于 2026-11-20 关闭，A–L 的实施、修订和完成判据统一查 [ENG-016](../engineering/2026-11-20-016-adr07-implementation.md) 与[架构复核记录](../engineering/2026-11-20-015-notes-domain-handoff.md#hof-20261120-005-closure)，本页不复制阶段计划。后续修改继续遵守 D1–D12。独立 QA 状态不能由架构关闭推断。
 
-**迁移已全部完成，交接 HOF-20261120-005 已于 2026-11-20 关闭**（[关闭记录](../engineering/2026-11-20-015-notes-domain-handoff.md#hof-20261120-005-closure)）。以下阶段表保留作为实施历史。第一轮作为一份完整交接 [HOF-20261120-005 / r2](../engineering/2026-11-20-015-notes-domain-handoff.md#hof-20261120-005-r2) 交给开发，目标状态、阶段和 10 条完成判据以交接正文为准：
-
-| 阶段 | 内容 |
-|---|---|
-| A | 笔记领域收口：笔记规则全部归 `notes/`，删除 `reader_features.py` |
-| B | 翻译领域核心移出 `translation/routes.py`，MCP 不再 import 网页路由 |
-| C | 路由去 SQL；阅读位置写入归 `reading`，新建论文共用 `library` 校验 |
-| D | 入口适配器只经领域函数访问业务表；`library` 不再依赖 `integrations` |
-| E | 删除全部模块级可变依赖与 `install()`，两实例隔离（关闭 ARCH-004） |
-| F | import-linter 契约与源码检查测试进入全量 QA |
-
-2026-11-20 架构师复核 r2 交付后，补充决定 D8–D12 的落地及 r2 遗留问题作为同一交接的 [r3](../engineering/2026-11-20-015-notes-domain-handoff.md#hof-20261120-005-r3) 交给开发：
-
-| 阶段 | 内容 |
-|---|---|
-| G | 笔记的增删改查和笔记导出归 `notes`；`library` 只保留题录和原文导出 |
-| H | 领域错误（D8），HTTP 与 MCP 各自统一转换 |
-| I | 路由只做转接（D9）：`library`、`settings`、`reading`、`analysis` 路由中的资源访问和业务计算移入领域 |
-| J | 写入所有权（D10）与公开模块（D11） |
-| K | 文件粒度（D12）：`reading` 合并为 5 个文件，其他领域按规则核对 |
-| L | D8–D11 的检查加入源码检查测试；02 页更新 |
-
-每个阶段遵循 [05 · 单一当前协议](05-protocol-and-git.md)：同批更新所有调用并删除旧路径，不保留转发层；不改 HTTP 路径、状态码、数据契约或 schema。交接登记不代表已通知或已接收。
+2026-11-23 文档核对补齐了 AI 派生上下文表及 model_choice 的公开模块归属；没有改运行代码、schema 或检查白名单。AI 预算/compact/流式生命周期的当前实现解释见 [03 §7](03-data-and-flows.md#7-在线翻译查词与-ai)。本页背景中的旧文件和统计均是当时决策依据，不是今天的模块清单。
 
 ## 5. 关系与维护
 

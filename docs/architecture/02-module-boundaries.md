@@ -1,6 +1,6 @@
 # 02 · 模块职责与依赖
 
-现状依据：[架构快照及当前源码核对范围](README.md#版本与证据)。请求、编辑和阅读位置模块已原位更新；本次未做浏览器验收。目标拆分见 [优化路线](04-review-and-roadmap.md)。
+源码核对：2026-11-23。ADR-07/08 的边界重构已有实施和架构关闭记录；本页说明当前职责与状态所有者，不代表本轮重新做过完整产品或浏览器验收。具体候选见 [ENG-016](../engineering/2026-11-20-016-adr07-implementation.md)，范围见[入口](README.md#版本与证据)。
 
 ## 1. 后端模块
 
@@ -11,7 +11,7 @@
 | [app.py](../../app/backend/app.py) | 只做装配：创建 `ctx`、生命周期、中间件（`local_only`、MCP `no_cache`）、注册领域错误处理器（D8，把 `DomainError` 映射为原状态码与 `detail`）、按顺序 `include_router`、组装 MCP、挂静态站点；唯一允许 import `routes` 的模块 | `AppContext`、各领域 `router(ctx)` |
 | [context.py](../../app/backend/context.py) | `AppContext`：数据目录、`connect()`、进程内锁、设置读写、单篇与 PDF 路径；每实例的 `translation_jobs`、`repair_batches`、`mcp_access`、预览存储；`initialize()` 调 storage 建表与升级 | SQLite、数据目录文件 |
 | [shared/](../../app/backend/shared/) | 跨领域纯类型：`errors.py`（`DomainError` 及 11 个子类，每类固定 `code` 与状态）、`export.py`（下载值对象）；不依赖任何领域 | — |
-| [library/](../../app/backend/library/) | 文献领域。公开：`service`（文献列表、价值指标、文件夹、批量更新、页面文字、来源、导出分派与 BibTeX）、`rules`（作者/术语编解码、短号校验，纯）、`records`（论文行、唯一新建写入、短号分配，调用方事务内）、`folders`、`pdf_import`（PDF 导入与替换、文件适配）、`readpaper_sources`；另有 `metadata_repair`（Crossref 发现与补全）、`sidebar_order`、`routes` | 写入：`papers`（位置列除外）、`folders`、`folder_order`、`paper_folders`、`paper_short_ids`、`sidebar_order`、`page_text`、`paper_sources`、`readpaper_sources`/`readpaper_migrations` |
+| [library/](../../app/backend/library/) | 文献领域。公开：`service`（文献列表、价值指标、文件夹、批量更新、页面文字、来源、导出分派与 BibTeX）、`rules`（作者/术语编解码、短号校验，纯）、`records`（论文行、唯一新建写入、短号分配，调用方事务内）、`folders`、`pdf_import`（PDF 导入与替换、文件适配）、`readpaper_sources`；另有 `metadata_repair`（Crossref 发现；Crossref 与线索选源的题录补全）、`sidebar_order`、`routes` | 写入：`papers`（位置列除外）、`folders`、`folder_order`、`paper_folders`、`paper_short_ids`、`sidebar_order`、`page_text`、`paper_sources`、`readpaper_sources`/`readpaper_migrations` |
 | [reading/](../../app/backend/reading/) | 阅读领域，5 个文件：`routes`、`service`（`store_position` 为阅读位置唯一写入、详情、阅读时长与统计、来源记录）、`rules`（位置合法性、选区文字与锚点，纯）、`opening_position`（纯打开策略，ADR 样板）、`pdf`（页面、坐标、渲染清晰度、篇内搜索） | 写入：`reading_activity`、`papers` 阅读位置列 |
 | [notes/](../../app/backend/notes/) | 笔记领域：`rules`（纯）、`service`（增删改查、60 步历史、排序、附件、旧文件锚点标记、转换笔记）、`exports`（Markdown/HTML/带标注 PDF/双栏导出）、`routes`（`/api/notes` 与笔记导出报告） | 写入：`notes`、`note_history`、`note_creation_receipts`、`attachments`、`translation_task_notes`* |
 | [translation/](../../app/backend/translation/) | 翻译领域：`plans`（审核快照、设置指纹、一次性预览）、`service`（按快照发送、结果、覆盖、对话、历史）、`jobs`（本机逐页任务，线程按实例登记）、`transports`（服务目录含 DeepSeek、协议与凭据注入）、`routes` | 写入：`translations`、`translation_batches`、`translation_jobs`、`translation_job_units`、`chats` 等 |
@@ -20,11 +20,11 @@
 | [storage/](../../app/backend/storage/) | `schema`（建表与一次性升级，含 `notes.anchor_sha` 等可重复执行的加列）、`schema_upgrades`；不依赖业务领域（所需函数由 `context` 注入） | 一次性升级可写任何表 |
 | [integrations/](../../app/backend/integrations/) | 入口适配器，只做转接、检查本入口权限、按领域错误 `code` 映射自己的错误码；业务表只经领域公开模块访问：`mcp/`（读写工具与偏好、阅读器控制、任务、翻译任务）、`extension/`、`readpaper/`；三者互不 import | 自有表：`mcp_operations`、`mcp_tasks`、`mcp_artifacts`、`mcp_reader_commands`、`mcp_translation_tasks`、`mcp_translation_units`、`extension_imports` |
 
-\* 写入所有权以 [07 · D10](07-backend-architecture-style.md) 为准；本表依据 ENG-20261120-016 阶段 J 的所有权检查（另含 `paper_sources` 与分析缓存两表，待 07 页补入）。
+\* 写入所有权以 [07 · D10](07-backend-architecture-style.md) 和对应源码检查为准；本表概括数据组，AI 派生表及完整关系另见 03，不在每页复制完整 schema。
 
 依赖规则由 [app/.importlinter](../../app/.importlinter) 的 4 条契约与 `app/tests/backend/test_architecture_sql.py` 守住，均在 `run_qa.py full` 中执行，违反即 QA 失败：业务领域与 storage/shared 不依赖 `integrations`/`app`；storage/shared 不依赖业务领域；只有 `app.py` import `routes`；三个适配器互相独立；领域模块不 import fastapi/starlette、适配器无 `except HTTPException`（D8）；`routes.py` 只用白名单 import 且不含 SQL（D9）；写入只在表的所有者中、阅读位置列只由 reading 更新（D10）；跨领域只 import 各领域 `PUBLIC_MODULES`（D11）；纯规则模块不做 I/O、不读时钟。见 [ENG-20261120-016](../engineering/2026-11-20-016-adr07-implementation.md)。
 
-SQLite 连接由 `AppContext.connect()` 建立，启用外键；共享 `LOCK` 是进程内 `RLock`，并不是跨进程锁。部分写路径没有取得同一把锁，因而不能仅凭这个锁推断所有写入与备份严格串行。SQLite 自身仍承担数据库事务与锁定。
+SQLite 连接由 `AppContext.connect()` 建立，启用外键；`ctx.lock` 是进程内 RLock，不能推断为跨进程或跨实例互斥。SQLite 自身承担事务与数据库锁，涉及多个文件的操作另有补偿路径；不同操作的锁覆盖和失败边界须按 03 及实际测试核对。
 
 ## 2. 前端业务模块
 
@@ -83,17 +83,36 @@ flowchart TB
 
 ## 4. 后台任务和缓存
 
+资源归 AppContext 或具体接入实例所有；下表中的持久性不同，不能统称为“后台任务可恢复”。
+
+| 补充对象 | 所有者/模块 | 取消与重启边界 |
+|---|---|---|
+| AI 问答与流式进度 | AppContext.ai_runs；translation/asking.py、streaming.py | 活跃状态仅在内存；网页通过 run_id 轮询增量。重启不能从内存恢复远端请求；有文本的中断回答按未完成内容保存，不自动重发 |
+| AI 上下文 | translation/context_memory.py；主库 ai_context_snapshots、ai_paper_summaries | 成功回答时才事务更新；按对话版本、PDF/文字/范围键核对。派生摘要不替代原文与对话 |
+| MCP 长任务/导出 | integrations/mcp/tasks.py、translations.py；台账和任务表 | 连接级归属、request_id 幂等；远端已执行但无回执为 execution_unknown，不自动再发；导出制品有过期边界 |
+| 待决 PDF 导入 | library/pending_imports.py；import-staging | PDF 与决策文件落盘；关闭弹窗后可恢复，启动清理不完整/过期项 |
+| 待确认恢复 | settings/restore.py；restore-staging、restore-points、restore-reports | 应用启动先恢复中断 apply，再对外提供服务；取消预览与回滚已执行事务不同 |
+| 模型窗口探测缓存 | AppContext.model_windows；translation/budget.py | 过期重查，不能代替提供方实际上下文限制 |
+
+
+
 | 对象 | 存放位置 | 重启后的行为 |
 |---|---|---|
-| AI/翻译待确认请求 | `app.PREVIEWS` 内存字典，带过期时间和设置指纹 | 丢失，需要新预览 |
-| 元数据补全批次 | `metadata_repair.install` 闭包字典 | 丢失，需要重新准备 |
+| AI/翻译待确认请求 | `AppContext.previews` 实例内存字典，带过期时间和设置指纹 | 丢失，需要新预览 |
+| 元数据补全批次 | `AppContext.repair_batches` 实例内存字典 | 丢失，需要重新准备 |
 | 本机翻译任务与段落 | SQLite | 保留；初始化把运行中任务变为暂停、运行中段落变待处理 |
-| 本机翻译线程注册表 | `translation_jobs.THREADS` | 丢失；不会靠线程对象自动续跑 |
+| 本机翻译线程注册表 | `AppContext.translation_jobs`（Workers 实例） | 丢失；不会靠线程对象自动续跑 |
 | 自动图表/参考文献分析结果 | 数据目录下 `analysis-cache.sqlite3`（`backend/analysis/cache.py`），按 PDF 哈希、类型、算法版本和引擎识别 | 保留；可随时删除重建，不进备份 |
 | 分析排队与进程 | `AppContext.analysis`（`backend/analysis/jobs.py`）内存队列和单个分析进程 | 丢失；下次请求重新排队 |
 | 人工图表修正 | `figure_regions` | 保留，与自动分析结果合并显示 |
 
 本机翻译目前限制同时执行一个任务。图表与参考文献分析由每个应用实例的单个分析进程逐项执行（显式请求优先），接口在完成前返回 202，结果写入该数据目录的 `analysis-cache.sqlite3`，人工修正仍在 `figure_regions`，见 [06 · D3–D5](06-pdf-opening-performance.md#2-决定)。任务与缓存目前各有实现，没有通用任务平台。
+
+### AI 与接入的模块边界
+
+AI 虽在 translation 包内，但“普通问答”与“翻译”是不同用例：assistant.py 构造材料，budget.py 估算窗口，compaction.py 规划摘要，context_memory.py 管理派生上下文，asking.py 管理运行与取消，streaming.py 解析流，transports.py 处理提供方协议，service.py 执行与保存；routes.py 只转接。chat_kinds.py 区分问答、译文和未完成回答，model_choice.py 管理服务/模型设置选择。端到端见 [03 §7](03-data-and-flows.md#7-在线翻译查词与-ai)。
+
+app/mcp 是独立 Node stdio 包，backend/integrations/mcp 是配对、工具权限、台账、阅读器会话及长任务的后端；app/extension 是浏览器下载/交互端，backend/integrations/extension 是上传与授权端。两者都调用业务领域公开函数，不直接另开业务数据库；ReadPaper 是第三种资料导入适配器。协议见 [05 §6](05-protocol-and-git.md#6-mcp新增入口的技术边界2026-11-18)。
 
 ## 5. 测试与发布边界
 

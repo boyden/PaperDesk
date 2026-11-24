@@ -88,8 +88,8 @@
 
 | # | 问题 | 依据（HEAD `6d39e86`） | 阶段 |
 |---|---|---|---|
-| 1 | 笔记的增删改查和导出接口放在阅读路由里；“列出笔记”由 `library/exports.paper_notes` 直接查 `notes` 表。笔记仍分散在 reading、library、notes 三个领域 | [reading/routes.py:91-114](../../app/backend/reading/routes.py:91)；`library/exports.py` 的 `NOTES_SQL` | G |
-| 2 | 领域代码抛 `HTTPException`：约 20 个领域模块及 `context.py`；MCP 和扩展适配器共有 11 处 `except HTTPException`，把 HTTP 状态码翻译成自己的错误码，入口依赖了 HTTP 语义 | 例：[mcp/writes.py:189](../../app/backend/integrations/mcp/writes.py:189) | H |
+| 1 | 笔记的增删改查和导出接口放在阅读路由里；“列出笔记”由 `library/exports.paper_notes` 直接查 `notes` 表。笔记仍分散在 reading、library、notes 三个领域 | [reading/routes.py:91-114](../../app/backend/reading/routes.py#L91)；`library/exports.py` 的 `NOTES_SQL` | G |
+| 2 | 领域代码抛 `HTTPException`：约 20 个领域模块及 `context.py`；MCP 和扩展适配器共有 11 处 `except HTTPException`，把 HTTP 状态码翻译成自己的错误码，入口依赖了 HTTP 语义 | 例：[mcp/writes.py:189](../../app/backend/integrations/mcp/writes.py#L189) | H |
 | 3 | 路由里有资源访问和业务计算：`library/routes.py` import `httpx`、`pymupdf`、`zoneinfo`；`settings/routes.py` import `sqlite3`、`zipfile`、`tempfile`；`reading/routes.py` 在路由内提取页面文字、计算清晰度、截取搜索片段 | 各 `routes.py` 的 import 区 | I |
 | 4 | 写入所有权未定义；`settings/restore.py` 直接写 `paper_folders` | D10 表 | J |
 | 5 | “公开函数”未定义，跨领域 import 了约 25 个内部模块，例如 `library.records` 被 6 处 import、`library.folders` 被 5 处 import | D11 | J |
@@ -338,3 +338,7 @@
 - 回执链接与时间：待接收方填写。
 - 结果链接与剩余项：待接收方填写。
 - 关闭依据与时间：架构师按完成判据核对后补；关闭交接不代表独立 QA 通过。
+
+## 2026-11-20：架构文档收敛
+
+用户要求按架构更新清理文档。架构师在 02、04、07 页区分迁移前基线、已完成的机械分包和进行中的 ADR-07；删除 04 第 7 节与交接正文重复的阶段方案，改指向唯一交接和开发阶段记录。开发仍在并行修改，未把未提交候选记成已完成或部署。`git diff --check` 与文档网络 11 项单元测试通过；未改代码、资料或发送消息。

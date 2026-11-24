@@ -1,187 +1,222 @@
 # 03 · 数据模型与关键流程
 
-现状依据：[架构快照及当前源码核对范围](README.md#版本与证据)。请求、编辑和阅读位置按当前源码更新，本次未做浏览器验收；需求与验收仍引用原 PD 条目。
+源码核对：2026-11-23。本文说明数据身份、事务、生命周期与恢复，不代替[产品需求](../PRODUCT_PROMPT.md#authority)和[操作手册](../USAGE.md)。本轮只核对源码与文档；没有写正式资料或重新验收全部场景。
 
 ## 1. 数据保存在哪里
 
-| 数据 | 保存位置 | 说明 |
-|---|---|---|
-| 原始 PDF | `PAPERDESK_DATA/pdfs/<paper-id>.pdf` | 导入时计算 SHA-256，数据库保存文件名与哈希 |
-| 题录、笔记、译文、任务、附件等 | `library.sqlite3` | 单库、多表，连接启用外键 |
-| 服务、模型、翻译配置及凭据 | `settings.json` | 后端读取；保存时写临时文件、设置权限，再替换目标 |
-| 外观、语言、分页等浏览器偏好 | localStorage | 不同浏览器各自保存，应用 ZIP 不包含这些偏好 |
-| 待确认请求及分析缓存 | 后端进程内存 | 不具备独立的持久恢复能力 |
-| QA 报告、源码快照与历史材料 | `archive/` | 本机归档，不属于应用数据库或默认 ZIP 备份 |
+| 数据 | 位置与生命周期 |
+|---|---|
+| 原始 PDF | PAPERDESK_DATA/pdfs；论文 UUID 与文件哈希分别标识对象和内容 |
+| 文献、笔记、译文、对话、持久任务、台账与附件 | library.sqlite3，附件正文为 BLOB；JSON 列保存结构化值 |
+| 服务设置与凭据 | settings.json；服务端读取并隐藏秘密，写临时文件再替换 |
+| MCP/扩展连接身份 | mcp-connections.json、extension-connections.json；独立于资料备份，秘密不进入普通工具结果 |
+| 图表/引文派生分析 | analysis-cache.sqlite3；独立可重建缓存，不替代人工修正 |
+| AI 派生上下文 | 主库 ai_context_snapshots、ai_paper_summaries；按来源身份和版本验证，不是原始资料 |
+| 上传/恢复临时数据 | import-staging、restore-staging；有确认、取消、过期和启动恢复路径 |
+| 恢复点与结果报告 | restore-points、restore-reports；与源码 QA 归档不同 |
+| 浏览器偏好与草稿 | localStorage 或 React 状态；不自动进入应用 ZIP |
+| 临时任务状态 | AppContext 的 previews/ai_runs/repair_batches 等；重启不能保证恢复 |
+| 工程证据 | 仓库 archive；本机忽略，应用备份不包括它 |
 
-附件正文是 SQLite BLOB。笔记编辑器支持把插图作为 data URL 写进 Markdown 内容；截图笔记也可保存 PDF 页码和矩形，从原 PDF 裁剪。不能把全部插图都理解为独立图片文件。
+完整备份的实际范围见 §10。截图笔记可由 PDF 页码与矩形重新裁剪，Markdown 也可能含 data URL，不能把所有插图都当成独立文件。
 
 ## 2. 核心数据表
 
-作者列表的当前产品目标（PM-004/r8，未实施）：按[PD-LIB-016](../PRODUCT_PROMPT.md#pd-lib-016)统一authors有序姓名数组。现库authors仍为文本；可在原列存JSON数组，正式REST/MCP只读写数组，旧文本仅在DAT-009的一次升级/旧包暂存中处理，不能另建authors_text双写。局部作者操作与整份资料表单共用字段校验、expected_fields及写事务；表单中只改草稿，局部列表逐项提交。导入、全作者搜索、首位作者排序及各格式导出同批更新，保留全部作者和署名顺序，不把显示摘要当存储值。本段未执行升级或修改正式库。
-
-下表以早期隔离初始化 [schema](../../archive/architecture/20261117-160232/probe-output/schema.json) 为基础；当前 `papers` 另有 `read_position_known`（可空）和 `read_position_evidence`，用于区别默认字段、迁入近似位置和实际 PDF 保存。早期 schema 不包含这次新增列；这里不是正式库内容清单。
-
-| 领域 | 表 | 主要含义 |
+| 数据组 | 主要表/表示 | 写入职责 |
 |---|---|---|
-| 论文 | `papers` | UUID 主键、题录、文件名/哈希、页数、全文、标签、状态、位置、时间、要点、版本组及短号 |
-| 编号 | `paper_short_ids` | 六位短号与 UUID 的保留映射；不设级联删除，以免旧书签指向另一论文 |
-| 文件夹 | `folders`、`folder_order`、`paper_folders` | 层级、排序及多对多归属；同时保留 `papers.folder_id` 兼容旧数据 |
-| 页面 | `page_text` | 每篇每页提取文字，联合主键为论文与页码 |
-| 笔记 | `notes` | 类型、个人内容、原文、页码、矩形、跨页片段、绘图几何、颜色与标签 |
-| 操作历史 | `note_history` | before/after 快照、撤销标记；每篇最多保留 60 条 |
-| AI 对话 | `chats` | 角色、内容和时间；部分翻译结果也写入对话展示 |
-| 译文 | `translations`、`translation_batches` | 原文/译文/提供方/批次，以及批次完整性和完成数 |
-| 本机任务 | `translation_jobs`、`translation_job_units` | 模型地址、范围、任务状态、逐段原文与执行状态 |
-| 附件和统计 | `attachments`、`reading_activity` | 附件字节与元数据、按天记录的活跃时长 |
-| 人工图表 | `figure_regions` | 区域、类型、说明、表格单元格、隐藏状态和来源 |
-| 旧库来源 | `readpaper_sources`、`readpaper_migrations` | 原始 JSON 载荷与转换报告/台账 |
+| 文献及编号 | papers、paper_short_ids、page_text、paper_sources | library；其中 papers 阅读位置列归 reading |
+| 文件夹与排序 | folders、folder_order、paper_folders、sidebar_order | library；当前归属唯一使用 folder_ids/关联表 |
+| 笔记和历史 | notes、note_history、note_creation_receipts、attachments、translation_task_notes、translation_task_note_members | notes |
+| 译文、对话和任务 | translations、translation_batches、chats、translation_jobs、translation_job_units、translation_history_upgrades | translation |
+| AI 派生上下文 | ai_context_snapshots、ai_paper_summaries | translation；成功回答事务写入，恢复不直接合并旧摘要 |
+| 阅读与人工图表 | reading_activity、figure_regions | 分别由 reading、analysis 写入 |
+| 来源与导入台账 | readpaper_sources、readpaper_migrations；MCP/扩展各自任务和操作表 | 领域与适配器按 [07 D10](07-backend-architecture-style.md#d10表与列的写入所有权跨领域只读) 划分 |
+| 升级与分析缓存 | schema_upgrades；缓存库 results/quarantine | 分别由 storage、analysis 写入 |
+
+authors 当前接口是有序姓名数组，存于原列的 JSON 文本；不再维护 authors_text 双写。文件夹旧列搬迁与作者转换由 storage/schema_upgrades.py 的一次性升级处理。新库建表及可重复补列由 AppContext.initialize 调度各领域 migrate，再执行受控升级和中断恢复；这不是声称所有旧格式都已转换完成。
+
+表级/列级所有权与公开模块以 [07 D10/D11](07-backend-architecture-style.md#d10表与列的写入所有权跨领域只读) 为约束，源码检查测试同步维护。历史隔离 [schema](../../archive/architecture/20261117-160232/probe-output/schema.json) 仅代表 2026-11-17，不能作为今天完整表结构清单。
 
 ```mermaid
 erDiagram
-    PAPERS ||--o{ PAGE_TEXT : contains
     PAPERS ||--o{ NOTES : anchors
+    PAPERS ||--o{ PAGE_TEXT : contains
     PAPERS ||--o{ PAPER_FOLDERS : belongs
     FOLDERS ||--o{ PAPER_FOLDERS : groups
     PAPERS ||--o{ TRANSLATIONS : has
+    PAPERS ||--o{ CHATS : discusses
     PAPERS ||--o{ TRANSLATION_JOBS : starts
     TRANSLATION_JOBS ||--o{ TRANSLATION_JOB_UNITS : splits
     PAPERS ||--o{ FIGURE_REGIONS : corrects
-    PAPERS ||--o{ READPAPER_SOURCES : preserves
 ```
 
-图仅展示主要业务关系，不是完整外键声明。例如文件夹父子关系、旧 `folder_id` 和短号保留映射不能从图中推断出数据库外键约束。标签、矩形、片段、几何和部分来源信息以 JSON 文本保存在列中。
-
-数据升级目前在模块 `migrate()` 内分散执行，使用建表、检查列、补列及数据更新；`app.initialize()` 在模块导入时调用。没有统一版本号和完整的升级编排。
+图表示主要业务关联，不是完整外键声明；恢复映射、保留短号和派生数据失效须按领域规则处理。
 
 ## 3. 身份、页码与坐标
 
-- 内部 ID 是 32 位十六进制 UUID；稳定可分享路径优先使用六位小写字母短号，也兼容 UUID。短号保留表使删除后的地址不会被另一篇论文复用。
-- 应用业务页码从 1 开始，PDF.js 页索引从 0 开始；转换集中在阅读器适配层。
-- 持久矩形是旋转后的原始可视页面（CropBox）中的归一化 `[x, y, width, height]`，左上角为原点；不是当前屏幕像素，也不是原始 PDF 点。
-- `segments` 为跨页选区保存各页原文与矩形；`geometry` 为绘图保存类型和点。不能只用首个页码重建全部选区。
-- 前端 `CoordinateAdapter` 和后端 `pdf_coordinates` 分别处理 PDF.js 与 PyMuPDF 的坐标边界；修改时必须保留旋转、CropBox、UserUnit、跨页和旧标注回显的回归。
-
-依据：[CoordinateAdapter.js](../../app/web/src/viewer/CoordinateAdapter.js)、[reading/pdf.py](../../app/backend/reading/pdf.py)（坐标转换）、[notes/rules.py](../../app/backend/notes/rules.py) 与 [notes/service.py](../../app/backend/notes/service.py)（笔记坐标校验与保存）。
+- 内部 UUID、页面六位短号、PDF SHA-256 分别表示业务对象、稳定链接和文件内容。短号不重用；旧书签解析不等于维护两套数据模型。
+- 业务页码从 1 开始，PDF.js 页索引从 0 开始。持久矩形为旋转后 CropBox 可视页面中的归一化坐标；坐标转换见 [reading/pdf.py](../../app/backend/reading/pdf.py) 与 [CoordinateAdapter](../../app/web/src/viewer/CoordinateAdapter.js)。
+- 跨页选区存 segments，绘图存 geometry；不能靠首个页码恢复所有片段。
+- 替换 PDF 后保留笔记 ID 和内容，但旧文件的锚点不能直接应用到新字节；reading、notes、translation、analysis 分别处理位置、锚点、历史来源及缓存失效。
 
 ## 4. 导入 PDF
 
-当前链路：选择/拖入文件 → 前端逐个上传 → `/api/import` → 计算哈希和检查目标文件夹 → 重复检查 → PyMuPDF 解析/提取文字 → 写 PDF 和数据库 → 刷新文献库。
+网页与扩展经 [pending_imports](../../app/backend/library/pending_imports.py) 共用判断，再调用 [pdf_import](../../app/backend/library/pdf_import.py)；MCP 导入也复用 library 的写入用例与校验。
 
-重复 PDF 返回已有论文并可增加文件夹归属。仅题录记录可以通过 `attach_to` 添加 PDF。当前限制为单个 PDF 80 MB、最多 1,500 页，拒绝无法读取、空文档和加密文档。首次导入与重复分支都已有文件夹有效性检查。
+1. 校验 PDF、哈希、页数、文件夹及来源。当前限制 80 MB/1,500 页；可信题名来自已核对页面或 PDF，不拿下载文件名充当论文标题。
+2. 相同字节与相同题名分别处理。网页相同文件可返回已存在并增加归属；扩展按当前产品规则仍提供 Replace/Keep。不同字节同标题等待用户明确决定，不静默覆盖。
+3. 待决上传把 PDF 和决策 JSON 写入 import-staging，绑定 owner/request_id；关闭弹窗不等于丢弃。最后判断与写入在实例锁下重查候选 revision，避免并行导入或旧确认覆盖新资料。
+4. 成功导入与调用方台账共享事务；失败/取消保留或清理暂存按明确状态处理。启动 recover 清理不完整/过期项并恢复可继续的待决项。
 
-风险边界：PDF 文件写入与数据库事务属于两种存储，当前流程缺少覆盖整个操作的崩溃恢复协议；导入路由是异步函数，但解析与后续处理仍同步执行。优化方向见 ARCH-003/005。
+PDF 替换先暂持旧文件，再原子替换、提交，成功后删除暂持文件；当前新替换不生成永久旧 PDF 副本。中断时 recover_replacements 根据数据库记录与哈希回滚/收尾。早期 replaced-pdfs 中已有材料仍可能进入备份，不等于当前替换继续创建它。文件与数据库无法构成单一原子事务，故必须保留补偿和故障测试。
 
 ## 5. 打开论文与恢复阅读
 
 ```mermaid
 sequenceDiagram
-    participant U as 用户
-    participant A as App / Reader
-    participant API as FastAPI
-    participant V as PDF.js 控制器
-    U->>A: 新标签打开 /papers/短号，可带 page
-    A->>API: GET /api/papers/identifier，可带 page
-    API->>API: 位置证据 + 单一服务端 now + 30天策略
-    API-->>A: paper + opening_position
-    A->>A: 固定本次打开决策和 resume 快照
-    A->>V: load(pid, initial_page, initial_offset)
-    V->>API: 获取原始 PDF
-    A->>API: 页目录、笔记、图表、参考文献等
-    V->>V: 页面初始化、恢复锚点
-    V-->>A: ready / 当前页与位置
-    U->>V: 滚动、导航、选文、标注或主动续读
-    V-->>A: 真实 PDF 阅读活动
-    A->>API: POST /reading-position，仅有待保存活动时
+    participant UI as Reader
+    participant API as 单篇 API
+    participant PDF as PDF.js
+    participant A as 分析调度
+    UI->>API: 单篇元数据与 opening_position
+    API-->>UI: 位置决策、来源与单篇计数
+    UI->>PDF: 原始 PDF、目标页
+    PDF-->>UI: ready / 页面与文字层
+    UI->>A: 空闲或显式请求分析
+    A-->>UI: 202进度 / 完成结果 / 失败
+    UI->>API: 真实活动后保存阅读位置
 ```
 
-`routeMetadata` 每次打开都查询单篇，不等全库 `reload()`，也不以本地缓存替代新的服务端时间决策。文件入口使用真实 `target="_blank"` 链接，保留浏览器原生修饰点击行为；各标签固定自己的打开决策、视口和续读快照。Reader 挂载仍并行请求图表和参考文献，这些请求不是 PDF 控制器显式的前置等待，但 2026-11-18 实测表明它们在后端占用 GIL，会拖慢元数据和 PDF 传输；已决定改为目标页显示后或用户点击时再请求，见 [06 · D1](06-pdf-opening-performance.md#2-决定)（未实施）。
+打开关键路径是单篇元数据→原 PDF→目标页画面/文字层。图表/引文经独立分析进程和缓存处理，不能再把旧 GIL 争抢结论写成当前实现；旧测量与当前待复测矩阵见 [06](06-pdf-opening-performance.md)。
 
-`GET /api/papers/{identifier}?page=N` 返回 `opening_position`：`initial_page/initial_offset`、`resume:{page,offset}|null`、`reason`、`server_now`、`position_known`、`warnings` 和证据说明。`opening_position.py` 接受调用方传入的单一 Unix 秒时钟和明确可信性：有效保存位置且间隔 ≤30×86400 秒恢复，恰好30天仍恢复；超过、时间未知或未来异常从 `1/0` 打开，保留有效旧位置供同标签主动续读。未知/非法位置从头，不能由“已读”或数据库默认 `page=1/read_offset=0` 推断已知位置。显式页码优先；纯策略也支持调用方验证可靠的来源锚点。非数字目标忽略并提示，已知总页数下越界目标夹取；当前 URL 参数解析仅转发有效正整数，不能把服务端对非法参数的测试当成浏览器提示已验。
+opening_position 使用服务端单一时钟：有效且 ≤30 天的位置恢复，超时从头并保留主动续读快照；明确页码优先。各标签固定本次决策，侧栏和缩放不产生新的阅读时间。位置写入只接受真实 PDF 活动，当前调度为停稳 500 ms/最长 5 s 串行提交；失败保留待保存 revision。pagehide 只尽力发送，不保证断电持久化。计时统计与位置写入分开。
 
-Reader 用 ref 固定本次 `opening_position`，提示的×仅收起；同标签“继续上次阅读”用原快照跳转并记 `resume` 活动。实际保存后不在当前会话重新按年龄跳页，切栏、缩放或跨过30天不重判。迟到回调和目标页稳定性仍需固定候选浏览器复测。
-
-唯一运行期阅读位置写入口为 `POST /api/papers/{pid}/reading-position`，正文严格为 `{page,read_offset,interaction}`，交互限定 `scroll/navigate/selection/annotation/resume`。服务端在写事务中校验已有 PDF 和坐标，用同一 `time.time()` 写 `page/read_offset/reading_progress/last_read_at` 及实际交互证据；`done` 不自动推100%。普通资料 PATCH 一旦携带位置、进度、实际阅读时间或可信证据字段就返回400。
-
-`readingProgressSession` 只在 PDF 真实活动后生成待保存 revision，页码回调只更新观察和调度。当前默认停稳500 ms提交，第一条未保存活动建立5000 ms最长等待，后续活动只重排停稳计时；提交串行，失败保留dirty且不形成自动重试风暴。初始化、纯停留、布局、侧栏/资料、关闭提示不产生待保存位置；应用内退出等待待保存请求，失败可重试或明确继续离开，`pagehide` 只为已存在的待保存活动尝试 keepalive。浏览器退出的传输不构成持久成功保证。独立 `/activity` 心跳只累计 `reading_activity.seconds`，不再修改实际阅读时间或位置；ready 将未读标为阅读中与读取位置/时间分开。
-
-控制器恢复第 2 页及以后时仍等待 `viewer.pagesPromise`，目的是在前面页面尺寸确定后恢复位置。它涉及全篇页面对象初始化，不能等同于全篇光栅渲染。实际阅读时间独立于资料更新时间。
-
-依据：[reading/routes.py](../../app/backend/reading/routes.py)、[opening_position.py](../../app/backend/reading/opening_position.py)、[reading/rules.py](../../app/backend/reading/rules.py) 与 [reading/service.py](../../app/backend/reading/service.py)（位置可信性与写入）、[ReaderPage.jsx](../../app/web/src/reader/ReaderPage.jsx)、[readingProgressSession.js](../../app/web/src/reader/readingProgressSession.js)。保存调度和原生输入效果以该候选源码及工程测试为准，本页源码核对不替代 `PD-RDR-007` 的调度/失败/浏览器验收。
-
-页面显示、字可选中、位置稳定是三个不同的观察点。独立诊断见 [QA-20261117-002](../qa/2026-11-17-002-pdf-opening-performance.md)，其旧接口耗时不能直接当作本快照的性能结果。2026-11-18 的隔离浏览器实测见 [第 06 页](06-pdf-opening-performance.md#1-实测结论)：后端无分析时 120 页恢复到第 100 页约 0.26 秒可读，本次未测到 `pagesPromise` 等待的开销。
+来源：[opening_position](../../app/backend/reading/opening_position.py)、[reading service](../../app/backend/reading/service.py)、[ReaderPage](../../app/web/src/reader/ReaderPage.jsx)、[readingProgressSession](../../app/web/src/reader/readingProgressSession.js)。浏览器尺寸、手势、位置稳定与保存失败的实际验收仍需固定候选。
 
 ## 6. 选区、笔记与图表引用
 
-浏览器选区 → `SelectionAdapter` 转换为页级片段 → Reader 展示工具栏/卡片 → 用户保存 → `/api/notes` → 校验坐标和类型 → 写笔记及历史 → 刷新笔记/历史列表 → OverlayManager 按页回显。
+选区由适配层变为页级片段，业务层校验并保存同一 note_id；笔记历史是用户可撤销操作，不用于替代导入/恢复。分类与筛选不改变原 kind/ID。资料表单通过 expected_fields 在事务内进行字段 CAS；并发冲突整笔拒绝，避免旧草稿覆盖新数据。
 
-笔记类型包括总结、摘录、生词、高亮、截图、绘图和文字标注。绘图/框选等工具与原生选字存在互斥关系，但目前由多个 React 状态协调。撤销重做直接应用 `note_history` 的快照；迁移与恢复不应作为用户单次笔记操作来撤销。
-
-当前论文和全库回看用 `noteReviewModel` 共享分类语义：笔记包含总结、摘录、生词、截图及有独立个人想法的高亮；摘录聚合截图及带想法高亮，标注仍可找回原高亮/绘图/文字对象。分类不改 ID/kind、不复制内容。资料和笔记编辑分别保留草稿；共享 `NoteEditor` 由源 ID 打开并回写同一对象。当前 `NoteControls` 已替换常驻父子标签：一行显示当前类别、匹配去重数、筛选图标及可选新建按钮，分组类别菜单直接选项，筛选浮层通过portal覆盖内容。条件即时交集、徽标计数、逐项移除/清除保留类别；外点/Esc收起不改变条件。几何和键盘逻辑由 `noteControlsModel` 管理；该实现不代表280/360px、200%等浏览器矩阵已验收。
-
-列表编辑与 ReaderInfo 共用 `paperEditModel`：保存前 GET 最新单篇，只比较和提交真正改动的可编辑字段；同字段并发修改展示基线/最新/草稿，逐字段选择后重新取得最新值。PATCH 同时带 `expected_fields`，键集合必须恰好覆盖本次提交字段；后端在 `BEGIN IMMEDIATE` 内比较，不一致返回409且整笔零写。不同字段更新不冲突，重要度、实际位置和阅读时间不随旧表单回写。标签/文件夹按集合比较；资料的标签草稿、笔记的标签及列表筛选各有独立状态。切栏、收侧栏、关闭阅读器通过已注册的资料/笔记 guard 保护未保存编辑。
-
-依据：[paperEditModel.js](../../app/web/src/shared/paperEditModel.js)、[PaperConflictChoices.jsx](../../app/web/src/shared/PaperConflictChoices.jsx)、[NoteEditor.jsx](../../app/web/src/notes/NoteEditor.jsx)、[noteReviewModel.js](../../app/web/src/notes/noteReviewModel.js)、[NoteControls.jsx](../../app/web/src/notes/NoteControls.jsx)、[noteControlsModel.js](../../app/web/src/notes/noteControlsModel.js)。
-
-图表自动目录由 PyMuPDF 按页识别表格、图片和矢量图，结果放入进程缓存；人工补充、校正与隐藏状态写 `figure_regions`。识别算法的完整流程图、各步共享的状态、改动后的验证方法见 [图表识别流程](../engineering/figure-recognition-pipeline.md)。参考文献解析 PDF 文字/链接并尝试关联本地论文。前端用文字标记或内部链接目的地打开卡片；未匹配条目的普通内部链接交回 PDF.js。
+人工图表区域/隐藏/修正归 figure_regions，自动目录归分析缓存，两者分开；缓存键包含 PDF 哈希和规则/引擎身份。算法细节和当前改动证据见[图表识别流程](../engineering/figure-recognition-pipeline.md)，这里不复制算法版本与阶段计划。前端图号/引文卡片是导航入口，分析完成不得以迟到回调改写另一篇论文的视图。
 
 ## 7. 在线翻译、查词与 AI
 
-普通请求的链路是：准备 → 后端生成 token 和可读请求快照 → 前端展示 → 执行时校验 token、有效期与设置指纹 → 注入凭据 → 请求服务 → 保存结果 → 前端判断完整性。
+网页翻译/问答与 MCP 翻译是不同执行入口，批准与权限不能互相借用，准确边界见 [05](05-protocol-and-git.md)。
 
-| 路径 | 当前执行位置 | 当前处理 |
-|---|---|---|
-| 普通翻译服务 | `/translation/preview`、`/translation/run` | 分段构建请求，按段保存，返回 `partial/completed/total` |
-| 模型翻译与 AI | `/ai/preview`、`/ai/run` | 模型请求；选区翻译走专用纯选区构建，结果携带截断状态 |
-| 选区翻译 | 普通/模型执行器中的 `translate_selection` mode/action | 仅发送当前选区及来源片段，显式单击串联准备/执行，不能混带 `approval` |
-| 短选区查词 | 翻译接口中的 `dictionary` 模式和 `lookup` 动作 | 仅处理短查询，显式动作执行，不套普通翻译的第二次确认，不能混带 `approval` |
-| 元数据补全 | `/metadata-repair/preview/run/apply` | Send 后查询标题，候选核对后只填空缺，并拒绝应用陈旧题录 |
-| 文献发现 | `/discover/preview`、`/discover/run` | 展示完整查询词，Send 后按一次性 token 查询 Crossref；旧 GET `/discover` 返回403 |
+```mermaid
+flowchart LR
+    A[问题、论文范围、历史选择、当前模型] --> B[材料与预算规划]
+    B --> C[固定请求快照 / 用户发送]
+    C --> D{需要 compact?}
+    D -->|是| E[按顺序生成摘要]
+    D -->|否| F[回答请求]
+    E --> F
+    F --> G[流解析与进度轮询]
+    G --> H[保存回答、种类、来源]
+    H --> I[成功时更新派生上下文]
+```
 
-当前协议拒绝 `direct_selection` 等旧控制标志和 `translate_selected` 别名，预览明确返回 `engine=ai/translation`。服务器按保存的 mode 校验 `action=translate_selection/lookup` 且拒绝 `approval`；页/全文/问答不能借此动作执行，远程仍要求 Send。截断状态持久保存，不能伪装为完整结果保存。契约见第 05 页；早期探针结果只作历史依据。
+- assistant/budget 组合材料并估算 token，预算包含回答预留与安全余量；窗口来自可信模型配置、用户配置或本机 Ollama 探测，估算不是提供方计费结果。不再按旧字符上限悄悄裁剪问答。
+- compaction 依范围和上下文规划对话/论文片段摘要，摘要调用不携带联网搜索工具；模型窗口不足时允许明确拒绝。提供方明确拒绝“过长”时至多重新规划一次；超时或断线的结果未知时不自动重发。
+- asking 用 run_id 管理 compact/answer 阶段、取消和增量文本。最终请求支持流的服务通过 streaming 解析，网页短轮询进度；/ai/run 本身仍是长请求，不是新增推送服务。
+- 取消不能撤回提供方已收到的请求，也不能保证免计费。已收到部分文本的失败/停止回答存为未完成；没有文本则不伪造回答。未完成回答不进入后续历史上下文或 compact。
+- context_memory 只在整次成功后的保存事务更新摘要；以 covered chat IDs、版本和 PDF/文字/范围键校验，删除回答使旧摘要失效。PDF 和原始对话继续保留，摘要不作为唯一资料副本。
+- 联网搜索由服务能力和本次开关决定；它改变实际外发载荷，不能把“模型名称像支持联网”当能力证明。源码能力表只描述当前配置，真实服务行为另验。
 
-选区卡片自动打开、选字和打开菜单均不准备/执行提供方请求；单击翻译/查词才提交当前任务。浮条只保留书本查询，结果卡片换源显式执行新任务，旧成功结果与实际提供方不因失败被伪改。默认来源设置单独持久化。本机页/全文/AI请求可执行，远程仍需预览和 Send；代理实际外发另受聊天批准规则约束。本次架构核对没有真实外发。
-
-按[PM-014/r6](../product/2026-11-17-014-dictionary-interactions.md#hof-20261117-008-r6)，当前查词正文不再默认显示原文/字符数/页码摘要及重复来源；`SelectionCardHeader` 的更多菜单可展开 `SelectionSourceDetails`，从任务快照展示出处。展开/收起是本地 UI 操作，不重查、不存笔记、不跳PDF；只有显式定位才使用可信片段，无可靠页禁用定位。保存与历史仍保留来源，译文原文对照继续存在。该实现的浏览器排版和查询计数尚未由本次核对验证。
+来源：[asking](../../app/backend/translation/asking.py)、[budget](../../app/backend/translation/budget.py)、[compaction](../../app/backend/translation/compaction.py)、[context_memory](../../app/backend/translation/context_memory.py)、[streaming](../../app/backend/translation/streaming.py)、[transports](../../app/backend/translation/transports.py)。提供方细节和流格式由协议模块维护，本页不再列第二份模型清单。
 
 ## 8. 本机逐页翻译任务
 
-创建任务时保存模型、回环端点、目标语言、来源页和分段原文；开始后后台线程逐段请求本机服务，成功段落保存到译文表。任务状态主要为：
+translation_jobs/translation_job_units 持久化逐段进度，Workers 按实例持有活线程。启动将中断运行状态转为可处理状态，不会凭线程对象自动续跑；已完成段落与未执行段落分开。普通 AI 问答、网页逐页任务和 MCP 长任务的重启语义不同，见 [02 的状态表](02-module-boundaries.md#4-后台任务和缓存)。
 
-```mermaid
-stateDiagram-v2
-    [*] --> ready
-    ready --> running: 开始
-    ready --> paused: 暂停
-    running --> pausing: 请求暂停
-    pausing --> paused: 当前段结束
-    running --> completed: 无剩余段
-    running --> error: 当前段失败
-    paused --> running: 继续
-    error --> running: 重试
-    ready --> cancelled: 取消
-    running --> cancelled: 取消
-    paused --> cancelled: 取消
-    error --> cancelled: 取消
-```
-
-状态图省略数据库初始化时的恢复动作：服务重启把 running/pausing 任务变为 paused，并把 running 段落变为 pending；不会自行续发。取消也不等于中断已发出的同步 HTTP 请求，worker 在请求返回后检查状态，避免继续保存/处理已取消任务。当前限制同时运行一个本机任务。
+MCP 另以连接和 request_id 建操作台账：同请求重试重放结果，不同参数复用键拒绝；长任务有 pending/running/cancelling/终态。翻译单位可能已送达但缺少回执时标 execution_unknown，不盲目重发。导出制品在本机按连接授权读取并过期清理。工具协议与完整限制见 [MCP README](../../app/mcp/README.md)。
 
 ## 9. ReadPaper 导入与转换
 
-- `scripts/maintenance/import_readpaper.py` 要求显式数据目录及 `--apply`，调用 `merge_export`：验证导出包、文件夹关系、PDF 哈希，保留来源 JSON，导入新记录/归属并转换标注。
-- `scripts/maintenance/migrate_readpaper_annotations.py` 默认复制数据库到临时库预演；`--apply` 时先创建数据库恢复点，再对目标库转换。
-- 稳定源 ID、原始载荷和转换台账支持重跑去重；无法验证的旧标注保留为待校对内容，不能宣称所有旧坐标都精确还原。
-- 当前转换将源进度缺失、显式0及真实100分别处理；已读状态不补造100%或末页。有明确百分比时按页累计高度/页数近似位置，保留来源及近似证据，不能冒充精确锚点。
-- [check_positions.py](../../app/scripts/maintenance/check_positions.py) 不导入运行应用，以 SQLite `mode=ro` 事务读取独立影响清单，报告 `read_only/applied:false`、原值、源值、证据和建议位置；拒绝覆盖已有报告。`position_evidence` 保守区分已知实际保存、迁入近似、旧非默认位置及源冲突/待核对，不仅凭旧时间戳认定实际阅读。影响报告不应用更正、不授权改正式库；默认/错误派生与后续真实阅读的保全由独立审查及备份后的授权操作处理。
-
-当前脚本入口不代表产品要求的迁移预览 UI 已全部实现。范围与验收引用 `PD-DAT-007/008/010`，正式迁移历史属于 [ENG-20261117-001](../engineering/2026-11-17-001-migration-and-reading.md)，不是本次文档工作。
+integrations/readpaper 负责识别源载荷并通过公开领域接口写入，readpaper_sources/readpaper_migrations 保留来源、去重和转换台账。旧进度只在有证据时转换，不把默认页码当实际阅读。导入后可用只读 [check_positions.py](../../app/scripts/maintenance/check_positions.py) 核对可信性；未知来源和未定位批注保留供人工核对，不丢弃以换取“零兼容”。具体操作见[备份迁移手册](../manual/backup-and-migration.md)。
 
 ## 10. 导出、备份与合并恢复
 
-普通导出包括原 PDF、标注 PDF、Markdown/HTML 笔记、引用和双栏原译文 PDF。完整 ZIP 的实际生成方式是：在全局锁内用 SQLite backup API 得到数据库副本，将副本和 PDF 打入磁盘上的 ZIP，再以 FileResponse 返回并清理临时目录。
+[settings/service.py](../../app/backend/settings/service.py) 的 backup 在写锁内取得 SQLite 快照并压缩 PDF 与 manifest，也收录仍存在的历史 replaced-pdfs；当前并不把 settings.json、配对秘密、分析缓存、暂存、恢复点或仓库 archive 全部打包。数据库中存在一条记录不等于恢复时会直接应用它；派生 AI 摘要明确不直接合并。
 
-当前 manifest 记录应用名、格式版本和时间；PDF 哈希由数据库列提供。`settings.json` 不在包内，因此连非敏感服务偏好也未包含；浏览器偏好不在包内。**数据库副本物理上包含 `note_history`，合并恢复代码不导入该表；产品 `PD-DAT-001` 明确排除 60 步历史，后续应让打包内容和排除声明一致。**
+[settings/restore.py](../../app/backend/settings/restore.py) 执行 preview→apply：
 
-恢复先检查 ZIP 格式/容量、表、论文 ID、文件名和 PDF 哈希，然后合并新论文及关联数据。当前按 UUID 或哈希判断已有论文后直接跳过，关联内容只对本轮接受的新论文导入；这不是 `PD-DAT-004/005` 要求的已有论文新增内容合并。任务恢复为暂停/待处理，等待用户主动继续。
+1. 暂存 ZIP，检查格式、路径、大小、数据库和文件哈希，在回滚事务中演算合并，生成有时效的预览；取消只清理预览。
+2. apply 持实例写锁、检查空间并保存恢复点；重跑合并并与预览比较。源库已变化时先刷新预览，不沿用旧确认。
+3. 各领域通过 BACKUP_TABLES/merge_backup_rows 处理自己拥有的表，文献映射、笔记冲突副本、附件去重按领域规则执行；保留本地字段与独有内容。
+4. 事务提交后再放置暂存文件。提交前失败回滚；文件阶段失败以恢复点补偿；启动 recover 判断提交情况后完成或清理，并保存报告。
 
-恢复仍在一个上传请求中完成，没有独立的校验预览 token、正式应用前恢复点、维护态和持久恢复报告。PDF 写入与 SQLite 提交也缺少统一的崩溃补偿。相关目标应继续落实原 `PD-DAT-001—006/009`，不要在架构文档另起一套恢复规则。
+不能以“有恢复协议”推断所有磁盘/断电场景已验收。长写锁压缩、空间耗尽、损坏包、中断、并发库变化仍是性能和故障测试重点。Git 回退不能代替数据恢复，备份 ZIP 也不等于所有配置/秘密的备份。
+
+下节保留用户已确定的元数据来源选择与写入流程；它是本领域的具体规则，不另复制到 ADR 或工程计划。
+
+<a id="metadata-repair-workflow"></a>
+
+## 11. 全库文献元数据修复固定流程
+
+所有专用来源、通用 API 和正式目录共同构成一个按优先级尝试的来源队列：**对每个待补字段，A 查不到或仍拿不准，就换下一个适用且未尝试的来源；确认后结束该字段，其余未确认字段继续沿队列换源。**通常先查 Crossref、DBLP／正式会议录、arXiv、medRxiv／bioRxiv 等专用来源，再查 OpenAlex、Semantic Scholar、已知 DOI 对应的 DataCite，以及出版社或机构目录。已有题名、DOI、来源或编号若明确指向某个来源，可直接从该来源开始。PDF 首页只在所有适用来源都无法确认后查看，是最终证据复核。
+
+**保留按线索直接选源：**已有题名、DOI、来源或编号能明确指向某个平台时，直接选最合适的来源作为第一站，例如会议论文选 DBLP、明确 arXiv 编号选 arXiv、medRxiv DOI 选对应 Details API。线索不足时默认从 Crossref 起步。直接选源和查不到后换源使用同一队列，前者决定从哪里开始，后者决定如何继续。
+
+```mermaid
+flowchart TD
+    A[PaperDesk MCP<br/>读取记录和缺失字段] --> A2[Python 批量整理候选与字段差异<br/>按确定规则生成更新集]
+    A2 --> B[按现有 DOI、题名、来源选 API<br/>优先选最合适且未尝试的来源]
+    B --> C[Crossref]
+    B --> D[DBLP → 正式会议录]
+    B --> E[arXiv API]
+    B --> F[medRxiv / bioRxiv<br/>Details API]
+    B --> G[其他来源：优先级较后<br/>OpenAlex / Semantic Scholar / DataCite<br/>出版社或机构目录]
+    C --> H[核对题名、作者、DOI、来源、年份和版本]
+    D --> H
+    E --> H
+    F --> H
+    G --> H
+    H --> I{待补字段能可靠确认?}
+    I -- 能 --> N[Python 批量编排 MCP 写入<br/>只写已确认字段并读回]
+    I -- 不能：还有适用来源未试，换源 --> B
+    I -- 不能：适用来源已试完 --> J[最后查看 PDF 首页文字与图像]
+    J --> K{首页能否解决疑点?}
+    K -- 能 --> N
+    K -- 不能 --> L[该字段保留空值或原值<br/>记录未解决原因]
+    L --> N
+```
+
+| 查询源 | 如何调用和换源 |
+|---|---|
+| [Crossref](https://api.crossref.org/swagger-ui/index.html) | 有 DOI 用 `/works/{doi}` 精确查，否则用 `/works?query.title=...` 找候选。无命中、候选不唯一或字段不完整时换下一源，不能直接认定论文信息不存在 |
+| [DBLP](https://dblp.org/faq/How+to+use+the+dblp+search+API.html) | 用 `/search/publ/api?q=...&format=json` 按题名找论文，必要时核 `/db/conf/` 和正式会议录。即使尚不确定是否会议论文，也可作为 Crossref 未命中后的替代查询 |
+| [arXiv](https://info.arxiv.org/help/api/user-manual.html) | 有编号用 `/api/query?id_list=...`；只有题名时用该 API 的题名搜索找候选，再核题名、作者和版本。已有来源失败后，可切换到此源检索 |
+| [medRxiv/bioRxiv Details API](https://api.biorxiv.org/details/medrxiv/help) | 有可从本地来源 URL 核实的预印本 DOI 时用 `/details/{server}/{doi}/na/json`。该接口不当作题名搜索接口使用 |
+| [OpenAlex](https://help.openalex.org/api/searching/)、[Semantic Scholar](https://api.semanticscholar.org/api-docs) | 属于“其他”来源，优先级较后；按题名搜索候选，用作者、年份、标识符和正式发布记录核实，不单凭搜索排名确认 |
+| [DataCite](https://support.datacite.org/docs/api-get-doi)、出版社/机构目录 | 同属“其他”来源。有已知 DOI 时可查 `/dois/{doi}`；有出版社、期刊、会议或机构线索时查其正式目录 |
+| PDF 首页 | 前面适用的来源都试过仍有疑点时，才提取首页文本并渲染查看；定位本篇真实题名块，排除引用 DOI、母论文/补充材料和版本错配 |
+
+查询规则：根据现有标识符与已返回线索选择首个来源，并调整同一队列中后续适用来源的顺序；记录已尝试项，避免重复查询。队列从专用来源延伸到通用 API 和正式目录，拿到可靠答案就停止该字段的检索；仅在所有适用来源都无法确认后查看 PDF 首页，不要求每篇遍历全部来源。接口失败、未找到、候选冲突分开记录。不同字段可从不同来源确认，但必须属于同一作品及明确匹配的版本；一个 DOI 冲突不阻塞已确认的作者或年份。
+
+**批量执行：**确定性高的工作（例如按 DOI 精确匹配题录标题）由 Python 批量读取结果、比对字段并生成更新集，不让 AI 逐篇手写 JSON 或更新参数。写入仍经 PaperDesk MCP，写前核对当前值，写后读回。当前 MCP 的 `update_paper` 一次更新一篇；Python 自动循环处理整批并逐篇使用 `expected_fields`，如以后提供批量写入工具则直接批量提交。Python 不绕过 MCP 直接改正式数据库。
+
+**arXiv 判定：**PDF 首页或页边明确印有 `arXiv:<编号>`（通常还带 `v1`、`v2` 等版本号）时，用该编号通过 arXiv API 核对题名与作者，并将这份文件识别为对应的 arXiv 版本。IEEE 等期刊或会议的模板刊头、卷期占位符本身不证明正式发表，也不能单独据此标记来源冲突。只有 Crossref、DBLP 或出版社／会议正式目录能把同一作品与正式发表版本明确对应时，才登记该正式来源；否则保留 arXiv 来源，并把正式 DOI 或发表版本记为未确认。
+
+**字段分别核对：**Library 顶部的文献显示名可以是用户设置的简称（例如 `UNI`），它与右侧题录 `Title` 是两个字段，允许不一致；不能用显示名覆盖正式题名。题录 `Title` 应按 PDF 或权威记录核对。模型、系统或数据集简称也不等于论文正式题名；作者姓名、正式题名、DOI、来源和年份分别核验。简称或单个作者相同只能帮助检索，不能单独确认作品身份或 DOI。
+
+**作者缺失的 repair 规则：**已有 DOI 时按 DOI 精确查 Crossref，只有 DOI 与题名都对应且返回作者列表时才提供可写候选；无 DOI 时仅使用本地题名、期刊或已存来源 URL 中明确指向的 arXiv、DBLP、medRxiv/bioRxiv 等来源 API。当前来源没有唯一匹配时，继续尝试下一个由已有线索支持的来源；无适用线索或适用 API 仍无法确认时作者保留空值。作者补全过程不读取 PDF 页面或正文。
+
+```mermaid
+flowchart TD
+    A[作者字段为空] --> B{本地记录有 DOI?}
+    B -- 有 --> C[按 DOI 精确查 Crossref]
+    C --> D{DOI 与题名对应且有作者?}
+    D -- 是 --> E[展示作者候选，用户核对后只补空字段]
+    D -- 否 --> H[作者保持空值并说明原因]
+    B -- 没有 --> F[按题名、期刊或已存来源 URL 选适用 API]
+    F --> G[逐个查询 arXiv / DBLP / medRxiv / bioRxiv]
+    G --> I{题名、版本与作者能唯一确认?}
+    I -- 是 --> E
+    I -- 否，还有适用来源 --> G
+    I -- 否，已无适用来源 --> H
+```
+
+写回规则：作者保留匹配版本署名顺序；年份、来源与所确认版本一致；DOI 必须标识本文，排除引用或母论文 DOI。沿用本批 arXiv 自分配 DOI 不作为正式出版 DOI、medRxiv/bioRxiv DOI 可标识其预印本的字段口径。未解决字段保留原值/空值并给出具体原因。
+
+执行规则：外部查询遵守当前授权的服务与发送内容；查询预览展示标题、来源和实际查询词。作者补全按上段规则，不使用 PDF。应用内 `/api/metadata-repair/preview` → `/run` → `/apply` 负责 Crossref 题录字段和按 DOI/已存来源线索补作者；未接入或无有效线索的来源不会假称已查询。正式数据更新前备份，使用 `paperdesk_get_paper` 读取当前值，以 `paperdesk_update_paper` 的 `expected_fields` 做 CAS 写入，再逐条读回；批次核对范围、完整性和临时连接撤销情况，证据保存在原 ENG 档案与 `archive/`。

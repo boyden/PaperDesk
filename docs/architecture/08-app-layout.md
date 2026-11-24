@@ -8,6 +8,8 @@
 
 ## 1. 背景
 
+本节保留 2026-11-20 决定前的观察；现行目录和依赖已按本页决定落地。下文“新建/移入/新增检查”描述该决定的动作，不是重复开工计划。2026-11-23 复核时，当前文件定位以 02 和源码为准。
+
 2026-11-20 在 HEAD `9469f4a` 上只读检查 `app/`。后端已按 ADR-07 落地并有自动检查；其余部分的问题如下。**本节描述的是实施前的状态**，保留作为决定依据；现行结构见第 2 节各决定及其中的“落地结果”。
 
 另需更正：下表把 `takeaway.js` 记为“只被 `library` 使用”，统计时漏了 `shared/` 内部的使用者（`TakeawayField.jsx`、`paperEditModel.js`），实际它也间接服务于 `reader`。
@@ -35,7 +37,7 @@
 |---|---|
 | `main.jsx` | 挂载 `AppShell` |
 | `app/` | 应用外壳、路由（`usePaperRoute`、`routeMetadata`）、全局样式 `style.css`。不放任何具体功能 |
-| `settings/` | **新建**。全部设置页及其样式和模型（`SettingsPanel`、`SettingsAdvanced`、`DataSettings`、`ExtensionSettings`、`LanguageSettings`、`McpSettings`、`ModelSettings`、`TranslationSettings`、`settingsPagesModel` 等）。`settingsEditModel` 不在此，见 `shared/` 一行 |
+| `settings/` | 全部设置页及其样式和模型（`SettingsPanel`、`SettingsAdvanced`、`DataSettings`、`ExtensionSettings`、`LanguageSettings`、`McpSettings`、`ModelSettings`、`TranslationSettings`、`settingsPagesModel` 等）。`settingsEditModel` 不在此，见 `shared/` 一行 |
 | `library/` | 文献库、文件夹、导入；ReadPaper 迁移报告（`ReadPaperMigrationReport`、`migrationReportModel`、`migration-report.css`）移入这里 |
 | `notes/` | 笔记、标注与**附件**。`AttachmentManager`、`attachmentModel`、`attachment-manager.css` 从 `reader/` 移入，和后端 `notes` 领域拥有 `attachments` 表一致 |
 | `translation/` | 查词、翻译、请求审核、翻译历史 |
