@@ -122,7 +122,7 @@ Reader 用 ref 固定本次 `opening_position`，提示的×仅收起；同标�
 
 依据：[paperEditModel.js](../../app/web/src/shared/paperEditModel.js)、[PaperConflictChoices.jsx](../../app/web/src/shared/PaperConflictChoices.jsx)、[NoteEditor.jsx](../../app/web/src/notes/NoteEditor.jsx)、[noteReviewModel.js](../../app/web/src/notes/noteReviewModel.js)、[NoteControls.jsx](../../app/web/src/notes/NoteControls.jsx)、[noteControlsModel.js](../../app/web/src/notes/noteControlsModel.js)。
 
-图表自动目录由 PyMuPDF 按页识别表格、图片和矢量图，结果放入进程缓存；人工补充、校正与隐藏状态写 `figure_regions`。参考文献解析 PDF 文字/链接并尝试关联本地论文。前端用文字标记或内部链接目的地打开卡片；未匹配条目的普通内部链接交回 PDF.js。
+图表自动目录由 PyMuPDF 按页识别表格、图片和矢量图，结果放入进程缓存；人工补充、校正与隐藏状态写 `figure_regions`。识别算法的完整流程图、各步共享的状态、改动后的验证方法见 [图表识别流程](../engineering/figure-recognition-pipeline.md)。参考文献解析 PDF 文字/链接并尝试关联本地论文。前端用文字标记或内部链接目的地打开卡片；未匹配条目的普通内部链接交回 PDF.js。
 
 ## 7. 在线翻译、查词与 AI
 
