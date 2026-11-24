@@ -54,7 +54,7 @@
 ### 2026-11-23 部署、流程说明与实例
 
 - 部署：全量 QA PASS 后执行 `run.py stop` 与 `run.py start --no-browser`，8421 于 01:30:53 启动。前端未改，未重新构建。`/`、`/api/library`、`/api/settings` 均返回 200；正式库部署前后都是 1176 篇论文、4026 条笔记。用 7ef9a726 抽查线上 `/api/papers/{id}/figures`，结果为 `complete`，共 6 项，与本地决策记录一致。没有写入正式数据。
-- 应用户要求写了流程说明 [图表识别流程](figure-recognition-pipeline.md)：六步各自的规则和数字、用到的库与函数（PyMuPDF 1.26.5、Python `re`；不使用机器学习模型），以及真实论文页上的实例。实例图和决策记录在 `archive/engineering/2026-11-23-001-figures-structure/steps/`（`render_steps.py`、`render_extra.py`、`build_page.py`、`steps.json`）；带图版本是私有 artifact <https://claude.ai/artifact/CEGyWaWD78AbkhPwCEnU8H>。
+- 应用户要求写了流程说明 [图表识别流程](../architecture/03-features/03.04-figure-table-parsing.md)：六步各自的规则和数字、用到的库与函数（PyMuPDF 1.26.5、Python `re`；不使用机器学习模型），以及真实论文页上的实例。实例图和决策记录在 `archive/engineering/2026-11-23-001-figures-structure/steps/`（`render_steps.py`、`render_extra.py`、`build_page.py`、`steps.json`）；带图版本是私有 artifact <https://claude.ai/artifact/CEGyWaWD78AbkhPwCEnU8H>。
 - 画实例图时看到的现有错误（都是 figures-3 本来就有的，不是本次改动造成的；交 QA-20261122-001 评估）：
   - 3a：b0b941aa 第 6 页 Table 4、5 被三线表规则从表头的列下短横线起算，只框住一列；
   - 3b：d4fa1278 第 7 页 Fig. 5，间隔 47pt，超过 45pt 上限，中间的斜排标签不能当桥；
@@ -66,7 +66,7 @@
 
 - 用户反馈：文档里没有能看懂的核心算法流程图，别人改代码看不清楚，要能多人或多个 agent 协作。
 - 本人改动，只改文档：
-  - 在 [图表识别流程](figure-recognition-pipeline.md) 用 Mermaid 流程图替换了原来的文字框图：图 1 总流程、图 2 一个图注的去向、图 3 每页共享的状态，以及 3a、3b 两步的内部流程。
+  - 在 [图表识别流程](../architecture/03-features/03.04-figure-table-parsing.md) 用 Mermaid 流程图替换了原来的文字框图：图 1 总流程、图 2 一个图注的去向、图 3 每页共享的状态，以及 3a、3b 两步的内部流程。
   - 新增三张表：被好几步共用的函数和常数、改什么去哪里、多人或多个 agent 同时改时的约定。
   - 新增可以照抄的验证命令：基线、测试、全库对比、画图、全量 QA，以及决策记录的用法。
   - 在 [03 数据模型与关键流程](../architecture/03-data-and-flows.md) 加了指向本文档的一句。
@@ -77,5 +77,5 @@
   - 6 张 Mermaid 图都用 mermaid 10.9.1 在本机浏览器渲染通过。文档里的 pytest 命令（40 项通过）和决策记录示例代码都实际跑过。
 - 核对中发现、未修的代码问题已写入流程说明的“已知的不足”：三线表的表注判断与第 ② 步不一致、3d 对表注不起作用、3a 决策记录不全、整表一个文字块时无线表格配不上。
 - 本人提交：`8b979c5`（流程说明、本记录，以及架构文档中本人加的那一句；架构文档里其他会话未提交的改动没有带入）。没有改代码，未部署（文档不影响运行）。
-- 用户看后认为 Mermaid 自动排版的图不如对话里手画的卡片图好看。改为由 `docs/engineering/figure-recognition-diagrams/make.py` 按手排坐标生成 6 张 SVG（同一配色：每篇一次为紫色、每页为绿色、结果为灰色、漏掉为红色），替换文档里的 6 个 Mermaid 块。逐张在浏览器里看过，修掉了文字压线、箭头重叠和超出边界的地方。
+- 用户看后认为 Mermaid 自动排版的图不如对话里手画的卡片图好看。改为由 `docs/architecture/03-features/figure-recognition-diagrams/make.py` 按手排坐标生成 6 张 SVG（同一配色：每篇一次为紫色、每页为绿色、结果为灰色、漏掉为红色），替换文档里的 6 个 Mermaid 块。逐张在浏览器里看过，修掉了文字压线、箭头重叠和超出边界的地方。
 - 用户要求图里标出每处用的函数：每个框加了一行等宽字体的函数名（以及关键常数），共 106 个名字，脚本核对过都在 `figures.py` 或 `jobs.py` 里。

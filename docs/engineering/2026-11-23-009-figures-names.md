@@ -3,7 +3,7 @@
 - 日期与时区：America/New_York，2026-11-23。
 - 维护人／角色：Claude 测试聊天（QA-20261122-001），本工作**兼任开发**。用户问为什么函数多以 `_` 开头，选择不拆文件，在原文件里去掉下划线。
 - 任务来源与目标：`app/backend/analysis/figures.py` 的内部函数全部以 `_` 开头，读流程说明时不直观。改成不带下划线的名字，结果完全不变。
-- 本次范围及关联编号：PD-FIG-001；接在 [ENG-20261123-008](2026-11-23-008-table-caption-extent.md)（图表识别 2.3.0）之后；流程说明见 [图表识别流程](figure-recognition-pipeline.md)。
+- 本次范围及关联编号：PD-FIG-001；接在 [ENG-20261123-008](2026-11-23-008-table-caption-extent.md)（图表识别 2.3.0）之后；流程说明见 [图表识别流程](../architecture/03-features/03.04-figure-table-parsing.md)。
 - 通信入口：固定 `docs/COMMUNICATION.md`；不涉及新交接。
 - 工作状态：已实施、已自测（见下）；独立 QA 待做。
 - 版本身份：基于 HEAD `6a4f03e`。只整理名字、结果不变，按版本号约定不升版本，仍是图表识别 2.3.0。

@@ -1,6 +1,18 @@
 # 06 · PDF 打开性能：阅读关键路径与分析任务
 
-日期：2026-11-18，America/New_York。维护角色：本聊天的架构师。依据：用户要求测试“PDF 打开到可阅读”的速度并给出建议，随后要求写成架构决定。
+| 字段 | 内容 |
+|---|---|
+| 文档类型 | 性能与机制 |
+| 说明范围 | 阅读关键路径、历史计时与分析调度；图表／引文算法见 3.4／3.5 |
+| 内容状态 | P1/P2 有实现记录；历史基线不是当前重测结果 |
+| 内容依据 | [原计时材料](../../archive/architecture/pdf-open-timing-20261118/)、[机制核对](../engineering/2026-11-24-001-feature-mechanisms.md)；[本轮一致性复核](../engineering/2026-11-24-006-architecture-consistency-review.md) |
+| 最后核对 | 历史实测 2026-11-18；机制源码核对 2026-11-24；格式核对 2026-11-24（America/New_York） |
+| 维护角色 | 架构师 |
+| 验证边界 | 本轮将图表／引文算法正文统一到功能组；历史性能与业务结论沿原证据，未重新计时或验收 |
+
+格式遵循[目录编写规范](README.md#编写格式)。
+
+决定日期：2026-11-18；机制源码核对：2026-11-24，America/New_York。维护角色：本聊天的架构师。依据：用户要求测试“PDF 打开到可阅读”的速度并给出建议，随后要求写成架构决定。
 
 状态核对：2026-11-23。P1/P2 已有实现与部署记录：独立分析工作进程、异步接口、持久缓存及单篇范围查询已在当前源码中。原浏览器计时矩阵尚不能视为已在当前版本复验。测量由架构师在隔离实例中自测完成，不代替独立 QA 验收；产品目标仍以 [PD-QLT-001](../PRODUCT_PROMPT.md#pd-qlt-001)、[PD-RDR-004](../PRODUCT_PROMPT.md#pd-rdr-004) 等原条目为准。实施计划沿用 [PM-20261117-005](../product/2026-11-17-005-pdf-opening-plan.md) 的阶段编号，本页规定其技术边界，并按实测调整优先级。
 
@@ -43,7 +55,7 @@
 
 ## 2. 决定
 
-D1–D5 是持续有效的技术边界。源码已采用单分析工作进程，缓存键按 PDF/规则代码/引擎区分；算法与源码指纹的现行说明见 [图表识别流程](../engineering/figure-recognition-pipeline.md)。不以旧人工版本标签作为现行缓存依据。
+D1–D5 是持续有效的技术边界。源码已采用单分析工作进程，缓存键按 PDF/规则代码/引擎区分；算法与源码指纹的现行说明见 [图表识别流程](03-features/03.04-figure-table-parsing.md)。不以旧人工版本标签作为现行缓存依据。
 
 ### D1｜阅读关键路径只含阅读所需
 
@@ -125,3 +137,70 @@ D2 只消除放大效应：分析仍在 API 进程内时，单篇查询仍有约
 - `source-head.txt`：测量时的 HEAD、未提交源码文件数和前端构建文件时间。
 
 重跑需要先按 1.1 建立隔离数据副本，脚本中的端口与路径按需调整；不得对正式服务运行会写入阅读位置的浏览器测试。
+
+<a id="analysis-scheduler-mechanism"></a>
+## 5. 分析请求、工作进程与缓存的实际机制
+
+#### 目的与范围
+
+隔离重分析并复用相同内容的结果。
+
+#### 输入与输出
+
+PDF哈希/路径、类型与优先级 → 进度/失败/完整结果。
+
+#### 处理流程
+
+```mermaid
+sequenceDiagram
+    participant UI as analysisLoader
+    participant API as analysis领域
+    participant Q as AnalysisService
+    participant Cache as AnalysisCache
+    participant W as 独立worker
+    UI->>API: ready后空闲请求或显式点击
+    API->>Q: request类型、哈希和路径
+    Q->>Cache: 按完整key查询并校验payload
+    alt 缓存有效
+        Cache-->>Q: 已校验的缓存结果
+        Q-->>API: complete 与结果
+        API-->>UI: complete及当前人工修正/本地匹配
+    else 未命中或损坏隔离
+        Q->>Q: 同key去重；排队或提升优先级
+        API-->>UI: 202与进度
+        Q->>W: 模块、函数、PDF路径
+        W->>W: 读取字节计算哈希；逐页分析
+        W-->>Q: 进度；最终哈希和结果
+        Q->>Q: 校验实际哈希、格式与discard标记
+        Q->>Cache: 保存完整结果
+        UI->>API: 退避轮询
+        API-->>UI: complete
+    end
+```
+
+#### 规则与状态
+
+同key去重，API验哈希后落缓存。
+
+输入是论文当前 PDF 路径、SHA-256、分析类型及优先级；输出是 queued/running/failed 状态或完整派生结果。缓存键还包含规则代码指纹、引擎和选项。**状态不是空目录**：失败不能显示成“没有识别到”，也不能把缓存未命中等同于分析失败。
+
+调度器按显式需求优先、同级最近请求优先选下一个任务，单个 worker 串行处理；提升优先级不等于中断当前扫描。worker 只读 PDF、不直接访问主业务库；API 进程验证它实际读到的哈希，拒绝替换期间读错文件的结果。页进度超时、总超时、进程异常有不同失败原因；显式请求可重排失败任务，被动轮询不无限自动重试。
+
+AnalysisCache 将 JSON 压缩并保存校验和，损坏条目进 quarantine 后按未命中处理，数据库本身异常也有隔离路径。完成任务从内存队列移除，重启后靠磁盘缓存命中；排队状态本身不持久恢复。API 退出关闭 dispatcher/worker。前端轮询按 1/2/4/5 秒退避，离开论文后停止等待及应用回包；取消页面等待不等于取消另一页面共享的分析。
+
+#### 异常与恢复
+
+坏缓存隔离；显式重试，停止页面等待不等于取消共享任务。
+
+#### 源码与验证
+
+源码：[jobs.py](../../app/backend/analysis/jobs.py) 的 request/_next/_dispatch/_run、[worker.py](../../app/backend/analysis/worker.py)、[cache.py](../../app/backend/analysis/cache.py)、[analysisLoader.js](../../app/web/src/reader/analysisLoader.js)。改任务键、优先级或清理路径时核对并发去重、坏缓存、文件替换、显式重试、页面离开及关闭服务；性能结果仍需上文矩阵。
+
+<a id="figure-recognition-mechanism"></a>
+
+## 6. 图表解析在分析任务中的边界
+
+图表区域、单元格、题注、五步配对、跨页和人工校正的完整说明与图统一在 [3.4 · PDF 图像与表格解析](03-features/03.04-figure-table-parsing.md)。本页 §5 只维护分析请求、进程和缓存生命周期；算法的步骤、阈值、异常及质量证据不在两处重复。
+
+
+引文区域与条目解析、标识符、本地匹配和正文卡片导航统一见 [3.5 · 引文解析](03-features/03.05-reference-parsing.md)。

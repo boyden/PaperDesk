@@ -104,7 +104,7 @@ PDF 只读审查显示：不少 `Author` 元数据是邮箱、数字或文档制
 
 ## 2026-11-20 后续：冲突 DOI 按第一页复核
 
-后续批量元数据工作沿用[固定流程](../architecture/03-data-and-flows.md#metadata-repair-workflow)；本节及归档报告保留本批的实际证据与结果。
+后续批量元数据工作沿用[固定流程](../architecture/03-features/03.13-metadata-repair.md#metadata-repair-workflow)；本节及归档报告保留本批的实际证据与结果。
 
 2026-11-20 流程文档更正：按用户图示，将 Crossref、DBLP、arXiv、medRxiv/bioRxiv 和较后优先级的通用 API 纳入同一来源队列；A 无命中或字段不足就换 B，不以论文类型预判阻断换源。PDF 首页仅在适用来源仍无法判定后复核。本次只改固定流程与本记录，未接入新 API 或修改馆藏数据。
 

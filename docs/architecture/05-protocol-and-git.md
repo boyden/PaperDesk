@@ -1,6 +1,18 @@
 # 05 · 当前协议统一与 Git 分工
 
-核对日期：2026-11-23。本文维护技术契约与升级边界；Git 操作与角色职责唯一见[角色通信入口](../COMMUNICATION.md#git-maintenance)。架构决定不新增外发或正式数据操作授权。
+| 字段 | 内容 |
+|---|---|
+| 文档类型 | 协议规范 |
+| 说明范围 | 当前执行契约、字段并发、受控升级与入口授权边界 |
+| 内容状态 | 有效规则；部分转换仍需按资料来源核对 |
+| 内容依据 | [原整理记录](../engineering/2026-11-23-011-architecture-doc-refresh.md)、相应领域源码和测试；[本轮一致性复核](../engineering/2026-11-24-006-architecture-consistency-review.md) |
+| 最后核对 | 内容与源码核对 2026-11-24；历史实测日期沿原证据（America/New_York） |
+| 维护角色 | 架构师 |
+| 验证边界 | 本轮按当前源码复核并整理文档；业务／性能／独立 QA 结论沿原证据，未重新验收 |
+
+格式遵循[目录编写规范](README.md#编写格式)。
+
+核对日期：2026-11-24。本文维护技术契约与升级边界；Git 操作与角色职责唯一见[角色通信入口](../COMMUNICATION.md#git-maintenance)。架构决定不新增外发或正式数据操作授权。
 
 ## 1. 决定：只维护一个当前运行协议
 
@@ -8,7 +20,7 @@
 
 schema/构建身份用于验证候选与升级，不意味着长期运行多套 API。提供方协议、浏览器能力、PDF 坐标及旧资料导入的适配，具有真实边界，不能按名字中“兼容”二字删除。恢复和重试必须区分明确未执行、已成功、执行结果未知。
 
-## 2. 本轮已经收敛的运行协议
+## 2. 当前运行协议
 
 以下为当前契约摘要；逐字段定义以相应领域代码及测试为准，产品预期仍引用原 PD。
 
@@ -18,14 +30,17 @@ schema/构建身份用于验证候选与升级，不意味着长期运行多套 
 |---|---|
 | 网页翻译/普通 AI | /translation/preview 或 /ai/preview 固定材料、服务、设置指纹、scope 和请求；/run 校验 token、当前设置、历史身份并消费一次快照 |
 | 网页查词/选区翻译 | 显式 lookup / translate_selection，任务类型与执行器匹配；拒绝混带 approval；被动选字、开卡或切菜单不执行 |
-| 网页远程页/全文/问答 | 非上述显式动作的远程请求要求 Send 或 I approve submission；设置改变、历史失效或 token 过期必须重新准备 |
+| 网页文字／图表 AI 问答 | 当前工程改动统一按钮／Enter：准备材料后以 `action=ask` 执行，不带 approval；执行前复核 PDF、历史与设置。图像不因预算不足被悄悄压缩或丢弃 |
+| 网页远程页／全文翻译 | 翻译仍使用自己的准备／确认契约；非显式选区动作的远程任务要求可读预览与 Send／I approve submission，本机分支按对应准备结果执行 |
 | AI compact 与流式回答 | 使用已规划的材料和当前服务；允许联网不授权摘要请求联网。取消/中断不自动重发；部分回答以未完成种类保存，不能作为后续完整上下文 |
 | MCP 翻译 | 连接需 organize 与允许翻译任务；prepare 返回实际载荷快照，execute 按 request_id 执行，**不使用网页 Send 字段**；主机侧仍须遵守用户对资料外发的授权 |
 | 元数据/关键词/发现 | 各有预览、执行与应用边界；批准查询不等于批准覆盖本地资料。应用候选须再次校验预览字段未改变 |
 
-网页 token 的远程判定和执行器匹配见 [routes](../../app/backend/translation/routes.py)/[plans](../../app/backend/translation/plans.py)，MCP 契约见 [README](../../app/mcp/README.md)。当前拒绝 automatic_selection、direct_selection、require_approval 和 translate_selected 等旧标志/别名，不恢复旁路。当前服务/模型能力由 transports/model_choice 管理，不在本页维护第二份提供方清单。
+本轮复核期间 [ENG-20261124-007](../engineering/2026-11-24-007-ai-single-send.md) 正在修改 AI 一次发送链路。上表已按同时观察到的前后端源码更新；该工程仍在实施／自测，不表示已部署或完整回归通过。翻译共用请求辅助器的最终行为应随该工程结果复核。
 
-结果要明确完成、部分、失败和来源；未确认执行结果不得伪装失败后盲目重发。AI 与翻译记录通过 chats.kind 等明确区分，流程见 [03 §7](03-data-and-flows.md#7-在线翻译查词与-ai)。
+网页 token 的远程判定和执行器匹配见 [routes](../../app/backend/translation/routes.py)/[plans](../../app/backend/translation/plans.py)，MCP 契约见 [README](../../app/mcp/README.md)。当前明确拒绝 automatic_selection、direct_selection、require_approval 旧字段；translate_selected 不是现行 mode／执行动作，不恢复旁路。当前服务/模型能力由 transports/model_choice 管理，不在本页维护第二份提供方清单。
+
+结果要明确完成、部分、失败和来源；未确认执行结果不得伪装失败后盲目重发。AI 与翻译记录通过 chats.kind 等明确区分，流程见 [3.6 · AI 与翻译](03-features/03.06-ai-and-translation.md#在线翻译查词与-ai)。
 
 ### 2.2 PDF 阅读
 
@@ -35,7 +50,7 @@ schema/构建身份用于验证候选与升级，不意味着长期运行多套 
 
 ### 2.3 同对象编辑与字段并发
 
-资料 PATCH 的 expected_fields 覆盖所提交字段，在事务中比较，不一致返回冲突且整笔零写。MCP 将其对象 revision/预期值转换后调用同一领域用例，不能另写覆盖逻辑。笔记编辑保持同一 note_id；选择分类与筛选不修改原 kind/ID。跨标签/迟到请求和草稿保护由当前前端模型及 guard 管理，源码不等于完整浏览器验收。
+正式网页字段编辑会提交 expected_fields，MCP 用版本／预期值保护同一用例。当前 records.update_paper_transaction **仅在携带 expected_fields 时**要求它与所提交字段完全对应并在事务中比较；不携带时源码仍允许更新，不能把任意 PATCH 都描述成强制 CAS。携带预期但不一致时整笔拒绝。MCP 将其对象 revision/预期值转换后调用同一领域用例，不能另写覆盖逻辑。笔记编辑保持同一 note_id；选择分类与筛选不修改原 kind/ID。跨标签/迟到请求和草稿保护由当前前端模型及 guard 管理，源码不等于完整浏览器验收。
 
 ## 3. 数据兼容的剩余清单与退出方式
 

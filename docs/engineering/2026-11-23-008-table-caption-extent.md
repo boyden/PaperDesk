@@ -6,7 +6,7 @@
   - 表注和整张表的文字存在同一个文字块里，程序以为表注和表格一样高；
   - IEEE 的“TABLE V”编号行和标题是两个块，整篇的表注方向被投错。
   - 修的过程中发现，那篇 IEEE 论文的表格本身是用矢量路径“画”出来的，没有可读的文字，所以还需要“图片表格”这一步；修改引出的回退也一并修了（见下）。
-- 本次范围及关联编号：PD-FIG-001；QA-20261122-001；建立在 [ENG-20261123-005](2026-11-23-005-table-recognition-fixes.md)（图表识别 2.2.0）之上；流程说明见 [图表识别流程](figure-recognition-pipeline.md)。
+- 本次范围及关联编号：PD-FIG-001；QA-20261122-001；建立在 [ENG-20261123-005](2026-11-23-005-table-recognition-fixes.md)（图表识别 2.2.0）之上；流程说明见 [图表识别流程](../architecture/03-features/03.04-figure-table-parsing.md)。
 - 通信入口：固定 `docs/COMMUNICATION.md`；不涉及新交接。
 - 工作状态：已实施、已自测（见下）；独立 QA 待做。
 - 版本身份：基于 HEAD `27ef872`，只改了 `app/backend/analysis/figures.py` 与 `app/tests/backend/test_figure_catalog.py`。本人提交号见文末追加记录。

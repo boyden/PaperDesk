@@ -1,10 +1,16 @@
 # 07 · ADR：后端架构风格——模块化单体、限界上下文与端口和适配器
 
-- **编号**：ADR-07（本目录按页编号，不另建 ADR 编号体系）
-- **日期**：2026-11-20，America/New_York
-- **状态**：已接受。用户在架构师聊天中比较各成熟架构做法后，要求将本推荐写成 ADR。**已实施**：开发按 HOF-20261120-005 r2（阶段 A–F）和 r3（阶段 G–L，落地补充决定 D8–D12）完成（[ENG-016](../engineering/2026-11-20-016-adr07-implementation.md)），架构师 2026-11-20 按 18 条完成判据核对后关闭交接。下文 D6、D8–D11 中的检查都已在全量 QA 中执行。独立 QA 未做；以后的后端改动继续受本页约束。
-- **维护角色**：本聊天的架构师。实施由开发工程师按交接执行，独立 QA 另行验证。
-- **格式**：沿用 Michael Nygard 的 ADR 结构（背景、决定、后果）。
+| 字段 | 内容 |
+|---|---|
+| 文档类型 | ADR |
+| 说明范围 | ADR-07：后端领域边界、写入所有权、公开接口与检查 |
+| 内容状态 | 决定已接受、原架构交接已关闭；独立 QA 另验 |
+| 内容依据 | [实施](../engineering/2026-11-20-016-adr07-implementation.md)、[复核](../engineering/2026-11-20-015-notes-domain-handoff.md#hof-20261120-005-closure)；[本轮一致性复核](../engineering/2026-11-24-006-architecture-consistency-review.md) |
+| 最后核对 | 决定 2026-11-20；归属清单核对 2026-11-23；格式核对 2026-11-24（America/New_York） |
+| 维护角色 | 架构师 |
+| 验证边界 | 本轮按当前源码复核并整理文档；业务／性能／独立 QA 结论沿原证据，未重新验收 |
+
+格式遵循[目录编写规范](README.md#编写格式)。
 
 ## 1. 背景
 
@@ -158,7 +164,7 @@ import 检查覆盖不到的规则（路由和适配器不写业务 SQL、D8–D
 
   | 领域 | `PUBLIC_MODULES` | 额外公开模块的理由 |
   |---|---|---|
-  | `library` | `service`、`rules`、`records`、`folders`、`pdf_import`、`readpaper_sources` | `records`、`folders`：在调用方事务内批量读写，供导入、恢复和适配器使用，体量大未并入 `service`；`pdf_import`：PDF 文件导入适配；`readpaper_sources`：ReadPaper 适配器访问来源表的唯一入口 |
+  | `library` | `service`、`rules`、`records`、`folders`、`pdf_import`、`pending_imports`、`readpaper_sources` | `records`、`folders`：在调用方事务内批量读写，供导入、恢复和适配器使用，体量大未并入 `service`；`pdf_import`：PDF 文件导入适配；`pending_imports`：网页与扩展共享判重、暂存和确认；`readpaper_sources`：ReadPaper 适配器访问来源表的唯一入口 |
   | `reading` | `service`、`rules`、`pdf` | `pdf`：PyMuPDF 适配，供笔记导出、分析和翻译预览使用 |
   | `notes` | `service`、`rules`、`exports` | `exports`：笔记与带标注 PDF 导出，由 `library` 的导出分派调用 |
   | `translation` | `service`、`plans`、`transports`、`model_choice` | `model_choice`：输入框模型选择供设置响应复用；`plans`：审核快照与设置指纹，供 MCP 翻译复用；`transports`：提供方清单与协议，供设置页和 MCP 使用 |
@@ -195,20 +201,7 @@ import 检查覆盖不到的规则（路由和适配器不写业务 SQL、D8–D
 - 认可保留的小文件：`analysis/worker.py`（独立进程入口）、`shared/export.py`（`shared` 中唯一的数据类型模块，与 `errors.py` 职责不同，不合并）。
 - 认可不拆的超长文件：`mcp/readers.py`、`mcp/tasks.py`、`mcp/reads.py`、`notes/service.py`、`mcp/access.py`、`mcp/translations.py`、`mcp/writes.py`、`translation/plans.py`。理由见 [ENG-016 阶段 K](../engineering/2026-11-20-016-adr07-implementation.md#stage-k)：每个都围绕同一个类、同一套生命周期或同一组共用函数。
 
-## 3. 新功能检查清单
-
-每个新增或修改的后端功能，在设计和代码审查时回答：
-
-1. 它属于哪个限界上下文？说不清时先由 PM 和架构师确定，再写代码。
-2. 业务规则写在哪个纯函数里？能否不连数据库直接测试？
-3. 网页、MCP、扩展、导入如果都需要它，是否调用同一个领域公开函数？
-4. 本次修改是否让某个路由或 `integrations` 文件新增了 SQL 或业务判断？若有，说明理由或移入领域。
-5. 领域代码出错时抛的是领域错误，而不是 HTTP 异常吗（D8）？
-6. 写入的表或列归本领域所有吗（D10）？跨领域调用的是对方的公开模块吗（D11）？
-7. 新文件是否满足 D12 的拆分条件？能否并入已有的同依赖类型文件？
-8. import-linter 和源码检查测试是否通过？
-
-## 4. 后果
+## 3. 后果
 
 **收益**
 
@@ -222,11 +215,28 @@ import 检查覆盖不到的规则（路由和适配器不写业务 SQL、D8–D
 - 边界检查依赖已安装的 import-linter 和源码测试，开发环境需具备这些工具。
 - 小功能也要先确定归属领域，比直接写在路由里多一步。
 
+## 4. 验证与证据
+
+已接受。用户在架构师聊天中比较各成熟架构做法后，要求将本推荐写成 ADR。**已实施**：开发按 HOF-20261120-005 r2（阶段 A–F）和 r3（阶段 G–L，落地补充决定 D8–D12）完成（[ENG-016](../engineering/2026-11-20-016-adr07-implementation.md)），架构师 2026-11-20 按 18 条完成判据核对后关闭交接。下文 D6、D8–D11 中的检查都已在全量 QA 中执行。独立 QA 未做；以后的后端改动继续受本页约束。
+
 **实施依据**：HOF-20261120-005 已于 2026-11-20 关闭，A–L 的实施、修订和完成判据统一查 [ENG-016](../engineering/2026-11-20-016-adr07-implementation.md) 与[架构复核记录](../engineering/2026-11-20-015-notes-domain-handoff.md#hof-20261120-005-closure)，本页不复制阶段计划。后续修改继续遵守 D1–D12。独立 QA 状态不能由架构关闭推断。
 
-2026-11-23 文档核对补齐了 AI 派生上下文表及 model_choice 的公开模块归属；没有改运行代码、schema 或检查白名单。AI 预算/compact/流式生命周期的当前实现解释见 [03 §7](03-data-and-flows.md#7-在线翻译查词与-ai)。本页背景中的旧文件和统计均是当时决策依据，不是今天的模块清单。
+2026-11-23 文档核对补齐了 AI 派生上下文表及 model_choice 的公开模块归属；没有改运行代码、schema 或检查白名单。AI 预算/compact/流式生命周期的当前实现解释见 [3.6 · AI 与翻译](03-features/03.06-ai-and-translation.md#在线翻译查词与-ai)。本页背景中的旧文件和统计均是当时决策依据，不是今天的模块清单。
 
-## 5. 关系与维护
+### 新功能检查清单
+
+每个新增或修改的后端功能，在设计和代码审查时回答：
+
+1. 它属于哪个限界上下文？说不清时先由 PM 和架构师确定，再写代码。
+2. 业务规则写在哪个纯函数里？能否不连数据库直接测试？
+3. 网页、MCP、扩展、导入如果都需要它，是否调用同一个领域公开函数？
+4. 本次修改是否让某个路由或 `integrations` 文件新增了 SQL 或业务判断？若有，说明理由或移入领域。
+5. 领域代码出错时抛的是领域错误，而不是 HTTP 异常吗（D8）？
+6. 写入的表或列归本领域所有吗（D10）？跨领域调用的是对方的公开模块吗（D11）？
+7. 新文件是否满足 D12 的拆分条件？能否并入已有的同依赖类型文件？
+8. import-linter 和源码检查测试是否通过？
+
+## 5. 维护
 
 - 目录与文件归属：[04 第 7 节](04-review-and-roadmap.md#backend-design-20261119)。当前模块现状：[02 · 模块职责](02-module-boundaries.md)。
 - 本决定变化时直接修改本页并更新日期和状态；被新决定取代时把状态改为“已被 XX 取代”，链接新页。

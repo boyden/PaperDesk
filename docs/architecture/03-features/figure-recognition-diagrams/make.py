@@ -1,6 +1,6 @@
-"""Draws the flowcharts of docs/engineering/figure-recognition-pipeline.md as SVG files next to this script.
+"""Draws the flowcharts of docs/architecture/03-features/03.04-figure-table-parsing.md as SVG files next to this script.
 
-Run after changing a diagram: python3 docs/engineering/figure-recognition-diagrams/make.py
+Run after changing a diagram: python3 docs/architecture/03-features/figure-recognition-diagrams/make.py
 Every box names the functions of app/backend/analysis/figures.py that do that part (monospace line), so a reader
 can search the file for them. Boxes are placed by hand on a 760-wide canvas; heights follow the text."""
 from pathlib import Path
@@ -197,7 +197,7 @@ def verify():
     d = Diagram('4-verify', 760, '图 4 改完代码怎么确认没改坏')
     X, W = 150, 430
     boxes = d.stack(X, 20, W, [
-        ('改代码之前：保存当前版本，跑全库基线', '', 'git show HEAD:… > figures_before.py\nrun_all.py figures_before.py before.jsonl.gz', 'doc'),
+        ('改代码之前：保存当前版本，跑全库基线', '', 'cp backend/analysis/figures.py figures_before.py\nrun_all.py figures_before.py before.jsonl.gz', 'doc'),
         ('改 figures.py', '', 'app/backend/analysis/figures.py'),
         ('加一条测试，用构造的小 PDF 复现', '', 'app/tests/backend/test_figure_catalog.py'),
         ('跑测试', '', 'pytest test_figure_catalog.py\n       test_analysis_jobs.py'),
@@ -208,7 +208,7 @@ def verify():
     judge = boxes[-1]
     ok = d.box(X, judge[1]+judge[3]+46, W, '按含义升版本号，更新版本表，写工程记录', '', '', 'ok')
     d.down(judge, ok, '没有变差')
-    qa = d.box(X, ok[1]+ok[3]+GAP, W, '全量 QA → 提交 → 部署', '', 'scripts/qa/run_qa.py full', 'ok')
+    qa = d.box(X, ok[1]+ok[3]+GAP, W, '完成检查，交付集成人', '', 'scripts/qa/run_qa.py full', 'ok')
     d.down(ok, qa)
     jy = judge[1]+judge[3]/2
     tr = d.box(X+W+40, judge[1]-8, 136, '查决策记录', '', 'scan(trace=[])', 'warn')

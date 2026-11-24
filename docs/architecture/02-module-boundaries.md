@@ -1,6 +1,18 @@
 # 02 · 模块职责与依赖
 
-源码核对：2026-11-23。ADR-07/08 的边界重构已有实施和架构关闭记录；本页说明当前职责与状态所有者，不代表本轮重新做过完整产品或浏览器验收。具体候选见 [ENG-016](../engineering/2026-11-20-016-adr07-implementation.md)，范围见[入口](README.md#版本与证据)。
+| 字段 | 内容 |
+|---|---|
+| 文档类型 | 模块视图 |
+| 说明范围 | 领域、前端组件、状态所有者和依赖检查 |
+| 内容状态 | 当前职责；实现/部署沿原工程记录 |
+| 内容依据 | [ADR-07](07-backend-architecture-style.md)、[ADR-08](08-app-layout.md)、[机制核对](../engineering/2026-11-24-001-feature-mechanisms.md)；[本轮一致性复核](../engineering/2026-11-24-006-architecture-consistency-review.md) |
+| 最后核对 | 源码核对 2026-11-24；格式核对 2026-11-24（America/New_York） |
+| 维护角色 | 架构师 |
+| 验证边界 | 本轮按当前源码复核并整理文档；业务／性能／独立 QA 结论沿原证据，未重新验收 |
+
+格式遵循[目录编写规范](README.md#编写格式)。
+
+ADR-07/08 的边界重构已有实施和架构关闭记录；本页说明当前职责与状态所有者，不代表本轮重新做过完整产品或浏览器验收。具体候选见 [ENG-016](../engineering/2026-11-20-016-adr07-implementation.md)，范围见[入口](README.md#版本与证据)。
 
 ## 1. 后端模块
 
@@ -42,7 +54,7 @@ SQLite 连接由 `AppContext.connect()` 建立，启用外键；`ctx.lock` 是�
 | 路由 | `shared/paperRoutes.js`、`app/usePaperRoute.js`、`app/routeMetadata.js` | History API、UUID/短号路径、页码参数、复制链接；每次打开获取单篇服务端位置决策，不能以暖库缓存替代时钟判断 |
 | 选区与翻译 | `shared/selectionActions.js`、`reader/SelectionToolbar.jsx`、`translation/` 下 `SelectionTranslation.jsx`、`selectionTranslation.js` | 跨页选区、动作、卡片生命周期、结果完整性与存为笔记 |
 | 查词与翻译入口与来源 | `translation/` 下 `SelectionLookupButton.jsx`、`DictionaryMenu.jsx`、`dictionaryMenuModel.js`；判定在 `shared/selectionActions.js` 的 `selectionIntent` | 浮条只有一个“查词与翻译”入口，本地判定单词/短语查词、句子/长段翻译，每次点击一次调用；结果卡片可切换模式，来源切换仅在结果卡片菜单；禁用原因仍由ActionHint显示 |
-| 请求审核 | `translation/UserRequestPreview.jsx`、`shared/requestPreviewActions.js` | 页/全文/问答的可读预览和 Send；查词 `lookup`、选区 `translate_selection` 各有独立显式执行方法 |
+| 请求审核 | `translation/UserRequestPreview.jsx`、`shared/requestPreviewActions.js` | 远程页／全文翻译的可读预览和 Send；当前工程已将文字／图表问答统一为 `ask` 一次发送，查词 `lookup`、选区 `translate_selection` 各绑定自己的动作 |
 | 阅读保存 | `reader/readingProgressSession.js` | 仅真实 PDF 活动产生待保存 revision，串行提交 `/reading-position`；纯页码观察不能自行产生写入 |
 | 图表与引文 | `reader/` 下 `FigureCatalog.jsx`、`FigureViewer.jsx`、`figureWindowGeometry.js`、`ReferenceCards.jsx`；`shared/referenceLinks.js` | 目录、校正、浮窗、定位及引文卡片 |
 | 阅读控制 | `reader/` 下 `ReaderNavigation.jsx`、`ReadingControls.jsx` | 目录/缩略图/搜索入口、布局与工具控制 |
@@ -53,6 +65,8 @@ SQLite 连接由 `AppContext.connect()` 建立，启用外键；`ctx.lock` 是�
 当前不是集中式全局状态库：页面状态使用 React state/ref，界面语言使用小型外部订阅存储，部分布局/语言/外观偏好保存在浏览器 localStorage。服务端数据是持久事实，前端维护多个本地视图与编辑草稿。修改时应区分草稿、服务端副本和工具临时状态。
 
 ## 3. PDF 阅读器分层
+
+本节是组件职责/依赖图；功能内部的判断与数据传递见 [03 的渲染、搜索与缩放机制](03-features/03.02-reading-and-navigation.md#pdf-显示搜索和缩放怎样协作)。其他主要功能的流程、时序、状态与源码入口统一从[机制索引](README.md#按功能看工作机制)查阅，避免把组件连线当作完整处理算法。
 
 ```mermaid
 flowchart TB
@@ -85,32 +99,26 @@ flowchart TB
 
 资源归 AppContext 或具体接入实例所有；下表中的持久性不同，不能统称为“后台任务可恢复”。
 
-| 补充对象 | 所有者/模块 | 取消与重启边界 |
+| 对象与所有者 | 持久事实 | 取消与重启边界 |
 |---|---|---|
-| AI 问答与流式进度 | AppContext.ai_runs；translation/asking.py、streaming.py | 活跃状态仅在内存；网页通过 run_id 轮询增量。重启不能从内存恢复远端请求；有文本的中断回答按未完成内容保存，不自动重发 |
-| AI 上下文 | translation/context_memory.py；主库 ai_context_snapshots、ai_paper_summaries | 成功回答时才事务更新；按对话版本、PDF/文字/范围键核对。派生摘要不替代原文与对话 |
-| MCP 长任务/导出 | integrations/mcp/tasks.py、translations.py；台账和任务表 | 连接级归属、request_id 幂等；远端已执行但无回执为 execution_unknown，不自动再发；导出制品有过期边界 |
-| 待决 PDF 导入 | library/pending_imports.py；import-staging | PDF 与决策文件落盘；关闭弹窗后可恢复，启动清理不完整/过期项 |
-| 待确认恢复 | settings/restore.py；restore-staging、restore-points、restore-reports | 应用启动先恢复中断 apply，再对外提供服务；取消预览与回滚已执行事务不同 |
-| 模型窗口探测缓存 | AppContext.model_windows；translation/budget.py | 过期重查，不能代替提供方实际上下文限制 |
-
-
-
-| 对象 | 存放位置 | 重启后的行为 |
-|---|---|---|
-| AI/翻译待确认请求 | `AppContext.previews` 实例内存字典，带过期时间和设置指纹 | 丢失，需要新预览 |
-| 元数据补全批次 | `AppContext.repair_batches` 实例内存字典 | 丢失，需要重新准备 |
-| 本机翻译任务与段落 | SQLite | 保留；初始化把运行中任务变为暂停、运行中段落变待处理 |
-| 本机翻译线程注册表 | `AppContext.translation_jobs`（Workers 实例） | 丢失；不会靠线程对象自动续跑 |
-| 自动图表/参考文献分析结果 | 数据目录下 `analysis-cache.sqlite3`（`backend/analysis/cache.py`），按 PDF 哈希、类型、算法版本和引擎识别 | 保留；可随时删除重建，不进备份 |
-| 分析排队与进程 | `AppContext.analysis`（`backend/analysis/jobs.py`）内存队列和单个分析进程 | 丢失；下次请求重新排队 |
-| 人工图表修正 | `figure_regions` | 保留，与自动分析结果合并显示 |
+| AI 问答进度：ctx.ai_runs／asking | 运行状态在内存；完成回答在 chats | 关闭阅读器后运行可继续并重新跟随；服务重启不能恢复在途 run。只有执行器实际捕获停止／错误并完成保存时，已有文本才成为 unfinished；进程被强制终止不保证保存增量 |
+| AI 上下文：context_memory | ai_context_snapshots、ai_paper_summaries | 整次成功时按版本事务更新；按来源身份验证，不替代原文与对话 |
+| 待确认请求：ctx.previews；补全批次：ctx.repair_batches | 内存、过期时间与来源／设置指纹 | 重启丢失，需要重新准备；不从旧 token 自动执行 |
+| 本机翻译 job／unit：translation.jobs | SQLite 的任务、单位及结果 | 启动把在途状态置 paused／pending；仅用户继续后再执行未完成单位 |
+| 本机翻译线程：ctx.translation_jobs | 仅当前进程 Workers 注册表 | 不从线程对象恢复；单实例同一时间只运行一个本机任务 |
+| MCP 操作／任务／制品：integrations.mcp | 连接级台账、任务状态、制品记录与文件 | 按 request_id 重放；翻译在途不明为 execution_unknown，不能自动再发；制品按期限和连接授权读取 |
+| 待决导入：pending_imports | import-staging 的 PDF 与决策 JSON | 关闭弹窗不丢弃；启动清理不完整／过期项并保留可继续项 |
+| 待确认恢复：settings.restore | restore-staging、恢复点、报告与 apply 日志 | 启动先处理未完成 apply；取消预览与回退已提交资料不同 |
+| 模型窗口探测：ctx.model_windows | 内存缓存 | 过期重查本机 Ollama；不证明提供方实际能接受该次请求 |
+| 自动图表／引文结果：AnalysisCache | analysis-cache.sqlite3，含完整键与校验和 | 重启可命中；损坏隔离后重算，不在资料备份中 |
+| 分析排队／进程：ctx.analysis | 内存队列、dispatcher 与一个 worker | 重启后请求重新排队；关闭页面等待不取消其他页面共用的分析 |
+| 人工图表：FigureCatalog | 主库 figure_regions | 保留并与自动结果合并；替换 PDF 的退休规则见 3.1 |
 
 本机翻译目前限制同时执行一个任务。图表与参考文献分析由每个应用实例的单个分析进程逐项执行（显式请求优先），接口在完成前返回 202，结果写入该数据目录的 `analysis-cache.sqlite3`，人工修正仍在 `figure_regions`，见 [06 · D3–D5](06-pdf-opening-performance.md#2-决定)。任务与缓存目前各有实现，没有通用任务平台。
 
 ### AI 与接入的模块边界
 
-AI 虽在 translation 包内，但“普通问答”与“翻译”是不同用例：assistant.py 构造材料，budget.py 估算窗口，compaction.py 规划摘要，context_memory.py 管理派生上下文，asking.py 管理运行与取消，streaming.py 解析流，transports.py 处理提供方协议，service.py 执行与保存；routes.py 只转接。chat_kinds.py 区分问答、译文和未完成回答，model_choice.py 管理服务/模型设置选择。端到端见 [03 §7](03-data-and-flows.md#7-在线翻译查词与-ai)。
+AI 虽在 translation 包内，但“普通问答”与“翻译”是不同用例：assistant.py 构造材料，budget.py 估算窗口，compaction.py 规划摘要，context_memory.py 管理派生上下文，asking.py 管理运行与取消，streaming.py 解析流，transports.py 处理提供方协议，service.py 执行与保存；routes.py 只转接。chat_kinds.py 区分问答、译文和未完成回答，model_choice.py 管理服务/模型设置选择。端到端见 [3.6 · AI 与翻译](03-features/03.06-ai-and-translation.md#在线翻译查词与-ai)。
 
 app/mcp 是独立 Node stdio 包，backend/integrations/mcp 是配对、工具权限、台账、阅读器会话及长任务的后端；app/extension 是浏览器下载/交互端，backend/integrations/extension 是上传与授权端。两者都调用业务领域公开函数，不直接另开业务数据库；ReadPaper 是第三种资料导入适配器。协议见 [05 §6](05-protocol-and-git.md#6-mcp新增入口的技术边界2026-11-18)。
 
