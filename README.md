@@ -40,7 +40,7 @@ QA报告直接写入仓库的 `archive/qa/runs/`，自动创建目录；源码�
 
 ## Git 使用
 
-仓库根目录就是本目录，初始分支 `main`；仅做本地版本管理，未设置远程。Git 日常集成由开发工程师主责，架构师负责协议和结构审查；产品与测试交付各自内容和证据，同一共享工作区的暂存/提交串行执行。规则见 [角色通信入口](docs/COMMUNICATION.md#git-maintenance)。修改后在根目录执行 `git status`、`git diff`，按明确文件或 hunk 核对后提交本次范围。代码和文档一起更新，避免为每次修改另存源码副本或压缩包。
+仓库根目录就是本目录，`origin` 指向私有仓库 [boyden/PaperDesk](https://github.com/boyden/PaperDesk)，默认分支为 `main`；当前开发分支为 `codex/paperdesk-layout-structure`。Git 日常集成由开发工程师主责，架构师负责协议和结构审查；产品与测试交付各自内容和证据，同一共享工作区的暂存/提交串行执行。规则见 [角色通信入口](docs/COMMUNICATION.md#git-maintenance)。修改后在根目录执行 `git status`、`git diff`，按明确文件或 hunk 核对后提交本次范围。代码和文档一起更新，避免为每次修改另存源码副本或压缩包。
 
 只跟踪可维护的源文件和必要测试样例；依赖、生成的 PDF.js 资源、原始论文、数据库、密钥、历史报告、截图、下载包和备份均不跟踪。不要使用 `git add -f` 强行加入这些内容。忽略规则集中在根目录 `.gitignore`。
 

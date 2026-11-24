@@ -101,3 +101,73 @@ PDF 只读审查显示：不少 `Author` 元数据是邮箱、数字或文档制
 - 最后 6 条新增正式 DOI：`msdrzs` Radiology、`palwxt` Lancet Oncology、`tygafu` Current Biology、`pnyjqi` npj Breast Cancer、`lhxnki` GigaScience、`kcimzs` Cancer Discovery；均经首页身份及出版社/PubMed 精确题录核对后写入。
 - 最终只读核验：1,188 篇论文，DOI 有值 982、空值 206；`PRAGMA integrity_check=ok`；写后正式库 SHA-256 `4d316035cb6b3cd1d750034ec238246ece8c7f8da118818a6f3d4b6afef1bc6d`。写最后 6 条前的备份为 [before-doi-last-six.sqlite3](../../archive/engineering/ENG-20261119-016/before-doi-last-six.sqlite3)，SHA-256 `b41dedbcd6a6b81d0e254a19b7fab3e35f4755fcc1772a2e5a7f50463a6bcd68`；更早的 [before-doi-fill.sqlite3](../../archive/engineering/ENG-20261119-016/before-doi-fill.sqlite3) 可回到 DOI 批次开始前（仍保留之前作者/年份/来源修复）。完整计划、MCP 写入报告与逐条剩余原因见 [最终 DOI 核验](../../archive/engineering/ENG-20261119-016/all-doi-final-verification.json)。
 - 用户确认重新建立相同权限的临时连接后，创建 `Codex DOI final repair`，完成最后 6 条写入后立即通过 PaperDesk 设置页撤销；此前 `Codex metadata repair with visual review` 也已撤销。设置页回执与只读连接配置确认两条临时连接均已撤销；全局 MCP 保持启用。未关闭 PaperDesk 服务；未运行测试、未改应用源码；本聊天执行并自核，不代表独立 QA。
+
+## 2026-11-20 后续：冲突 DOI 按第一页复核
+
+后续批量元数据工作沿用[固定流程](../architecture/03-data-and-flows.md#metadata-repair-workflow)；本节及归档报告保留本批的实际证据与结果。
+
+2026-11-20 流程文档更正：按用户图示，将 Crossref、DBLP、arXiv、medRxiv/bioRxiv 和较后优先级的通用 API 纳入同一来源队列；A 无命中或字段不足就换 B，不以论文类型预判阻断换源。PDF 首页仅在适用来源仍无法判定后复核。本次只改固定流程与本记录，未接入新 API 或修改馆藏数据。
+
+- 用户要求给冲突项明确解决路径，优先检查 PDF 第一页。复核 9 条版本/身份冲突和 5 条 Crossref 标题不匹配项；另对 66 条未确认会议 DOI 的记录核对首页。流程为：从首页取标题、作者、会议/期刊、印出的 DOI 和 arXiv 编号；若物理第一页是上一文参考文献，继续定位本篇题名块；对全角/OCR 标点做规范化，再对出版商或预印本条目核对标题、作者和版本。只写入可对应到本馆记录的正式出版/版本 DOI。
+- 通过此法及正式来源确认并经 MCP 写入 3 条：`ahlqgs` → `10.1007/978-3-032-04981-0_39`（arXiv 首页与 MICCAI 2025 PathoCellBench 正式论文对应）；`pmdfuy` → `10.2139/ssrn.4835620`（首页题名/作者与 SSRN 版本记录对应）；`dyjfjj` → `10.3760/cma.j.issn.1673-422x.2011.04.021`（PDF 起始页为参考文献页，但同一首页文本随后出现本篇 DOI 和题名/作者，且期刊目录吻合）。官方核对链接见[第一页冲突计划](../../archive/engineering/ENG-20261119-016/all-doi-conflict-firstpage-plan.json)。
+- 其他首页解决了身份或出版类型、但没有 DOI 的项目继续留空：`bbeqks` 可确认 RECPAD 2020 会议论文集，但论文集没有给该文 DOI；`dxibpy` 为头豹行业报告，`ecntcs` 为 AASLD poster，`iycppa` 为 AJCC 手册章节，`kqrzph` 为 IARC 新闻稿，`njbszw` 为 Lund 硕士论文。会议批次 66 条的首页均无 DOI；经会议录/DBLP 核对仍没有精确 DOI 的条目不凭会议名称推造 DOI。剩余 5 条版本/身份冲突及 5 条题名候选错配仍逐条列在最终报告。
+- MCP 使用 `paperdesk_update_paper`、`expected_fields: {doi: ""}` compare-and-swap；3/3 写入成功并由 `paperdesk_get_paper` 逐条回读确认。连接 `Codex DOI conflict first-page repair` 随后在 PaperDesk 设置页撤销；全局 MCP 仍启用。自核库为 1,188 条，DOI 非空 985、空 203，较 DOI 批次前新增 981；完整性 `ok`，格式无异常。写前备份 [before-doi-conflict-firstpage.sqlite3](../../archive/engineering/ENG-20261119-016/before-doi-conflict-firstpage.sqlite3)，SHA-256 `37cf5db99d6706927a4b26584538fd919d2eff02e07335797fc99a75c7caeffd`；写后库 SHA-256 `1168f49bcacc4d1ddb5ef230ea67b5bbc8c758d7c07eed5a2f666b86a6056dae`。执行计划、写入回读报告和[更新后的最终 DOI 核验](../../archive/engineering/ENG-20261119-016/all-doi-final-verification.json)已归档。未运行测试、未改应用源码；本聊天自核，不代表独立 QA。
+
+## 2026-11-20 后续：全库 DOI 对照与预印本 API 复核
+
+- 按用户新范围只读检查全部 985 条已有 DOI，并对无 DOI 的 arXiv 记录走 arXiv API；不扩查无 DOI 的其他出版类型。Crossref 对 985 个 DOI 返回 979 条题录；6 条未被 Crossref 收录，另用 DOI resolver 复查后，4 条可解析（包含修正 Unicode 连字符后的 `krdmpx`），`uelicc` 暂时未获响应，`wqzaip` 遇重定向循环。Crossref 与库字段自动对照出现题名 15、年份 146、来源 18 个候选差异；这些不直接等同错误，可能涉及简称、预印本年与正式刊年或来源版本，需按 DOI/PDF 证据区别。
+- 对全部 985 篇带 DOI 论文抽取 PDF 首页 DOI：677 篇首页含 DOI 文本，661 篇首页出现库内 DOI。人工核对 16 个文本候选后确认 3 条 DOI 与所附 PDF 不一致：`bfketv`（PDF medRxiv DOI `10.1101/2025.05.08.25327250`，库内为 Research Square DOI）、`dmwslk`（PDF Nature Medicine DOI `10.1038/s41591-024-02857-3`，库内为 Der Neue Pauly DOI）、`vhtkpu`（PDF medRxiv DOI `10.64898/2025.12.31.25343151`，库内为 Research Square DOI）。其余候选为 DOI 文本截断、引用 DOI、URL 后缀或模板占位符，不列作已确认冲突。
+- 对 117 条 DOI 为空且来源为 arXiv 的记录，首页提取出 115 个编号（112 个唯一编号），其余 2 篇以题名检索 API；arXiv API 返回 5 个正式 DOI 候选：`dfasez`、`dgqpaz`、`pakrll`、`prirwt`、`wyrzsm`。另有 `hvrgqh` 的 arXiv 记录给出 AAAI 会议引用但无 DOI。库中无 DOI 且来源为 medRxiv/bioRxiv 的记录为 0。
+- 本次仅比对，没有写入数据库。全量 Crossref 原始返回见 [doi-crossref-full-audit.jsonl](../../archive/engineering/ENG-20261119-016/doi-crossref-full-audit.jsonl)，PDF 首页 DOI 候选见 [doi-page1-candidates.json](../../archive/engineering/ENG-20261119-016/doi-page1-candidates.json)，arXiv API 结果见 [arxiv-no-doi-api-audit.json](../../archive/engineering/ENG-20261119-016/arxiv-no-doi-api-audit.json)，汇总见 [full-doi-comparison-summary.json](../../archive/engineering/ENG-20261119-016/full-doi-comparison-summary.json)。
+
+## 2026-11-20 后续：已确认 DOI 与 arXiv 字段待写入
+
+- 用户确认按先前核实结果更新：3 条 PDF 首页 DOI 更正（`bfketv`、`dmwslk`、`vhtkpu`）、5 条 arXiv API 已确认的正式出版 DOI 补入（`dfasez`、`dgqpaz`、`pakrll`、`prirwt`、`wyrzsm`），并更正 `nftexx` 与 `sxtwqe` 的 arXiv 来源年份。执行前创建了临时 PaperDesk MCP 连接；但当前 Codex 会话没有已注册的 PaperDesk MCP 调用工具，本机终端 UI 启动也被 CUA 安全策略阻止，无法在不泄露配对令牌或绕过界面的情况下启动已安装的 stdio 适配器。
+- 未调用 `paperdesk_update_paper`，数据库未写入；没有改用 SQL 或网页编辑器规避用户指定的 MCP 路径。临时连接已立即撤销，MCP 全局设置未关闭。先前已核实候选和当前执行证据继续见上文/归档，不应将本次待执行候选计为已完成。
+
+## 2026-11-20 后续：按 DOI 统一馆藏标题
+
+- 用户明确要求将馆藏 `title` 字段按现有 DOI 统一为 DOI 题录中的正式题名；这是题名元数据字段，不是另一个文件名/别名字段。此前全库 DOI 对照中有 15 个 Crossref 标题差异候选，含 `ymxsll`（当前 `CHIEF`；DOI `10.1038/s41586-024-07894-z` 对应 *A pathology foundation model for cancer diagnosis and prognosis prediction*）。依据用户的新指示，标题对照范围为整批有 DOI 记录，只有确有差异的 `title` 才需写入；不顺带改作者、来源或其他字段。
+- 本次仍未能通过 MCP 执行写入：当前 Codex 会话未提供 PaperDesk MCP 工具，临时连接无法配置到本会话，且未用 SQL/网页编辑器代替。馆藏没有因本次指示发生变化；需在有可直接调用 PaperDesk MCP 的会话中按 DOI 对照后写入并逐条回读。原始对照见 [全库 DOI 对照汇总](../../archive/engineering/ENG-20261119-016/full-doi-comparison-summary.json)。
+
+
+## 2026-11-20 后续：常驻 PaperDesk MCP 与 DOI 标题批量修正
+
+- 按用户明确授权，在 Codex 本机注册常驻 `paperdesk` stdio MCP，连接权限为读取、控制并整理资料；配对令牌仅保存在本机权限受限配置，不写入工程档案。通过 `codex mcp get/list` 核对已启用，并经本机 MCP 握手确认 32 个工具可用。用户要求保留常驻连接，因此本次完成后没有撤销。
+- 通过 `paperdesk_update_paper` 按 `expected_fields` compare-and-swap 写回，并对每条通过 `paperdesk_get_paper` 读回。依据已有 Crossref DOI 全库对照，修正 15 条既有 DOI 标题差异；同步完成 5 条已核实 DOI 补入并将标题改成 DOI 题录标题，以及 3 条已由 PDF 首页核实的 DOI 更正（其中 `dmwslk` 同时将错误标题 `UNI` 改为 DOI 对应题名）。合计改动 24 条记录，标题字段 21 次、DOI 字段 8 次。
+- 另外仅对 arXiv API 已确认的 `nftexx` 补年份 `2025`、来源 `arXiv`。`sxtwqe` 没有可核实的 arXiv API 证据，本次不擅自填来源或年份。未批量改作者或未带 DOI 的其他来源记录。
+- 写入结果：24 条全部成功并逐条回读匹配；0 跳过、0 冲突、0 失败。逐条前后值、修改字段及回读值见[本批 MCP 报告](../../archive/engineering/ENG-20261119-016/doi-title-repair-mcp-write-report.json)。本次只改正式题名及用户确认的 DOI / arXiv 字段；未运行测试、未改应用源码。执行者兼任开发并自核，不代表独立 QA。
+- 连接验证：PaperDesk `http://127.0.0.1:8421` 在运行；`codex mcp get paperdesk` 显示 enabled/stdio，此前本机 MCP 握手及本批 24 条真实写入均成功。保留本机常驻配对，不撤销、不关闭用户资料服务。写后数据库 SHA-256：`87f3755d464365cfc63e95eab55cadfdd12c36c21d80f98a705faa12ac661b43`。历史中“待 MCP 写入/连接已撤销”的条目准确描述当时状态，现已由本节完成记录取代。
+- 根据用户进一步澄清，固定执行方式是 Python 批量整理和生成确定的更新集，再经 MCP 写入；不让 AI 逐行构造 JSON。当前 MCP `update_paper` 是单记录接口，因此由 Python 自动循环调用并逐条 compare-and-swap、回读，而不是人工逐条操作，也不直接绕过 MCP 修改正式库。架构流程图已同步更新。
+
+## 2026-11-20 后续：标题中的文件名残留
+
+- 按用户举例扫描整库标题。未发现标题含 `s41746-026-02674-7` 这类 DOI 尾号；发现 5 条 DOI 对应题名带有文件扩展名或前缀。第一轮曾按 Crossref 标题移除这些前缀；用户随后澄清前缀是个人标识，应保留，已按下节恢复。原始第一轮记录见[标题扫描与初次写入报告](../../archive/engineering/ENG-20261119-016/title-filename-anomaly-repair-report.json)。年份、样本数、数据集名称中的数字不单独作为错误判据。
+- 最终仅移除 `mpirsd` 与 `cxbtin` 标题末尾的 `.pdf`；保留其他标题前缀及标识。MCP 与只读 SQLite 均报告馆藏 1,187 篇；本批只改标题，没有执行删除。当前库 SHA-256 见下方标题标识恢复记录。
+
+
+## 2026-11-20 后续：保留用户自定义标题标识
+
+- 用户澄清：标题中的 `Faisal_NatMed_`、`HTA_MEL`、`Virchow_NM_` 等是用户自己的标识，应保留；`2019_` 也保留。根据该更正，经 PaperDesk MCP 恢复 `wfrkku`、`kcimzs`、`rslrzm`、`mpirsd` 的原标识；只移除 `mpirsd` 与 `cxbtin` 标题末尾的 `.pdf`。其余字符未改。
+- MCP 写回 4 条并逐条回读通过；`cxbtin` 已符合“只去掉 `.pdf`”的目标，故不重复写入。无冲突、无失败。详见[标题标识恢复报告](../../archive/engineering/ENG-20261119-016/title-label-restore-report.json)。数据库 SHA-256：`287699d55726460e9172e4f1ccd925f65938166a9dfc9cda234c6a65e55af01a`。
+
+## 2026-11-21 后续：删除用户选定的两条重复记录
+
+- 用户明确指定删除 `pyavfi` 与 `wyrzsm`，并在得知操作不可恢复、会移除 PDF 与阅读记录后再次确认。PaperDesk MCP 当前不提供删除论文工具，因此按用户确认在 PaperDesk 界面分别删除；未执行 SQL 删除。两篇各有 PDF 和阅读进度，无笔记、附件或已存译文；界面确认提示 PDF 与阅读记录将一并永久删除。
+- 删除后通过 MCP 全库清单核对：总数 1,185，`pyavfi`、`wyrzsm` 均不存在；用户指定保留的同名记录 `tpxuop`、`onradp` 仍在。界面结果截图见[pyavfi 删除核验](../../archive/engineering/ENG-20261119-016/paper-delete-pyavfi-proof.jpg)和[wyrzsm 删除核验](../../archive/engineering/ENG-20261119-016/paper-delete-wyrzsm-proof.jpg)，结构化操作报告见[重复记录删除报告](../../archive/engineering/ENG-20261119-016/duplicate-paper-deletion-report.json)。数据库 SHA-256：`2c44d699f67c937c70a4f549c48a7f19484c7b1de274e767483b46c0d7e6c852`。
+
+## 2026-11-21 后续：按笔记数保留同名论文
+
+- 用户要求在 `fgmfot`、`rknrey`、`vwbuqw` 三条同名记录中只保留笔记最多者。MCP 核对笔记数分别为 3、0、1；保留 `fgmfot`，删除 `rknrey` 和 `vwbuqw`。用户已明确确认永久删除。两条删除记录各有 PDF；`vwbuqw` 还含 1 条笔记和阅读进度，均按界面提示随该记录一并删除。三条均无附件或存储译文。
+- PaperDesk MCP 不提供删除论文工具，因此使用 PaperDesk UI 完成永久删除。随后 MCP 全库读取确认文库 1,183 篇，`fgmfot` 仍在且仍有 3 条笔记，`rknrey`、`vwbuqw` 已不存在。核验截图见[保留 fgmfot 的结果](../../archive/engineering/ENG-20261119-016/duplicate-records-retained-fgmfot.jpg)，结构化记录见[同名记录去重报告](../../archive/engineering/ENG-20261119-016/duplicate-records-fgmfot-keep-report.json)。数据库 SHA-256：`7b71738504814ed1c35a882bdeb3d2d99a268aedc6e56984fa3ba0fc1516c267`。
+
+## 2026-11-21 后续：按文件夹优先清理 11 组重复论文
+
+- 用户确认 11 组每组只留一条，并指定有文件夹的记录优先保留。写操作前经 PaperDesk MCP 对 22 条重新读取文件夹数量和笔记数：22 条均无笔记；除 `zxztik` 外均已归入至少一个文件夹。双方文件夹数不同的组保留关联更多者；`ysuvis` 有文件夹而 `zxztik` 没有，故删 `zxztik`；同文件夹数的组按用户授权任选一条，其中题名格式有误的记录优先删除。详细的 11 组保留/删除对应关系见[本批结构化报告](../../archive/engineering/ENG-20261119-016/duplicate-records-folder-priority-report.json)。
+- 用户随后在 PaperDesk 永久删除确认前再次确认这 11 个目标 ID：`cqvmdj`、`zjdqpu`、`epowhx`、`wahnam`、`zxztik`、`kkshju`、`nvsmml`、`mfprvx`、`kjhnqw`、`nqwpai`、`jipplg`。PaperDesk MCP 没有删除论文接口，因此使用界面逐条删除；每条均按 ID 定位，核对编辑器标题与不可撤销确认对话框后操作，未用 SQL 删除。删除记录的笔记数均为 0，界面说明会连同 PDF 与阅读记录永久移除。`cqvmdj` 原有 40% 阅读进度；同组 `gwzjdf` 保留，故该进度随记录删除。
+- 删除前没有创建新的完整馆藏备份；PaperDesk 删除对话框提供备份导出入口，但本次按用户确认删除，未触发额外导出。删除不能通过应用撤销；若需恢复，只能从已有完整馆藏备份恢复或重新导入原 PDF 并重建元数据/阅读记录。未改应用源码或其他馆藏字段，未运行测试。
+- 删除后经 MCP 全库读取核验总数由 1,183 降至 1,172：11 个目标 ID 全部不存在，11 个对应保留 ID 均仍在且笔记数仍为 0。PaperDesk 界面截图见[删除结果核验](../../archive/engineering/ENG-20261119-016/paper-delete-eleven-duplicates-proof.png)；逐组文件夹数、目标 ID、核验范围见[结构化报告](../../archive/engineering/ENG-20261119-016/duplicate-records-folder-priority-report.json)。本轮是用户授权的馆藏数据操作，由本聊天执行并自核，不代表独立 QA。
+
+## 2026-11-23 Git 集成时的证据可用性核对
+
+本段由 ENG-20261123-012 的 Git 集成人追加，不改写上述原作者的历史执行记载。当前本机 `archive/` 中未找到本记录所引用的 10 份 SQLite 备份：`before-year-fill.sqlite3`、`before-title-correction.sqlite3`、`before-venue-source-fill.sqlite3`、`before-point-transformer-iccv-fill.sqlite3`、`before-mcp-crossref.sqlite3`、`before-pdf-subject-mcp.sqlite3`、`before-followup-source-false-negatives.sqlite3`、`before-all-pdf-metadata-repair.sqlite3`、`before-doi-last-six.sqlite3`、`before-doi-fill.sqlite3`（共 14 处引用）。保留原文件名、历史哈希及记录，不生成替代文件或据此宣称当前有可用恢复点；若在其他介质留有副本，需取得并核对后才能恢复。此核对不涉及正式库读写或数据恢复。
