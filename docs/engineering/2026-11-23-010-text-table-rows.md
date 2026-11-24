@@ -49,3 +49,12 @@
 ## 协作与交接
 
 不涉及跨角色交接，没有登记 HOF 或 MSG。
+
+## 追加记录
+
+### 2026-11-23 提交与部署
+
+- 全量 QA：`run_qa.py full`（`20261123-224851-715162-full`）：assets、build、python（含图表测试）、mcp、imports 通过；javascript 1 项失败：`ADR-08 E1` 发现 `app/web/src/.DS_Store`（macOS 访达生成，Git 已忽略，18:04 生成，不是本工作产生，与本改动无关）。没有删除该文件。
+- 本人提交：`c2a0192`。包含 `figures.py`、测试、本记录、流程说明与流程图，以及索引中本人新增的一行。索引文件里其他会话尚未提交的改动没有带入。
+- 部署：执行 `run.py stop` 与 `run.py start --no-browser` 重启 8421。`/`、`/api/library`、`/api/settings` 均返回 200。正式库部署前后都是 1176 篇论文、4026 条笔记、0 条图表校正，没有写入数据。
+- 线上抽查：36498c87 第 10 页 Table 3、4，第 24 页 Table 8；f498f1d9 第 9 页 Table 1：识别状态 `complete`，框与本地全库对比结果一致（整张表含表头）。
