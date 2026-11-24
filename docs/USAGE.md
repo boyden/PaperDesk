@@ -22,7 +22,7 @@
 | [查词与翻译](manual/translation.md) | 查词与选区一击查询、页全文确认、默认来源、浮窗缩放、保存与历史 |
 | [记录与复习笔记](manual/notes.md) | 高亮、摘录、总结、截图、编辑、定位、全库回看与生词复习 |
 | [图表、引文与资料](manual/figures-and-references.md) | 放大/固定/校正图表、复制表格、引文卡片、附件与PDF版本 |
-| [AI提问与服务设置](manual/ai-and-settings.md) | 全文/选区/图表提问（默认全文按页、按模型窗口预算）、DeepSeek 默认与本机/远程服务设置、搜索公开题录 |
+| [AI提问与服务设置](manual/ai-and-settings.md) | 全文/选区/图表提问（默认全文按页、按模型窗口预算）、OpenAI Terra / Medium 默认与本机/远程服务设置、搜索公开题录 |
 | [本机AI连接（MCP）](manual/mcp.md) | 配对、权限、阅读器控制、整理、翻译许可、协议测试与撤销 |
 | [备份、恢复与迁移](manual/backup-and-migration.md) | 整库ZIP与单篇导出、现有恢复限制、ReadPaper迁移前准备 |
 | [常见问题](manual/troubleshooting.md) | 打不开、不能选词、翻译未返回、笔记找不到、历史与侧栏异常 |

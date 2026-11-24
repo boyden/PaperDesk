@@ -1,4 +1,6 @@
 """PD-LIB-016 / PD-DAT-009: authors are one ordered array of names everywhere; old strings convert once."""
+
+from api_contract_helpers import update_paper
 import json
 import sqlite3
 
@@ -13,7 +15,9 @@ FIFTY = [f'Author {i:02d}, Jr.' for i in range(50)]
 
 
 def patch(pid, **values):
-    return client.patch('/api/papers/' + pid, json=values)
+    if 'expected_fields' in values:
+        return client.patch('/api/papers/' + pid, json=values)
+    return update_paper(client, '/api/papers/' + pid, values)
 
 
 def test_old_strings_convert_once_with_a_recovery_point_and_nothing_else_changes(tmp_path):

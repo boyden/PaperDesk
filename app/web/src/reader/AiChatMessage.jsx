@@ -60,12 +60,13 @@ export function AiChatMessage({message,meta='',details='',onSave,onDelete,disabl
  * HOF-20261123-001: the question text goes through `renderText` (Markdown in the reader), exactly like its saved copy,
  * so its font size, line height and wrapping do not change when the saved copy replaces it.
  */
-export function AiPendingQuestion({item,busy=false,onRetry,onEdit,onDismiss,onCancel,cancelling=false,renderText=text=>text}){
+export function AiPendingQuestion({item,busy=false,onRetry,onEdit,onDismiss,onCancel,onViewFigure,cancelling=false,renderText=text=>text}){
   const failed=item.status==='failed'||item.status==='uncertain'||item.status==='cancelled',active=ACTIVE.has(item.status);
   // An 'answered' item (its saved copy could not be read back) shows that answer instead (ReaderPage).
   const text=active||failed?item.text||'':'';
   return <>
     <div className={'chat-message user chat-pending'+(failed?' is-failed':'')} data-status={item.status} aria-label={tr('你的问题')}>
+      {item.body?.figure&&<button type="button" className="chat-pending-selection" onClick={()=>onViewFigure?.(item.body.figure)} aria-label={tr('查看附图')}>{tr`第 ${item.body.figure.page} 页图表 · 附该页文字`}</button>}
       {item.selection&&<p className="chat-pending-selection">{tr('所选内容：')}{item.selection.slice(0,75)}</p>}
       {renderText(item.question)}
       {failed&&<div className="chat-pending-error" role="alert"><span>{item.error}</span>

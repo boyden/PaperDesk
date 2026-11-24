@@ -278,7 +278,11 @@ def restore_reports(ctx):
 
 def recover_restores(ctx):
     """At start: finish or discard an interrupted apply and remove stale restore previews."""
-    return restore_library.recover(ctx)
+    result = restore_library.recover(ctx)
+    if result['pending']:
+        ctx.restore_pending = '仍有中断恢复未结算；暂存、已放文件和恢复点已保留，请排除磁盘错误后重启。未开放文献库写入。'
+        raise OperationFailed(ctx.restore_pending)
+    return result
 
 
 # The settings-page admin session (see the module docstring).

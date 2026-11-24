@@ -1,4 +1,6 @@
 """PM016 integration: trusted interactions, immutable opening decisions and dry review."""
+
+from api_contract_helpers import update_paper
 import hashlib
 import json
 import time
@@ -70,7 +72,7 @@ def test_fresh_default_open_metadata_and_invalid_writes_do_not_create_reading_ev
     with patch.object(time,'time',return_value=NOW):
         first=client.get('/api/papers/'+p['id']).json()['opening_position']
         assert first['reason']=='unknown_position' and first['initial_page']==1 and first['resume'] is None
-        assert client.patch('/api/papers/'+p['id'],json={'status':'done','remarks':'metadata only'}).status_code==200
+        assert update_paper(client, '/api/papers/'+p['id'], {'status':'done','remarks':'metadata only'}).status_code==200
         for field,value in [('page',8),('read_offset',.4),('last_read_at',NOW),('reading_progress',100),('read_position_known',1)]:
             assert client.patch('/api/papers/'+p['id'],json={field:value,'remarks':'must not persist'}).status_code==400
         for interaction in ['heartbeat','initialize','close','sidebar',{},None]:

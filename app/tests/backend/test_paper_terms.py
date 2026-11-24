@@ -1,4 +1,6 @@
 """PD-LIB-017: keywords and affiliations are additive, manually edited bibliographic lists."""
+
+from api_contract_helpers import update_paper
 import io
 import json
 import pathlib
@@ -13,7 +15,9 @@ from api_contract_helpers import restore_backup
 
 
 def patch(pid, **values):
-    return client.patch('/api/papers/' + pid, json=values)
+    if 'expected_fields' in values:
+        return client.patch('/api/papers/' + pid, json=values)
+    return update_paper(client, '/api/papers/' + pid, values)
 
 
 def test_upgrade_only_adds_nullable_columns_and_old_rows_stay_readable(tmp_path):

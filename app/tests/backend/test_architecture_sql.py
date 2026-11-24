@@ -204,6 +204,7 @@ TABLE_OWNERS = {
                     'ai_context_snapshots', 'ai_paper_summaries'},
     'analysis': {'figure_regions', 'results', 'quarantine'},
     'storage': {'schema_upgrades'},
+    'settings': {'restore_operations'},
     **ALLOWED_ADAPTER_TABLES,
 }
 # The reading-position columns of papers: written only by reading (reading.service.store_position), together with
@@ -317,7 +318,8 @@ def test_restore_merges_every_table_through_its_owner():
     owned = [t for owner in (restore.library_service, restore.notes_service, restore.translation_service,
                              restore.reading_service, restore.analysis_service) for t in owner.BACKUP_TABLES]
     assert sorted(owned) == sorted(restore.TABLES) and len(set(owned)) == len(owned)
-    assert not sql_writes(BACKEND / 'settings' / 'restore.py')
+    writes = sql_writes(BACKEND / 'settings' / 'restore.py')
+    assert writes and {table for _, table, _ in writes} == {'restore_operations'}, 'settings may write its own commit receipts, never merge another domain’s rows itself'
 
 
 def public_modules():

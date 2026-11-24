@@ -222,3 +222,146 @@ def test_model_call_has_no_credentials_redirects_or_proxy_and_rejects_truncation
         assert client_mock.call_args.kwargs['trust_env'] is False
         assert client_mock.call_args.kwargs['follow_redirects'] is False
         assert 'headers' not in session.post.call_args.kwargs
+
+
+@pytest.mark.parametrize('late_error', [False, True])
+def test_cancel_is_terminal_when_real_worker_returns_late_success_or_error(paper, late_error):
+    job = preview(paper)
+    started, release = threading.Event(), threading.Event()
+    seen = []
+
+    def translator(_job, unit):
+        seen.append(unit['page'])
+        if unit['page'] == 1:
+            return 'already committed first page'
+        started.set()
+        assert release.wait(5)
+        if late_error:
+            raise ValueError('late model failure after cancel')
+        return 'late result must be discarded'
+
+    with patch.object(jobs, 'translate_unit', translator), patch.object(jobs, 'launch', wraps=jobs.launch) as launch:
+        result = client.post('/api/translation-jobs/' + job['id'] + '/resume', json={})
+        assert result.status_code == 200 and started.wait(3)
+        worker = ctx.translation_jobs.threads[job['id']]
+        try:
+            assert jobs.get_job(ctx, job['id'])['completed'] == 1
+            assert client.post('/api/translation-jobs/' + job['id'] + '/resume', json={}).status_code == 200
+            assert launch.call_count == 1
+            cancelled = client.post('/api/translation-jobs/' + job['id'] + '/cancel', json={}).json()
+            assert cancelled['status'] == 'cancelled' and cancelled['completed'] == 1
+            assert all(unit['status'] != 'running' for unit in cancelled['units'])
+            assert client.post('/api/translation-jobs/' + job['id'] + '/resume', json={}).status_code == 400
+            assert client.post('/api/translation-jobs/' + job['id'] + '/cancel', json={}).json()['status'] == 'cancelled'
+        finally:
+            release.set()
+            worker.join(5)
+    assert not worker.is_alive() and job['id'] not in ctx.translation_jobs.threads
+    value = jobs.get_job(ctx, job['id'])
+    assert value['status'] == 'cancelled' and value['completed'] == 1 and value['error'] == ''
+    assert [unit['status'] for unit in value['units']] == ['completed', 'pending', 'pending']
+    with connect() as c:
+        assert [r[0] for r in c.execute('SELECT translated FROM translations WHERE batch=?', (job['id'],))] == ['already committed first page']
+        batch = c.execute('SELECT partial,completed,total FROM translation_batches WHERE batch=?', (job['id'],)).fetchone()
+        assert tuple(batch) == (1, 1, 3)
+    assert seen == [1, 2]
+
+
+@pytest.mark.parametrize('last_unit', [False, True])
+@pytest.mark.parametrize('late_error', [False, True])
+def test_pause_allows_current_unit_to_settle_then_real_worker_cleans_up(paper, last_unit, late_error):
+    job = preview(paper, scope='page' if last_unit else 'full', page=1)
+    started, release = threading.Event(), threading.Event()
+
+    def translator(_job, _unit):
+        started.set()
+        assert release.wait(5)
+        if late_error:
+            raise ValueError('current unit failed while pausing')
+        return 'current unit finished while pausing'
+
+    with patch.object(jobs, 'translate_unit', translator):
+        assert client.post('/api/translation-jobs/' + job['id'] + '/resume', json={}).status_code == 200
+        assert started.wait(3)
+        worker = ctx.translation_jobs.threads[job['id']]
+        try:
+            assert client.post('/api/translation-jobs/' + job['id'] + '/pause', json={}).json()['status'] == 'pausing'
+            assert client.post('/api/translation-jobs/' + job['id'] + '/resume', json={}).status_code == 409
+        finally:
+            release.set()
+            worker.join(5)
+    assert not worker.is_alive() and job['id'] not in ctx.translation_jobs.threads
+    value = jobs.get_job(ctx, job['id'])
+    expected = 'error' if late_error else 'completed' if last_unit else 'paused'
+    assert value['status'] == expected and value['completed'] == (0 if late_error else 1)
+    assert all(unit['status'] != 'running' for unit in value['units'])
+    with connect() as c:
+        assert c.execute('SELECT COUNT(*) FROM translations WHERE batch=?', (job['id'],)).fetchone()[0] == value['completed']
+        batch = c.execute('SELECT completed,total FROM translation_batches WHERE batch=?', (job['id'],)).fetchone()
+        assert tuple(batch) == (value['completed'], value['total'])
+    if late_error:
+        resume(job['id'])
+        seen = []
+        jobs.run_job(ctx, job['id'], lambda _job, unit: seen.append(unit['page']) or 'explicit retry')
+        assert jobs.get_job(ctx, job['id'])['status'] == 'completed'
+        assert seen == ([1] if last_unit else [1, 2, 3])
+
+
+@pytest.mark.parametrize('late_error', [False, True])
+def test_deleted_paper_discards_late_real_worker_result_and_releases_registry(paper, late_error):
+    job = preview(paper)
+    started, release = threading.Event(), threading.Event()
+
+    def translator(_job, _unit):
+        started.set()
+        assert release.wait(5)
+        if late_error:
+            raise ValueError('late failure for deleted paper')
+        return 'late success for deleted paper'
+
+    with patch.object(jobs, 'translate_unit', translator):
+        assert client.post('/api/translation-jobs/' + job['id'] + '/resume', json={}).status_code == 200
+        assert started.wait(3)
+        worker = ctx.translation_jobs.threads[job['id']]
+        try:
+            assert client.delete('/api/papers/' + paper['id']).status_code == 200
+        finally:
+            release.set()
+            worker.join(5)
+    assert not worker.is_alive() and job['id'] not in ctx.translation_jobs.threads
+    assert client.get('/api/translation-jobs/' + job['id']).status_code == 404
+    with connect() as c:
+        for table, key in [('translations', 'batch'), ('translation_batches', 'batch'), ('translation_job_units', 'job_id')]:
+            assert c.execute('SELECT COUNT(*) FROM ' + table + ' WHERE ' + key + '=?', (job['id'],)).fetchone()[0] == 0
+
+
+def test_settling_translation_unit_is_atomic_with_batch_and_job_state(paper):
+    job = preview(paper)
+    resume(job['id'])
+    real_connect = ctx.connect
+    fail = [True]
+
+    class FailBatchWrite:
+        def __init__(self, connection):
+            self.connection = connection
+        def __enter__(self):
+            self.connection.__enter__()
+            return self
+        def __exit__(self, *error):
+            return self.connection.__exit__(*error)
+        def execute(self, sql, parameters=()):
+            if fail[0] and sql.startswith('UPDATE translation_batches SET partial='):
+                fail[0] = False
+                raise RuntimeError('synthetic failure between unit completion and batch update')
+            return self.connection.execute(sql, parameters)
+
+    with patch.object(ctx, 'connect', lambda: FailBatchWrite(real_connect())):
+        jobs.run_job(ctx, job['id'], lambda _job, _unit: 'must roll back with unit and coverage')
+    assert fail == [False]
+    value = jobs.get_job(ctx, job['id'])
+    assert value['status'] == 'error' and value['completed'] == 0
+    assert all(unit['status'] == 'pending' for unit in value['units'])
+    with connect() as c:
+        assert c.execute('SELECT COUNT(*) FROM translations WHERE batch=?', (job['id'],)).fetchone()[0] == 0
+        batch = c.execute('SELECT partial,completed,total FROM translation_batches WHERE batch=?', (job['id'],)).fetchone()
+        assert tuple(batch) == (1, 0, 3)

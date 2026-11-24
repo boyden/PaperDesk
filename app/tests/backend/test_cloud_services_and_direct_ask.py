@@ -179,7 +179,7 @@ def test_claude_question_uses_the_messages_api_shape_headers_and_no_sampling_par
     assert transport.call_args.kwargs['timeout'] == service.remote_model_timeout(preview['budget']['input_tokens'])
 
 
-def test_claude_figure_puts_the_image_block_before_the_text_and_keeps_its_review():
+def test_claude_figure_puts_the_image_block_before_the_text():
     from backend.translation.transports import model_request
     payload, endpoint = model_request({'provider': 'claude', 'base_url': CLAUDE, 'model': 'claude-sonnet-5-5'}, 'SYS', 'Q', 8192, 'QUJD')
     assert endpoint == CLAUDE + '/messages'
@@ -255,7 +255,7 @@ def test_a_missing_openai_or_claude_key_is_refused_before_any_request(settings_f
         assert result.status_code == 400 and 'API 密钥' in result.json()['detail']
 
 
-# HOF-20261121-013: one explicit send for an ordinary question; figure questions keep preview and Send.
+# HOF-20261124-001 r2: every question, including a crop, uses one explicit ask action.
 
 def test_an_ordinary_question_runs_only_on_its_ask_action_once(settings_file, paper):
     claude_selected(settings_file)
@@ -280,22 +280,19 @@ def test_an_over_budget_question_has_no_token_and_a_narrowed_scope_runs(settings
     assert narrowed['coverage']['note'] == '已发送 1/6 页' and narrowed['direct'] is True
 
 
-def test_a_figure_question_still_needs_its_reviewed_send(settings_file, paper):
+def test_a_figure_question_uses_the_same_single_ask_action(settings_file, paper):
     claude_selected(settings_file)
     preview = client.post('/api/ai/preview', json={'paper_id': paper['id'], 'mode': 'chat', 'question': 'Explain this figure',
                                                   'figure': {'page': 1, 'rect': [.1, .1, .5, .4]}}).json()
-    assert preview['direct'] is False and preview['has_image']
+    assert preview['direct'] is True and preview['has_image']
     assert preview['payload']['messages'][0]['content'][0]['type'] == 'image'
     with patch.object(httpx, 'AsyncClient') as transport:
-        assert client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'}).status_code == 403
-        assert client.post('/api/ai/run', json={'token': preview['token']}).status_code == 403
+        for body in ({}, {'approval': 'Send'}, {'action': 'ask', 'approval': 'Send'}, {'action': 'lookup'}):
+            assert client.post('/api/ai/run', json={'token': preview['token'], **body}).status_code == 403
         transport.assert_not_called()
-    with patch.object(httpx, 'AsyncClient') as transport:
-        session = AsyncMock()
-        session.post.return_value = claude_response([{'type': 'text', 'text': 'Figure answer'}])
-        transport.return_value.__aenter__.return_value = session
-        result = client.post('/api/ai/run', json={'token': preview['token'], 'approval': 'Send'})
-    assert result.status_code == 200, result.text
+    result, session, _ = run(preview['token'], [claude_response([{'type': 'text', 'text': 'Figure answer'}])])
+    assert result.status_code == 200 and session.post.call_count == 1, result.text
+    assert client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'}).status_code == 400
 
 
 def test_remote_wait_grows_with_the_input_and_has_a_cap():

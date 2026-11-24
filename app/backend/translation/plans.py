@@ -79,12 +79,12 @@ def validate_preview_protocol(body):
 
 
 def validate_task_execution(item, body):
-    """True when `body` is the task's own explicit one-click action (selection translation, lookup, or an ordinary AI
+    """True when `body` is the task's own explicit one-click action (selection translation, lookup, or any AI
     question's send, PD-AI-001/PD-NET-001); False when the task needs its reviewed Send; refuses a mixed request."""
-    expected = 'ask' if item.get('engine') == 'ai' and item.get('direct') else {'translate_selection':'translate_selection','dictionary':'lookup'}.get(item.get('mode'))
+    expected = 'ask' if item.get('engine') == 'ai' and not str(item.get('mode', '')).startswith('translate') else {'translate_selection':'translate_selection','dictionary':'lookup'}.get(item.get('mode'))
     if expected:
         if body.get('action')!=expected or 'approval' in body or expected=='lookup' and item.get('engine')!='translation':
-            raise PreconditionFailed('请使用当前任务对应的显式选区/查词动作，不能混用 Send')
+            raise PreconditionFailed('请使用当前任务对应的显式发送动作，不能混用 Send')
         return True
     if body.get('action') is not None:
         raise PreconditionFailed('此任务需要原预览确认，不能使用选区/查词动作')
@@ -148,7 +148,7 @@ def require_current_settings(ctx, item, token=None):
     if item.get('settings_fingerprint') and item['settings_fingerprint'] != settings_fingerprint(ctx.get_settings()):
         if token:
             ctx.previews.pop(token, None)
-        raise PreconditionFailed('服务设置已变化，请重新预览并确认')
+        raise PreconditionFailed('服务设置已变化，请重新发送问题' if item.get('pdf_sha256') is not None else '服务设置已变化，请重新预览并确认')
 
 
 def model_selection_plan(pid, p, settings, text, number, pages=None, source_fingerprint=None, source_segments=None, source_quote=None):

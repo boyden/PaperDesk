@@ -25,6 +25,7 @@ def migrate(c):
             if field not in existing:
                 c.execute('ALTER TABLE ' + table + ' ADD COLUMN ' + field + ' ' + sql)
     c.executescript('''
+      CREATE TABLE IF NOT EXISTS restore_operations(operation_id TEXT PRIMARY KEY, preview_id TEXT NOT NULL UNIQUE, created REAL NOT NULL);
       CREATE TABLE IF NOT EXISTS note_history(seq INTEGER PRIMARY KEY AUTOINCREMENT, paper_id TEXT NOT NULL,
         before_json TEXT, after_json TEXT, undone INTEGER DEFAULT 0,
         FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE);

@@ -19,7 +19,7 @@ test('a remote translation cannot submit without a visible complete review and a
 });
 
 test('a local preview runs without the remote confirmation and forwards cancellation',async()=>{
-  const controller=new AbortController(),local=preview(false);local.engine='ai';let actual;
+  const controller=new AbortController(),local=preview(false);local.engine='ai';local.mode='translate_full';let actual;
   await runReviewedRequest(local,async(...args)=>{actual=args;return {};},{signal:controller.signal});
   assert.equal(actual[0],'/ai/run');assert.equal(actual[1].approval,'');assert.equal(actual[2],controller.signal);
 });

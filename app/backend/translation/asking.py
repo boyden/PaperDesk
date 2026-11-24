@@ -1,4 +1,4 @@
-"""The run of one ordinary assistant question (PD-AI-001 发送反馈 / 自动 compact / 压缩失败与边界, HOF-20261122-001/003).
+"""The run of one assistant question (PD-AI-001 发送反馈 / 自动 compact / 压缩失败与边界, HOF-20261122-001/003).
 
 A question whose plan fits is sent as one request (service.run_model_single). One planned with compaction
 (compaction.py) first sends its summary requests in order, then the final answer request assembled from the summaries.
@@ -108,7 +108,7 @@ def cancel(ctx, run_id):
 
 
 async def run_question(ctx, item, token, run_id=None):
-    """Run a reviewed ordinary question (with `run_id`: reported and cancellable) and return the saved answer."""
+    """Run a prepared question, including one with an image (with `run_id`: reported and cancellable) and return the saved answer."""
     run = Run(item['pid'], item.get('compaction'), item.get('question', ''))
     if not run_id:
         return await answer_question(ctx, item, token, run, stream=False)
@@ -167,7 +167,10 @@ async def answer_question(ctx, item, token, run, stream=False):
     `stream`, the final answer request streams its text into `run`."""
     material, plan = item.get('material'), item.get('compaction')
     if material is None:
-        return await service.run_model_single(ctx, item, token)
+        # Images are not compacted or silently dropped; their final request still streams and can be stopped.
+        run.phase, run.final_sent = 'answer', True
+        run.sent += 1
+        return await service.run_model_single(ctx, item, token, run=run if stream else None)
     while True:
         try:
             if plan is None:

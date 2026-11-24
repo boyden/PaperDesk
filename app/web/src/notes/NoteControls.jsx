@@ -46,7 +46,7 @@ export function NoteControls({category='all',count=0,onCategory,conditions=[],on
   const filterLabel=tr('筛选')+(summary?' · '+summary:'');
   return <div className="note-controls" ref={root}>
     <button type="button" ref={categoryButton} className="note-category-trigger" aria-haspopup="menu" aria-expanded={open==='category'} aria-controls={open==='category'?id:undefined} title={tr(selected.label)} onClick={()=>toggle('category')} onKeyDown={event=>{if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();toggle('category');}}}>
-      <span>{tr(selected.label)}</span><small aria-live="polite">{count}</small><ChevronDown size={16}/>
+      <span>{tr(selected.label)}</span>{count!==null&&<small aria-live="polite">{count}</small>}<ChevronDown size={16}/>
     </button>
     <button type="button" ref={filterButton} className="note-filter-trigger" aria-label={filterLabel} title={filterLabel} aria-describedby={summary?id+'-summary':undefined} aria-haspopup="dialog" aria-expanded={open==='filters'} aria-controls={open==='filters'?id:undefined} onClick={()=>toggle('filters')}><SlidersHorizontal size={16}/>{conditions.length>0&&<><small className="note-filter-badge">{conditions.length}</small><span className="note-filter-summary" role="tooltip" id={id+'-summary'}>{summary}</span></>}</button>
     {onCreate&&<button type="button" className="note-create-trigger" title={tr('新建笔记')} aria-label={tr('新建笔记')} onClick={()=>{close();onCreate();}}><Plus size={16}/></button>}

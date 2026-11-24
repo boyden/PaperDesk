@@ -4,16 +4,16 @@ export function hasReadableReview(preview){
 }
 
 // The backend remains the authority for the immutable token and one-use Send
-// approval. This UI boundary also refuses to submit a missing/hidden review.
+// approval for page/document translations. AI questions use runAskedQuestion instead.
 export async function runReviewedRequest(preview,send,{approval='',signal}={}){
-  if(!preview?.token||!['ai','translation'].includes(preview.engine)||!hasReadableReview(preview))throw new Error('请重新打开此操作，查看完整内容后再试。');
+  if(!preview?.token||!['ai','translation'].includes(preview.engine)||(preview.engine==='ai'&&!preview.mode?.startsWith('translate'))||!hasReadableReview(preview))throw new Error('请重新打开此操作，查看完整内容后再试。');
   if(preview.remote&&!['Send','I approve submission'].includes(approval))throw new Error('请先查看要发送的内容，再点击 Send。');
   return send(preview.engine==='translation'?'/translation/run':'/ai/run',{token:preview.token,approval:preview.remote?approval:''},signal);
 }
 
-// HOF-20261121-013 (PD-AI-001, PD-NET-001): an ordinary AI question's one explicit send (button or Enter). The backend
+// HOF-20261124-001 r2 (PD-AI-001/003, PD-NET-001): every AI question's explicit send (button or Enter). The backend
 // planned it from the same body (scope, model, budget) and marked it `direct`; this sends that planned token once
-// with the question's own action, never a Send approval. A figure question is not direct and keeps its reviewed Send.
+// with the question's own action, never a second Send approval, including image questions.
 // HOF-20261122-003: `runId` lets the reader show the run's phase (整理上下文 k/n) and cancel it.
 export async function runAskedQuestion(preview,send,{signal,runId}={}){
   if(!preview?.token||preview.engine!=='ai'||preview.direct!==true)throw new Error('请重新发送这个问题。');
@@ -21,7 +21,7 @@ export async function runAskedQuestion(preview,send,{signal,runId}={}){
 }
 
 // The selection toolbar's 查词 click is the lookup action. It is separate from
-// the confirmation flow for sending a full translation or AI request.
+// the confirmation flow for sending a page/document translation.
 export async function runDictionaryLookup(preview,send,{signal}={}){
   const query=preview?.review?.query?.trim();
   if(!preview?.token||preview.engine!=='translation'||preview.mode!=='dictionary'||preview.review?.kind!=='dictionary'||!hasReadableReview(preview)||!query||query.length>200||query.split(/\s+/).length>8){
@@ -31,7 +31,7 @@ export async function runDictionaryLookup(preview,send,{signal}={}){
 }
 
 // This is the explicit selection-click action, bound to the locally prepared
-// immutable task. Full-page/document and AI chat still use reviewed Send.
+// immutable task. Full-page/document translations still use reviewed Send.
 export async function runSelectionTranslation(preview,send,{signal}={}){
   if(!preview?.token||!['ai','translation'].includes(preview.engine)||preview.mode!=='translate_selection'||!hasReadableReview(preview)||!preview.source?.quote?.trim()){
     throw new Error('请重新选择要翻译的文字。');

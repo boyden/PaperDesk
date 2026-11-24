@@ -70,3 +70,14 @@ test('compact and maximized windows retain their original restore frame and shri
     assert.ok(frame(f).left>=0&&frame(f).top>=0);assert.ok(frame(f).left+frame(f).width<=280);assert.ok(frame(f).top+frame(f).height<=220);
   }finally{f.cleanup();}
 });
+
+
+test('figure window prepares an image question directly and keeps pinning independent',async()=>{
+  const asked=[],pins=[];const figure={id:'figure-original',page:4,rect:[.1,.2,.5,.3],caption:'Figure 2. Synthetic'};
+  const f=await figureViewerHarness({figure,onAsk:value=>asked.push(value),onPin:value=>pins.push(value)});
+  try{
+    ready(f);assert.equal(asked.length,0);assert.equal(pins.length,0);
+    f.find(node=>node.props?.['aria-label']==='就此图提问').props.onClick();
+    assert.deepEqual(asked,[figure]);assert.equal(pins.length,0);assert.equal(f.closed,1);
+  }finally{f.cleanup();}
+});

@@ -1,3 +1,4 @@
+from api_contract_helpers import update_paper
 import json
 import uuid
 from unittest.mock import AsyncMock, patch
@@ -51,7 +52,7 @@ def test_convert_geometry_status_fallback_and_idempotence():
         assert migrated['read_offset']==pytest.approx(.2)
         # A user's deletion and editing survive later migrations.
         client.delete('/api/notes/'+highlight['id'])
-        client.patch('/api/papers/'+p['id'],json={'takeaway':'Why I read it'})
+        update_paper(client, '/api/papers/'+p['id'], {'takeaway':'Why I read it'})
         client.post('/api/papers/'+p['id']+'/reading-position',json={'page':1,'read_offset':0,'interaction':'navigate','pdf_sha256':client.get('/api/papers/'+p['id']).json()['sha256'] or ''})
         with connect() as c:
             convert_sources(c,module.ctx.data)
@@ -64,7 +65,7 @@ def test_convert_geometry_status_fallback_and_idempotence():
 def test_existing_reader_position_is_not_overwritten_and_ledger_survives_restore():
     p,sid=native_fixture()
     try:
-        client.patch('/api/papers/'+p['id'],json={'status':'done'})
+        update_paper(client, '/api/papers/'+p['id'], {'status':'done'})
         client.post('/api/papers/'+p['id']+'/reading-position',json={'page':2,'read_offset':.4,'interaction':'navigate','pdf_sha256':client.get('/api/papers/'+p['id']).json()['sha256'] or ''})
         with connect() as c:
             convert_sources(c,module.ctx.data)

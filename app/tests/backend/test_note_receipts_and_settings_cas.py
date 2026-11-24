@@ -2,6 +2,8 @@
 
 All libraries and settings files are temporary. Providers are never contacted.
 """
+
+from api_contract_helpers import update_paper
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
@@ -72,12 +74,12 @@ def test_guarded_delete_undo_refuses_later_operation_without_writes(paper):
 
 
 def test_paper_tag_limit_rejects_entire_update_and_counts_clean_unique_tags(paper):
-    response = client.patch('/api/papers/' + paper['id'], json={'title': 'Must not save', 'tags': [str(n) for n in range(31)]})
+    response = update_paper(client, '/api/papers/' + paper['id'], {'title': 'Must not save', 'tags': [str(n) for n in range(31)]})
     assert response.status_code == 400
     current = client.get('/api/papers/' + paper['id']).json()
     assert current['title'] == paper['title'] and current['tags'] == []
     tags = [str(n) for n in range(30)]
-    response = client.patch('/api/papers/' + paper['id'], json={'tags': tags + [' 0 ', '', ' ']})
+    response = update_paper(client, '/api/papers/' + paper['id'], {'tags': tags + [' 0 ', '', ' ']})
     assert response.status_code == 200 and response.json()['tags'] == tags
 
 

@@ -60,7 +60,7 @@ function scrollContainer(node){
 export function NotesReview({lib,onNotesChanged,onRegisterLeaveGuard}){
   const paperHref=(id,page)=>paperPath(lib?.papers?.find(p=>p.id===id)||id,page);
   const [notes,setNotes]=useState([]),[q,setQ]=useState(''),[preferences,setPreferences]=useState(loadReviewPreferences);
-  const [error,setError]=useState(''),[loading,setLoading]=useState(true),[page,setPage]=useState(1),[practice,setPractice]=useState(null);
+  const [error,setError]=useState(''),[loading,setLoading]=useState(true),[notesReload,setNotesReload]=useState(0),[page,setPage]=useState(1),[practice,setPractice]=useState(null);
   const [preferencesSaved,setPreferencesSaved]=useState(true),[editing,setEditing]=useState(null),[hint,setHint]=useState('');
   const [metricsOpen,setMetricsOpen]=useState(false),[metrics,setMetrics]=useState(null),[metricsError,setMetricsError]=useState(''),[metricsBusy,setMetricsBusy]=useState(false);
   const [deletion,setDeletion]=useState(null),[deleteBusy,setDeleteBusy]=useState(false),[deleteError,setDeleteError]=useState('');
@@ -105,7 +105,7 @@ export function NotesReview({lib,onNotesChanged,onRegisterLeaveGuard}){
     try{if(onNotesChanged)Promise.resolve(onNotesChanged(updated)).catch(()=>{});}catch{}return updated;
   }
   async function loadMetrics(){if(metricsLoading.current)return;metricsLoading.current=true;setMetricsBusy(true);setMetricsError('');try{const tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';setMetrics(await api('/value-metrics?tz='+encodeURIComponent(tz)));}catch(e){setMetricsError(e.message);}finally{metricsLoading.current=false;setMetricsBusy(false);}}
-  useEffect(()=>{let active=true;const revision=notesRevision.current;setLoading(true);setError('');api('/notes').then(r=>{if(active&&revision===notesRevision.current){notesRef.current=r;setNotes(r);}}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[lib]);
+  useEffect(()=>{let active=true;const revision=notesRevision.current;setLoading(true);setError('');api('/notes').then(r=>{if(active&&revision===notesRevision.current){notesRef.current=r;setNotes(r);}}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[lib,notesReload]);
   useEffect(()=>{setPreferencesSaved(saveReviewPreferences(preferences));},[preferences]);
   useEffect(()=>setPage(1),[q,section,kind,tag,paper,color,source,order,group,size]);
   useEffect(()=>{
@@ -141,7 +141,7 @@ export function NotesReview({lib,onNotesChanged,onRegisterLeaveGuard}){
   return <div ref={root}>
     <div className="notes-review-toolbar">
       <label className="search-box"><Search size={17}/><input value={q} onChange={e=>{const value=e.target.value;guardContext(()=>setQ(value));}} placeholder={tr('搜索笔记、摘录或文献标题…')}/></label>
-      <NoteControls category={noteCategoryValue(section,kind)} count={filtered.length} onCategory={value=>guardContext(()=>{const category=noteCategory(value);setPreferences(p=>({...p,section:category.section,kind:category.kind}));})} conditions={conditions} onClear={clearFilters} heading="筛选与排序">
+      <NoteControls category={noteCategoryValue(section,kind)} count={loading||error?null:filtered.length} onCategory={value=>guardContext(()=>{const category=noteCategory(value);setPreferences(p=>({...p,section:category.section,kind:category.kind}));})} conditions={conditions} onClear={clearFilters} heading="筛选与排序">
         <label>{tr('笔记标签')}<select aria-label={tr('笔记标签')} value={tag} onChange={e=>change('tag',e.target.value)}><option value="">{tr('全部标签')}</option>{tag&&!tags.includes(tag)&&<option value={tag}>{tag}</option>}{tags.map(t=><option key={t}>{t}</option>)}</select></label>
         <label>{tr('笔记来源论文')}<select aria-label={tr('笔记来源论文')} value={paper} onChange={e=>change('paper',e.target.value)}><option value="">{tr('全部论文')}</option>{paper&&!papers.some(([id])=>id===paper)&&<option value={paper}>{tr('来源论文未知')}</option>}{papers.map(([id,title])=><option key={id} value={id}>{title}</option>)}</select></label>
         <label>{tr('笔记颜色')}<select aria-label={tr('笔记颜色')} value={color} onChange={e=>change('color',e.target.value)}><option value="any">{tr('任意颜色')}</option><option value="none">{tr('无颜色')}</option>{Object.entries(colors).map(([id,name])=><option key={id} value={id}>{tr(name)}</option>)}</select></label>
@@ -155,7 +155,7 @@ export function NotesReview({lib,onNotesChanged,onRegisterLeaveGuard}){
     {!preferencesSaved&&<p className="fineprint" role="status">{tr('本次筛选可用，浏览器未允许保存偏好。')}</p>}
     {hint&&<p className="info-box" role="status">{hint}</p>}
     {(deletion||deleteError)&&<div className="note-delete-notice" role="status">{deletion&&<><span>{tr('已删除所选笔记')}</span><button type="button" className="btn small" disabled={deleteBusy||!deletion.seq} onClick={undoDeletion}>{tr('撤销此次删除')}</button>{!deletion.seq&&<span>{tr('无法核对此次删除，未提供撤销。')}</span>}</>}{deleteError&&<span role="alert" className="note-delete-error">{deleteError}</span>}</div>}
-    {loading&&<p role="status">{tr('正在加载笔记…')}</p>}{error&&<p role="alert">{error}</p>}
+    {loading&&<p role="status">{tr('正在加载笔记…')}</p>}{error&&<p role="alert">{error}<button type="button" className="btn small" onClick={()=>setNotesReload(v=>v+1)}>{tr("重试")}</button></p>}
     {groups.map(({key,value,rows,date})=><section key={key} className="notes-review-group"><h3>{value===null?tr(group==='tags'?'无标签':'时间未知'):date?date.toLocaleDateString(locale):value}</h3><div className="notes-grid">{rows.map(n=>n.kind==='vocabulary'?<article className="note-card vocab-card" key={n.id}><VocabularyEntry note={n} tags={noteTags(n)} onTag={t=>change('tag',t)} onEdit={editNote} onDelete={deleteNote} deleteDisabled={deleteBusy} sourceHref={n.paper_id?paperHref(n.paper_id,sourcePage(n)||undefined):null}/></article>:<article className="note-card review-note-card" key={n.id}>
       <div className="review-note-head"><span className="review-note-kind">{kindNames[section==='notes'&&n.kind==='highlight'&&hasPersonalThought(n)?'excerpt':n.kind]}</span><span aria-hidden="true">·</span>
         {n.paper_id?<a className="review-note-paper" href={paperHref(n.paper_id,sourcePage(n)||undefined)} target="_blank" rel="noopener noreferrer" title={n.paper_title||tr('来源论文未知')}>{n.paper_title||tr('来源论文未知')}</a>:<span className="review-note-paper" title={n.paper_title||tr('来源论文未知')}>{n.paper_title||tr('来源论文未知')}</span>}<span aria-hidden="true">·</span>
@@ -165,7 +165,7 @@ export function NotesReview({lib,onNotesChanged,onRegisterLeaveGuard}){
       {noteTags(n).length>0&&<div className="tag-list">{noteTags(n).map(t=><button className="tag" key={t} onClick={()=>change('tag',t)}>{t}</button>)}</div>}
       {!hasNoteSource(n)&&<p className="fineprint">{tr('无可定位来源片段')}</p>}
     </article>)}</div></section>)}
-    <NotePagination paged={paged} onPage={value=>guardContext(()=>setPage(value))} onSize={value=>change('size',value)}/>
+    {!loading&&!error&&<NotePagination paged={paged} onPage={value=>guardContext(()=>setPage(value))} onSize={value=>change('size',value)}/> }
     {!loading&&!error&&!notes.length&&<p className="notes-review-empty" role="status">{tr('在论文里选中文字即可保存笔记')}</p>}
     {!loading&&!error&&notes.length>0&&!filtered.length&&<Empty icon={NotebookPen} title={tr('暂无匹配笔记')} text={tr('可调整标签与时间筛选，或从论文选词保存新的要点。')}><button className="btn" onClick={clearFilters}>{tr('清除筛选')}</button></Empty>}
     {editing&&<NoteEditor key={editing.id} note={editing} pages={lib?.papers?.find(p=>p.id===editing.paper_id)?.pages||0} onSave={saveExisting} onClose={closeEditor} guardRef={editorGuard}/>}

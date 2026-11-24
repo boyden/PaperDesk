@@ -255,6 +255,6 @@ def apply(ctx, body):
         merged, added = library_rules.merge_terms(current, chosen)
         if added:
             # The one paper write path: term validation and limits, `updated`; a refusal leaves the review open.
-            records.update_paper_transaction(c, item['paper_id'], {'keywords': merged})
+            records.update_paper_transaction(c, item['paper_id'], {'keywords': merged, 'expected_fields': {'keywords': current}})
     ctx.previews.pop(body['token'], None)
     return {'added': added, 'keywords': merged}

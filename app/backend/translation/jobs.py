@@ -124,6 +124,47 @@ def translate_unit(job, unit):
     return re.sub(r'<think>[\s\S]*?</think>', '', content).strip()
 
 
+# Only a running worker may settle a result. Pausing still allows its current unit to finish; both cancelled and
+# completed are terminal. Control owns ready/paused/error -> running, running -> pausing and any non-completed ->
+# cancelled; the worker owns running/pausing -> error/completed/paused. Every result rereads this state under the
+# same write lock as its unit, translation and batch updates, so a late response cannot undo a cancel or deletion.
+WORKER_STATES = {'running', 'pausing'}
+
+
+def _settle_unit(ctx, jid, job, unit, translated=None, error=None):
+    """Commit one worker outcome atomically; True means the next unit may run, False means stop."""
+    with ctx.lock, ctx.connect() as c:
+        state = c.execute('SELECT status FROM translation_jobs WHERE id=?', (jid,)).fetchone()
+        if not state or state['status'] not in WORKER_STATES:
+            return False  # Cancelled, deleted, or no longer owned by this running worker.
+        current = c.execute('SELECT status FROM translation_job_units WHERE id=? AND job_id=?', (unit['id'], jid)).fetchone()
+        if not current or current['status'] != 'running':
+            return False
+        if error is not None:
+            c.execute("UPDATE translation_job_units SET status='error',error=? WHERE id=?", (error, unit['id']))
+            c.execute("UPDATE translation_jobs SET status='error',error=?,updated=? WHERE id=?", (error, time.time(), jid))
+            return False
+        # One id per unit makes retries idempotent, including an interrupted restart.
+        c.execute('INSERT OR IGNORE INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)',
+                  (unit['id'], job['paper_id'], unit['page'], unit['original'], translated, 'ollama:' + job['model'], jid, time.time()))
+        c.execute("UPDATE translation_job_units SET status='completed',error='' WHERE id=?", (unit['id'],))
+        coverage = c.execute("SELECT COUNT(*) total,SUM(status='completed') completed FROM translation_job_units WHERE job_id=?", (jid,)).fetchone()
+        c.execute('UPDATE translation_batches SET partial=?,completed=?,total=? WHERE batch=? AND paper_id=?',
+                  (int(coverage['completed'] < coverage['total']), coverage['completed'], coverage['total'], jid, job['paper_id']))
+        next_state = 'completed' if coverage['completed'] == coverage['total'] else 'paused' if state['status'] == 'pausing' else 'running'
+        c.execute("UPDATE translation_jobs SET status=?,error='',updated=? WHERE id=?", (next_state, time.time(), jid))
+        return next_state == 'running'
+
+
+def _worker_failure(ctx, jid):
+    """Unexpected backend failure: settle only a still-active worker, never rewrite a terminal state."""
+    with ctx.lock, ctx.connect() as c:
+        state = c.execute('SELECT status FROM translation_jobs WHERE id=?', (jid,)).fetchone()
+        if state and state['status'] in WORKER_STATES:
+            c.execute("UPDATE translation_jobs SET status='error',error='翻译任务意外中断，已完成译文保留，可继续重试。',updated=? WHERE id=?", (time.time(), jid))
+            c.execute("UPDATE translation_job_units SET status='pending' WHERE job_id=? AND status='running'", (jid,))
+
+
 def run_job(ctx, jid, translate=None):
     """Worker entry point also usable with an injected translator in isolated tests."""
     translate = translate or translate_unit
@@ -155,39 +196,16 @@ def run_job(ctx, jid, translate=None):
                 if isinstance(exc, DomainError):
                     message = exc.message
                 elif isinstance(exc, (httpx.HTTPStatusError, httpx.RequestError)):
-                    # A job always targets local Ollama (local_endpoint); the message follows the real category.
                     failure = service.request_failure({'provider': 'ollama', 'base_url': job['endpoint']}, exc)
                     message = failure.message + '已完成内容保留。'
                 else:
                     message = str(exc)[:500] or '本机翻译失败，请重试。'
-                with ctx.lock, ctx.connect() as c:
-                    c.execute("UPDATE translation_job_units SET status='error',error=? WHERE id=?", (message, unit['id']))
-                    c.execute("UPDATE translation_jobs SET status='error',error=?,updated=? WHERE id=?", (message, time.time(), jid))
+                _settle_unit(ctx, jid, job, unit, error=message)
                 return
-            with ctx.lock, ctx.connect() as c:
-                state = c.execute('SELECT status FROM translation_jobs WHERE id=?', (jid,)).fetchone()
-                if not state:
-                    return  # The paper was deleted while Ollama was running.
-                if state['status'] == 'cancelled':
-                    c.execute("UPDATE translation_job_units SET status='pending' WHERE id=?", (unit['id'],))
-                    return
-                # One id per unit makes retries idempotent, including an interrupted restart.
-                c.execute('INSERT OR IGNORE INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)',
-                          (unit['id'], job['paper_id'], unit['page'], unit['original'], translated, 'ollama:' + job['model'], jid, time.time()))
-                c.execute("UPDATE translation_job_units SET status='completed',error='' WHERE id=?", (unit['id'],))
-                coverage = c.execute("SELECT COUNT(*) total,SUM(status='completed') completed FROM translation_job_units WHERE job_id=?", (jid,)).fetchone()
-                c.execute('UPDATE translation_batches SET partial=?,completed=?,total=? WHERE batch=? AND paper_id=?',
-                          (int(coverage['completed'] < coverage['total']), coverage['completed'], coverage['total'], jid, job['paper_id']))
-                c.execute('UPDATE translation_jobs SET updated=? WHERE id=?', (time.time(), jid))
-                remaining = c.execute("SELECT 1 FROM translation_job_units WHERE job_id=? AND status!='completed' LIMIT 1", (jid,)).fetchone()
-                if not remaining:
-                    c.execute("UPDATE translation_jobs SET status='completed',error='' WHERE id=?", (jid,))
-                    return
+            if not _settle_unit(ctx, jid, job, unit, translated=translated):
+                return
     except Exception:
-        # Prevent an unexpected backend failure from leaving a permanent running badge.
-        with ctx.lock, ctx.connect() as c:
-            c.execute("UPDATE translation_jobs SET status='error',error='翻译任务意外中断，已完成译文保留，可继续重试。',updated=? WHERE id=? AND status IN ('running','pausing')", (time.time(), jid))
-            c.execute("UPDATE translation_job_units SET status='pending' WHERE job_id=? AND status='running'", (jid,))
+        _worker_failure(ctx, jid)
     finally:
         workers = ctx.translation_jobs
         with workers.lock:
@@ -275,4 +293,6 @@ def control_job(ctx, jid, action):
             c.execute('UPDATE translation_jobs SET status=?,updated=? WHERE id=?', ('pausing' if state == 'running' else 'paused', time.time(), jid))
         elif action == 'cancel' and state != 'completed':
             c.execute("UPDATE translation_jobs SET status='cancelled',updated=? WHERE id=?", (time.time(), jid))
+            # The transport may still be returning; keep no unit permanently running while discarding its late result.
+            c.execute("UPDATE translation_job_units SET status='pending',error='' WHERE job_id=? AND status='running'", (jid,))
     return get_job(ctx, jid)

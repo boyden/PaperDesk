@@ -4,7 +4,7 @@
 - 维护人／角色：本聊天 Codex，架构师兼任开发（用户“基于意见开发”授权）。
 - 来源：HOF-20261124-001 / r2，PD-AI-001／003／008、PD-NET-001；唯一正文为 [PM 原记录](../product/2026-11-19-005-product-self-review.md#hof-20261124-001-r2)。
 - 固定通信入口：`docs/COMMUNICATION.md`，本记录路径 `docs/engineering/2026-11-24-007-ai-single-send.md`。
-- 状态：实施中；开发自测，不是独立 QA。混合工作区 HEAD ca9e6c7，其他聊天文档差异不计为本人工作。
+- 状态：已实现并自测，待独立复测；开发自测，不是独立 QA。混合工作区 HEAD ca9e6c7，其他聊天文档差异不计为本人工作。
 
 ## 实施计划
 
@@ -15,11 +15,26 @@
 
 ## 实际实施
 
-实施后补充本人文件与行为改动；不认领并行文档修改。
+| 改动 | 文件与行为 |
+|---|---|
+| 统一执行协议 | `translation/assistant.py` 所有问题 direct；`plans.py` 拒绝 AI chat 旧 approval；`routes.py` 问题统一 `asking.run_question`；图表保留真实裁图及来源页、PDF SHA／设置／历史校验，流式、停止、未完成保存与文字同路 |
+| 前端入口与来源 | `ReaderPage.jsx` 统一 askQuestion，建议／精读明确无附图；浮条选区替换附图并保存 segments；重试从失败快照恢复图与来源及范围，编辑不覆盖新草稿／附件；新发送只清空本次内容 |
+| 附图呈现 | `AiChatMessage.jsx` 失败／准备消息可查看原附图，输入区可查看／移除并明示附该页文字；图表容量不足不引导丢图改发全文 |
+| 公共请求工具 | `requestPreviewActions.js` 拒绝 reviewed AI chat；保留 engine=ai 的模型本页／全文翻译 Send 及选区翻译 action，避免误收窄相邻路径 |
+| 文案与验收示例 | AI 手册、USAGE、FEATURE_STATUS 纠正旧 Send／默认模型／compact 描述；新生成示例按任务区分发送规则；修正 Figure 1 图注与图像距离，使可靠图号过滤后仍可见（QA-20261123-001/A02、A03），不弱化识别规则、不改已有用户 PDF |
+
+后端由本任务子代理实施并经根代理核对，前端、示例与文档由根代理实施。共享文档只认领上列行为与本编号行，其他聊天的架构／Git／PM差异不计为本人成果。
 
 ## 验证与证据
 
-待运行；原始证据放 `archive/engineering/ENG-20261124-007/`，源码、构建和测试身份随结果登记。
+原始证据在 `archive/engineering/ENG-20261124-007/`。
+
+- 子代理后端：1321 PASS／1 SKIP（`backend-full.log`），95 PASS／1 SKIP 定向、22 PASS 快照；模拟 OpenAI／Claude／Ollama 真实裁图负载、一次消费、失效、流式、停止／失败。初次旧断言失败日志保留，不冒称首跑通过。
+- 新增前端实际 handler 执行测试 8 项，验证各来源绑定、残图隔离、重试范围、保留后来草稿、失败／容量／配置／重复点击及翻译独立确认，`entrypoints.log`。同时更新确实受新 PD 替换的旧入口断言。
+- 首次 runner `20261124-025612-821504-full`：构建、1321 Python／1 SKIP、1008 JS、4 import 契约 PASS；MCP 因 sandbox `listen EPERM` 导致 FAIL。单独允许本机监听后 MCP 32/32 PASS（`mcp-recheck.log`）；不改写首份 FAIL。
+- 最终完整 runner `20261124-032536-156930-full` **PASS**：构建、1321 Python／1 SKIP、1008 JS、32 MCP、4 import 契约全部通过，源码快照一致且运行期间未变；记录于 `full-runner-recheck.log`，正式报告与 manifest 在该 runner 目录。候选业务差异保存为 `app-final.patch`，新增测试原文与 `source-manifest-final.json` 同目录。
+- 浏览器：冻结合成库端口18435、新构建 `browser/app/dist`、TCP出站阻断与 httpx MockTransport；图表列表显示1项；图窗固定→附图草稿→查看零调用→一次 Enter 无二次确认，恰好1次带原第2页裁图的流式请求；残留附图时精读问题恰好1次无图全文请求，原图草稿仍保留；普通发送按钮1次；模型本页翻译先完整确认后1次。实际4次模拟调用与类别断言见 `browser/verified-provider-calls.json`，截图／AX与全载荷原始日志位于同目录。未做真实服务请求。服务已停止，测试页已关闭。
+- 浏览器候选与最终源文件仅示例“diagram below”位置词文案有差异（最终去掉 below），不影响所测发送代码；最终 runner 覆盖新生成示例文字与图表。
 
 ## 数据、备份与恢复
 
@@ -27,9 +42,25 @@
 
 ## 限制与下一步
 
-独立 QA 待做，真实提供方及完整浏览器矩阵不以模拟自测冒充。
+独立 QA 待做；真实模型和完整浏览器矩阵（物理输入法／连续键、全模型、真实截图拖动、窄屏、超限组合）未全验，不以模拟自测冒充。未知／自定义模型的视觉能力判断沿既有实现，本轮没有新增能力探测，不声明真实提供方视觉可用。未部署8421、未提交／推送业务代码。正式数据无操作。
+
+QA-20261123-001/A02、A03 已在新生成示例修正、待 QA 复测；已导入的旧示例资料保留。A04 本次只修正上述 AI 相关当前状态，不擅改其他功能的未验结论。
 
 ## 协作与交接
 
 - MSG-20261124-ENG-001，回复 MSG-20261124-PM-002：接受 HOF-20261124-001 / r2 全入口范围，按上列计划实施。仅共享文件落盘，未发送至其他聊天。
 - MSG-20261124-ENG-002：委派后端子代理实现及模拟回归；根代理负责前端、文案、集成与最终验证。子代理不操作 Git 或正式数据，具体结果回到本记录。
+
+## HOF-20261124-002 后续与最终候选（2026-11-24）
+
+图窗新增“就此图提问”，与固定按钮独立；复用 prepareFigureQuestion，只准备原图／原页草稿，可查看／移除，保留已输入的问题，不调用模型。固定图表同用该准备入口。手册与英文同步。新增实际图窗handler测试及独立合成浏览器检查，图窗→草稿0调用→发送1次图像流式请求，见 ENG-014 的 `browser/figure-direct-result.jpg`／AX／verification.json。
+
+最终与P1可靠性修复集成为冻结候选 `20261124-034148-456946-full`，1363 Python／1 SKIP、1011 JS、32 MCP、构建和4 import契约PASS，881源文件与浏览器逐项一致，身份见ENG-011。早期AI单批候选证据仍保留，不与最终候选混写。功能总表已由PM升级为721叶树；本次仅更新实际受影响叶，不再引用被替换的旧状态行，也不把全部自动测试数填入未映射叶。
+
+## 最终候选补核（2026-11-24）
+
+最后增加恢复点缺失／空文件防护：只读打开恢复点，校验核心表和完整性，拒绝将空库覆盖现有资料。定向37 PASS，日志 `archive/engineering/ENG-20261124-011/restore-point-hardening.log`。
+
+最终完整报告改以 `archive/qa/runs/20261124-035131-499778-full/RESULT.md` 为准：**1365 Python PASS／1 SKIP、1011 JS PASS、32 MCP PASS、构建与4 import契约PASS**，881源文件快照一致且运行期间未变化。结束后仅更正restore模块说明文字，去除“settings不写表”的旧说法；去模块docstring后的AST逐字相同。当前／受测manifest及该校验在ENG-011的 `final-verification.json`、`source-manifest-final.json`／`source-manifest-tested.json`。
+
+浏览器证据绑定此前完整集成候选；与最终候选仅恢复模块及其故障测试两文件不同，所测前端和其他后端文件逐项相同。新变化只由最终自动故障注入验证，恢复GUI完整闭环仍未验；不把旧浏览器证据改称新恢复功能验收。当前仍未部署8421、未操作正式库或上传Git，独立QA待做。

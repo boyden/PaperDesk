@@ -1,6 +1,6 @@
 """The AI reading assistant's reviewed question snapshot (PD-AI-001/002/003, PD-NET-001; HOF-20261121-009).
 
-An ordinary question sends the whole paper by default: every page in order, each marked with its page number; a
+A question without an attachment sends the whole paper by default: every page in order, each marked with its page number; a
 page without extractable text is marked as such and never counted as sent text. The user may narrow it to a page
 range or to outline chapters. A selection question sends only the selection, a figure question the crop and its
 page text. The budget is the selected model's window in tokens minus the answer reservation, the instructions,
@@ -401,9 +401,8 @@ def question_preview(ctx, body, stored):
                 'history': [{**h, 'selected': any(t['id'] == h['id'] for t in ticked)} for h in candidates], 'review': review,
                 # The model and reasoning effort this request is bound to ('' = service default, nothing sent).
                 'model_choice': {'provider': s['provider'], 'model': s['model'], 'effort': s.get('reasoning_effort') or ''}, 'web': web,
-                # An ordinary question (no figure) is sent by the input box's one explicit send, no review step
-                # (PD-AI-001 键盘, PD-NET-001); a figure question keeps its image preview and Send (PD-AI-003).
-                'direct': not figure}
+                # Every question, including a crop, follows the same explicit ask action (HOF-20261124-001 r2).
+                'direct': True}
     # PD-AI-001 自动 compact (HOF-20261122-003): an ordinary question keeps what its final request is assembled from,
     # so a scope that does not fit, or a provider's clear "too long" answer, is compacted instead of refused.
     material = None if figure else {
@@ -436,7 +435,7 @@ def question_preview(ctx, body, stored):
     item = {'engine': 'ai', 'payload': payload, 'pid': pid, 'question': question, 'mode': mode, 'context': '\n\n'.join(part['text'] for part in context),
             'pages': requested, 'settings': s, 'remote': remote, 'expires': time.time() + 900,
             'endpoint': send_to, 'transport': transport, 'history_ids': [h['id'] for h in ticked],
-            'direct': not figure,
+            'pdf_sha256': p.get('sha256'),
             # The run sends exactly this payload: with web tools iff the preview had 联网搜索 on.
             'web': web,
             # The answer keeps the model that wrote it and the scope it was given, as one line (answer_scope).
@@ -452,6 +451,13 @@ def question_preview(ctx, body, stored):
     return item, response
 
 
+def require_question_current(ctx, item):
+    """The single-use question stays tied to its PDF and history until the explicit send."""
+    if item.get('pdf_sha256') != ctx.paper(item['pid']).get('sha256'):
+        raise Conflict('PDF 已变化，请重新发送问题；未发送旧内容')
+    require_history_current(ctx, item)
+
+
 def require_history_current(ctx, item):
     """Refuse a reviewed question whose ticked history lost a turn since the preview (a deleted answer): the
     snapshot no longer matches the chat, so it is previewed again rather than sent (PD-AI-001 删除单条回答)."""
@@ -462,7 +468,7 @@ def require_history_current(ctx, item):
         found = {r['id'] for r in c.execute('SELECT id FROM chats WHERE paper_id=? AND id IN (SELECT value FROM json_each(?))', (item['pid'], json.dumps(wanted)))}
     # A message the saved conversation summary covers counts too: its text must not be sent through the old summary.
     if found != set(wanted):
-        raise Conflict('预览中的聊天记录已有回答被删除，请重新预览')
+        raise Conflict('问题所用的聊天记录已有回答被删除，请重新发送问题')
 
 
 def delete_answer(ctx, pid, cid):

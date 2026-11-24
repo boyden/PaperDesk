@@ -1,3 +1,4 @@
+from api_contract_helpers import update_paper
 import hashlib
 import json
 import uuid
@@ -43,15 +44,15 @@ def test_restore_multifolder_dedup_idempotence_and_preserve_existing(tmp_path):
             again=merge_export(c,archive,module.ctx.data)
             assert again['already_imported']==2 and again['added']==0
         # Editing metadata does not erase other folder memberships.
-        updated=client.patch(f'/api/papers/{pid}',json={'title':'New title'}).json()
+        updated=update_paper(client, f'/api/papers/{pid}', {'title':'New title'}).json()
         assert set(updated['folder_ids'])==ids
         # The single-folder field is gone from the protocol (architecture 05 M1).
         assert client.patch(f'/api/papers/{pid}',json={'title':'No','folder_id':stable('folder','child')}).status_code==400
-        invalid=client.patch(f'/api/papers/{pid}',json={'title':'Must not save','folder_ids':['missing']})
+        invalid=update_paper(client, f'/api/papers/{pid}', {'title':'Must not save','folder_ids':['missing']})
         assert invalid.status_code==400
         assert next(x for x in client.get('/api/library').json()['papers'] if x['id']==pid)['title']=='New title'
         kept=[stable('folder','child'),stable('folder','second')]
-        changed=client.patch(f'/api/papers/{pid}',json={'folder_ids':kept}).json();assert changed['folder_ids']==kept
+        changed=update_paper(client, f'/api/papers/{pid}', {'folder_ids':kept}).json();assert changed['folder_ids']==kept
         client.delete('/api/folders/'+kept[0])
         after=next(x for x in client.get('/api/library').json()['papers'] if x['id']==pid)
         assert after['folder_ids']==[kept[1]] and 'folder_id' not in after

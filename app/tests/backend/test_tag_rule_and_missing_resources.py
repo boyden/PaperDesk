@@ -8,6 +8,8 @@
 - PD-NTE-004: GET /api/notes?paper_id=<missing> answers 404; an existing paper without notes answers []; without
   paper_id the whole library is listed as before.
 """
+
+from api_contract_helpers import update_paper
 import json
 import uuid
 from pathlib import Path
@@ -83,17 +85,17 @@ def test_rule_trims_drops_hash_ignores_empty_and_keeps_first_spelling():
 
 def test_single_edit_exactly_30_saves_and_31_is_refused_without_writing(app):
     pid = add_paper(app)
-    saved = app.patch('/api/papers/' + pid, json={'tags': ['#' + t for t in thirty()] + ['T00', ' ']})
+    saved = update_paper(app, '/api/papers/' + pid, {'tags': ['#' + t for t in thirty()] + ['T00', ' ']})
     assert saved.status_code == 200, saved.text
     assert saved.json()['tags'] == thirty()
-    refused = app.patch('/api/papers/' + pid, json={'tags': thirty() + ['extra'], 'remarks': 'not saved'})
+    refused = update_paper(app, '/api/papers/' + pid, {'tags': thirty() + ['extra'], 'remarks': 'not saved'})
     assert refused.status_code == 400 and '30' in refused.json()['detail'] and '31' in refused.json()['detail']
     assert tags_of(app, pid) == thirty() and app.get('/api/papers/' + pid).json()['remarks'] == ''
 
 
 def test_single_edit_dedupes_case_insensitively_keeping_the_first_spelling(app):
     pid = add_paper(app)
-    response = app.patch('/api/papers/' + pid, json={'tags': ['#Transformer', 'transformer', 'TRANSFORMER', '  NLP ', '']})
+    response = update_paper(app, '/api/papers/' + pid, {'tags': ['#Transformer', 'transformer', 'TRANSFORMER', '  NLP ', '']})
     assert response.status_code == 200 and response.json()['tags'] == ['Transformer', 'NLP']
 
 
@@ -101,14 +103,14 @@ def test_legacy_case_duplicates_are_kept_and_a_merging_save_is_refused(app):
     pid = add_paper(app)
     set_stored_tags(app, pid, ['ML', 'ml', 'other'])
     # Ordinary edits of other fields and reads never touch them.
-    assert app.patch('/api/papers/' + pid, json={'remarks': 'edited'}).status_code == 200
+    assert update_paper(app, '/api/papers/' + pid, {'remarks': 'edited'}).status_code == 200
     assert stored_tags(app, pid) == ['ML', 'ml', 'other'] and tags_of(app, pid) == ['ML', 'ml', 'other']
     # Saving both spellings again would merge them: refused, data kept.
-    refused = app.patch('/api/papers/' + pid, json={'tags': ['ML', 'ml', 'other', 'new']})
+    refused = update_paper(app, '/api/papers/' + pid, {'tags': ['ML', 'ml', 'other', 'new']})
     assert refused.status_code == 400 and 'ML / ml' in refused.json()['detail']
     assert stored_tags(app, pid) == ['ML', 'ml', 'other']
     # Dropping one spelling on purpose is an ordinary edit.
-    kept = app.patch('/api/papers/' + pid, json={'tags': ['ml', 'other', 'new']})
+    kept = update_paper(app, '/api/papers/' + pid, {'tags': ['ml', 'other', 'new']})
     assert kept.status_code == 200 and kept.json()['tags'] == ['ml', 'other', 'new']
 
 
@@ -179,7 +181,7 @@ def test_deleting_a_missing_folder_is_404_and_changes_nothing(app):
     pid = add_paper(app)
     kept = app.post('/api/folders', json={'name': 'Kept'}).json()['id']
     gone = app.post('/api/folders', json={'name': 'Gone'}).json()['id']
-    assert app.patch('/api/papers/' + pid, json={'folder_ids': [kept, gone]}).status_code == 200
+    assert update_paper(app, '/api/papers/' + pid, {'folder_ids': [kept, gone]}).status_code == 200
     assert app.delete('/api/folders/' + gone).status_code == 200
     tree = app.get('/api/library').json()
     for fid in (gone, uuid.uuid4().hex):

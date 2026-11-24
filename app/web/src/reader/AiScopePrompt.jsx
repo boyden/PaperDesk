@@ -19,6 +19,7 @@ export function initialScope(preview){
 /** One concise line naming the problem: why not even automatic compaction fits (HOF-20261122-003), else the full
  *  text (or the asked range) does not fit this model. */
 export function overCapacityLine(preview){
+  if(preview?.has_image)return tr('图表与该页文字超出当前模型容量，请缩小截图或选择容量更大的视觉模型。');
   if(preview?.compaction_error)return tr(preview.compaction_error);
   return preview?.coverage?.kind==='full'?tr('全文超出当前模型的容量，请选择章节或页码范围后发送。'):tr('所选范围超出当前模型的容量，请选择章节或页码范围后发送。');
 }

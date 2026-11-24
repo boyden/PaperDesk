@@ -15,6 +15,20 @@ CREDENTIAL_FIELDS = ('api_key', 'translation_key', 'clear_key', 'clear_translati
 NOTE_EDIT_FIELDS = frozenset({'content', 'tags', 'color', 'page'})
 
 
+def update_paper(client, path, body):
+    """A fresh conditional edit for ordinary setup/workflows; protocol and race tests call PATCH directly.
+
+    This is an explicit request builder, never a client interceptor. Tests that need a stale or missing baseline
+    supply it in a raw request so this helper cannot hide a broken conditional-write contract.
+    """
+    assert 'expected_fields' not in body, 'Use raw PATCH for a supplied/stale/malformed baseline'
+    original = client.get(path)
+    assert original.status_code == 200, original.text
+    baseline = original.json()
+    assert set(body) <= baseline.keys(), 'Unknown/legacy fields must be tested with raw requests'
+    return client.patch(path, json={**body, 'expected_fields': {field: baseline[field] for field in body}})
+
+
 def create_note(client, body, *, token=None):
     """Create one ordinary draft; pass its original token explicitly on retry."""
     assert not {'task_token', 'task_tokens', 'creation_token'} & body.keys(), (

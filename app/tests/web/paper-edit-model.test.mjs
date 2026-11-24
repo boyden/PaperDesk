@@ -57,3 +57,15 @@ test('atomic-save expectations cover exactly submitted dirty fields and use the 
   assert.deepEqual(paperEditSubmission(patch,latest),{remarks:'My note',tags:['method'],expected_fields:{remarks:'Old note',tags:['method','review']}});
   assert.throws(()=>paperEditSubmission({page:1},latest),/可编辑/);
 });
+
+test('status and importance quick actions bind only the value actually displayed to their conditional write',async()=>{
+  const original={...paper,status:'unread',importance:2};
+  assert.deepEqual(paperEditSubmission({status:'done'},original),{status:'done',expected_fields:{status:'unread'}});
+  assert.deepEqual(paperEditSubmission({importance:5},original),{importance:5,expected_fields:{importance:2}});
+  assert.equal(original.status,'unread');assert.equal(original.importance,2);
+  const {readFileSync}=await import('node:fs');
+  const shell=readFileSync(new URL('../../web/src/app/AppShell.jsx',import.meta.url),'utf8');
+  assert.match(shell,/onStatus=\{\(p,status\)=>update\(p,paperEditSubmission\(\{status\},p\)\)\}/,'table status uses the rendered baseline');
+  assert.match(shell,/onStatus=\{\(paper,status\)=>update\(paper,paperEditSubmission\(\{status\},paper\)\)\}/,'card status uses the same contract');
+  assert.match(shell,/onImportance=\{\(p, importance\) => update\(p, paperEditSubmission\(\{importance\},p\)\)/,'rating never falls back to an unconditional patch');
+});

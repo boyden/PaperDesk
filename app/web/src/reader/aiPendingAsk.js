@@ -17,7 +17,7 @@ let counter=0;
 /** A question that was just submitted. `knownIds` are the chat ids saved before it, so only a later saved copy matches. */
 export function pendingAsk({question,selection='',body,knownIds=[]}){
   counter+=1;
-  return {key:'pending-'+Date.now().toString(36)+'-'+counter,question:String(question).trim(),selection:selection||'',body,
+  return {key:'pending-'+Date.now().toString(36)+'-'+counter,question:String(question).trim(),selection:selection||'',body:body?structuredClone(body):null,
     knownIds:[...knownIds],status:'preparing',error:'',done:0,total:0};
 }
 

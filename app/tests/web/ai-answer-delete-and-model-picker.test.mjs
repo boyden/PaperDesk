@@ -102,7 +102,7 @@ test('switching keeps the draft, sends nothing, drops a question preview; transl
 // question, as mode 'chat', so the request carries the picked model and its service is the one the picker shows.
 test('suggested and deep-reading questions are sent with the picked model, like a typed question',()=>{
   const page=read('reader/ReaderPage.jsx'),tools=read('reader/ReaderTools.jsx');
-  assert.match(page,/<AiSuggestions [^\n]*? ask=\{ask\} busy=\{aiBusy\}\/>/,'the suggestions get the page\'s own ask');
+  assert.match(page,/<AiSuggestions [^\n]*? ask=\{\(mode,q,text\)=>ask\(mode,q,text,null,null,null,null,null\)\} busy=\{aiBusy\}\/>/,'the suggestions use the same send path without draft images');
   const suggestion=tools.match(/AI_SUGGESTED_QUESTIONS\.map\(q=>[^\n]*?onClick=\{\(\)=>([^}]*)\}/)[1];
   assert.equal(suggestion,"ask('chat',tr(q.question),'')");
   assert.match(tools,/onClick=\{\(\)=>ask\('chat',questions\[active\],''\)\}/,'精读十问 asks as chat too');

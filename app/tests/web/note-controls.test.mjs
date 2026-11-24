@@ -223,3 +223,11 @@ test('annotation colour shows only the current colour until requested; other col
   assert.equal((standalone.match(/<button /g)||[]).length,1);
   assert.match(standalone,/aria-label="标注颜色：黄色"/);
 });
+
+
+test('unknown note counts have no false zero, while a confirmed empty result shows zero',()=>{
+  const pending=render(NoteControls,{count:null,onCategory(){}});
+  assert.doesNotMatch(pending,/<small aria-live="polite">/);
+  const empty=render(NoteControls,{count:0,onCategory(){}});
+  assert.match(empty,/<small aria-live="polite">0<\/small>/);
+});

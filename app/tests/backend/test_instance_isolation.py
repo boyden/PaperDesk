@@ -4,6 +4,8 @@ Every dependency comes from the instance's `AppContext`: notes and their 60-step
 translation job threads and the MCP operation ledger. Closing one instance (lifespan exit) leaves the other working.
 No module-level state is shared, so nothing here saves or restores the suite's shared app.
 """
+
+from api_contract_helpers import update_paper
 import threading
 from pathlib import Path
 from unittest.mock import patch
@@ -70,7 +72,7 @@ def test_papers_settings_jobs_and_mcp_ledger_stay_in_their_instance_and_closing_
         with TestClient(create_app(a)) as first:
             # Papers: create and edit in A; B never sees them.
             made = first.post('/api/metadata', json={'title': 'Only A'}).json()['paper']
-            assert first.patch('/api/papers/' + made['id'], json={'title': 'Only A, edited'}).status_code == 200
+            assert update_paper(first, '/api/papers/' + made['id'], {'title': 'Only A, edited'}).status_code == 200
             assert first.get('/api/papers/' + made['id']).json()['title'] == 'Only A, edited'
             assert second.get('/api/papers/' + made['id']).status_code == 404
             assert second.get('/api/library').json()['papers'] == []

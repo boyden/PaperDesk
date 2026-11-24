@@ -1,4 +1,4 @@
-"""HTTP endpoints of AI reading, model/engine translation and dictionary lookup: reviewed preview, then Send.
+"""HTTP endpoints of AI reading, model/engine translation and dictionary lookup: task snapshots and explicit actions.
 
 Glue only: previews are planned in translation/plans.py and runs are sent and recorded in translation/service.py; this
 module keeps the web entry's own checks (preview token, settings fingerprint, explicit action or Send approval)."""
@@ -51,11 +51,12 @@ def router(ctx):
         if item['remote'] and not selected_action and body.get('approval') not in {'Send', 'I approve submission'}:
             raise HTTPException(403, '请查看完整内容后点击 Send，才能发送到远程服务')
         ctx.previews.pop(body['token'], None)
-        assistant.require_history_current(ctx, item)
+        if not str(item.get('mode', '')).startswith('translate'):
+            assistant.require_question_current(ctx, item)
         if 'requests' in item:
             return await translation.run_model_requests(ctx, item, body['token'])
-        if item.get('material') is not None:
-            # An ordinary question: as planned (compacted when it did not fit), reported and cancellable by its run_id.
+        if not str(item.get('mode', '')).startswith('translate'):
+            # Every question uses the same progress, streaming and stop path, with or without an image.
             return await asking.run_question(ctx, item, body['token'], asking.run_id(body.get('run_id')))
         return await translation.run_model_single(ctx, item, body['token'])
 

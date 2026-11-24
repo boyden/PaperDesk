@@ -418,12 +418,12 @@ def demo(ctx):
         ]),
         ('From a paper to an idea', 'READING WORKFLOW', [
             ('A deliberate reading loop', 'Start with a question. Read the abstract and methods, inspect figures, and record the evidence supporting each conclusion. Distinguish observations from interpretations.'),
-            ('Figure 1. A simple reading workflow', 'Import a paper, read with context, capture an observation, and connect it to the next question. The diagram below is an illustrative image, not experimental data.'),
+            ('Figure 1. A simple reading workflow', 'Import a paper, read with context, capture an observation, and connect it to the next question. The diagram is an illustrative image, not experimental data.'),
             ('Try this now', 'Select this sentence and save an excerpt. Then open the Notes tab to find your note. You can also drag a rectangle with the crop tool to pin Figure 1.'),
         ]),
         ('An assistant you can choose', 'LOCAL FIRST / OPEN FORMATS', [
             ('Bring your own model', 'PaperDesk can connect to a local Ollama server or a compatible Chat Completions endpoint. A running model is required for translation and AI answers. No simulated answer is substituted when the model is unavailable.'),
-            ('Review before sending', 'For a remote endpoint, review the full request before clicking Send. The preview shows exactly which paper text will leave your computer. Local reading, annotations, search and exports require no remote model.'),
+            ('Choose what to send', 'AI questions, including image questions, run when you click Send or press Enter. Adding an image only prepares a draft; inspect or remove it before sending. Remote page and full-document translations show their complete text for confirmation. Local reading, notes, search and exports require no remote model.'),
             ('References', '[1] PaperDesk. Local reading guide. Demonstration material, 2026.\n\n[2] PaperDesk. Portable notes and backups. Demonstration material, 2026.'),
         ]),
     ]
@@ -433,7 +433,9 @@ def demo(ctx):
         page.insert_text((55, 63), eyebrow, fontsize=9, color=(.27, .45, .40))
         page.insert_textbox(fitz.Rect(55, 95, 540, 175), title, fontsize=27, fontname='hebo', color=(.12, .20, .18))
         y = 195
-        for heading, paragraph in paras:
+        for paragraph_index, (heading, paragraph) in enumerate(paras):
+            if i == 1:
+                y = [195, 450, 580][paragraph_index]
             page.insert_text((55, y), heading, fontsize=13, fontname='hebo', color=(.16, .27, .23))
             page.insert_textbox(fitz.Rect(55, y + 16, 535, y + 115), paragraph, fontsize=11, lineheight=1.55, color=(.27, .31, .29))
             y += 130
@@ -445,7 +447,7 @@ def demo(ctx):
                 d.draw_rect(fitz.Rect(x, 15, x + 105, 75), fill=(.88, .94, .91), color=(.65, .80, .74))
                 d.insert_text((x + 13, 50), label, fontsize=11, color=(.13, .32, .26))
             image = d.get_pixmap(matrix=fitz.Matrix(2, 2)).tobytes('png')
-            page.insert_image(fitz.Rect(55, 620, 535, 710), stream=image)
+            page.insert_image(fitz.Rect(55, 330, 535, 420), stream=image)
             diagram.close()
         page.insert_text((55, 800), 'PaperDesk demonstration  |  No scientific claims or real research data', fontsize=8, color=(.5, .55, .52))
         page.insert_text((525, 800), str(i + 1), fontsize=9)
@@ -453,5 +455,11 @@ def demo(ctx):
     raw = doc.tobytes()
     doc.close()
     result = ingest(ctx, raw, 'PaperDesk-reading-guide.pdf', [], None, True)
-    records.update_paper(ctx, result['paper']['id'], {'tags': ['使用指南', '示例文献'], 'year': '2026', 'journal': 'PaperDesk Guide'})
+    # Controlled initialization uses the same conditional transaction as edits. The freshly ingested values are
+    # its baseline, so a concurrent user edit between import and initialization cannot be overwritten.
+    fields = {'tags': ['使用指南', '示例文献'], 'year': '2026', 'journal': 'PaperDesk Guide'}
+    with ctx.lock, ctx.connect() as c:
+        c.execute('BEGIN IMMEDIATE')
+        records.update_paper_transaction(c, result['paper']['id'], {**fields,
+            'expected_fields': {field: result['paper'].get(field) for field in fields}})
     return result

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from backend.shared.errors import NotFound
+from backend.shared.errors import NotFound, OperationFailed
 from backend.integrations.extension import access as extension_access
 from backend.library import rules as library_rules
 from backend.library import folders as library_folders
@@ -64,6 +64,8 @@ class AppContext:
         self.mcp_access = None
 
     def connect(self):
+        if getattr(self, 'restore_pending', ''):
+            raise OperationFailed(self.restore_pending)
         c = sqlite3.connect(self.db, timeout=30)
         c.row_factory = sqlite3.Row
         c.create_function('organized_note', 3, note_rules.organized_note, deterministic=True)
@@ -72,6 +74,9 @@ class AppContext:
 
     def initialize(self):
         """Create the data directory and current schema, then run the one-time upgrades."""
+        # Startup settles interrupted restores before serving. A live process with an unsettled compensation
+        # cannot accept later writes that a restart's restore point would overwrite.
+        self.restore_pending = ''
         self.data.mkdir(parents=True, exist_ok=True)
         self.files.mkdir(exist_ok=True)
         with self.connect() as c:

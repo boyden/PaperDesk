@@ -95,7 +95,7 @@ test('ReaderPage: the question shows and the input clears before the plan and th
   const plan=ask.indexOf("preview=await api('/ai/preview'"),scope=ask.indexOf('setScopePrompt(prepared);return;}'),run=ask.indexOf('await runAskedQuestion(');
   assert.ok(shown>0&&shown<cleared&&cleared<plan&&plan<scope&&scope<run,'HOF-20261122-001: shown and cleared before the plan; a scope not even compaction fits keeps the question');
   assert.match(ask,/catch\(e\)\{update\(planFailure\(e\)\);return;\}/,'a failed plan keeps the question with its reason');
-  assert.match(ask,/if\(!preview\.token\|\|!preview\.direct\)\{update\(\{status:'failed',error:overCapacityLine\(preview\)\}\);setScopePrompt\(prepared\);return;\}/);
+  assert.match(ask,/if\(!preview\.token\|\|!preview\.direct\)\{update\(\{status:'failed',error:overCapacityLine\(preview\)\}\);if\(!body.figure\)setScopePrompt\(prepared\);return;\}/);
   assert.equal((ask.match(/runAskedQuestion\(/g)||[]).length,1,'one model call; a failure is never retried by itself');
   assert.match(ask,/const failure=askFailure\(e\);\s*update\(failure\);/);
   assert.match(ask,/if \(!q\.trim\(\)\|\|aiBusy\|\|asking\.current\) return;/,'still one send at a time');
@@ -103,7 +103,7 @@ test('ReaderPage: the question shows and the input clears before the plan and th
   assert.match(page,/async function showChats\(\)\{const list=await api\('\/papers\/'\+p\.id\+'\/chats'\);setMessages\(list\);setPendingAsks\(items=>reconcilePending\(items,list\)\);return list;\}/);
   assert.doesNotMatch(page,/setMessages\(await api\(/,'every chat refresh also replaces the temporary copy');
   assert.match(page,/onSend=\{scope=>ask\('chat',scopePrompt\.queryBody\.question,scopePrompt\.queryBody\.selection,null,null,scope,scopePrompt\.retry\)\}/);
-  assert.match(page,/function editPending\(item\)\{\s*if\(question\.trim\(\)\)\{notify\(/,'edit never overwrites a newer draft');
+  assert.match(page,/function editPending\(item\)\{\s*if\(question\.trim\(\)\|\|aiSelection\|\|aiFigure\)\{notify\(/,'edit never overwrites a newer draft');
   assert.ok(page.indexOf('{pendingAsks.map(')<page.indexOf('{aiBusy&&!pendingAsks.some(item=>ACTIVE.has(item.status)) && <div className="ai-working">'),'the wait shows after the question, once');
 });
 

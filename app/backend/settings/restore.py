@@ -13,13 +13,14 @@ directory and commits; only then are the new PDFs and replaced-PDF backups moved
 commit rolls the transaction back and removes the staged files; a failure while moving puts the library back from the
 restore point and removes the files already moved. A process stopped mid-apply is settled by `recover` at the next
 start, before the app serves requests: finished when the commit happened, discarded when it did not.
+A receipt in the same merge transaction proves commit; old journals without it are preserved in restore-quarantine.
 Every apply, successful or not, saves a report in `restore-reports/` (the newest REPORTS_KEPT are kept).
 
 Merge rules: papers match by PDF hash; a paper without PDF by the same id (also kept without PDF here) or the same
 DOI with no PDF on either side; the same id with another PDF only when that PDF is one this library replaced
 (`replaced-pdfs/`); anything else with a taken id is listed as unresolved and not merged (PD-DAT-003). A matched
 paper keeps every local field (PD-DAT-005; differences are listed). Its other rows merge through their owners'
-`merge_backup_rows` (ADR-07 D10; settings itself writes no table) with the paper id mapped to the local paper: notes
+`merge_backup_rows` (ADR-07 D10; settings writes only its own commit receipts) with the paper id mapped to the local paper: notes
 by source identity with conflict copies (PD-DAT-004, notes.service), attachments by content hash, other rows by key.
 """
 import hashlib
@@ -47,6 +48,7 @@ FORMAT_VERSION = 1
 STAGING_DIR = 'restore-staging'
 POINTS_DIR = 'restore-points'
 REPORTS_DIR = 'restore-reports'
+QUARANTINE_DIR = 'restore-quarantine'
 PREVIEW_SECONDS = 24 * 3600
 POINTS_KEPT = 5
 REPORTS_KEPT = 50
@@ -226,7 +228,7 @@ def _field_differences(c, p, local_id):
 
 def _merge(ctx, c, z, old, tables, papers):
     """Every database write of a restore, in the caller's open transaction `c`; returns the result (summary, items,
-    conflicts, the files to place and what recovery checks to tell whether the commit happened). Writes no file."""
+    conflicts and files to place). Commit receipts belong to apply, not to merge heuristics. Writes no file."""
     outcome = _match(ctx, c, papers)
     mapping = {pid: local for pid, (status, local, _) in outcome.items() if status != 'unresolved'}
     items, legacy_folders, files, new_papers = [], [], [], []
@@ -313,8 +315,7 @@ def _merge(ctx, c, z, old, tables, papers):
     for group, group_tables in GROUPS.items():
         summary[group] = {'new': sum(counts[t]['new'] for t in group_tables), 'existing': sum(counts[t]['existing'] for t in group_tables)}
     return {'summary': summary, 'items': items, 'note_conflicts': note_result['conflicts'], 'deleted_notes': note_result['deleted'],
-            'attachment_conflicts': attachment_conflicts, 'history_reset': history, 'files': files,
-            'committed_marks': {'papers': new_papers, 'notes': sorted(added)}}
+            'attachment_conflicts': attachment_conflicts, 'history_reset': history, 'files': files}
 
 
 def _view(result):
@@ -337,8 +338,16 @@ def _dir(ctx, preview_id):
 def _write_json(path, value):
     temporary = path.with_name(path.name + '.tmp')
     try:
-        temporary.write_text(json.dumps(value, ensure_ascii=False))
+        with temporary.open('w') as stream:
+            stream.write(json.dumps(value, ensure_ascii=False))
+            stream.flush()
+            os.fsync(stream.fileno())
         os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -357,7 +366,8 @@ def _load_preview(ctx, preview_id):
 
 
 def _discard(folder):
-    shutil.rmtree(folder, ignore_errors=True)
+    if folder.exists():
+        shutil.rmtree(folder)
 
 
 def _space(ctx, summary):
@@ -458,8 +468,11 @@ def _restore_point(ctx, preview_id):
 
 def _return_to(ctx, point):
     """Put the library back to the restore point (after a failure that followed the commit)."""
-    source = sqlite3.connect(point)
+    source = sqlite3.connect(Path(point).resolve().as_uri() + '?mode=ro', uri=True)
     try:
+        tables = {row[0] for row in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {'papers', 'folders', 'notes', 'page_text', 'chats'}.issubset(tables) or source.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+            raise sqlite3.DatabaseError('restore point is incomplete or corrupt')
         with ctx.connect() as dest:
             source.backup(dest)
     finally:
@@ -474,6 +487,8 @@ def _extract(z, files, folder):
         target.parent.mkdir(parents=True, exist_ok=True)
         with z.open(f['member']) as incoming, target.open('wb') as out:
             shutil.copyfileobj(incoming, out, length=1024 * 1024)
+            out.flush()
+            os.fsync(out.fileno())
         if target.stat().st_size != f['size']:
             raise OSError('incomplete file')
 
@@ -505,73 +520,127 @@ def _report(ctx, meta, status, point=None, result=None, error=None, placed=(), n
               'restore_point': str(point) if point else None, 'error': error, 'note': note,
               'files': sorted(str(Path(p).relative_to(ctx.data)) for p in placed)}
     report.update(_view(result) if result else meta.get('preview', {}))
-    _write_json(folder / f'{time.strftime("%Y%m%d-%H%M%S", time.localtime(now))}-{int(now * 1e6) % 1000000:06d}-{meta["id"]}.json', report)
+    stamp = meta.get('operation_created', now)
+    identity = meta.get('operation_id', meta['id'])
+    _write_json(folder / f'{time.strftime("%Y%m%d-%H%M%S", time.localtime(stamp))}-{int(stamp * 1e6) % 1000000:06d}-{identity}.json', report)
     for old in sorted(folder.glob('*.json'), reverse=True)[REPORTS_KEPT:]:
         old.unlink(missing_ok=True)
     return report
 
 
+def _committed(ctx, state):
+    """Only a receipt written by the merge transaction proves that transaction committed."""
+    with ctx.connect() as c:
+        return c.execute('SELECT 1 FROM restore_operations WHERE operation_id=? AND preview_id=?',
+                         (state['operation_id'], state['meta']['id'])).fetchone() is not None
+
+
+def _forget_operation(ctx, operation_id):
+    with ctx.connect() as c:
+        c.execute('DELETE FROM restore_operations WHERE operation_id=?', (operation_id,))
+
+
+def _settle(ctx, folder, state):
+    # Remove the journal before its receipt. A crash between these steps only leaves an orphan receipt, never a
+    # committed journal falsely classified as uncommitted. Recover cleans orphans after checking preserved journals.
+    _discard(folder)
+    _forget_operation(ctx, state['operation_id'])
+
+
+def _compensate(ctx, folder, state):
+    """Return the database first. If that fails, keep every file and journal so the next start can retry."""
+    if _committed(ctx, state):
+        _return_to(ctx, state['point'])
+    # Only missing staged sources identify files this operation already moved; a pre-existing collision is kept.
+    for file in state['files']:
+        if not (folder / 'files' / file['target']).exists():
+            (ctx.data / file['target']).unlink(missing_ok=True)
+
+
 def apply(ctx, preview_id):
-    """Apply a confirmed preview (see the module docstring); returns the saved report."""
+    """The restore gate: never start a second apply or permit later writes over an unsettled compensation."""
     folder = _dir(ctx, preview_id)
     with ctx.lock:
-        meta = _load_preview(ctx, preview_id)
-        point = result = None
+        if any(_staging(ctx).glob('*/apply.json')):
+            raise Conflict('上次恢复尚未结算，请排除磁盘错误后重启；原暂存和恢复点仍保留')
         try:
-            if not _space(ctx, meta['preview']['summary'])['enough']:
-                raise InvalidInput('磁盘空间不足，恢复没有开始，文献库未修改')
-            with zipfile.ZipFile(folder / 'backup.zip') as z:
-                manifest = _check_archive(z)
-                with _source(z) as (old, tables, papers):
-                    point = _restore_point(ctx, preview_id)
-                    c = ctx.connect()
-                    try:
-                        c.execute('BEGIN IMMEDIATE')
-                        result = _merge(ctx, c, z, old, tables, papers)
-                        if _view(result) != meta['preview']:
-                            c.rollback()
-                            point.unlink(missing_ok=True)
-                            point = None
-                            meta.update(preview=_view(result), space=_space(ctx, result['summary']), backup_created=manifest.get('created'))
-                            _write_json(folder / 'preview.json', meta)
-                            raise Conflict('文献库在预览后已变化，预览已更新；请重新核对后再应用')
-                        _extract(z, result['files'], folder)
-                        _write_json(folder / 'apply.json', {'files': result['files'], 'marks': result['committed_marks'],
-                                                            'point': str(point), 'meta': meta, 'view': _view(result)})
-                        c.commit()
-                    except BaseException:
+            return _apply(ctx, preview_id)
+        except Exception:
+            if (folder / 'apply.json').exists():
+                ctx.restore_pending = '恢复尚未结算，文献库已停止读写以保护资料；暂存和恢复点已保留，请排除磁盘错误后重启。'
+            raise
+
+
+def _apply(ctx, preview_id):
+    """Apply a confirmed preview with an atomic database receipt and a recoverable file phase."""
+    folder = _dir(ctx, preview_id)
+    meta = {**_load_preview(ctx, preview_id), 'operation_id': uuid.uuid4().hex, 'operation_created': time.time()}
+    point = result = state = None
+    try:
+        if not _space(ctx, meta['preview']['summary'])['enough']:
+            raise InvalidInput('磁盘空间不足，恢复没有开始，文献库未修改')
+        with zipfile.ZipFile(folder / 'backup.zip') as z:
+            manifest = _check_archive(z)
+            with _source(z) as (old, tables, papers):
+                point = _restore_point(ctx, preview_id)
+                c = ctx.connect()
+                try:
+                    c.execute('BEGIN IMMEDIATE')
+                    result = _merge(ctx, c, z, old, tables, papers)
+                    if _view(result) != meta['preview']:
                         c.rollback()
+                        point.unlink(missing_ok=True)
+                        point = None
+                        meta.update(preview=_view(result), space=_space(ctx, result['summary']), backup_created=manifest.get('created'))
+                        _write_json(folder / 'preview.json', meta)
+                        raise Conflict('文献库在预览后已变化，预览已更新；请重新核对后再应用')
+                    _extract(z, result['files'], folder)
+                    state = {'operation_id': meta['operation_id'], 'phase': 'placing', 'files': result['files'],
+                             'point': str(point), 'meta': meta, 'view': _view(result)}
+                    c.execute('INSERT INTO restore_operations(operation_id,preview_id,created) VALUES(?,?,?)',
+                              (state['operation_id'], preview_id, meta['operation_created']))
+                    _write_json(folder / 'apply.json', state)
+                    c.commit()
+                except BaseException:
+                    c.rollback()
+                    # A commit may succeed before its acknowledgement is lost. Check the receipt on another
+                    # connection; if the outcome cannot be read, preserve staging rather than guessing rollback.
+                    if state is None or not _committed(ctx, state):
                         (folder / 'apply.json').unlink(missing_ok=True)
                         shutil.rmtree(folder / 'files', ignore_errors=True)
-                        raise
-                    finally:
-                        c.close()
-        except (Conflict, NotFound):
-            raise
-        except DomainError as error:
-            _report(ctx, meta, 'failed', point, result, error.message)
-            raise
-        except Exception as error:
-            message = '恢复失败，文献库未修改（' + type(error).__name__ + '）'
-            _report(ctx, meta, 'failed', point, result, message)
-            raise OperationFailed(message)
-        placed = []
+                    raise
+                finally:
+                    c.close()
+    except (Conflict, NotFound):
+        raise
+    except DomainError as error:
+        _report(ctx, meta, 'failed', point, result, error.message)
+        raise
+    except Exception as error:
+        pending = (folder / 'apply.json').exists()
+        message = ('恢复提交结果待启动时核对，暂存和恢复点已保留' if pending else '恢复失败，文献库未修改') + '（' + type(error).__name__ + '）'
+        _report(ctx, meta, 'failed', point, result, message)
+        raise OperationFailed(message)
+    placed = []
+    try:
+        _place(ctx, folder, result['files'], placed)
+    except Exception as error:
+        state['phase'] = 'rollback'
+        # This intent must be durable before compensation; otherwise a crash could be resumed as success.
+        _write_json(folder / 'apply.json', state)
         try:
-            _place(ctx, folder, result['files'], placed)
-        except Exception as error:
-            for target in placed:
-                target.unlink(missing_ok=True)
-            message = '恢复的文件未能写入，已回到恢复前的文献库（' + type(error).__name__ + '）'
-            try:
-                _return_to(ctx, point)
-            except (OSError, sqlite3.Error):
-                message = '恢复的文件未能写入，回到恢复前状态也失败；请用恢复点手动恢复（' + type(error).__name__ + '）'
+            _compensate(ctx, folder, state)
+        except (OSError, sqlite3.Error) as rollback_error:
+            message = '恢复的文件未能写入，回到恢复前状态也失败；暂存、已放置文件和恢复点已保留，启动时重试（' + type(rollback_error).__name__ + '）'
             _report(ctx, meta, 'failed', point, result, message)
-            _discard(folder)
             raise OperationFailed(message)
-        report = _report(ctx, meta, 'completed', point, result, placed=placed)
-        _discard(folder)
-        return report
+        message = '恢复的文件未能写入，已回到恢复前的文献库（' + type(error).__name__ + '）'
+        _report(ctx, meta, 'failed', point, result, message)
+        _settle(ctx, folder, state)
+        raise OperationFailed(message)
+    report = _report(ctx, meta, 'completed', point, result, placed=placed)
+    _settle(ctx, folder, state)
+    return report
 
 
 def reports(ctx, limit=10):
@@ -588,11 +657,43 @@ def reports(ctx, limit=10):
 
 # ---------------------------------------------------------------- start-up
 
+def _quarantine(ctx, path, state=None):
+    """One-time preservation of an old/invalid journal whose commit cannot be proved. Never infer from row ids."""
+    root = ctx.data / QUARANTINE_DIR
+    root.mkdir(exist_ok=True)
+    target = root / path.name
+    if target.exists():
+        target = root / (path.name + '-' + uuid.uuid4().hex)
+    os.replace(path, target)
+    note = '旧恢复日志缺少可靠事务凭据或结构无效，提交结果未判定；原备份、暂存及恢复点已保留：' + str(target)
+    _write_json(target / 'quarantine.json', {'reason': note, 'created': time.time()})
+    original = state.get('meta') if isinstance(state, dict) else None
+    meta = {k: original.get(k) for k in ('name', 'sha256', 'size', 'backup_created')} if isinstance(original, dict) else {}
+    _report(ctx, {**meta, 'id': path.name}, 'failed', error=note)
+
+
+def _current_journal(ctx, path, state):
+    """Validate the one live journal format before any file operation; invalid input is evidence to preserve."""
+    if (not isinstance(state, dict) or not PREVIEW_ID.fullmatch(str(state.get('operation_id', '')))
+            or state.get('phase') not in {'placing', 'rollback'} or not isinstance(state.get('meta'), dict)
+            or state['meta'].get('id') != path.name or state['meta'].get('operation_id') != state['operation_id']
+            or not isinstance(state.get('view'), dict) or not isinstance(state.get('files'), list)):
+        return False
+    point = state.get('point')
+    if not isinstance(point, str) or Path(point).parent != ctx.data / POINTS_DIR:
+        return False
+    for file in state['files']:
+        if (not isinstance(file, dict) or not isinstance(file.get('target'), str)
+                or not (re.fullmatch(r'pdfs/[a-f0-9]{32}\.pdf', file['target']) or replaced_entry(file['target']))
+                or type(file.get('size')) is not int or file['size'] < 0):
+            return False
+    return True
+
+
 def recover(ctx):
-    """At start, before requests: finish an apply that committed (move its staged files), discard one that did not,
-    and remove broken, half-written or expired previews. Returns {'kept', 'removed', 'finished', 'discarded'}."""
+    """Settle current journals by transactional receipt. Unprovable legacy journals are preserved once in quarantine."""
     folder = _staging(ctx)
-    counts = {'kept': 0, 'removed': 0, 'finished': 0, 'discarded': 0}
+    counts = {'kept': 0, 'removed': 0, 'finished': 0, 'discarded': 0, 'quarantined': 0, 'pending': 0}
     if not folder.is_dir():
         return counts
     for path in sorted(folder.iterdir()):
@@ -605,27 +706,36 @@ def recover(ctx):
             continue
         journal = path / 'apply.json'
         if journal.exists():
+            state = None
             try:
                 state = json.loads(journal.read_text())
-                marks = state['marks']
-                with ctx.connect() as c:
-                    if marks['papers'] or marks['notes']:
-                        committed = bool(any(c.execute('SELECT 1 FROM papers WHERE id=?', (pid,)).fetchone() for pid in marks['papers'])
-                                         or any(c.execute('SELECT 1 FROM notes WHERE id=?', (nid,)).fetchone() for nid in marks['notes']))
-                    else:
-                        committed = True
+                if not _current_journal(ctx, path, state):
+                    _quarantine(ctx, path, state)
+                    counts['quarantined'] += 1
+                    continue
                 meta = {**state['meta'], 'preview': state['view']}
-                if committed:
+                if state['phase'] == 'rollback':
+                    _compensate(ctx, path, state)
+                    _report(ctx, meta, 'failed', state['point'], error='恢复被中断，启动时已回到恢复前状态')
+                    outcome = 'discarded'
+                elif _committed(ctx, state):
                     placed = []
                     _place(ctx, path, state['files'], placed)
-                    _report(ctx, meta, 'completed', state['point'], placed=placed, note='恢复在中断后于启动时完成')
-                    counts['finished'] += 1
+                    _report(ctx, meta, 'completed', state['point'], placed=[ctx.data / f['target'] for f in state['files']], note='恢复在中断后于启动时完成')
+                    outcome = 'finished'
                 else:
-                    _report(ctx, meta, 'failed', state['point'], None, '恢复被中断，尚未提交，文献库未修改')
-                    counts['discarded'] += 1
-            except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
-                counts['discarded'] += 1
-            shutil.rmtree(path, ignore_errors=True)
+                    _report(ctx, meta, 'failed', state['point'], error='恢复被中断，尚未提交，文献库未修改')
+                    outcome = 'discarded'
+                _settle(ctx, path, state)
+                counts[outcome] += 1
+            except (ValueError, KeyError, TypeError):
+                # A malformed journal is evidence, not proof of a rollback. Keep all bytes outside the live queue.
+                _quarantine(ctx, path, state)
+                counts['quarantined'] += 1
+            except (OSError, sqlite3.Error):
+                # File placement, compensation, receipt lookup or reporting can be retried at the next start.
+                # In particular, never remove the last staged copy after a failed compensation.
+                counts['pending'] += 1
             continue
         try:
             _load_preview(ctx, path.name)
@@ -633,4 +743,10 @@ def recover(ctx):
         except NotFound:
             shutil.rmtree(path, ignore_errors=True)
             counts['removed'] += 1
+    # A crash after removing a settled journal but before deleting its receipt leaves only local bookkeeping.
+    # Quarantined journals still retain their receipts for diagnosis and manual recovery.
+    with ctx.connect() as c:
+        for row in c.execute('SELECT operation_id,preview_id FROM restore_operations').fetchall():
+            if not (folder / row['preview_id']).exists() and not any((ctx.data / QUARANTINE_DIR).glob(row['preview_id'] + '*')):
+                c.execute('DELETE FROM restore_operations WHERE operation_id=?', (row['operation_id'],))
     return counts

@@ -1,7 +1,7 @@
 // HOF-20261121-013 r1 (PD-AI-001 键盘/放不下, PD-NET-001): an ordinary AI question is sent by the send button or Enter,
 // once, with no preview dialog; Shift+Enter breaks the line; an IME-confirming Enter or a held key never sends; only a
-// scope that truly exceeds the model shows a compact chapter/page choice. Figure questions and translations keep their
-// existing confirmations.
+// scope that truly exceeds the model shows a compact chapter/page choice. HOF-20261124-001 r2: figure questions
+// now use the same ask action; translations keep their own confirmations.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -40,40 +40,37 @@ test('one send at a time: empty, running or unconfigured questions never send; a
   assert.match(ask,/if \(!q\.trim\(\)\|\|aiBusy\|\|asking\.current\) return;/);
   assert.match(ask,/asking\.current=true;setAiBusy\(true\);/);
   assert.match(ask,/finally\{asking\.current=false;setAiBusy\(false\);\}/);
-  assert.match(ask,/if\(ordinary&&currentAiModel&&!currentAiModel\.available\)\{notify\(tr\(currentAiModel\.reason\)\);return;\}/);
-  assert.match(page,/const sendBlocked=aiBusy\?tr\('正在等待模型回应'\):!question\.trim\(\)\?tr\('请输入问题'\):currentAiModel&&!currentAiModel\.available&&!aiFigure\?tr\(currentAiModel\.reason\):'';/);
+  assert.match(ask,/if\(!task&&currentAiModel&&!currentAiModel\.available\)\{notify\(tr\(currentAiModel\.reason\)\);return;\}/);
+  assert.match(page,/const sendBlocked=aiBusy\?tr\('正在等待模型回应'\):!question\.trim\(\)\?tr\('请输入问题'\):currentAiModel&&!currentAiModel\.available\?tr\(currentAiModel\.reason\):'';/);
   assert.match(page,/<ActionHint label=\{tr\("发送（Enter）"\)\} reason=\{sendBlocked\} disabled=\{!!sendBlocked\}><button className="ai-send" onClick=\{\(\) => ask\(\)\} aria-label=\{tr\("发送"\)\}>/);
 });
 
-test('an ordinary question runs straight after its plan with the ask action; no dialog; a figure question keeps its preview',()=>{
+test('all questions use one direct ask path; only translation tasks can reach a reviewed dialog',()=>{
   const page=read('reader/ReaderPage.jsx'),ask=page.slice(page.indexOf('async function ask('),page.indexOf('function questionKeyDown'));
-  assert.match(ask,/const figure=retry\?null:aiFigure,task=mode\.startsWith\('translate'\)\|\|mode==='dictionary',ordinary=!task&&!figure;/);
-  assert.match(ask,/if\(ordinary\)\{try\{await askOrdinary\(q,text,body,retry\);\}finally\{asking\.current=false;setAiBusy\(false\);\}return;\}/);
-  assert.match(ask,/async function askOrdinary\([^]*setScopePrompt\(prepared\);return;\}[^]*await runAskedQuestion\(prepared,\(path,request\)=>api\(path,json\(request\)\),\{runId\}\)/);
-  assert.ok(ask.indexOf('askOrdinary(q,text,body,retry)')<ask.indexOf('setRequestPreview(prepared)'),'only a non-direct task reaches the preview dialog');
-  assert.match(ask,/if\(!preview\.remote&&mode!=='dictionary'&&preview\.token\)await runPreview\(prepared\);else setRequestPreview\(prepared\);/,'figure and translation paths unchanged');
-  assert.doesNotMatch(page,/rescopePreview|onRescope/);
-  // Follow-ups keep context: recent turns go along by default (HOF-20261122-003: the preference lives in Settings → AI
-  // 模型 and is read at each send; the input box has no control for it).
+  assert.match(ask,/if\(!task\)\{try\{await askQuestion\(q,text,body,retry\);\}finally\{asking\.current=false;setAiBusy\(false\);\}return;\}/);
+  assert.ok(ask.indexOf('askQuestion(q,text,body,retry)')<ask.indexOf('setRequestPreview(prepared)'));
+  assert.match(ask,/api\('\/translation\/preview',json\(body\)\)/);
   assert.match(ask,/const includeHistory=readIncludeHistory\(localStorage\);/);
-  assert.match(ask,/history_ids:includeHistory\?undefined:\[\]/);
-  assert.doesNotMatch(page,/ai-history-toggle|aria-pressed=\{includeHistory\}|saveIncludeHistory|History,|附带/);
+  assert.doesNotMatch(page,/askOrdinary|ordinary=!task&&!figure/);
+  assert.match(page,/ask=\{\(mode,q,text\)=>ask\(mode,q,text,null,null,null,null,null\)\}/,'preset and deep questions explicitly exclude unrelated draft images');
+  assert.match(page,/setAiFigure\(null\);setAiSelection\(selection.quote\)/,'selection replaces any image draft');
+  assert.match(page,/setAiSelectionSegments\(selection.segments\|\|\[\]\)/,'selection geometry survives later selection changes');
 });
 
-test('runAskedQuestion sends the planned token once with action ask; figure and translation actions stay as they were',async()=>{
-  const calls=[];const send=async(path,body)=>{calls.push([path,body]);return {ok:true};};
-  await runAskedQuestion({engine:'ai',token:'t1',direct:true},send);
-  assert.deepEqual(calls,[['/ai/run',{token:'t1',action:'ask'}]]);
-  await assert.rejects(runAskedQuestion({engine:'ai',token:'t2',direct:false},send));
-  await assert.rejects(runAskedQuestion({engine:'ai',token:null,direct:true},send));
-  await assert.rejects(runAskedQuestion({engine:'translation',token:'t3',direct:true},send));
-  assert.equal(calls.length,1);
+test('runAskedQuestion sends text or image questions once with ask; reviewed AI questions are rejected but model translation keeps Send',async()=>{
+  const calls=[],send=async(path,body)=>{calls.push([path,body]);return {ok:true};};
+  for(const has_image of [false,true])await runAskedQuestion({engine:'ai',token:'q'+has_image,direct:true,has_image},send,{runId:'test-run-id'});
+  assert.deepEqual(calls,[false,true].map(image=>['/ai/run',{token:'q'+image,action:'ask',run_id:'test-run-id'}]));
+  await assert.rejects(runAskedQuestion({engine:'ai',token:'x',direct:false},send));
+  await assert.rejects(runAskedQuestion({engine:'translation',token:'x',direct:true},send));
   const review={complete:true,sections:[{label:'x',text:'y',images:[]}]};
-  await assert.rejects(runReviewedRequest({engine:'ai',token:'f',remote:true,review},send),/Send/,'a remote figure question still needs Send');
-  await runReviewedRequest({engine:'ai',token:'f',remote:true,review},send,{approval:'Send'});
-  assert.deepEqual(calls[1],['/ai/run',{token:'f',approval:'Send'}]);
+  await assert.rejects(runReviewedRequest({engine:'ai',mode:'chat',token:'f',remote:true,review},send,{approval:'Send'}));
+  assert.equal(calls.length,2,'old reviewed question path cannot send');
+  await assert.rejects(runReviewedRequest({engine:'ai',mode:'translate_full',token:'t',remote:true,review},send),/Send/);
+  await runReviewedRequest({engine:'ai',mode:'translate_full',token:'t',remote:true,review},send,{approval:'Send'});
+  assert.deepEqual(calls[2],['/ai/run',{token:'t',approval:'Send'}]);
   await runSelectionTranslation({engine:'ai',token:'s',mode:'translate_selection',review,source:{quote:'q'}},send);
-  assert.deepEqual(calls[2],['/ai/run',{token:'s',action:'translate_selection'}]);
+  assert.deepEqual(calls[3],['/ai/run',{token:'s',action:'translate_selection'}]);
 });
 
 const over={engine:'ai',token:null,direct:true,total_pages:6,coverage:{kind:'full'},scope:{kind:'full'},

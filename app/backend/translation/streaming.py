@@ -1,10 +1,10 @@
-"""Streamed answers of ordinary assistant questions (PD-AI-001 回答流式显示, HOF-20261122-024; 联网时的流式回答,
+"""Streamed answers of assistant questions (PD-AI-001 回答流式显示, HOF-20261122-024; 联网时的流式回答,
 HOF-20261123-001).
 
 The final answer request of a question the web watches (a run with a run_id, asking.py) is sent with `stream: true`
 when its service streams in a documented way, and the text is handed to the run as it arrives; thinking is reported
 only as a state, never as answer text. Everything else keeps waiting for the whole response (service.send_unit):
-compaction summaries, figure questions, translations, "其他服务" (an unknown OpenAI-compatible service may reject
+compaction summaries, translations, "其他服务" (an unknown OpenAI-compatible service may reject
 `stream`) and Ollama reached through /v1.
 
 Web-search questions (web_response): the response is rebuilt from the events into the shape of the non-streamed one,
@@ -72,7 +72,7 @@ STREAMED_PROVIDERS = ('openai', 'deepseek', 'claude')
 
 
 def can_stream(settings, unit, web=False):
-    """Whether this answer request is streamed: an ordinary answer to OpenAI, DeepSeek, Claude, or to Ollama's native
+    """Whether this answer request is streamed: an answer to OpenAI, DeepSeek, Claude, or to Ollama's native
     /api/chat; a web-search answer to Claude (server web search), OpenAI (Responses API) or DeepSeek (Chat Completions
     web tools); never to another service."""
     if unit.get('kind') != 'model_single':

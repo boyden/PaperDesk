@@ -1,4 +1,6 @@
 """Deep-link requests must serve the app without turning API/asset 404s into HTML."""
+
+from api_contract_helpers import update_paper
 from test_core_api import client
 from test_reader_details import paper, clean_added_records
 
@@ -26,7 +28,7 @@ def test_missing_paper_has_an_app_screen_but_missing_apis_and_assets_stay_404():
 def test_metadata_changes_and_duplicate_imports_keep_the_same_identifier(paper):
     pid = paper['id']
     source = client.get('/api/papers/' + pid + '/pdf').content
-    renamed = client.patch('/api/papers/' + pid, json={'title': 'Updated title', 'tags': ['fixed address']}).json()
+    renamed = update_paper(client, '/api/papers/' + pid, {'title': 'Updated title', 'tags': ['fixed address']}).json()
     assert renamed['id'] == pid
     duplicate = client.post('/api/import', files={'file': ('renamed.pdf', source, 'application/pdf')}).json()
     assert duplicate['status'] == 'existing'

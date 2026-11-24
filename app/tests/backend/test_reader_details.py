@@ -1,4 +1,6 @@
 """Behavioral tests use only the isolated test library, never the user's files."""
+
+from api_contract_helpers import update_paper
 import io
 import json
 import sqlite3
@@ -112,7 +114,7 @@ def test_folder_cycles_bulk_changes_and_searchable_remarks(paper):
     a=client.post('/api/folders',json={'name':'Parent'}).json()['id'];b=client.post('/api/folders',json={'name':'Child','parent_id':a}).json()['id']
     assert client.patch('/api/folders/'+a,json={'parent_id':b}).status_code==400
     assert client.patch('/api/folders/'+b,json={'name':'Renamed','parent_id':None}).status_code==200
-    pid=paper['id'];client.patch('/api/papers/'+pid,json={'remarks':'unique-remark-research','importance':4})
+    pid=paper['id'];update_paper(client, '/api/papers/'+pid, {'remarks':'unique-remark-research','importance':4})
     client.post('/api/papers/'+pid+'/reading-position',json={'page':1,'read_offset':.62,'interaction':'scroll','pdf_sha256':paper['sha256']})
     assert pid in client.get('/api/search',params={'q':'unique-remark-research'}).json()
     r=client.post('/api/papers/bulk-update',json={'ids':[pid],'values':{'folder_ids':[b],'status':'done','add_tags':['methods']}})
@@ -139,7 +141,7 @@ def test_translation_chunks_keep_page_identity_and_require_approval(paper):
     assert [(r['page'],r['original'],r['translated']) for r in saved]==[(1,'one','一'),(3,'three','三')]
 
 def test_backup_restore_includes_attachments_translations_and_new_columns(paper):
-    pid=paper['id'];client.patch('/api/papers/'+pid,json={'remarks':'restore this','importance':5})
+    pid=paper['id'];update_paper(client, '/api/papers/'+pid, {'remarks':'restore this','importance':5})
     create(paper,segments=[{'page':3,'quote':'saved','rects':[[.1,.2,.3,.04]]}])
     aid=client.post(f'/api/papers/{pid}/attachments',files={'file':('材料.txt','local supplemental text'.encode(),'text/plain')}).json()['id']
     with connect() as c:c.execute('INSERT INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)',(uuid.uuid4().hex,pid,3,'source','译文','test','batch',1))

@@ -1,11 +1,15 @@
 """PD-LIB-004 field rules enforced by the API for every edit entry (form, in-place cells, reader title)."""
+
+from api_contract_helpers import update_paper
 import pytest
 from test_core_api import client
 from test_reader_details import paper, clean_added_records  # noqa: F401  (fixtures)
 
 
 def patch(pid, **values):
-    return client.patch('/api/papers/' + pid, json=values)
+    if 'expected_fields' in values:
+        return client.patch('/api/papers/' + pid, json=values)
+    return update_paper(client, '/api/papers/' + pid, values)
 
 
 @pytest.mark.parametrize('field,value', [('year', '99'), ('year', '2020.5'), ('year', '10000'), ('metric_year', 'last year')])

@@ -2,6 +2,8 @@
 source and kind -> the user's picks appended to papers.keywords. PubMed (E-utilities) and DataCite are mocked with
 trimmed real responses from tests/fixtures/doi-keywords (public DOIs picked for the check, not library papers); the
 data directory is the isolated test_core_api one; nothing touches app/data or the network."""
+
+from api_contract_helpers import update_paper
 import json
 import pathlib
 import uuid
@@ -50,7 +52,7 @@ def make(doi=FRAI_DOI, title=FRAI_TITLE, keywords=()):
     title = title or 'Untitled ' + uuid.uuid4().hex[:6]
     p = client.post('/api/metadata', json={'title': title, 'authors': ['A. Author'], 'doi': doi}).json()['paper']
     if keywords:
-        client.patch('/api/papers/' + p['id'], json={'keywords': list(keywords)})
+        update_paper(client, '/api/papers/' + p['id'], {'keywords': list(keywords)})
     return p
 
 
@@ -225,12 +227,12 @@ def test_a_change_after_the_preview_is_not_overwritten():
     try:
         preview, result, _ = lookup(p, sources())
         ids = [t['id'] for g in by_source(result)['pubmed']['groups'] for t in g['terms'] if t['state'] == 'new']
-        client.patch('/api/papers/' + p['id'], json={'keywords': ['Mine', 'Edited elsewhere']})
+        update_paper(client, '/api/papers/' + p['id'], {'keywords': ['Mine', 'Edited elsewhere']})
         r = client.post('/api/doi-keywords/apply', json={'token': preview['token'], 'ids': ids})
         assert r.status_code == 409 and '已被修改' in r.json()['detail']
         assert stored(p['id'])['keywords'] == ['Mine', 'Edited elsewhere']
         preview, result, _ = lookup(p, sources())
-        client.patch('/api/papers/' + p['id'], json={'doi': '10.1000/changed'})
+        update_paper(client, '/api/papers/' + p['id'], {'doi': '10.1000/changed'})
         ids = [t['id'] for g in by_source(result)['pubmed']['groups'] for t in g['terms'] if t['state'] == 'new']
         assert client.post('/api/doi-keywords/apply', json={'token': preview['token'], 'ids': ids}).status_code == 409
         assert stored(p['id'])['keywords'] == ['Mine', 'Edited elsewhere']

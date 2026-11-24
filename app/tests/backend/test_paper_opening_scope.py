@@ -1,4 +1,6 @@
 """Architecture 06 D2: opening one paper only reads that paper's notes and folder memberships."""
+
+from api_contract_helpers import update_paper
 import uuid
 from unittest.mock import patch
 
@@ -37,8 +39,8 @@ def library():
         # A plain highlight without a personal thought is not counted as a note (existing semantics).
         assert create_note(client, {'paper_id': paper['id'], 'page': 1, 'kind': 'highlight', 'quote': 'plain', 'content': ''}).status_code == 200
     folders = [folder(name) for name in ('z-last', 'b-middle', 'm-first')]
-    assert client.patch(f"/api/papers/{papers[0]['id']}", json={'folder_ids': folders}).status_code == 200
-    assert client.patch(f"/api/papers/{papers[1]['id']}", json={'folder_ids': folders[1:]}).status_code == 200
+    assert update_paper(client, f"/api/papers/{papers[0]['id']}", {'folder_ids': folders}).status_code == 200
+    assert update_paper(client, f"/api/papers/{papers[1]['id']}", {'folder_ids': folders[1:]}).status_code == 200
     return papers, folders
 
 

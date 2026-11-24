@@ -1,4 +1,6 @@
 """PD-FLD-007: per-list manual order of sidebar papers, one-write placement, CAS and backup/restore."""
+
+from api_contract_helpers import update_paper
 import time
 import uuid
 
@@ -31,7 +33,7 @@ def folder(name):
 
 
 def file_into(pid, *folders):
-    assert client.patch('/api/papers/' + pid, json={'folder_ids': list(folders)}).status_code == 200
+    assert update_paper(client, '/api/papers/' + pid, {'folder_ids': list(folders)}).status_code == 200
 
 
 def order(scope):

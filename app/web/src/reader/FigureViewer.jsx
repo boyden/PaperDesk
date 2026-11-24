@@ -1,6 +1,6 @@
 import {tr,localizeLabels} from '../shared/i18n';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { X, ZoomIn, ZoomOut, RotateCcw, Move, Pin, ArrowUpRight, LoaderCircle, Minus, Maximize2, Minimize2, PanelsTopLeft } from 'lucide-react';
+import { X, ZoomIn, ZoomOut, RotateCcw, Move, Pin, ArrowUpRight, LoaderCircle, Minus, Maximize2, Minimize2, PanelsTopLeft, Sparkles } from 'lucide-react';
 import {initialFigureFrame,clampFigureFrame,moveFigureFrame,resizeFigureFrame} from './figureWindowGeometry';
 import {clampFigureImage,zoomFigureImage,resizeFigureImage,stepFigureScale,figureViewerKeyAction} from './figureImageGeometry';
 import {figureLabel} from './figureEditing';
@@ -14,7 +14,7 @@ function savedFrame(){
   return initialFigureFrame(viewportSize());
 }
 
-export function FigureViewer({ figure, src, onClose, onPin, onLocate, index=-1, total=0, onNavigate }) {
+export function FigureViewer({ figure, src, onClose, onPin, onLocate, onAsk, index=-1, total=0, onNavigate }) {
   const dialog=useRef(null),stage=useRef(null),image=useRef(null),windowGesture=useRef(null),pointers=useRef(new Map()),gesture=useRef(null),stageSize=useRef(null);
   const imageStart=useRef(null),viewRef=useRef({x:0,y:0,scale:1}),sizeRef=useRef({width:1,height:1});
   const [viewport,setViewport]=useState(viewportSize),[frame,setFrame]=useState(savedFrame),[collapsed,setCollapsed]=useState(false),[maximized,setMaximized]=useState(false);
@@ -124,6 +124,7 @@ export function FigureViewer({ figure, src, onClose, onPin, onLocate, index=-1, 
           <output aria-label={tr("图表缩放比例")}>{Math.round(view.scale*100)}%</output><button className="icon-btn" aria-label={tr("放大图表")} title={tr("放大图片")} onClick={()=>stepImage(1)}><ZoomIn size={17}/></button>
           <button className="btn small" onClick={resetImage}><RotateCcw size={13}/>{tr("适应窗口")}</button></div>
         <div className="figure-navigation-controls">{index>=0&&<><button className="btn small" disabled={index===0} onClick={()=>onNavigate(index-1)}>{tr("上一张")}</button><span>{index+1} / {total}</span><button className="btn small" disabled={index===total-1} onClick={()=>onNavigate(index+1)}>{tr("下一张")}</button></>}
+          {onAsk&&<button className="btn small" aria-label={tr("就此图提问")} onClick={()=>{onAsk(figure);onClose();}}><Sparkles size={13}/><span className="figure-action-label">{tr("就此图提问")}</span></button>}
           <button className="btn small" aria-label={tr("固定到侧栏")} title={tr("固定到侧栏")} onClick={()=>{onPin(figure);onClose();}}><Pin size={13}/><span className="figure-action-label">{tr("固定到侧栏")}</span></button>
           <button className="btn small" aria-label={tr("定位原文")} title={tr("定位原文")} onClick={()=>{onLocate(figure);onClose();}}><ArrowUpRight size={13}/><span className="figure-action-label">{tr("定位原文")}</span></button></div>
       </div>

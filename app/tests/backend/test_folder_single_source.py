@@ -1,4 +1,6 @@
 """Architecture 05 / HOF-20261117-003 M1: paper_folders is the only folder store."""
+
+from api_contract_helpers import update_paper
 import io
 import json
 import sqlite3
@@ -60,7 +62,7 @@ def test_scalar_folder_field_is_rejected_everywhere(paper):
 
 def test_old_backup_with_single_folder_and_text_authors_converts_on_restore(paper):
     folder = client.post('/api/folders', json={'name': 'Old package folder'}).json()['id']
-    client.patch('/api/papers/' + paper['id'], json={'folder_ids': [folder]})
+    update_paper(client, '/api/papers/' + paper['id'], {'folder_ids': [folder]})
     backup = client.get('/api/backup').content
     client.delete('/api/papers/' + paper['id'])
     source = io.BytesIO(backup); target = io.BytesIO()

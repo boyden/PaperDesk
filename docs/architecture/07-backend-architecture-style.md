@@ -148,11 +148,12 @@ import 检查覆盖不到的规则（路由和适配器不写业务 SQL、D8–D
 | `translation` | `translations`、`translation_batches`、`translation_jobs`、`translation_job_units`、`translation_history_upgrades`、`chats`、`ai_context_snapshots`、`ai_paper_summaries` |
 | `analysis` | `figure_regions`；分析缓存库中的 `results`、`quarantine` |
 | `storage` | `schema_upgrades` |
+| `settings` | `restore_operations`（恢复合并同事务的本机提交凭据，不参与备份资料合并） |
 | 入口适配器 | 各自的台账与任务表（`mcp_*`、`extension_imports*`），见源码检查测试中的允许清单 |
 
 - **写**（INSERT、UPDATE、DELETE）只能由所有者领域执行。唯一列出的例外：`papers.status` 归 `library`（用户手动修改阅读状态），但阅读位置首次保存时把 `unread` 自动改为 `reading` 属于阅读位置写入的一部分，由 `reading` 的位置写入函数完成。`storage` 的一次性升级可以写任何表（[05](05-protocol-and-git.md) 第 1 节）。`settings` 的备份恢复必须调用各所有者的批量写入函数。
 - **读**：允许跨领域只读 SQL（join、计数、存在性检查）。但不得在读取方重新实现所有者的业务判断；需要判断时调用所有者函数。
-- 备份恢复的写入方式：各所有者提供 `BACKUP_TABLES` 和 `merge_backup_rows`，`settings/restore.py` 通过 `OWNERS` 映射把每张表交给它的所有者写入，自身不含写入 SQL。
+- 备份恢复的写入方式：各所有者提供 `BACKUP_TABLES` 和 `merge_backup_rows`，`settings/restore.py` 通过 `OWNERS` 映射把每张表交给它的所有者写入，自身不写其他领域业务表；只写自己的 `restore_operations` 提交凭据，凭据与领域合并同事务提交，见 [ENG-011](../engineering/2026-11-24-011-restore-transaction-receipt.md)。
 - 本表随 schema 变化由架构师维护；新增表时同批写明所有者，并同步源码检查测试中的 `TABLE_OWNERS`。两者不一致时以本表为准，修正测试。
 - **检查**：源码检查测试按 `TABLE_OWNERS` 核对每条写入语句所在的领域；运行时才确定表名的写入只能写本模块 `BACKUP_TABLES` 中的表；`reading` 之外的 `UPDATE papers` 不得修改阅读位置列；恢复覆盖的每张表有且只有一个所有者。建表和改表语句（DDL）不在检查范围内（另见 ARCH-007）。
 

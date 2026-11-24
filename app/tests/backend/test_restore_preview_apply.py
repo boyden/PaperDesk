@@ -270,7 +270,8 @@ def test_start_up_finishes_a_committed_apply_and_removes_stale_staging(libraries
     assert report['status'] == 'completed' and report['note'] and report['files'] == ['pdfs/' + p['id'] + '.pdf']
 
 
-def test_start_up_discards_an_apply_that_never_committed(libraries):
+@pytest.mark.parametrize('legacy_marks', [[], ['c' * 32]])
+def test_start_up_preserves_legacy_apply_without_provable_commit(libraries, legacy_marks):
     (_, source), (ctx, target) = libraries
     upload(source, 'Never committed')
     backup = source.get('/api/backup').content
@@ -280,11 +281,172 @@ def test_start_up_discards_an_apply_that_never_committed(libraries):
     (folder / 'files' / 'pdfs').mkdir(parents=True)
     (folder / 'files' / 'pdfs' / ('c' * 32 + '.pdf')).write_bytes(b'%PDF')
     (folder / 'apply.json').write_text(json.dumps({'files': [{'member': 'x', 'target': 'pdfs/' + 'c' * 32 + '.pdf', 'size': 4}],
-                                                   'marks': {'papers': ['c' * 32], 'notes': []}, 'point': None,
+                                                   'marks': {'papers': legacy_marks, 'notes': []}, 'point': None,
                                                    'meta': meta, 'view': meta['preview']}))
-    assert restore.recover(ctx)['discarded'] == 1
+    assert restore.recover(ctx)['quarantined'] == 1
     assert staged(ctx) == [] and not (ctx.files / ('c' * 32 + '.pdf')).exists()
+    held = ctx.data / restore.QUARANTINE_DIR / body['id']
+    assert (held / 'files' / 'pdfs' / ('c' * 32 + '.pdf')).read_bytes() == b'%PDF'
+    assert (held / 'backup.zip').read_bytes() == backup
+    assert restore.recover(ctx)['quarantined'] == 0
     assert target.get('/api/restore/reports').json()['reports'][0]['status'] == 'failed'
+
+
+def receipt_count(ctx):
+    with ctx.connect() as c:
+        return c.execute('SELECT COUNT(*) FROM restore_operations').fetchone()[0]
+
+
+@pytest.mark.parametrize('change', ['empty', 'folder', 'note', 'attachment', 'translation'])
+def test_committed_merge_without_new_papers_is_proved_by_its_own_receipt(libraries, change):
+    (source_ctx, source), (ctx, target) = libraries
+    paper = upload(source, 'Existing paper')
+    assert restore_backup(target, source.get('/api/backup').content).status_code == 200
+    if change == 'folder':
+        assert source.post('/api/folders', json={'name': 'Only a new folder'}).status_code == 200
+    elif change == 'note':
+        note(source, paper['id'], 'Only a new note')
+    elif change == 'attachment':
+        with source_ctx.connect() as c:
+            c.execute('INSERT INTO attachments(id,paper_id,name,size,content,created) VALUES(?,?,?,?,?,?)',
+                      (uuid.uuid4().hex, paper['id'], 'synthetic.txt', 4, b'test', time.time()))
+    elif change == 'translation':
+        with source_ctx.connect() as c:
+            c.execute('INSERT INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)',
+                      (uuid.uuid4().hex, paper['id'], 1, 'synthetic', 'translation', 'mock', uuid.uuid4().hex, time.time()))
+    body = preview(target, source.get('/api/backup').content).json()
+    with patch.object(restore, '_place', side_effect=Stop()):
+        with pytest.raises(Stop):
+            restore.apply(ctx, body['id'])
+    assert receipt_count(ctx) == 1
+    result = restore.recover(ctx)
+    assert result['finished'] == 1 and result['pending'] == result['quarantined'] == 0
+    assert receipt_count(ctx) == 0 and staged(ctx) == []
+    reports = restore.reports(ctx)['reports']
+    assert reports[0]['status'] == 'completed'
+    before = dump(ctx)
+    assert restore.recover(ctx)['finished'] == 0 and dump(ctx) == before
+
+
+@pytest.mark.parametrize('marks', [{'papers': [], 'notes': []}, {'papers': ['exists'], 'notes': []}])
+def test_current_journal_without_transaction_receipt_is_not_committed_even_if_rows_exist(libraries, marks):
+    (_, source), (ctx, target) = libraries
+    paper = upload(source, 'Source')
+    assert restore_backup(target, source.get('/api/backup').content).status_code == 200
+    body = preview(target, source.get('/api/backup').content).json()
+    folder = ctx.data / restore.STAGING_DIR / body['id']
+    meta = json.loads((folder / 'preview.json').read_text())
+    operation = uuid.uuid4().hex
+    meta.update(operation_id=operation)
+    if marks['papers']:marks = {'papers': [paper['id']], 'notes': []}
+    state = {'operation_id': operation, 'phase': 'placing', 'files': [], 'marks': marks,
+             'point': str(ctx.data / restore.POINTS_DIR / 'before-restore-synthetic.sqlite3'), 'meta': meta, 'view': meta['preview']}
+    (folder / 'apply.json').write_text(json.dumps(state))
+    before = dump(ctx)
+    result = restore.recover(ctx)
+    assert result['finished'] == 0 and result['discarded'] == 1
+    assert dump(ctx) == before and ctx.paper(paper['id'])
+    assert restore.reports(ctx)['reports'][0]['status'] == 'failed'
+
+
+def test_lost_commit_acknowledgement_keeps_the_committed_files_for_startup(libraries):
+    (_, source), (ctx, target) = libraries
+    paper = upload(source, 'Commit acknowledgement lost')
+    body = preview(target, source.get('/api/backup').content).json()
+    real_connect = ctx.connect
+
+    class LostAcknowledgement:
+        def __init__(self):
+            self.c = real_connect()
+        def __getattr__(self, name):
+            return getattr(self.c, name)
+        def __enter__(self):
+            self.c.__enter__()
+            return self
+        def __exit__(self, *args):
+            return self.c.__exit__(*args)
+        def commit(self):
+            self.c.commit()
+            raise Stop()
+
+    with patch.object(ctx, 'connect', LostAcknowledgement):
+        with pytest.raises(Stop):
+            restore.apply(ctx, body['id'])
+    folder = ctx.data / restore.STAGING_DIR / body['id']
+    assert receipt_count(ctx) == 1 and (folder / 'apply.json').is_file()
+    assert (folder / 'files' / 'pdfs' / (paper['id'] + '.pdf')).is_file()
+    assert restore.recover(ctx)['finished'] == 1
+    assert (ctx.files / (paper['id'] + '.pdf')).is_file()
+
+
+@pytest.mark.parametrize('boundary', ['report', 'cleanup'])
+def test_crash_after_files_placed_is_repeatable_and_reports_once(libraries, boundary):
+    (_, source), (ctx, target) = libraries
+    paper = upload(source, 'Placed before crash')
+    body = preview(target, source.get('/api/backup').content).json()
+    method = '_report' if boundary == 'report' else '_discard'
+    with patch.object(restore, method, side_effect=Stop()):
+        with pytest.raises(Stop):
+            restore.apply(ctx, body['id'])
+    assert (ctx.files / (paper['id'] + '.pdf')).is_file()
+    assert receipt_count(ctx) == 1 and restore.recover(ctx)['finished'] == 1
+    reports = restore.reports(ctx)['reports']
+    assert len(reports) == 1 and reports[0]['files'] == ['pdfs/' + paper['id'] + '.pdf']
+    assert restore.recover(ctx)['finished'] == 0 and len(restore.reports(ctx)['reports']) == 1
+
+
+def test_failed_compensation_preserves_last_file_copies_and_blocks_startup_until_settled(libraries):
+    (_, source), (ctx, target) = libraries
+    upload(source, 'First new file')
+    upload(source, 'Second new file')
+    body = preview(target, source.get('/api/backup').content).json()
+    original = dump(ctx)
+    placed = []
+    real_place = restore._place_file
+    def fail_second(src, dst):
+        if placed:
+            raise OSError('synthetic disk full')
+        real_place(src, dst)
+        placed.append(dst)
+    with patch.object(restore, '_place_file', fail_second), patch.object(restore, '_return_to', side_effect=OSError('synthetic rollback unavailable')):
+        result = target.post('/api/restore/previews/' + body['id'] + '/apply')
+        assert result.status_code == 500 and '已保留' in result.json()['detail']
+        probe = AppContext(APP, ctx.data)
+        assert receipt_count(probe) == 1 and placed[0].is_file()
+        assert restore.recover(probe)['pending'] == 1
+        from backend.shared.errors import OperationFailed
+        with pytest.raises(OperationFailed, match='停止读写'):
+            ctx.connect()
+        with pytest.raises(OperationFailed, match='未开放文献库写入'):
+            probe.initialize()
+    assert (ctx.data / restore.STAGING_DIR / body['id'] / 'backup.zip').is_file()
+    fresh = AppContext(APP, ctx.data)
+    fresh.initialize()
+    assert dump(fresh) == original and not placed[0].exists() and staged(fresh) == []
+
+
+def test_interruption_after_database_compensation_still_cleans_only_restore_files(libraries):
+    (_, source), (ctx, target) = libraries
+    upload(source, 'First')
+    upload(source, 'Second')
+    body = preview(target, source.get('/api/backup').content).json()
+    before = dump(ctx)
+    real_place, real_return = restore._place_file, restore._return_to
+    placed = []
+    def fail_second(src, dst):
+        if placed:
+            raise OSError('synthetic file failure')
+        real_place(src, dst)
+        placed.append(dst)
+    def stop_after_compensation(*args):
+        real_return(*args)
+        raise Stop()
+    with patch.object(restore, '_place_file', fail_second), patch.object(restore, '_return_to', stop_after_compensation):
+        with pytest.raises(Stop):
+            restore.apply(ctx, body['id'])
+    assert receipt_count(ctx) == 0 and placed[0].is_file()
+    assert restore.recover(ctx)['discarded'] == 1
+    assert not placed[0].exists() and dump(ctx) == before
 
 
 def rebuilt(backup, change):
@@ -330,3 +492,24 @@ def test_restore_points_keep_only_the_newest(tmp_path):
     assert len(kept) == restore.POINTS_KEPT and point in kept
     with sqlite3.connect(point) as c:
         assert c.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='papers'").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('point_state', ['missing', 'empty'])
+def test_missing_or_empty_restore_point_cannot_replace_the_library_with_an_empty_database(libraries, point_state):
+    (_, source), (ctx, target) = libraries
+    paper = upload(source, 'Protect this committed paper')
+    body = preview(target, source.get('/api/backup').content).json()
+    with patch.object(restore, '_place', side_effect=Stop()):
+        with pytest.raises(Stop):restore.apply(ctx, body['id'])
+    folder = ctx.data / restore.STAGING_DIR / body['id']
+    state = json.loads((folder / 'apply.json').read_text())
+    state['phase'] = 'rollback'
+    (folder / 'apply.json').write_text(json.dumps(state))
+    point = Path(state['point']);point.unlink()
+    if point_state == 'empty':point.touch()
+    before = dump(ctx)
+    result = restore.recover(ctx)
+    assert result['pending'] == 1 and result['finished'] == result['discarded'] == 0
+    assert dump(ctx) == before and ctx.paper(paper['id'])
+    assert (folder / 'backup.zip').is_file() and (folder / 'apply.json').is_file()
+    if point_state == 'missing':assert not point.exists(), 'read-only opening must not create a blank restore point'

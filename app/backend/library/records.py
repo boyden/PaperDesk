@@ -363,37 +363,46 @@ def update_paper_transaction(c, pid, body):
     if 'folder_id' in body:
         raise InvalidInput('文件夹归属请使用 folder_ids 数组')
     allowed = {'title', 'authors', 'year', 'journal', 'journal_candidate', 'doi', 'abstract', 'tags', 'status', 'remarks', 'takeaway', 'importance', 'impact_factor', 'quartile', 'metric_year', *library_rules.TERM_FIELDS}
-    if 'expected_fields' in body:
-        expected = body['expected_fields']
-        submitted = set(body) & (allowed | {'folder_ids'})
-        if not isinstance(expected, dict) or set(expected) != submitted:
-            raise InvalidInput('expected_fields 必须与本次修改字段完全对应，文件夹请使用 folder_ids')
-        current = library_folders.memberships(c, [unpack(row)])[0]
-        def normalized(field, value):
-            if field == 'authors':
-                if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-                    raise InvalidInput('预期作者必须是姓名字符串数组')
-                return [v.strip() for v in value]
-            if field in library_rules.TERM_FIELDS:
-                if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-                    raise InvalidInput('预期关键词或单位必须是字符串数组')
-                return list(dict.fromkeys(v.strip() for v in value if v.strip()))
-            if field in {'tags', 'folder_ids'}:
-                if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-                    raise InvalidInput('预期标签或文件夹必须是字符串数组')
-                return sorted({v.strip() for v in value if v.strip()})
-            if field == 'importance':
-                try:
-                    number = float(value or 0)
-                    if not math.isfinite(number):
-                        raise ValueError()
-                    return number
-                except (ValueError, TypeError):
-                    raise InvalidInput('预期重要度必须是有效数字')
-            return '' if value is None else str(value)
-        conflicts = [field for field, value in expected.items() if normalized(field, current.get(field)) != normalized(field, value)]
-        if conflicts:
-            raise Conflict('文献信息已变化，请重新核对：' + '、'.join(conflicts))
+    submitted = set(body) - {'expected_fields'}
+    if not submitted or submitted - (allowed | {'folder_ids'}):
+        raise InvalidInput('资料更新必须只包含本次修改字段，文件夹请使用 folder_ids')
+    expected = body.get('expected_fields')
+    if not isinstance(expected, dict) or set(expected) != submitted:
+        raise InvalidInput('expected_fields 必须与本次修改字段完全对应，文件夹请使用 folder_ids')
+    list_fields = {'authors', 'tags', 'folder_ids', *library_rules.TERM_FIELDS}
+    if any(field not in list_fields and (isinstance(body[field], bool) or not isinstance(body[field], (str, int, float, type(None))))
+           for field in submitted):
+        raise InvalidInput('资料字段类型无效；文字字段不能提交对象、数组或布尔值')
+    current = library_folders.memberships(c, [unpack(row)])[0]
+    def normalized(field, value):
+        if field == 'authors':
+            if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                raise InvalidInput('预期作者必须是姓名字符串数组')
+            return [v.strip() for v in value]
+        if field in library_rules.TERM_FIELDS:
+            if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                raise InvalidInput('预期关键词或单位必须是字符串数组')
+            return list(dict.fromkeys(v.strip() for v in value if v.strip()))
+        if field in {'tags', 'folder_ids'}:
+            if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                raise InvalidInput('预期标签或文件夹必须是字符串数组')
+            return sorted({v.strip() for v in value if v.strip()})
+        if field == 'importance':
+            if isinstance(value, bool) or not isinstance(value, (str, int, float, type(None))):
+                raise InvalidInput('预期重要度必须是有效数字')
+            try:
+                number = float(value or 0)
+                if not math.isfinite(number):
+                    raise ValueError()
+                return number
+            except (ValueError, TypeError):
+                raise InvalidInput('预期重要度必须是有效数字')
+        if isinstance(value, bool) or not isinstance(value, (str, int, float, type(None))):
+            raise InvalidInput('预期资料字段必须是文字或空值')
+        return '' if value is None else str(value)
+    conflicts = [field for field, value in expected.items() if normalized(field, current.get(field)) != normalized(field, value)]
+    if conflicts:
+        raise Conflict('文献信息已变化，请重新核对：' + '、'.join(conflicts))
     values = {k: v for k, v in body.items() if k in allowed}
     if 'title' in values and not str(values['title']).strip():
         raise InvalidInput('标题不能为空')

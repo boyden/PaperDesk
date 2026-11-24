@@ -63,9 +63,9 @@ test('the reader sends web only with ordinary questions; the toggle is the only 
   // Derived after aiFigure is declared (reading it earlier is a temporal-dead-zone crash on first render).
   const figureAt=page.indexOf('const [aiFigure, setAiFigure] = useState(null);'),stateAt=page.indexOf('const webState=webSearchState(currentAiModel,{figure:!!aiFigure});');
   assert.ok(figureAt>0&&stateAt>figureAt);
-  // Only inside the ordinary-question part of the body; tasks (translations, lookups) and figure questions never carry it.
-  assert.match(page,/\.\.\.\(ordinary\?\{history_ids:[^}]*\}:\{\}\),\.\.\.\(retry\?\(retry\.body\.web\?\{web:true\}:\{\}\):webSearchField\(webSearch,webState\)\)\}:\{\}\)/);
-  assert.match(page,/ordinary=!task&&!figure/);
+  // The question's own attachment decides web availability, including explicit no-image suggestions.
+  assert.match(page,/webSearchField\(webSearch,webSearchState\(currentAiModel,\{figure:!!figure\}\)\)/);
+  assert.doesNotMatch(page,/ordinary=!task&&!figure/);
   const footer=page.match(/<span className="ai-input-toggles">([\s\S]*?)<\/span><ActionHint label=\{tr\("发送（Enter）"\)\}/)[1];
   assert.ok(footer.includes('ai-web-toggle')&&!footer.includes('ai-history-toggle'),'HOF-20261122-003: no history control next to it');
   assert.match(footer,/disabled=\{!webState\.available\}/);

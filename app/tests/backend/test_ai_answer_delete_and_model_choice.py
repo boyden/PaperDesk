@@ -148,7 +148,7 @@ def test_settings_change_still_invalidates_a_preview_made_with_a_picked_model(se
     with patch.object(httpx, 'AsyncClient') as transport:
         stale = client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'})
         transport.assert_not_called()
-    assert stale.status_code == 403 and '重新预览' in stale.json()['detail']
+    assert stale.status_code == 403 and '重新发送问题' in stale.json()['detail']
 
 
 def test_translation_ignores_the_picker_and_keeps_its_destination(settings_file, paper):
@@ -217,7 +217,7 @@ def test_a_run_whose_ticked_history_lost_a_turn_is_refused_before_any_request(se
     with patch.object(httpx, 'AsyncClient') as transport:
         stale = client.post('/api/ai/run', json={'token': preview['token'], 'action': 'ask'})
         transport.assert_not_called()
-    assert stale.status_code == 409 and '重新预览' in stale.json()['detail']
+    assert stale.status_code == 409 and '重新发送问题' in stale.json()['detail']
 
 
 # Layout-padded page text (coordinator follow-up): only the assistant payload is normalized.

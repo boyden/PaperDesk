@@ -77,7 +77,7 @@ test('ReaderPage: insertion before the plan, one send, progress polling and canc
   assert.doesNotMatch(askCode,/setInterval/);
   assert.match(askCode,/const update=\(patch,onlyActive=false\)=>/,'a late progress view never overwrites a failure');
   assert.match(askCode,/api\('\/ai\/runs\/'\+item\.runId\+'\/cancel',json\(\{\}\)\)/);
-  assert.match(askCode,/if\(preview\.compaction&&failure\.status==='failed'\)setScopePrompt\(/,'a failed compaction offers the chapter/page choice');
+  assert.match(askCode,/if\(!body.figure&&preview\.compaction&&failure\.status==='failed'\)setScopePrompt\(/,'a failed compaction offers the chapter/page choice');
   assert.ok(page.includes('cancelling={cancelling===item.key} onCancel={cancelAsk}'));
 });
 

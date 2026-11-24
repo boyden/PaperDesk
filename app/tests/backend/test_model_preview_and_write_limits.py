@@ -1,4 +1,6 @@
 """PM acceptance boundaries use synthetic PDFs, an isolated DB and fake transports."""
+
+from api_contract_helpers import update_paper
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -188,24 +190,24 @@ def test_takeaway_unicode_limit_preserves_full_multiline_value_on_rejection(pape
     # Emoji count as one Unicode code point, despite occupying two UTF-16 units.
     accepted = '🧬' * 998 + '\n结'
     assert len(accepted) == 1000
-    result = client.patch('/api/papers/' + paper['id'], json={'takeaway': accepted})
+    result = update_paper(client, '/api/papers/' + paper['id'], {'takeaway': accepted})
     assert result.status_code == 200 and result.json()['takeaway'] == accepted
     before = client.get('/api/papers/' + paper['id']).json()
     before_metadata = {key:value for key,value in before.items() if key!='opening_position'}
     for invalid in ['🧬' * 1001, None, ['invalid']]:
-        rejected = client.patch('/api/papers/' + paper['id'], json={'takeaway': invalid, 'title': 'Must not partially save'})
+        rejected = update_paper(client, '/api/papers/' + paper['id'], {'takeaway': invalid, 'title': 'Must not partially save'})
         assert rejected.status_code == 400
         after = client.get('/api/papers/' + paper['id']).json()
         assert {key:value for key,value in after.items() if key!='opening_position'} == before_metadata
         assert {key:value for key,value in after['opening_position'].items() if key!='server_now'} == {key:value for key,value in before['opening_position'].items() if key!='server_now'}
         assert after['opening_position']['server_now'] >= before['opening_position']['server_now']
-    cleared = client.patch('/api/papers/' + paper['id'], json={'takeaway': ''})
+    cleared = update_paper(client, '/api/papers/' + paper['id'], {'takeaway': ''})
     assert cleared.status_code == 200 and cleared.json()['takeaway'] == ''
 
 
 def test_single_paper_metadata_matches_library_without_fulltext(paper):
     folder = client.post('/api/folders', json={'name': 'Metadata membership'}).json()
-    updated = client.patch('/api/papers/' + paper['id'], json={'folder_ids': [folder['id']], 'takeaway': 'My reading reason'}).json()
+    updated = update_paper(client, '/api/papers/' + paper['id'], {'folder_ids': [folder['id']], 'takeaway': 'My reading reason'}).json()
     create_note(client, {'paper_id': paper['id'], 'kind': 'highlight', 'quote': 'Pure highlight'})
     create_note(client, {'paper_id': paper['id'], 'kind': 'highlight', 'quote': 'Annotated highlight', 'content': 'A thought'})
     create_note(client, {'paper_id': paper['id'], 'kind': 'summary', 'content': 'A summary'})

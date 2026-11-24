@@ -25,3 +25,15 @@
 ## 当前交付状态
 
 本地 Git 候选准备；推送目标为 `origin/codex/paperdesk-layout-structure`，只允许普通快进，最终提交及实际上传回执另留本编号 archive。远端若变化则重新核对，不强推。本次没有执行部署、业务修复或对其他聊天发送消息。
+
+## 2026-11-24：批准与上传回执
+
+- 用户在展示固定提交、完整差异及目标分支后回复 `send`。推送前复核提交树与差异 SHA-256 均与候选一致，远端工作分支仍为起始 `ca9e6c7`。
+- 普通快进推送 `b061fbd8a237219c1b6a5a8f6efa82b1f5d0a23e` 到 `origin/codex/paperdesk-layout-structure` 成功；随后独立 `ls-remote` 验证目标分支为此提交。远端 main 仍为 `ca9e6c7`，未强推、未上传其他工作区改动。
+- 回执与命令输出：`archive/engineering/ENG-20261124-009/upload-receipt.json`、`push.log`。本段为上传后本地追加，未混入原已批准的提交，也未另行推送。
+
+### 同日：按用户追加指令同步 main
+
+- 用户随后明确要求“main也push呀”。沿用此前 Send 批准的同一固定提交 `b061fbd`，未修改待上传内容；本次只追加目标 main。
+- 推送前确认 main 仍为 `ca9e6c7`，普通快进上传成功，独立 `ls-remote` 核对 main 为 `b061fbd8a237219c1b6a5a8f6efa82b1f5d0a23e`。没有强推或纳入后续工作区内容。
+- 回执与日志：`archive/engineering/ENG-20261124-009/upload-main-receipt.json`、`push-main.log`。本追加仍仅保存在本地，不属于已推送提交。

@@ -1,3 +1,4 @@
+from api_contract_helpers import update_paper
 import hashlib
 import io
 import json
@@ -51,7 +52,7 @@ def test_complete_reading_and_backup_workflow():
     assert client.get('/api/search', params={'q': 'deliberate reading loop'}).json() == [pid]
     folder = client.post('/api/folders', json={'name': 'Test research'}).json()
     child = client.post('/api/folders', json={'name': 'Methods', 'parent_id': folder['id']}).json()
-    client.patch(f'/api/papers/{pid}', json={'folder_id': child['id'], 'tags': ['方法'], 'importance': 4, 'status': 'reading'})
+    update_paper(client, f'/api/papers/{pid}', {'folder_ids': [child['id']], 'tags': ['方法'], 'importance': 4, 'status': 'reading'})
     updated = client.post(f'/api/papers/{pid}/reading-position', json={'page':2,'read_offset':0,'interaction':'navigate','pdf_sha256':client.get(f'/api/papers/{pid}').json()['sha256']})
     assert updated.json()['page'] == 2
     w = info['words'][0]
@@ -68,6 +69,16 @@ def test_complete_reading_and_backup_workflow():
     figs = figure_items(client, pid)
     assert len(figs) == 1
     assert figs[0]['page'] == 2
+    assert figs[0]['caption'].startswith('Figure 1.'), 'the demo must pass the reader’s numbered-figure filter'
+    with pymupdf.open(stream=raw, filetype='pdf') as demo:
+        image_rect = demo[1].get_image_rects(demo[1].get_images()[0][0])[0]
+        x, y, w, h = figs[0]['rect']
+        crop = pymupdf.Rect(x*595, y*842, (x+w)*595, (y+h)*842)
+        assert (crop + (-.001, -.001, .001, .001)).contains(image_rect), 'the named figure crop must retain the actual illustration'
+        guide = ' '.join(demo[2].get_text().split())
+        assert 'including image questions' in guide and 'Adding an image only prepares a draft' in guide
+        assert 'Remote page and full-document translations' in guide
+        assert 'review the full request before clicking Send' not in guide
     x,y,w,h = figs[0]['rect']
     enlarged = client.get(f'/api/papers/{pid}/crop',params={'page':2,'x':x,'y':y,'w':w,'h':h,'scale':4})
     assert enlarged.status_code == 200
