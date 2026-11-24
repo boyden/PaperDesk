@@ -47,66 +47,17 @@
 3. 每页共享的状态和共用函数：各步之间靠什么传递“谁被占了”，哪些函数被好几步共用。这是改代码时最容易出错的地方。
 4. 改完代码怎么确认没改坏，附可以照抄的命令。
 
-各步内部的细节（3a 有线表格、3b 图）在后面对应的小节里另有流程图。本节的说法在 2026-11-23 由三个独立 agent 对照代码逐句核过，核出的问题已改正。
+各步内部的细节（3a 有线表格、3b 图）在后面对应的小节里另有流程图。图片由 [`figure-recognition-diagrams/make.py`](figure-recognition-diagrams/make.py) 生成：改流程时改这个脚本里对应的图，再运行 `python3 docs/engineering/figure-recognition-diagrams/make.py`，不要手改 SVG。本节的说法在 2026-11-23 由三个独立 agent 对照代码逐句核过，核出的问题已改正。
 
 ### 图 1 总流程
 
-```mermaid
-flowchart TD
-  PDF["一篇 PDF<br/>scan"] --> L
-  subgraph L["① 整篇预扫描，每篇一次：read_layout"]
-    direction TB
-    L1["读每页文字块 read_blocks<br/>表注到表格顶线为止 caption_cut<br/>只有编号的表注并入标题 join_titles"]
-    L2["全文事实 facts<br/>正文字号 body · 重复页眉页脚 repeated · 是否双栏 columns"]
-    L3["表注在表格上方还是下方<br/>vote_table_side → table_side, table_side_sure"]
-    L1 --> L2
-    L1 --> L3
-  end
-  L --> P
-  subgraph P["每一页重复：scan_page"]
-    direction TB
-    P2["② 每页分类 PageView<br/>文字：图注 / 正文 / 小字 / 页面杂项<br/>图形：位图 / 矢量图 / 色条 / 文本框"]
-    PE["表格线索 table_evidence（本页有表注才找）<br/>网格表 find_tables · 三线表 find_ruled_tables"]
-    PA["③a 有线表格 pair_line_tables"]
-    PB["③b 图 pair_figures"]
-    PC["③c 无线表格 pair_text_tables"]
-    PD["③d 侧边 pair_side"]
-    PX["③e 图片表格 pair_picture_tables"]
-    P4["④ 同号去重，留框大的 one_per_label"]
-    P5["⑤ 没人要的大图形 find_uncaptioned<br/>（保存但界面不显示）"]
-    P2 --> PE --> PA --> PB --> PC --> PD --> PX --> P4 --> P5
-  end
-  P --> S6["⑥ 跨页图注 pair_facing_pages<br/>图注在这页、整页图在前一页或后一页"]
-  S6 --> OUT["图表列表：页码、位置、类型、单元格、图注"]
-  OUT --> C["缓存：PDF 字节 + 规则代码指纹 rules_version<br/>指纹算的是 figures.py 和 reading/pdf.py 两个文件"]
-  C --> UI["打开论文时叠加人工校正<br/>FigureCatalog.overlay"]
-```
+![图 1 总流程](figure-recognition-diagrams/1-overall.svg)
 
 ### 图 2 一个图注的去向
 
 第 ③ 步的五个小步按 a→b→c→d→e 的固定顺序执行。每一步只处理前面还没配上的图注；一旦配上，后面的步骤就不再碰它。
 
-```mermaid
-flowchart TD
-  CAP{"图注还是表注？<br/>caption_label"}
-  CAP -->|"图注 Figure / 图"| FB["③b 向上、向下串图形<br/>每一段空白（包括图注到第一块）≤ 45pt FIGURE_GAP"]
-  FB -->|配上| OK["得到一个框"]
-  FB -->|没配上| FD["③d 左右 40pt 内的图形 SIDE<br/>上下叠着的图形也按 45pt 串进来"]
-  FD -->|配上| OK
-  FD -->|没配上| F6["⑥ 先看前一页、再看后一页：<br/>那一页没有任何图注，<br/>又有占页面 25% 以上的没人要的图形"]
-  F6 -->|配上| OK
-  F6 -->|没配上| MISS["漏掉"]
-
-  CAP -->|"表注 Table / 表"| TA["③a 第一轮：上下 60pt 内的网格表或三线表 NEAR<br/>几个表注抢同一张表时依次比：<br/>表注背后有没有表格文字 → 方向 → 距离 → 阅读顺序"]
-  TA -->|配上| OK
-  TA -->|没配上| TA2["③a 第二轮：左右 40pt 内<br/>还没被用掉、也不属于别的表注的表格线索"]
-  TA2 -->|配上| OK
-  TA2 -->|没配上| TC["③c 先下方、再上方<br/>对齐的文字块，块与块之间空白 ≤ 25pt TABLE_GAP"]
-  TC -->|配上| OK
-  TC -->|没配上| TE["③e 表格是图片或画出来的字：<br/>按整页统一方向取图形"]
-  TE -->|配上| OK
-  TE -->|没配上| MISS
-```
+![图 2 一个图注的去向](figure-recognition-diagrams/2-caption-paths.svg)
 
 - **表注不会走 ⑥**，跨页只给图注用。
 - **③d 对表注也会再试一次，但实际不会多配上。** 它的条件和 ③a 第二轮完全相同，中间的 ③b、③c 又不会动表格线索。所以修侧边表格要改 ③a，不要改 ③d。
@@ -116,18 +67,7 @@ flowchart TD
 
 一页之内，五个小步主要靠下面这块“共享状态”传递信息：**后面的步骤只能用前面剩下的。** 改任何一步，都可能改变它后面所有步骤能看到的东西。
 
-```mermaid
-flowchart LR
-  P2["② PageView<br/>图注 captions · 障碍物 obstacles · 图形 graphics<br/>（建好后不再改，只有图形的“已占”标记会变）"]
-  subgraph STEPS["③ 按顺序执行"]
-    direction TB
-    A["③a 有线表格"] --> B["③b 图"] --> C["③c 无线表格"] --> D["③d 侧边"] --> X["③e 图片表格"]
-  end
-  BOARD["共享状态，一页一份<br/>━━━━━━━━━━<br/>图形是否已被占 Graphic.claimed<br/>表格线索是否已用 evidence[i][3]<br/>已配好的区域 regions<br/>已配上的图注 matched<br/>结果 found"]
-  P2 --> STEPS
-  STEPS <-->|"每一步：先看还剩什么没被占<br/>配上以后：登记占了什么"| BOARD
-  BOARD --> N["④ 去重 → ⑤ 没人要的大图形 → ⑥ 跨页"]
-```
+![图 3 每页共享的状态](figure-recognition-diagrams/3-shared-state.svg)
 
 | 状态 | 在哪里 | 谁写 | 谁读 |
 |---|---|---|---|
@@ -157,20 +97,7 @@ flowchart LR
 
 ### 图 4 改完代码怎么确认没改坏
 
-```mermaid
-flowchart TD
-  A0["改代码之前：保存当前版本，跑一遍全库作为基线"] --> A["改 figures.py"]
-  A --> B["在 test_figure_catalog.py 加一条测试<br/>用构造出的小 PDF 复现这个情形"]
-  B --> C["跑测试"]
-  C --> D["改后再跑一遍全库，和基线对比"]
-  D --> E{"有变化的页"}
-  E --> F["画图：红虚框为改前，绿框为改后"]
-  F --> G["逐页判断：变好 / 变差 / 相同 / 有好有坏<br/>按 JUDGE.md，可多个 agent 分批看"]
-  G -->|有变差的页| H["用决策记录 trace 查是哪一步、为什么"]
-  H --> A
-  G -->|没有变差| I["按含义升版本号，更新本页版本表<br/>写工程记录"]
-  I --> J["run_qa.py full → 提交 → 部署"]
-```
+![图 4 改完代码怎么确认没改坏](figure-recognition-diagrams/4-verify.svg)
 
 **照抄的命令**（都在 `app/` 目录下、用 `.venv/bin/python` 运行；全库一遍约 5 分钟，6 个进程并行，只读正式库）：
 
@@ -327,30 +254,7 @@ cp backend/analysis/figures.py $W/figures_after.py
 
 分两段：先在本页找出所有“表格线索”（不管属于哪个表注），再把线索分给表注。
 
-```mermaid
-flowchart TD
-  subgraph EV["找线索 table_evidence（每页一次，3a 和 3d 共用）"]
-    direction TB
-    E1["网格表：find_tables(strategy='lines_strict')<br/>至少 2×2"]
-    E2["横线 find_rules<br/>长于 60pt；分段画的拼成一条"]
-    E3["三线表 find_ruled_tables<br/>从每个表注的下方、上方、侧边找起点线<br/>同宽的线 ≥ 3 条 MIN_RULES"]
-    E4["补表头 header_top（只对往下找到的）<br/>排除柱状图 · 切单元格 ruled_cells<br/>切不出 3 行以上的整张丢掉"]
-    E5["去重：与已有线索重叠 70% 以上的不再收"]
-    E2 --> E3 --> E4
-    E1 & E4 --> E5
-  end
-  EV --> PAIR
-  subgraph PAIR["分给表注 pair_line_tables"]
-    direction TB
-    Q1["每个表注 × 每条线索：<br/>同一栏、上下相距 < 60pt NEAR？<br/>表注印在表格框里算 0pt"]
-    Q2["排除属于别的表注的表格（写在函数里面）：<br/>表格在本表注“不习惯”的一侧，又紧挨另一个表注<br/>或在另一个表注旁边、又与本表注左右不重叠"]
-    Q3["候选排序，依次比：<br/>① 表注背对这张表的那一边没有表格文字的优先（text_rows）<br/>② 表格在本篇表注习惯一侧的优先<br/>③ 距离近的优先 ④ 阅读顺序"]
-    Q4["按顺序分配，每条线索、每个表注只用一次"]
-    Q5["第二轮：剩下的表注找左右 40pt 内<br/>没被用掉、也不属于别的表注的线索<br/>is_beside · owned_by_other"]
-    Q1 --> Q2 --> Q3 --> Q4 --> Q5
-  end
-  PAIR --> NEXT["还没配上的表注交给 ③c"]
-```
+![3a 有线表格的内部流程](figure-recognition-diagrams/5-step-3a.svg)
 
 **规则：**
 - **横线：** 长于 60pt 的水平直线，或高不到 1.5pt 的细长实心矩形。同一高度上首尾相接的短线段（按列分段画的一条线）先拼成整条。
@@ -384,30 +288,7 @@ flowchart TD
 
 **做什么：** 从图注出发，把它上方或下方属于这张图的所有图形块串起来。
 
-```mermaid
-flowchart TD
-  S["一个图注"] --> G1 & G2
-  G1["向上 grow"] --> CH
-  G2["向下 grow"] --> CH
-  subgraph CH["grow 的做法（上下各做一次）"]
-    direction TB
-    C1["左右：在图注这一栏 span 里找图形<br/>高度：到挡住图注（或已找到的图形）的最近障碍物 band"]
-    C2["范围内没被占的位图、矢量图<br/>小字可以当“桥”"]
-    C3["从近到远串：每一段空白 ≤ 45pt 就接上<br/>（包括图注到第一块；小字桥也算一段）<br/>超过就停"]
-    C4{"串到的图形比这一栏或图注更宽？"}
-    C1 --> C2 --> C3 --> C4
-    C4 -->|"是，按新宽度再来（最多 3 轮）"| C1
-  end
-  CH --> PICK{"两边都有？"}
-  PICK -->|"选第一块离图注更近的一边<br/>向上那边少算 8pt BELOW_BIAS"| CORE
-  PICK -->|只有一边| CORE
-  CORE["先收与图注水平重叠的图形<br/>其余的逐个加：加了不吞进正文才收"] --> CLAIM["标记这些图形已被占 claim"]
-  CLAIM --> LAB["包进贴着图形的小字<br/>面板字母、坐标轴标题 with_labels"]
-  LAB --> CUT{"框盖住了正文？"}
-  CUT -->|是| COL["裁回图注这一栏"]
-  CUT -->|否| DONE
-  COL --> DONE["记入 regions / found / matched<br/>框里剩下的小图形也标为已占 absorb"]
-```
+![3b 图的内部流程](figure-recognition-diagrams/6-step-3b.svg)
 
 **规则：**
 1. 只在图注所在的那一栏里找。双栏论文里，图注跨过页面中线时用整页宽度。
