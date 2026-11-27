@@ -205,7 +205,11 @@ def test_explicit_selection_action_executes_exact_snapshot_once_without_send(pap
 def test_selection_action_cannot_bypass_other_mode_approval(paper,services,provider,mode):
     services.update(translation_provider=provider,translation_url=ENGINES['microsoft']['url'],
                     provider='compatible',base_url='https://model.example/v1')
-    preview=(client.post('/api/ai/preview',json={'paper_id':paper['id'],'mode':'chat','question':'Explain'}) if mode=='chat' else prepare(paper,mode=mode,selection='' if mode in {'translate_page','translate_full'} else 'intensity',question='Translate')).json()
+    prepared=(client.post('/api/ai/preview',json={'paper_id':paper['id'],'mode':'chat','question':'Explain'}) if mode=='chat' else prepare(paper,mode=mode,selection='' if mode in {'translate_page','translate_full'} else 'intensity',question='Translate'))
+    assert prepared.status_code==200,prepared.text
+    preview=prepared.json()
+    if mode=='chat':
+        assert preview['model_choice']['effort']=='' and 'reasoning_effort' not in preview['payload']
     result,session=execute(preview,provider,action='translate_selection',approval='Send',mode='translate_selection')
     assert result.status_code==403 and session.request.call_count+session.post.call_count==0
 
@@ -279,11 +283,30 @@ def test_translation_preview_requires_one_explicit_current_mode(paper,services,m
 def test_dictionary_named_ai_snapshot_cannot_execute_as_lookup_or_send(paper,services):
     services.update(provider='compatible',base_url='https://model.example/v1')
     prepared=client.post('/api/ai/preview',json={'paper_id':paper['id'],'mode':'dictionary','question':'Explain','selection':'intensity'})
-    assert prepared.status_code==200
+    assert prepared.status_code==200,prepared.text
+    assert prepared.json()['model_choice']['effort']=='' and 'reasoning_effort' not in prepared.json()['payload']
     token=prepared.json()['token']
     with patch.object(httpx,'AsyncClient') as transport:
         for body in [{'action':'lookup'},{'approval':'Send'},{'action':'translate_selection'}]:
             assert client.post('/api/ai/run',json={'token':token,**body}).status_code==403
+        transport.assert_not_called()
+
+
+@pytest.mark.parametrize('provider,reader_choice',[('compatible',False),('compatible',True),('ollama',True)])
+def test_unsupported_effort_still_rejects_ai_preview_before_any_transport(paper,services,provider,reader_choice):
+    services['provider']=provider
+    if provider=='compatible':
+        services['base_url']='https://model.example/v1'
+    body={'paper_id':paper['id'],'mode':'chat','question':'Explain'}
+    if reader_choice:
+        body['model_choice']={'provider':provider,'model':services['model'],'effort':'medium'}
+    else:
+        # The original failure: a compatible model inherits an unsupported setting before payload creation.
+        services['reasoning_effort']='medium'
+    with patch.object(httpx,'AsyncClient') as transport:
+        prepared=client.post('/api/ai/preview',json=body)
+        assert prepared.status_code==400,prepared.text
+        assert '不支持所选推理强度' in prepared.json()['detail'] and 'token' not in prepared.json()
         transport.assert_not_called()
 
 

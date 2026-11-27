@@ -1,6 +1,9 @@
-"""Bing Dictionary read from its web page (PD-NET-003, HOF-20261122-014 r2/r3). The fixtures under tests/fixtures/bing-dict
-are trimmed copies of real cn.bing.com/dict/search?…&mkt=zh-CN answers from 2026-11-22 (description meta, the entry
-block and word forms only; no scripts or cookies). All transport here is mocked; no real service is called."""
+"""Bing Dictionary parser and transport (PD-NET-003, HOF-20261122-014 r2/r3).
+
+The four HTML fixtures are independently authored synthetic examples, with invented entries, definitions and
+audio IDs. Only the field names and markers required by the parser's input format are retained. All transport is
+mocked: these tests never query a real dictionary or fetch the synthetic audio URLs. See ENG-20261124-020.
+"""
 from pathlib import Path
 from unittest.mock import patch
 
@@ -25,53 +28,54 @@ def page(name):
 
 
 def test_word_page_gives_uk_us_phonetics_with_their_own_audio_definitions_and_forms():
-    assert bing_dictionary_result(page('welcome'), 'welcome').split('\n\n') == [
-        "英 /'welkəm/ " + AUDIO + 'george%2F25%2Fe9%2F25E9679F1BC26843707126B399EDF9F8.mp3',
-        '美 /ˈwelkəm/ ' + AUDIO + 'tom%2F25%2Fe9%2F25E9679F1BC26843707126B399EDF9F8.mp3',
-        'n. 欢迎；迎接；接待；接受', 'int. 欢迎', 'v. 欣然接受；迎新；（打招呼）欢迎（某人的到来）；欢迎（新来的人）',
-        'adj. 令人愉快的；受欢迎的；受款待的；（表示乐于让某人做某事）可随意', '网络释义：欢迎光临；非法入境；爱的自由式',
-        '词形变化：\n复数：welcomes\n现在分词：welcoming\n过去式：welcomed']
+    assert bing_dictionary_result(page('two-accents'), 'lumivo').split('\n\n') == [
+        "英 /'lu:mɪvəʊ/ " + AUDIO + 'testuk%2F00%2F00%2F00000000000000000000000000000000.mp3',
+        '美 /ˈluːmɪvoʊ/ ' + AUDIO + 'testus%2F11%2F11%2F11111111111111111111111111111111.mp3',
+        'n. 用于测试的虚构物件；演示用的小装置', 'int. 表示演示开始的虚构口令',
+        'v. 执行一次演示动作；保留第二个短义项', 'adj. 仅供测试场景使用的', '网络释义：演示释义甲；演示释义乙',
+        '词形变化：\n复数：lumivos\n现在分词：lumivoing\n过去式：lumivoed']
 
 
 def test_audio_is_given_only_beside_a_phonetic_the_page_states():
     # The page states only the UK phonetic; its US audio link has no US phonetic to sit beside, so no 美 line is made.
-    lines = bing_dictionary_result(page('neutrophil'), 'neutrophil').split('\n\n')
-    assert lines[0] == "英 /'nju:trəfɪl/ " + AUDIO + 'george%2F97%2Fb4%2F97B4CDC9DDB1B5C9ABB633D45E06968C.mp3'
-    assert not any(line.startswith('美') or 'tom%2F' in line for line in lines)
-    assert lines[1:] == ['adj. 嗜中性的', 'n. 【医】嗜中性', '网络释义：嗜中性白血球；中性粒细胞；嗜中性球', '词形变化：\nPlural Form：neutrophils']
+    lines = bing_dictionary_result(page('uk-only'), 'zorvex').split('\n\n')
+    assert lines[0] == "英 /'zɔ:veks/ " + AUDIO + 'testuk%2F22%2F22%2F22222222222222222222222222222222.mp3'
+    assert not any(line.startswith('美') or 'testus%2F' in line for line in lines)
+    assert lines[1:] == ['adj. 用于单音标场景的虚构形容词', 'n. 单音标测试中的虚构对象',
+                         '网络释义：合成解释一；合成解释二', '词形变化：\nPlural Form：zorvexes']
 
 
 def test_phrase_without_phonetics_keeps_its_definitions_and_no_audio():
-    assert bing_dictionary_result(page('machine-learning'), 'machine learning').split('\n\n') == [
-        'un. 机器学习', '网络释义：机器学习技术；机器学习研究；学习机制']
+    assert bing_dictionary_result(page('phrase'), 'lumivo relay').split('\n\n') == [
+        'un. 用于无音标场景的虚构短语', '网络释义：短语演示甲；短语演示乙']
 
 
 @pytest.mark.parametrize('html', [
     page('no-result'),
-    # Without mkt=zh-CN the page answered this way for "welcome" (English interface).
-    '<html><head><meta name="description" content="Dictionary" /></head><body><h1>No results found for welcome.</h1></body></html>'])
+    # Independently authored example of the English no-result marker.
+    '<html><head><meta name="description" content="Synthetic empty search" /></head><body><h1>No results found for lumivo-missing.</h1></body></html>'])
 def test_no_entry_says_not_found(html):
     with pytest.raises(LookupFailed) as failure:
-        bing_dictionary_result(html, 'qwzxplorbt')
+        bing_dictionary_result(html, 'lumivo-missing')
     assert failure.value.message == '没有找到这个词的释义。'
 
 
 def test_missing_or_unexpected_audio_links_leave_the_phonetic_without_audio():
-    welcome = page('welcome')
-    start = welcome.index('<a id="bigaud_us"')
-    no_us = welcome[:start] + welcome[welcome.index('</a>', start) + 4:]
+    synthetic = page('two-accents')
+    start = synthetic.index('<a id="bigaud_us"')
+    no_us = synthetic[:start] + synthetic[synthetic.index('</a>', start) + 4:]
     lines = bing_dictionary_result(no_us).split('\n\n')
-    assert lines[0].startswith("英 /'welkəm/ " + AUDIO + 'george') and lines[1] == '美 /ˈwelkəm/'
-    foreign = welcome.replace('/dict/mediamp3?blob=audio%2Ftom', 'https://example.com/dict/mediamp3?blob=audio%2Ftom')
-    assert bing_dictionary_result(foreign).split('\n\n')[1] == '美 /ˈwelkəm/'
+    assert lines[0].startswith("英 /'lu:mɪvəʊ/ " + AUDIO + 'testuk') and lines[1] == '美 /ˈluːmɪvoʊ/'
+    foreign = synthetic.replace('/dict/mediamp3?blob=audio%2Ftestus', 'https://example.com/dict/mediamp3?blob=audio%2Ftestus')
+    assert bing_dictionary_result(foreign).split('\n\n')[1] == '美 /ˈluːmɪvoʊ/'
 
 
 @pytest.mark.parametrize('path,url', [
-    ('/dict/mediamp3?blob=audio%2Fgeorge%2F25%2Fe9%2F25E9679F1BC26843707126B399EDF9F8.mp3',
-     AUDIO + 'george%2F25%2Fe9%2F25E9679F1BC26843707126B399EDF9F8.mp3'),
-    ('/dict/mediamp3?blob=audio%2Fgeorge%2F..%2Fe9%2F25E9679F1BC26843707126B399EDF9F8.mp3', ''),
-    ('/dict/mediamp3?blob=audio%2Fgeorge%2F25%2Fe9%2F25E9679F1BC26843707126B399EDF9F8.mp3&x=1', ''),
-    ('//evil.example/dict/mediamp3?blob=audio%2Fgeorge%2F25%2Fe9%2F25E9679F1BC26843707126B399EDF9F8.mp3', ''),
+    ('/dict/mediamp3?blob=audio%2Ftestuk%2F00%2F00%2F00000000000000000000000000000000.mp3',
+     AUDIO + 'testuk%2F00%2F00%2F00000000000000000000000000000000.mp3'),
+    ('/dict/mediamp3?blob=audio%2Ftestuk%2F..%2F00%2F00000000000000000000000000000000.mp3', ''),
+    ('/dict/mediamp3?blob=audio%2Ftestuk%2F00%2F00%2F00000000000000000000000000000000.mp3&x=1', ''),
+    ('//evil.example/dict/mediamp3?blob=audio%2Ftestuk%2F00%2F00%2F00000000000000000000000000000000.mp3', ''),
     ('javascript:void(0)', ''), ('', ''), (None, '')])
 def test_audio_url_accepts_only_the_mediamp3_site_path(path, url):
     assert bing_audio_url(path) == url
@@ -88,19 +92,19 @@ def test_unrecognised_page_is_a_clear_error_not_an_invented_result(html):
 
 
 def test_summary_without_definitions_invents_nothing_and_script_text_is_not_markup():
-    empty = '<meta name="description" content="必应词典为您提供welcome的释义，美[ˈwelkəm]，英[\'welkəm]， " />'
+    empty = '<meta name="description" content="必应词典为您提供lumivo的释义，美[ˈluːmɪvoʊ]，英[\'lu:mɪvəʊ]， " />'
     with pytest.raises(LookupFailed, match='没有找到'):
         bing_dictionary_result(empty)
     decoy = ('<script>var x=\'<a id="bigaud_uk" data-mp3link="/dict/mediamp3?blob=audio%2Fx%2F00%2F00%2F'
              + '0' * 32 + '.mp3">\';</script>')
-    html = page('welcome').replace('<a id="bigaud_uk"', '<a id="old_uk"').replace('<body>', '<body>' + decoy)
-    assert bing_dictionary_result(html).split('\n\n')[0] == "英 /'welkəm/", 'a link inside a script is never used'
+    html = page('two-accents').replace('<a id="bigaud_uk"', '<a id="old_uk"').replace('<body>', '<body>' + decoy)
+    assert bing_dictionary_result(html).split('\n\n')[0] == "英 /'lu:mɪvəʊ/", 'a link inside a script is never used'
 
 
 def test_request_sends_only_the_word_with_the_region_and_no_credentials():
-    request = build_request('bing_dict', ' machine learning ', 'zh')
+    request = build_request('bing_dict', ' lumivo relay ', 'zh')
     assert request['method'] == 'GET' and 'path' not in request and 'json' not in request
-    assert request['params'] == {'q': 'machine learning', 'mkt': 'zh-CN'}
+    assert request['params'] == {'q': 'lumivo relay', 'mkt': 'zh-CN'}
     assert request['headers']['Accept-Language'].startswith('zh-CN') and request['headers']['User-Agent'].startswith('Mozilla/5.0')
     assert not {'Cookie', 'Authorization'} & set(request['headers'])
     assert with_credentials('bing_dict', request, 'SECRET') == request
@@ -108,14 +112,14 @@ def test_request_sends_only_the_word_with_the_region_and_no_credentials():
 
 
 def test_lookup_runs_one_page_request_and_never_fetches_audio(paper, services):
-    preview, result, session = lookup(paper, 'bing_dict', reply(text=page('welcome'), headers={'content-type': 'text/html; charset=utf-8'}))
+    preview, result, session = lookup(paper, 'bing_dict', reply(text=page('two-accents'), headers={'content-type': 'text/html; charset=utf-8'}))
     assert preview['review']['host'] == 'cn.bing.com'
     assert result.status_code == 200, result.text
     assert session.request.call_count == 1
     assert session.request.call_args.args == ('GET', 'https://cn.bing.com/dict/search')
     assert session.request.call_args.kwargs['params'] == {'q': 'intensity', 'mkt': 'zh-CN'}
     content = result.json()['content']
-    assert "\n\n英 /'welkəm/ " + AUDIO in content and 'n. 欢迎；迎接；接待；接受' in content
+    assert "\n\n英 /'lu:mɪvəʊ/ " + AUDIO in content and 'n. 用于测试的虚构物件；演示用的小装置' in content
 
 
 @pytest.mark.parametrize('response,message', [

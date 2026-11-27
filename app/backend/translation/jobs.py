@@ -27,6 +27,9 @@ class Workers:
 
 
 def migrate(c):
+    # Web/MCP remote tasks share the translation domain but never its local worker lifetime.
+    from backend.translation import remote_tasks
+    remote_tasks.migrate(c)
     c.executescript('''
       CREATE TABLE IF NOT EXISTS translation_jobs(
         id TEXT PRIMARY KEY, paper_id TEXT NOT NULL, status TEXT NOT NULL,
@@ -219,16 +222,15 @@ def launch(ctx, jid):
     thread.start()
 
 
-def create_job(ctx, pid, body):
-    """Create a ready page-by-page job of one paper from the stored local Ollama settings."""
+def _prepare_job(ctx, pid, body, settings):
+    """Persist one local snapshot. Preparation is internal, never a separate user action."""
     p = ctx.paper(pid)
-    settings = ctx.get_settings()
     if settings['provider'] != 'ollama':
         raise InvalidInput('请先在设置中选择本机 Ollama，再创建逐页任务')
     endpoint = local_endpoint(settings['base_url'])
     scope = body.get('scope', 'full')
     number = body.get('page', 1)
-    if scope not in {'full', 'page'} or type(number) is not int or not 1 <= number <= p['pages']:
+    if not isinstance(scope, str) or scope not in {'full', 'page'} or type(number) is not int or not 1 <= number <= p['pages']:
         raise InvalidInput('翻译范围无效')
     size = max(300, min(2200, budget.translation_char_limit(settings) - 800))
     jid = uuid.uuid4().hex
@@ -258,6 +260,30 @@ def create_job(ctx, pid, body):
             (jid, pid, 1, 0, seq, 'ollama', settings.get('translation_target', 'zh'), settings['model'],
              'translate_full' if scope == 'full' else 'translate_page', json.dumps([r['page'] for r in pages]), 1, 'task_snapshot', json.dumps([r['page'] for r in pages if not r['text'].strip()])))
     return get_job(ctx, jid)
+
+
+def start_job(ctx, pid, body):
+    """An explicit click prepares and starts the exact displayed local configuration once."""
+    if (set(body) - {'scope', 'page', 'expected_revision'}
+            or not isinstance(body.get('expected_revision'), str)):
+        raise InvalidInput('请载入当前模型设置后再开始本机翻译')
+    workers = ctx.translation_jobs
+    with workers.lock, ctx.lock:
+        settings = ctx.get_settings()
+        if body['expected_revision'] != settings.get('settings_revision', ''):
+            raise Conflict('模型设置已变化，请核对当前设置后重新开始翻译')
+        with ctx.connect() as c:
+            active = c.execute("SELECT id FROM translation_jobs WHERE status IN ('running','pausing') LIMIT 1").fetchone()
+        if active or any(thread.is_alive() for thread in workers.threads.values()):
+            raise Conflict('另一个本机翻译任务正在运行，请完成或暂停后再开始')
+        job = _prepare_job(ctx, pid, body, settings)
+        try:
+            return control_job(ctx, job['id'], 'resume')
+        except Exception:
+            # A thread may fail to start. Keep its durable source, but never a phantom active task.
+            workers.threads.pop(job['id'], None)
+            _worker_failure(ctx, job['id'])
+            raise
 
 
 def paper_jobs(ctx, pid):

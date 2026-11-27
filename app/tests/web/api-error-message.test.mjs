@@ -34,6 +34,26 @@ test('exact localized errors take precedence over dynamic matching',()=>{
   const source='文献信息已变化，请重新核对：title';const calls=[];
   assert.equal(apiErrorMessage(source,value=>{calls.push(value);return value===source?'Exact conflict message':value;}),'Exact conflict message');assert.deepEqual(calls,[source]);
 });
+
+test('translation task errors translate the status and nested segment/host without changing opaque values',()=>{
+  const terms={
+    '已取消；已完成译文保留。':'Cancelled; completed translations have been kept.',
+    '第 {0} 页（请求 {1} / {2}）{3}':'Page {0} (request {1} / {2}): {3}',
+    '{0}（请求地址：{1}）':'{0} (request host: {1})',
+    '{0}（HTTP {1}）':'{0} (HTTP {1})',
+    '词典暂时无法连接，请稍后重试。':'The dictionary cannot be reached right now. Retry later.',
+    '无法连接 {0}。请检查网络，并在 设置 → AI 模型 中核对该服务的地址和密钥；请求未送达，可直接重试。':'Could not connect to {0}; check its network and settings. The request was not delivered.',
+    '{0} 返回错误（HTTP {1}），本段未计为完成。':'{0} returned HTTP {1}; the segment was not completed.',
+    '微软翻译 · 默认':'Microsoft Translator · Default',
+  },translate=value=>terms[value]??value;
+  assert.equal(apiErrorMessage('已取消；已完成译文保留。',translate),terms['已取消；已完成译文保留。']);
+  const host='edge.example.org',source=`第 2 页（请求 3 / 45）微软翻译 · 默认（${host}） 返回错误（HTTP 503），本段未计为完成。`;
+  assert.equal(apiErrorMessage(source,translate),'Page 2 (request 3 / 45): Microsoft Translator · Default (edge.example.org) returned HTTP 503; the segment was not completed.');
+  const model='第 1 页（请求 1 / 3）无法连接 DeepSeek。请检查网络，并在 设置 → AI 模型 中核对该服务的地址和密钥；请求未送达，可直接重试。（请求地址：api.deepseek.com）';
+  assert.equal(apiErrorMessage(model,translate),'Page 1 (request 1 / 3): Could not connect to DeepSeek; check its network and settings. The request was not delivered. (request host: api.deepseek.com)');
+  assert.equal(apiErrorMessage('词典暂时无法连接，请稍后重试。（HTTP 302）',translate),'The dictionary cannot be reached right now. Retry later. (HTTP 302)');
+  for(const value of [source,model,'词典暂时无法连接，请稍后重试。（HTTP 302）'])assert.equal(apiErrorMessage(value,value=>value),value);
+});
 test('known 400, 404 and 409 paths retain the specific cause rather than a generic network label',async()=>{
   const cases=[
     [400,'每篇文献最多 30 个标签，本次保存后为 31 个；请减少后再保存，原资料未修改','A paper can have at most 30 tags; this save would give it 31. Remove some and save again; nothing was changed.'],

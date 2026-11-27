@@ -1,3 +1,5 @@
+from translation_contract_helpers import run_reviewed_translation
+from export_contract_helpers import markdown_text
 """PM012/r2: task identity, conservative upgrades and bounded offline exports."""
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -47,7 +49,7 @@ def test_foreground_api_persists_original_mode_scope_and_service(paper, services
         session = AsyncMock()
         session.request.return_value = response
         transport.return_value.__aenter__.return_value = session
-        result = client.post('/api/translation/run', json={'token': preview['token'], **({'action':'lookup'} if mode=='dictionary' else {'action':'translate_selection'} if mode=='translate_selection' else {'approval':'Send'})})
+        result = run_reviewed_translation(client, '/api/translation/run', {'token': preview['token'], **({'action':'lookup'} if mode=='dictionary' else {'action':'translate_selection'} if mode=='translate_selection' else {'approval':'Send'})})
     assert result.status_code == 200, result.text
     assert result.json()['mode'] == mode and result.json()['batch'] == preview['token']
     actual = [r for r in rows(paper) if r['batch'] == preview['token']]
@@ -83,7 +85,7 @@ def test_background_original_full_scope_keeps_blank_and_missing_extraction_pages
     with connect() as c:
         c.execute('DELETE FROM page_text WHERE paper_id=? AND page=2', (paper['id'],))
     with patch.object(ctx, 'get_settings', lambda: services):
-        prepared = client.post(f"/api/papers/{paper['id']}/translation-jobs/preview", json={'scope': 'full'}).json()
+        prepared = jobs._prepare_job(ctx, paper['id'], {'scope': 'full'}, services)
     assert prepared['mode'] == 'translate_full'
     assert prepared['source_pages'][1]['has_text'] is False
     with connect() as c:
@@ -138,7 +140,7 @@ def test_unknown_invalid_page_is_preserved_unlocated_summary_only(paper, page):
     note = client.get('/api/notes',params={'paper_id':paper['id']}).json()[0]
     assert note['page'] == 0 and note['rects'] == [] and note['segments'] == []
     assert '人工总结' in note['content'] and '完整性未确认' in note['content']
-    assert '未关联页码' in client.get(f"/api/papers/{paper['id']}/export/md").text
+    assert '未关联页码' in markdown_text(client.get(f"/api/papers/{paper['id']}/export/md"))
     with fitz.open(stream=client.get(f"/api/papers/{paper['id']}/export/pdf").content, filetype='pdf') as doc:
         assert not any(list(p.annots() or []) for p in doc)
 

@@ -2,6 +2,8 @@ import React,{useCallback,useEffect,useState} from 'react';
 import {Download} from 'lucide-react';
 import {tr} from '../shared/i18n';
 import {api,kindNames,Modal} from '../shared/ui';
+import {DownloadLink} from '../shared/DownloadLink';
+import {exportFiles} from '../shared/controlledDownload.js';
 
 // PD-EXP-001: before the annotated PDF is downloaded, list every note that is
 // written only in simplified form or not written at all, and offer the full
@@ -28,7 +30,7 @@ export function AnnotatedPdfReport({paperId,state,onRetry}){
     <p>{tr`共 ${view.total} 条笔记与标注，其中 ${view.exported} 条按原样写入 PDF 批注。`}</p>
     {view.simplified.length>0&&<section><h3>{tr`${view.simplified.length} 条以简化形式写入`}</h3><p className="fineprint">{tr('原笔记不变；PDF 阅读器只能显示这些内容的源文本。')}</p><ul>{view.simplified.map(item=><ReportItem key={item.id} item={item}/>)}</ul></section>}
     {view.skipped.length>0&&<section><h3>{tr`${view.skipped.length} 条不会写入 PDF`}</h3><ul>{view.skipped.map(item=><ReportItem key={item.id} item={item}/>)}</ul></section>}
-    {!view.clean&&<p className="annotated-pdf-notes-export">{tr('需要完整内容时，可另行导出独立笔记：')}<a href={`/api/papers/${paperId}/export/md`}>{tr('Markdown 笔记')}</a><a href={`/api/papers/${paperId}/export/html`}>{tr('分享笔记 HTML')}</a>
+    {!view.clean&&<p className="annotated-pdf-notes-export">{tr('需要完整内容时，可另行导出独立笔记：')}<DownloadLink href={`/api/papers/${paperId}/export/md`} file={exportFiles.md}>{tr('Markdown 笔记')}</DownloadLink><DownloadLink href={`/api/papers/${paperId}/export/html`} file={exportFiles.html}>{tr('分享笔记 HTML')}</DownloadLink>
       {view.marksOnly>0&&<small>{tr`上列其中 ${view.marksOnly} 条是没有个人正文的纯标注，独立笔记导出不含此类标记。`}</small>}</p>}
   </>;
 }
@@ -43,6 +45,6 @@ export function AnnotatedPdfExport({paperId,onClose}){
   useEffect(()=>{load();},[load]);
   return <Modal title={tr('导出带标注的 PDF')} onClose={onClose} wide><div className="annotated-pdf-export"><AnnotatedPdfReport paperId={paperId} state={state} onRetry={load}/></div>
     <footer><button type="button" className="btn" onClick={onClose}>{tr('取消')}</button>
-      {state.status==='ready'?<a className="btn primary" href={`/api/papers/${paperId}/export/pdf`} onClick={onClose}><Download size={15}/>{tr('下载带标注的 PDF')}</a>:<button type="button" className="btn primary" disabled><Download size={15}/>{tr('下载带标注的 PDF')}</button>}
+      {state.status==='ready'?<DownloadLink className="btn primary" href={`/api/papers/${paperId}/export/pdf`} file={exportFiles.pdf} onSaved={onClose}><Download size={15}/>{tr('下载带标注的 PDF')}</DownloadLink>:<button type="button" className="btn primary" disabled><Download size={15}/>{tr('下载带标注的 PDF')}</button>}
     </footer></Modal>;
 }

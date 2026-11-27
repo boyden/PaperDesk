@@ -71,7 +71,7 @@ def test_ai_readable_review_contains_all_history_instructions_and_current_conten
         c.execute('INSERT INTO chats(id,paper_id,role,content,created) VALUES(?,?,?,?,?)', ('review-user-' + paper['id'], paper['id'], 'user', 'Earlier question', 1))
         c.execute('INSERT INTO chats(id,paper_id,role,content,created) VALUES(?,?,?,?,?)', ('review-answer-' + paper['id'], paper['id'], 'assistant', 'Earlier answer', 2))
     settings = backend.ctx.get_settings()
-    settings.update(provider='compatible', base_url='https://model.example/v1', model='review-model', api_key='not-in-readable-preview', context_window=32768)
+    settings.update(provider='compatible', base_url='https://model.example/v1', model='review-model', api_key='not-in-readable-preview', context_window=32768, reasoning_effort='')
     with patch.object(backend.ctx, 'get_settings', return_value=settings):
         preview = client.post('/api/ai/preview', json={'paper_id': paper['id'], 'question': 'What is the evidence?', 'mode': 'chat'}).json()
     assert preview['review']['complete'] is True
@@ -129,7 +129,7 @@ def test_dictionary_uses_only_the_chosen_phrase_not_background_segments(paper):
 def test_dictionary_action_does_not_start_other_remote_requests(paper):
     settings = backend.ctx.get_settings()
     settings.update(translation_provider='microsoft', translation_url='https://edge.microsoft.com/translate/translatetext', translation_key='',
-                    provider='compatible', base_url='https://model.example/v1', model='review-model', context_window=32768)
+                    provider='compatible', base_url='https://model.example/v1', model='review-model', context_window=32768, reasoning_effort='')
     with patch.object(backend.ctx, 'get_settings', return_value=settings):
         translation = client.post('/api/translation/preview', json={'paper_id': paper['id'], 'mode': 'translate_selection', 'selection': 'Evidence'}).json()
         model = client.post('/api/ai/preview', json={'paper_id': paper['id'], 'mode': 'chat', 'question': 'Explain evidence'}).json()

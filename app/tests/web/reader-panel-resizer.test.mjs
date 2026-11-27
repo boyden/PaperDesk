@@ -99,3 +99,30 @@ test('HOF-20261121-015: a press without a width change, or a key at the limit, n
   h.props.width=304;h.render();h.call('onKeyDown',{key:'ArrowRight'});h.call('onKeyDown',{key:'End'});assert.deepEqual(h.commits,[]);
   h.call('onKeyDown',{key:'ArrowLeft'});assert.deepEqual(h.commits,[296]);
 });
+
+for(const side of ['left','right'])test(side+' boundary responds immediately when reversing an overdrag, then can be grabbed again',t=>{
+  const h=harness(side),direction=side==='left'?1:-1;t.after(h.destroy);
+  // Actual limits in a 1280 px workspace with 228 / 360 px neighbors and both 8 px gutters.
+  h.props.max=side==='left'?904:1036;h.render();
+  h.call('onPointerDown',{clientX:100});
+  h.call('onPointerMove',{clientX:100+direction*1500});assert.equal(h.props.width,h.props.max);
+  h.call('onPointerMove',{clientX:100+direction*1700});assert.equal(h.props.width,h.props.max);
+  h.call('onPointerMove',{clientX:100+direction*1692});assert.equal(h.props.width,h.props.max-8,'the first reverse movement moves the handle');
+  h.call('onPointerMove',{clientX:100+direction*1700});assert.equal(h.props.width,h.props.max);
+  h.call('onPointerUp');assert.deepEqual(h.commits,[h.props.max]);
+  h.call('onPointerDown',{clientX:500});h.call('onPointerMove',{clientX:500-direction*40});
+  assert.equal(h.props.width,h.props.max-40);h.call('onPointerUp');assert.deepEqual(h.commits,[h.props.max,h.props.max-40]);
+  h.call('onKeyDown',{key:side==='left'?'ArrowLeft':'ArrowRight'});assert.equal(h.props.width,h.props.max-48);
+});
+
+test('fractional widths keep the ARIA value inside the same geometric bounds',t=>{
+  const h=harness('right');t.after(h.destroy);h.props.max=919.636363636;h.props.width=h.props.max;h.render();
+  assert.equal(h.node.props['aria-valuenow'],h.node.props['aria-valuemax']);
+});
+
+test('keyboard resize and reset capture the PDF position before committing geometry',t=>{
+  const h=harness('right'),starts=[];t.after(h.destroy);
+  h.props.onResizeStart=()=>starts.push(h.props.width);h.render();
+  h.call('onKeyDown',{key:'End'});assert.deepEqual(starts,[360]);assert.equal(h.props.width,436);
+  h.call('onDoubleClick');assert.deepEqual(starts,[360,436]);assert.deepEqual(h.commits,[436,null]);
+});

@@ -8,6 +8,8 @@ rename-and-copy below gives the translation task note tables their result_id key
 
 
 def migrate(c):
+    from backend.storage import library_identity
+    library_identity.migrate(c)
     additions = {'papers': {'takeaway': "TEXT DEFAULT ''", 'last_read_at': 'REAL DEFAULT 0', 'reading_progress': 'REAL DEFAULT 0', 'remarks': "TEXT DEFAULT ''", 'importance': 'INTEGER DEFAULT 0', 'impact_factor': "TEXT DEFAULT ''", 'quartile': "TEXT DEFAULT ''", 'metric_year': "TEXT DEFAULT ''", 'read_offset': 'REAL DEFAULT 0', 'version_group': "TEXT DEFAULT ''"},
                  'notes': {'segments': "TEXT DEFAULT '[]'", 'geometry': "TEXT DEFAULT '{}'", 'sort_order': 'REAL DEFAULT 0',
                            # SHA-256 of the PDF the note's page/quote/coordinates belong to when that PDF was replaced
@@ -51,6 +53,9 @@ def migrate(c):
       CREATE TABLE IF NOT EXISTS paper_sources(paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
         kind TEXT NOT NULL CHECK(kind IN ('web','local')), url TEXT NOT NULL DEFAULT '', created REAL NOT NULL,
         pdf_sha256 TEXT NOT NULL DEFAULT '', PRIMARY KEY(paper_id,kind,url));
+      CREATE TABLE IF NOT EXISTS paper_citations(paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+        format TEXT NOT NULL CHECK(format IN ('bib','ris')),doi TEXT NOT NULL,pdf_sha256 TEXT NOT NULL DEFAULT '',
+        content TEXT NOT NULL,source_url TEXT NOT NULL,created REAL NOT NULL,PRIMARY KEY(paper_id,format));
     ''')
     existing = {r[1] for r in c.execute('PRAGMA table_info(translation_batches)')}
     for field, sql in {'provider': "TEXT DEFAULT ''", 'target': "TEXT DEFAULT ''", 'model': "TEXT DEFAULT ''",

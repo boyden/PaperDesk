@@ -23,7 +23,9 @@ test('find opens the left-panel search, requests focus and never clears the quer
   assert.match(open,/setNavigationMode\('search'\)/);assert.match(open,/setNavigationOpen\(true\)/);assert.match(open,/setSearchFocus\(/);
   assert.doesNotMatch(open,/setSearch\(|setResults\(/,'query and hits stay');
   assert.match(page,/key\.toLowerCase\(\)==='f'\)\{e\.preventDefault\(\);openSearch\(\);return;\}/);
-  assert.match(page,/<ReaderNavigation [^>]*focusRequest=\{searchFocus\}/);
+  const navStart=page.indexOf('<ReaderNavigation '),navigation=page.slice(navStart,page.indexOf('/>',navStart)+2);
+  assert.ok(navStart>=0);assert.match(navigation,/focusRequest=\{searchFocus\}/);
+  assert.match(navigation,/onRetryLayout=\{\(\)=>documentRef\.current\?\.retryLayout\(\)\}/);
 });
 
 test('the local-save footer shows only on the notes tab (simplicity review P3)',async()=>{

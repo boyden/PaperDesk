@@ -23,8 +23,10 @@ from backend.translation.transports import ENGINES
 @pytest.fixture
 def services():
     settings = backend.ctx.get_settings()
+    # This synthetic Ollama/compatible model has no effort control. Do not inherit the new-install OpenAI
+    # default's Medium when replacing its provider/model directly instead of using the settings switch API.
     settings.update(provider='ollama', base_url='http://127.0.0.1:11434/v1', model='acceptance-test',
-                    api_key='', context_window=32768, translation_provider='model',
+                    api_key='', context_window=32768, reasoning_effort='', translation_provider='model',
                     translation_url='', translation_key='', translation_keys={},
                     translation_target='zh', dictionary_provider='youdao_dict', selection_action='toolbar')
     with patch.object(backend.ctx, 'get_settings', side_effect=lambda: deepcopy(settings)):

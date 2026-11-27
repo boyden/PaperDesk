@@ -10,6 +10,18 @@ import {fileURLToPath} from 'node:url';
 // and local speech are controlled. No implementation is copied into assertions.
 const require=createRequire(new URL('../../package.json',import.meta.url));
 const key='__paperdeskHistoryTest',previous=globalThis[key];
+const previousFetch=globalThis.fetch,draftData=new Map();let draftFailure=false;
+globalThis.fetch=async(url,options={})=>{
+  assert.match(String(url),/^\/api\/edit-drafts\//,'only the existing same-origin draft API is allowed');
+  if(draftFailure)return {ok:false,status:503,json:async()=>({detail:'Draft disk unavailable'})};
+  const prior=draftData.get(url)||{revision:0,value:null};
+  if(options.method==='PUT'||options.method==='DELETE'){
+    const body=JSON.parse(options.body);assert.equal(body.expected_revision,prior.revision);
+    draftData.set(url,{revision:prior.revision+1,value:options.method==='PUT'?body.value:null});
+  }
+  return {ok:true,status:200,json:async()=>structuredClone(draftData.get(url)||prior)};
+};
+test.after(()=>{globalThis.fetch=previousFetch;});
 globalThis[key]={React,api:()=>assert.fail('unexpected request')};
 test.after(()=>{if(previous===undefined)delete globalThis[key];else globalThis[key]=previous;});
 const built=await build({stdin:{contents:"export {TranslationHistory,historySourceTargets} from './translation/TranslationHistory';export {DictionaryResult} from './translation/DictionaryResult';export {ReaderNavigation} from './reader/ReaderNavigation';",resolveDir:fileURLToPath(new URL('../../web/src',import.meta.url)),loader:'jsx'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'component-lifecycle-boundary',setup(builder){
@@ -28,7 +40,7 @@ const nodes=(tree,predicate)=>{const result=[];function visit(node){if(!node||ty
 const text=node=>typeof node==='string'||typeof node==='number'?String(node):React.Children.toArray(node?.props?.children).map(text).join('');
 const button=(tree,label)=>nodes(tree,node=>node.type==='button'&&text(node)===label)[0];
 const row=(values={})=>({id:'result',batch:'task',mode:'translate_selection',page:0,source_pages:[2],original:'First\n\nSecond',translated:'译文',source_segments:[{page:2,quote:'First',rects:[[.1,.2,.3,.25]]},{page:2,quote:'Second',rects:[[.4,.7,.6,.75]]}],completeness_known:1,...values});
-const historyProps=rows=>({pid:'synthetic',rows,onLocate(){},notify(){},reload:async()=>{},onEditNote(){}});
+const historyProps=rows=>({pid:'synthetic',rows,onLocate(){},notify(){},reload:async()=>{},onViewNote(){}});
 
 test('same-page noncontiguous history sources retain independent identity and locate the exact second rectangle',()=>{
   const record=row(),located=[],h=lifecycle(TranslationHistory,{...historyProps([record]),onLocate:(...args)=>located.push(args)});
@@ -182,4 +194,58 @@ test('a translation result of a replaced PDF is marked old file and never locate
     assert.equal(nodes(current,node=>node.type==='button'&&node.props['data-source-segment']).length,2,'current results still locate');
     assert.equal(nodes(current,node=>node.props?.className==='note-old-file').length,0);
   }finally{h.destroy();}
+});
+
+
+test('r7 paragraph note keeps the original result identity and full verified source, never invents a paragraph anchor',async()=>{
+  const original=row({translated:'第一段。\n\n第二段。'}),requests=[];
+  globalThis[key].api=async(path,options)=>{requests.push([path,JSON.parse(options.body)]);return {id:'paragraph-note'};};
+  const h=lifecycle(TranslationHistory,historyProps([original]));
+  try{
+    let tree=h.render();const reading=nodes(tree,node=>node.type?.name==='TranslationReading')[0];
+    assert.ok(reading);assert.equal(reading.props.text,original.translated);
+    await reading.props.onNote('第二段。');tree=h.render();
+    assert.match(text(tree),/未推定逐段对应位置/);assert.match(text(tree),/First/);assert.match(text(tree),/Second/);
+    const editor=nodes(tree,node=>node.type==='textarea')[0];assert.equal(editor.props.value,'第二段。');
+    await nodes(tree,node=>node.type==='form')[0].props.onSubmit({preventDefault(){}});
+    assert.equal(requests.length,1);assert.deepEqual(requests[0],['/notes',{paper_id:'synthetic',task_token:original.batch,history_result_id:original.id,kind:'excerpt',content:'第二段。'}]);
+    assert.ok(button(h.render(),'查看笔记'),'paragraph save shares the one result note');
+  }finally{h.destroy();}
+});
+
+
+test('B0 closing an edited uncollected history result retains its private draft without creating a note',async()=>{
+  let created=0;globalThis[key].api=async()=>{created++;return {id:'unexpected'};};
+  const props=historyProps([row({id:'draft-retained-result'})]),h=lifecycle(TranslationHistory,props);
+  try{
+    await button(h.render(),'加入摘录笔记').props.onClick();
+    let tree=h.render(),area=nodes(tree,node=>node.type==='textarea')[0];
+    assert.equal(area.props.disabled,false);area.props.onChange({target:{value:'Retained edited translation'}});
+    tree=h.render();assert.equal(nodes(tree,node=>node.props?.role==='alertdialog').length,0);
+    await button(tree,'关闭').props.onClick();assert.equal(nodes(h.render(),node=>node.type==='textarea').length,0);
+    await button(h.render(),'加入摘录笔记').props.onClick();
+    assert.equal(nodes(h.render(),node=>node.type==='textarea')[0].props.value,'Retained edited translation');
+    assert.equal(created,0,'draft writes do not collect a result or execute a provider');
+  }finally{h.destroy();}
+});
+
+test('B0 a draft read failure does not replace held text with an empty draft or create a note',async()=>{
+  let created=0;globalThis[key].api=async()=>{created++;return {};};
+  const props=historyProps([row({id:'draft-read-failure'})]),h=lifecycle(TranslationHistory,props);
+  try{
+    draftFailure=true;await button(h.render(),'加入摘录笔记').props.onClick();
+    let tree=h.render();assert.equal(nodes(tree,node=>node.type==='textarea')[0].props.disabled,true);
+    assert.ok(nodes(tree,node=>node.props?.role==='alert'&&text(node).includes('Draft disk unavailable')).length);
+    assert.equal(created,0);
+    draftFailure=false;await button(tree,'重试').props.onClick();
+    tree=h.render();assert.equal(nodes(tree,node=>node.type==='textarea')[0].props.disabled,false);assert.equal(created,0);
+  }finally{draftFailure=false;h.destroy();}
+});
+
+
+test('saved translation opens the associated note reading callback without creating or editing a note',async()=>{
+  let requests=0;const viewed=[];globalThis[key].api=()=>{requests++;throw Error('view must not resave the result');};
+  const h=lifecycle(TranslationHistory,{...historyProps([row({note_id:'same-saved-note'})]),onViewNote:id=>viewed.push(id)});
+  try{await button(h.render(),'查看笔记').props.onClick();assert.deepEqual(viewed,['same-saved-note']);assert.equal(requests,0);assert.equal(nodes(h.render(),node=>node.type==='textarea').length,0);}
+  finally{h.destroy();}
 });

@@ -1,3 +1,4 @@
+import {readerPortalHost} from '../shared/readerPortal';
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Check,ChevronDown} from 'lucide-react';
@@ -6,14 +7,15 @@ import './dictionary-menu.css';
 
 // PD-AI-007: the translation panel's scope and engine menus. Same popup, rows and tick as the dictionary source menu
 // (dictionary-menu.css); the menu floats beside its trigger (never pushes the sidebar), is as wide as its names, and
-// choosing only reports the id. Items: {id, name, available, reason} with name/reason already translated.
+// choosing only reports the id. Items: {id, name, available, reason, type?: 'command'} with name/reason already translated.
 export function CompactMenuItems({items,selected,focused,onChoose,onFocusItem,register}){
-  return items.map(item=><button ref={register?node=>register(item.id,node):undefined} type="button" role="menuitemradio" key={item.id} aria-checked={selected===item.id} aria-disabled={item.available===false} tabIndex={focused===item.id?0:-1} onFocus={()=>onFocusItem?.(item.id)} onClick={()=>onChoose?.(item.id)} className="dictionary-menu-option" title={item.available===false&&item.reason?item.reason:undefined}>
-    <span className="dictionary-menu-check" aria-hidden="true">{selected===item.id&&<Check size={14}/>}</span><span className="dictionary-menu-copy"><span className="dictionary-menu-name">{item.name}</span>{item.available===false&&item.reason&&<small>{item.reason}</small>}</span>
+  return items.map(item=><button ref={register?node=>register(item.id,node):undefined} type="button" role={item.type==='command'?"menuitem":"menuitemradio"} key={item.id} aria-checked={item.type==='command'?undefined:selected===item.id} aria-disabled={item.available===false} tabIndex={focused===item.id?0:-1} onFocus={()=>onFocusItem?.(item.id)} onClick={()=>onChoose?.(item.id)} className={'dictionary-menu-option'+(item.type==='command'?' compact-menu-command':'')} title={item.available===false&&item.reason?item.reason:item.name}>
+    <span className="dictionary-menu-check" aria-hidden="true">{item.type!=='command'&&selected===item.id&&<Check size={14}/>}</span><span className="dictionary-menu-copy"><span className="dictionary-menu-name">{item.name}</span>{item.available===false&&item.reason&&<small>{item.reason}</small>}</span>
   </button>);
 }
 
 export function CompactMenu({items,selected,onSelect,menuLabel,className,label,title,disabled=false,children}){
+  const portalHost=readerPortalHost();
   const [open,setOpen]=useState(false),[position,setPosition]=useState(null),[focused,setFocused]=useState(null);
   const trigger=useRef(null),popup=useRef(null),nodes=useRef(new Map()),initial=useRef('current'),menuId=useId();
   const latest=useRef({items,selected});latest.current={items,selected};
@@ -72,7 +74,7 @@ export function CompactMenu({items,selected,onSelect,menuLabel,className,label,t
   }
   const menu=open&&createPortal(<div ref={popup} id={menuId} role="menu" aria-label={menuLabel} className="dictionary-menu-popup compact-menu-popup" onPointerDown={event=>event.stopPropagation()} onMouseDown={event=>event.preventDefault()} onKeyDown={menuKey} style={position?{...position,visibility:'visible'}:{left:0,top:0,visibility:'hidden'}}>
     <CompactMenuItems items={items} selected={selected} focused={focused} onChoose={choose} onFocusItem={setFocused} register={(id,node)=>{if(node)nodes.current.set(id,node);else nodes.current.delete(id);}}/>
-  </div>,document.body);
+  </div>,portalHost);
   return <>
     <button ref={trigger} type="button" className={className} aria-label={label} title={title} aria-haspopup="menu" aria-expanded={open} aria-controls={open?menuId:undefined} disabled={disabled} onClick={()=>open?close(true):show()} onKeyDown={triggerKey}>{children}<ChevronDown size={12} aria-hidden="true"/></button>
     {menu}

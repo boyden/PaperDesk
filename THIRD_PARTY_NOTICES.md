@@ -1,0 +1,239 @@
+# Third-party notices for PaperDesk
+
+Original PaperDesk code and documentation are licensed under
+**GNU Affero General Public License version 3 only (AGPL-3.0-only)**; see
+[LICENSE](LICENSE). Third-party components, content and marks retain their own
+copyrights and terms. The project license does not relicense them or imply their
+authors endorse PaperDesk. Copyright notices in the linked original license
+files must be retained.
+
+## Scope and regeneration
+
+This notice describes the source repository and its locked dependencies. It
+includes development tools and optional platform packages so their provenance is
+visible; it does not claim each is bundled into the browser application.
+`app/licenses/inventory.json` records the exact lock entries and SHA-256 values
+of the retained notices. Regenerate after installing the exact locked packages:
+
+```sh
+cd app
+.venv/bin/python scripts/build/collect_third_party.py
+```
+
+The repository distributes source and these notices, not `node_modules`, Python
+wheels, native libraries or a desktop installer. If distributing a built bundle,
+wheel collection, container or installer, include the notices for everything
+actually shipped, any native-library subcomponents and the corresponding source
+and installation/build materials required by their licenses. A lock file or
+link to an upstream homepage alone is not a replacement for corresponding
+source when the license requires it. Keep release source and binaries aligned.
+
+## PyMuPDF and MuPDF
+
+PaperDesk directly uses PyMuPDF 1.26.5. Its installed distribution declares a
+choice between GNU AGPLv3 and an Artifex commercial license. This project uses
+the AGPL route; no commercial license is asserted. The installed MuPDF version
+is 1.26.10. See the retained distribution notice in the inventory, the unmodified
+[MuPDF README](app/licenses/MuPDF-README), the [AGPL text](LICENSE),
+[PyMuPDF source](https://github.com/pymupdf/PyMuPDF/tree/1.26.5),
+[MuPDF source](https://github.com/ArtifexSoftware/mupdf/tree/1.26.10), and
+[Artifex licensing information](https://pymupdf.io/licensing).
+
+Native MuPDF builds include additional third-party libraries and fonts; their
+exact build's notices and corresponding source must travel with any binary
+distribution. The source-only inventory below is not certification of a future
+native binary package. Preserve applicable copyright/producer notices in
+document output. User papers and independently authored notes are not relicensed
+merely because PaperDesk processes them.
+
+## Other license choices and embedded assets
+
+- DOMPurify is available under Apache-2.0 or MPL-2.0. PaperDesk uses the
+  Apache-2.0 option; both upstream license files remain preserved.
+- certifi retains MPL-2.0 for its covered files; the full text is retained at
+  [MPL-2.0](app/licenses/dompurify-LICENSE-MPL). This does not relicense unrelated
+  files under MPL.
+- PDF.js has its own bundled font, CMap, WASM/codec and ICC-profile notices,
+  listed separately below; its Apache-2.0 package declaration does not replace
+  those notices. KaTeX's original license is also retained.
+- The PaperDesk book symbol uses the Lucide BookOpen paths under ISC, with the
+  upstream Feather/MIT attribution preserved in
+  [the Lucide notice](app/licenses/lucide-react-LICENSE).
+
+## Online services, content and trademarks
+
+Merriam-Webster's unmodified official logo is included solely to identify its
+dictionary content under the [API brand guidelines](https://www.dictionaryapi.com/info/branding-guidelines).
+See [asset provenance and restrictions](app/licenses/MERRIAM-WEBSTER-NOTICE.md).
+The logo and dictionary definitions/audio are not AGPL-licensed project assets.
+The API has [separate service terms](https://www.dictionaryapi.com/info/terms-of-service),
+including conditions on the free non-commercial offering. Users supply their
+own credentials; no API key is distributed by this repository.
+
+Microsoft/Bing, Youdao and other dictionary, translation, metadata and AI
+services have independent terms. Source availability does not grant permission
+to scrape, redistribute their content or use undocumented endpoints. In
+particular, `app/tests/fixtures/bing-dict/` now contains independently authored
+synthetic HTML, with invented entries, definitions and audio identifiers; it
+does not contain captured dictionary pages. These mocked parser examples do not
+grant permission to use the live service. Older Git revisions contain real-page
+excerpts and must be addressed separately before publishing that history.
+
+ReadPaper is referenced for interoperability/migration and historical product
+research, without affiliation or endorsement. Its reference programs and
+archives under `extensions/` and `archive/references/` are excluded from Git and
+must not be bundled as project source. PaperDesk's license does not grant
+rights in ReadPaper code, marks, content or user-supplied papers.
+
+## Locked dependency inventory
+
+Generated by `app/scripts/build/collect_third_party.py`; 131 lock entries. Platform variants retain the matching parent package notice.
+
+| Ecosystem | Component | Version | Upstream license declaration | Scope | Original notices |
+|---|---|---|---|---|---|
+| npm | @esbuild/aix-ppc64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/android-arm (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/android-arm64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/android-x64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/darwin-arm64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/darwin-x64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/freebsd-arm64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/freebsd-x64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/linux-arm (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/linux-arm64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/linux-ia32 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/linux-loong64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/linux-mips64el (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/linux-ppc64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/linux-riscv64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/linux-s390x (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/linux-x64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/netbsd-arm64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/netbsd-x64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/openbsd-arm64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/openbsd-x64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/openharmony-arm64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/sunos-x64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/win32-arm64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/win32-ia32 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @esbuild/win32-x64 (platform variant; notices from esbuild) | 0.25.12 | MIT | build/test; optional | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | @napi-rs/canvas | 1.1.1 | MIT | dependency; optional | [text](app/licenses/third-party/npm/@napi-rs/canvas@1.1.1/LICENSE) |
+| npm | @napi-rs/canvas-android-arm64 (platform variant; notices from @napi-rs/canvas) | 1.1.1 | MIT | dependency; optional | [text](app/licenses/third-party/npm/@napi-rs/canvas@1.1.1/LICENSE) |
+| npm | @napi-rs/canvas-darwin-arm64 (platform variant; notices from @napi-rs/canvas) | 1.1.1 | MIT | dependency; optional | [text](app/licenses/third-party/npm/@napi-rs/canvas@1.1.1/LICENSE) |
+| npm | @napi-rs/canvas-darwin-x64 (platform variant; notices from @napi-rs/canvas) | 1.1.1 | MIT | dependency; optional | [text](app/licenses/third-party/npm/@napi-rs/canvas@1.1.1/LICENSE) |
+| npm | @napi-rs/canvas-linux-arm-gnueabihf (platform variant; notices from @napi-rs/canvas) | 1.1.1 | MIT | dependency; optional | [text](app/licenses/third-party/npm/@napi-rs/canvas@1.1.1/LICENSE) |
+| npm | @napi-rs/canvas-linux-arm64-gnu (platform variant; notices from @napi-rs/canvas) | 1.1.1 | MIT | dependency; optional | [text](app/licenses/third-party/npm/@napi-rs/canvas@1.1.1/LICENSE) |
+| npm | @napi-rs/canvas-linux-arm64-musl (platform variant; notices from @napi-rs/canvas) | 1.1.1 | MIT | dependency; optional | [text](app/licenses/third-party/npm/@napi-rs/canvas@1.1.1/LICENSE) |
+| npm | @napi-rs/canvas-linux-riscv64-gnu (platform variant; notices from @napi-rs/canvas) | 1.1.1 | MIT | dependency; optional | [text](app/licenses/third-party/npm/@napi-rs/canvas@1.1.1/LICENSE) |
+| npm | @napi-rs/canvas-linux-x64-gnu (platform variant; notices from @napi-rs/canvas) | 1.1.1 | MIT | dependency; optional | [text](app/licenses/third-party/npm/@napi-rs/canvas@1.1.1/LICENSE) |
+| npm | @napi-rs/canvas-linux-x64-musl (platform variant; notices from @napi-rs/canvas) | 1.1.1 | MIT | dependency; optional | [text](app/licenses/third-party/npm/@napi-rs/canvas@1.1.1/LICENSE) |
+| npm | @napi-rs/canvas-win32-arm64-msvc (platform variant; notices from @napi-rs/canvas) | 1.1.1 | MIT | dependency; optional | [text](app/licenses/third-party/npm/@napi-rs/canvas@1.1.1/LICENSE) |
+| npm | @napi-rs/canvas-win32-x64-msvc (platform variant; notices from @napi-rs/canvas) | 1.1.1 | MIT | dependency; optional | [text](app/licenses/third-party/npm/@napi-rs/canvas@1.1.1/LICENSE) |
+| npm | @rollup/rollup-android-arm-eabi (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-android-arm64 (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-android-x64 (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-darwin-arm64 (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-darwin-x64 (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-freebsd-arm64 (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-freebsd-x64 (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-linux-arm-gnueabihf (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-linux-arm-musleabihf (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-linux-arm64-gnu (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-linux-arm64-musl (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-linux-loong64-gnu (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-linux-loong64-musl (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-linux-ppc64-gnu (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-linux-ppc64-musl (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-linux-riscv64-gnu (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-linux-riscv64-musl (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-linux-s390x-gnu (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-linux-x64-gnu (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-linux-x64-musl (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-openbsd-x64 (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-openharmony-arm64 (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-win32-arm64-msvc (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-win32-ia32-msvc (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-win32-x64-gnu (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @rollup/rollup-win32-x64-msvc (platform variant; notices from rollup) | 4.68.4 | MIT | build/test; optional | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | @types/estree | 1.0.10 | MIT | build/test | [text](app/licenses/third-party/npm/@types/estree@1.0.10/LICENSE) |
+| npm | @types/trusted-types | 2.0.7 | MIT | dependency; optional | [text](app/licenses/third-party/npm/@types/trusted-types@2.0.7/LICENSE) |
+| npm | commander | 15.1.0 | MIT | dependency | [text](app/licenses/third-party/npm/commander@15.1.0/LICENSE) |
+| npm | dompurify | 3.4.18 | (MPL-2.0 OR Apache-2.0) | dependency | [text](app/licenses/dompurify-LICENSE), [text](app/licenses/dompurify-LICENSE-MPL) |
+| npm | esbuild | 0.25.12 | MIT | build/test | [text](app/licenses/third-party/npm/esbuild@0.25.12/LICENSE.md) |
+| npm | fdir | 6.5.0 | MIT | build/test | [text](app/licenses/third-party/npm/fdir@6.5.0/LICENSE) |
+| npm | fsevents | 2.3.3 | MIT | build/test; optional | [text](app/licenses/third-party/npm/fsevents@2.3.3/LICENSE) |
+| npm | katex | 0.19.1 | MIT | dependency | [text](app/licenses/katex-LICENSE) |
+| npm | lucide-react | 0.468.0 | ISC | dependency | [text](app/licenses/lucide-react-LICENSE) |
+| npm | marked | 15.0.12 | MIT | dependency | [text](app/licenses/marked-LICENSE.md) |
+| npm | nanoid | 3.3.20 | MIT | build/test | [text](app/licenses/third-party/npm/nanoid@3.3.20/LICENSE) |
+| npm | pdfjs-dist | 6.5.438 | Apache-2.0 | dependency | [text](app/licenses/pdfjs-dist-LICENSE) |
+| npm | picocolors | 1.1.1 | ISC | build/test | [text](app/licenses/third-party/npm/picocolors@1.1.1/LICENSE) |
+| npm | picomatch | 4.0.7 | MIT | build/test | [text](app/licenses/third-party/npm/picomatch@4.0.7/LICENSE) |
+| npm | postcss | 8.5.33 | MIT | build/test | [text](app/licenses/third-party/npm/postcss@8.5.33/LICENSE) |
+| npm | react | 19.1.0 | MIT | dependency | [text](app/licenses/react-LICENSE) |
+| npm | react-dom | 19.1.0 | MIT | dependency | [text](app/licenses/react-dom-LICENSE) |
+| npm | rollup | 4.68.4 | MIT | build/test | [text](app/licenses/third-party/npm/rollup@4.68.4/LICENSE.md) |
+| npm | scheduler | 0.26.0 | MIT | dependency | [text](app/licenses/third-party/npm/scheduler@0.26.0/LICENSE) |
+| npm | source-map-js | 1.2.2 | BSD-3-Clause | build/test | [text](app/licenses/third-party/npm/source-map-js@1.2.2/LICENSE) |
+| npm | tinyglobby | 0.2.17 | MIT | build/test | [text](app/licenses/third-party/npm/tinyglobby@0.2.17/LICENSE) |
+| npm | vite | 6.4.6 | MIT | build/test | [text](app/licenses/third-party/npm/vite@6.4.6/LICENSE.md) |
+| npm | @modelcontextprotocol/client | 2.4.0 | Apache-2.0 | dependency | [text](app/licenses/third-party/npm/@modelcontextprotocol/client@2.4.0/LICENSE) |
+| npm | @modelcontextprotocol/core | 2.4.0 | Apache-2.0 | dependency | [text](app/licenses/third-party/npm/@modelcontextprotocol/core@2.4.0/LICENSE) |
+| npm | @modelcontextprotocol/server | 2.4.0 | Apache-2.0 | dependency | [text](app/licenses/third-party/npm/@modelcontextprotocol/server@2.4.0/LICENSE) |
+| npm | cross-spawn | 7.0.6 | MIT | dependency | [text](app/licenses/third-party/npm/cross-spawn@7.0.6/LICENSE) |
+| npm | eventsource | 3.0.7 | MIT | dependency | [text](app/licenses/third-party/npm/eventsource@3.0.7/LICENSE) |
+| npm | eventsource-parser | 3.1.1 | MIT | dependency | [text](app/licenses/third-party/npm/eventsource-parser@3.1.1/LICENSE) |
+| npm | isexe | 2.0.0 | ISC | dependency | [text](app/licenses/third-party/npm/isexe@2.0.0/LICENSE) |
+| npm | jose | 6.2.18 | MIT | dependency | [text](app/licenses/third-party/npm/jose@6.2.18/LICENSE.md) |
+| npm | path-key | 3.1.1 | MIT | dependency | [text](app/licenses/third-party/npm/path-key@3.1.1/license) |
+| npm | pkce-challenge | 5.0.1 | MIT | dependency | [text](app/licenses/third-party/npm/pkce-challenge@5.0.1/LICENSE) |
+| npm | shebang-command | 2.0.0 | MIT | dependency | [text](app/licenses/third-party/npm/shebang-command@2.0.0/license) |
+| npm | shebang-regex | 3.0.0 | MIT | dependency | [text](app/licenses/third-party/npm/shebang-regex@3.0.0/license) |
+| npm | which | 2.0.2 | ISC | dependency | [text](app/licenses/third-party/npm/which@2.0.2/LICENSE) |
+| npm | zod | 4.2.0 | MIT | dependency | [text](app/licenses/third-party/npm/zod@4.2.0/LICENSE) |
+| python | annotated-doc | 0.0.5 | MIT | dependency | [text](app/licenses/third-party/python/annotated-doc@0.0.5/licenses/LICENSE) |
+| python | annotated-types | 0.7.0 | License :: OSI Approved :: MIT License | dependency | [text](app/licenses/third-party/python/annotated-types@0.7.0/licenses/LICENSE) |
+| python | anyio | 4.12.1 | MIT | dependency | [text](app/licenses/third-party/python/anyio@4.12.1/licenses/LICENSE) |
+| python | bibtexparser | 1.4.3 | LGPLv3 or BSD | dependency | [text](app/licenses/third-party/python/bibtexparser@1.4.3/licenses/COPYING) |
+| python | certifi | 2026.10.23 | MPL-2.0 | dependency | [text](app/licenses/third-party/python/certifi@2026.10.23/licenses/LICENSE) |
+| python | click | 8.1.8 | License :: OSI Approved :: BSD License | dependency | [text](app/licenses/third-party/python/click@8.1.8/LICENSE.txt) |
+| python | exceptiongroup | 1.3.1 | License :: OSI Approved :: MIT License | dependency | [text](app/licenses/third-party/python/exceptiongroup@1.3.1/licenses/LICENSE) |
+| python | fastapi | 0.128.8 | MIT | dependency | [text](app/licenses/third-party/python/fastapi@0.128.8/licenses/LICENSE) |
+| python | grimp | 3.13 | BSD 2-Clause License | dependency | [text](app/licenses/third-party/python/grimp@3.13/licenses/AUTHORS.rst), [text](app/licenses/third-party/python/grimp@3.13/licenses/LICENSE) |
+| python | h11 | 0.16.0 | MIT | dependency | [text](app/licenses/third-party/python/h11@0.16.0/licenses/LICENSE.txt) |
+| python | httpcore | 1.0.9 | BSD-3-Clause | dependency | [text](app/licenses/third-party/python/httpcore@1.0.9/licenses/LICENSE.md) |
+| python | httpx | 0.28.1 | BSD-3-Clause | dependency | [text](app/licenses/third-party/python/httpx@0.28.1/licenses/LICENSE.md) |
+| python | idna | 3.20 | BSD-3-Clause | dependency | [text](app/licenses/third-party/python/idna@3.20/licenses/LICENSE.md) |
+| python | import-linter | 2.5.2 | BSD 2-Clause License | dependency | [text](app/licenses/third-party/python/import-linter@2.5.2/licenses/AUTHORS.rst), [text](app/licenses/third-party/python/import-linter@2.5.2/licenses/LICENSE) |
+| python | iniconfig | 2.1.0 | MIT | dependency | [text](app/licenses/third-party/python/iniconfig@2.1.0/licenses/LICENSE) |
+| python | latex2mathml | 3.78.1 | MIT | dependency | [text](app/licenses/latex2mathml-LICENSE) |
+| python | markdown-it-py | 3.0.0 | License :: OSI Approved :: MIT License | dependency | [text](app/licenses/markdown-it-py-LICENSE), [text](app/licenses/markdown-it-py-LICENSE.markdown-it) |
+| python | mdurl | 0.1.2 | License :: OSI Approved :: MIT License | dependency | [text](app/licenses/mdurl-LICENSE) |
+| python | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | dependency | [text](app/licenses/third-party/python/packaging@26.3/licenses/LICENSE), [text](app/licenses/third-party/python/packaging@26.3/licenses/LICENSE.APACHE), [text](app/licenses/third-party/python/packaging@26.3/licenses/LICENSE.BSD) |
+| python | pluggy | 1.6.0 | MIT | dependency | [text](app/licenses/third-party/python/pluggy@1.6.0/licenses/LICENSE) |
+| python | pydantic | 2.13.5 | MIT | dependency | [text](app/licenses/third-party/python/pydantic@2.13.5/licenses/LICENSE) |
+| python | pydantic_core | 2.46.5 | MIT | dependency | [text](app/licenses/third-party/python/pydantic_core@2.46.5/licenses/LICENSE) |
+| python | PyMuPDF | 1.26.5 | Dual Licensed - GNU AFFERO GPL 3.0 or Artifex Commercial License | dependency | [text](app/licenses/third-party/python/PyMuPDF@1.26.5/COPYING) |
+| python | pyparsing | 3.3.3 | MIT | dependency | [text](app/licenses/third-party/python/pyparsing@3.3.3/licenses/LICENSE) |
+| python | pytest | 8.3.5 | MIT | dependency | [text](app/licenses/third-party/python/pytest@8.3.5/AUTHORS), [text](app/licenses/third-party/python/pytest@8.3.5/LICENSE) |
+| python | python-multipart | 0.0.20 | Apache-2.0 | dependency | [text](app/licenses/third-party/python/python-multipart@0.0.20/licenses/LICENSE.txt) |
+| python | starlette | 0.49.3 | BSD-3-Clause | dependency | [text](app/licenses/third-party/python/starlette@0.49.3/licenses/LICENSE.md) |
+| python | tomli | 2.5.0 | MIT | dependency | [text](app/licenses/third-party/python/tomli@2.5.0/licenses/LICENSE) |
+| python | typing-inspection | 0.4.2 | MIT | dependency | [text](app/licenses/third-party/python/typing-inspection@0.4.2/licenses/LICENSE) |
+| python | typing_extensions | 4.16.0 | PSF-2.0 | dependency | [text](app/licenses/third-party/python/typing_extensions@4.16.0/licenses/LICENSE) |
+| python | uvicorn | 0.39.0 | BSD-3-Clause | dependency | [text](app/licenses/third-party/python/uvicorn@0.39.0/licenses/LICENSE.md) |
+
+## PDF.js bundled resources
+
+- [cmaps/LICENSE](app/licenses/third-party/pdfjs/cmaps/LICENSE)
+- [standard_fonts/LICENSE_FOXIT](app/licenses/third-party/pdfjs/standard_fonts/LICENSE_FOXIT)
+- [standard_fonts/LICENSE_LIBERATION](app/licenses/third-party/pdfjs/standard_fonts/LICENSE_LIBERATION)
+- [wasm/LICENSE_JBIG2](app/licenses/third-party/pdfjs/wasm/LICENSE_JBIG2)
+- [wasm/LICENSE_OPENJPEG](app/licenses/third-party/pdfjs/wasm/LICENSE_OPENJPEG)
+- [wasm/LICENSE_PDFJS_JBIG2](app/licenses/third-party/pdfjs/wasm/LICENSE_PDFJS_JBIG2)
+- [wasm/LICENSE_PDFJS_OPENJPEG](app/licenses/third-party/pdfjs/wasm/LICENSE_PDFJS_OPENJPEG)
+- [wasm/LICENSE_PDFJS_QCMS](app/licenses/third-party/pdfjs/wasm/LICENSE_PDFJS_QCMS)
+- [wasm/LICENSE_PDFJS_QUICKJS](app/licenses/third-party/pdfjs/wasm/LICENSE_PDFJS_QUICKJS)
+- [wasm/LICENSE_QCMS](app/licenses/third-party/pdfjs/wasm/LICENSE_QCMS)
+- [wasm/LICENSE_QUICKJS](app/licenses/third-party/pdfjs/wasm/LICENSE_QUICKJS)
+- [iccs/LICENSE](app/licenses/third-party/pdfjs/iccs/LICENSE)

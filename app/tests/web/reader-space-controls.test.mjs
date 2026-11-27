@@ -100,3 +100,14 @@ test('QA A12: one 建议问题 row; presets disappear once chatting while 精读
   assert.equal((chatting.match(/<button /g)||[]).length,1);assert.match(chatting,/精读十问<\/button>/);
   assert.match(render(AiSuggestions,{...props,busy:true}),/<button type="button" class="ai-suggestion" disabled="" aria-label="这篇论文的核心问题是什么？">核心问题/);
 });
+
+
+test('outline loading, failure and confirmed empty are distinct without replacing the PDF controls',()=>{
+  setLanguage('zh');const props={...navigation,mode:'outline',onRetryLayout(){}};
+  const pending=render(ReaderNavigation,{...props,info:{status:'loading',toc:[]}});
+  assert.match(pending,/正在读取目录/);assert.doesNotMatch(pending,/没有内嵌目录|加载失败/);
+  const failed=render(ReaderNavigation,{...props,info:{status:'error',toc:[],error:'503'}});
+  assert.match(failed,/role="alert"/);assert.match(failed,/页面目录加载失败/);assert.match(failed,/>重试</);assert.doesNotMatch(failed,/没有内嵌目录/);
+  const empty=render(ReaderNavigation,{...props,info:{status:'ready',toc:[]}});
+  assert.match(empty,/没有内嵌目录/);assert.match(empty,/查看页面缩略图/);assert.doesNotMatch(empty,/加载失败|>重试</);
+});

@@ -20,3 +20,6 @@ body:has(.reader-dark) .dictionary-menu-option:hover,body:has(.reader-dark) .dic
 body:has(.reader-dark) .dictionary-menu-option[aria-checked="true"]{background:#1e3a8a;color:#dbeafe}
 body:has(.reader-dark) .dictionary-menu-copy small{color:#aab8cc}
 @media(forced-colors:active){.dictionary-menu-popup{border:1px solid ButtonText}.dictionary-menu-option[aria-checked="true"]{outline:1px solid Highlight}.dictionary-menu-option[aria-disabled="true"]{color:GrayText}}
+/* Service configuration is an action at the end of the menu, not another selectable translation source. */
+.dictionary-menu-option:not(.compact-menu-command)+.compact-menu-command{border-top:1px solid #e2e8f0!important;border-radius:0!important;margin-top:3px}
+.compact-menu-popup .dictionary-menu-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

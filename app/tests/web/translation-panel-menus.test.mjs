@@ -163,12 +163,12 @@ test('in the panel, choosing an engine or a scope sends nothing and leaves the s
   setLanguage('zh');
   const env=environment(),asked=[],guarded=[];const before=JSON.stringify(settings);
   const h=mount(TranslationPanel,{pid:'synthetic',rows:[],page:3,ask:(...a)=>asked.push(a),notify(){},reload:async()=>{},settingsOverride:settings,onTaskChange:commit=>{guarded.push(1);commit();}},()=>null);
-  const menus=tree=>find(tree,n=>n.type===CompactMenu);
+  const menus=tree=>['translate-scope','translate-engine'].map(className=>find(tree,n=>n.type===CompactMenu&&n.props.className===className)[0]);
   try{
     let tree=h.render();await new Promise(resolve=>setTimeout(resolve,0));
-    const reads=calls.length;assert.ok(calls.every(path=>path==='/settings'||path==='/papers/synthetic/translation-jobs'),'only the panel\'s existing reads');
+    const reads=calls.length;assert.ok(calls.every(path=>path==='/settings'||path==='/papers/synthetic/translation-jobs'||path==='/papers/synthetic/remote-translations'),'only the panel\'s existing reads');
     let [scope,engine]=menus(tree);
-    assert.equal(engine.props.selected,'');assert.equal(engine.props.label,'翻译引擎：微软翻译');
+    assert.equal(engine.props.selected,'microsoft');assert.equal(engine.props.label,'翻译引擎：微软翻译');
     engine.props.onSelect('deepl');[scope,engine]=menus(tree=h.render());
     assert.equal(engine.props.label,'翻译引擎：DeepL');assert.equal(engine.props.selected,'deepl');
     scope.props.onSelect('full');[scope,engine]=menus(tree=h.render());
@@ -183,7 +183,7 @@ test('a selection that ends keeps the 选区 scope, blocks 翻译 with the re-se
   const env=environment();
   const props={pid:'synthetic',rows:[],page:3,ask(){},notify(){},reload:async()=>{},settingsOverride:settings};
   const h=mount(TranslationPanel,{...props,selection:{quote:'cells',key:'k1'}},()=>null);
-  const view=tree=>({scope:find(tree,n=>n.type===CompactMenu)[0],translate:find(tree,n=>n.type==='button'&&text(n)==='翻译')[0],hint:find(tree,n=>n.props?.className==='translate-hint')[0]});
+  const view=tree=>({scope:find(tree,n=>n.type===CompactMenu)[0],translate:find(tree,n=>n.type==='button'&&/^翻译$/.test(text(n)))[0],hint:find(tree,n=>n.props?.className==='translate-hint')[0]});
   try{
     let v=view(h.render());
     assert.equal(v.scope.props.selected,'selection');assert.deepEqual(v.scope.props.items.map(i=>i.id),['selection','page','full']);
@@ -194,5 +194,50 @@ test('a selection that ends keeps the 选区 scope, blocks 翻译 with the re-se
     assert.equal(v.translate.props.disabled,true);assert.equal(text(v.hint),'重新选择文字后显示译文。');assert.equal(v.hint.props.role,'status');
     v.scope.props.onSelect('page');v=view(h.render());
     assert.equal(v.scope.props.label,'翻译范围：本页 · 3');assert.equal(v.translate.props.disabled,false);assert.equal(v.hint,undefined);
+  }finally{h.destroy();env.restore();}
+});
+
+
+test('service menu commands manage settings through the draft guard and restore the saved default without requests',async()=>{
+  setLanguage('zh');const env=environment(),guarded=[],navigated=[],asked=[];
+  env.win.location={assign:url=>navigated.push(url)};
+  const original=JSON.stringify(settings);
+  const h=mount(TranslationPanel,{pid:'synthetic',rows:[],page:3,ask:(...args)=>asked.push(args),notify(){},reload:async()=>{},settingsOverride:settings,onTaskChange:commit=>{guarded.push(commit);}},()=>null);
+  const menu=(tree,name)=>find(tree,n=>n.type===CompactMenu&&n.props.className===name)[0];
+  try{
+    let tree=h.render();await new Promise(resolve=>setTimeout(resolve,0));const reads=calls.length;
+    assert.deepEqual(menu(tree,'translate-engine').props.items.map(item=>item.id),['microsoft','deepl','manage']);
+    menu(tree,'translate-engine').props.onSelect('deepl');assert.equal(guarded.length,1);
+    assert.equal(menu(h.render(),'translate-engine').props.selected,'microsoft','unconfirmed dirty-task switch leaves the service intact');
+    guarded.shift()();tree=h.render();assert.equal(menu(tree,'translate-engine').props.selected,'deepl');
+    menu(tree,'translate-options').props.onSelect('reset');guarded.shift()();tree=h.render();
+    assert.equal(menu(tree,'translate-engine').props.selected,'microsoft');assert.equal(menu(tree,'translate-options'),undefined);
+    menu(tree,'translate-engine').props.onSelect('manage');assert.deepEqual(navigated,[],'navigation waits for the same draft guard');
+    guarded.shift()();assert.deepEqual(navigated,['/?view=settings&section=translation']);
+    assert.equal(calls.length,reads);assert.deepEqual(asked,[]);assert.equal(JSON.stringify(settings),original);
+  }finally{h.destroy();env.restore();}
+});
+
+test('a missing configured default never silently selects a different service, and a no-service state offers configuration',()=>{
+  setLanguage('zh');const env=environment();
+  const unavailable={...settings,translation_provider:'tencent'},props={pid:'synthetic',rows:[],page:3,ask(){throw Error('must not send');},notify(){},reload:async()=>{},settingsOverride:unavailable};
+  const h=mount(TranslationPanel,props,()=>null);
+  try{
+    let tree=h.render(),engine=find(tree,n=>n.type===CompactMenu&&n.props.className==='translate-engine')[0];
+    assert.equal(engine.props.selected,'tencent');assert.equal(find(tree,n=>n.type==='button'&&text(n)==='翻译')[0].props.disabled,true);
+    tree=h.render({...props,settingsOverride:{translation_provider:'tencent',translation_engines:{tencent:settings.translation_engines.tencent}}});tree=h.render();
+    assert.equal(find(tree,n=>n.type==='button'&&text(n)==='配置翻译服务').length,1);
+    assert.equal(find(tree,n=>n.type===CompactMenu&&n.props.className==='translate-engine').length,0);
+  }finally{h.destroy();env.restore();}
+});
+
+test('command items are menuitem actions without a radio tick and execute once through the same menu lifecycle',()=>{
+  const command={id:'manage',name:'管理翻译服务…',type:'command'};
+  const {env,h,nodes,parts,chosen}=menuFixture({items:[{id:'deepl',name:'DeepL'},command]});
+  try{
+    parts(h.render()).trigger.props.onClick();let tree=h.render();
+    const row=find(tree,n=>n.props?.role==='menuitem')[0];assert.equal(row.props['aria-checked'],undefined);
+    assert.equal(text(row),'管理翻译服务…');row.props.onClick();tree=h.render();
+    assert.equal(parts(tree).menu,undefined);assert.deepEqual(chosen,['manage']);assert.equal(env.doc.activeElement,nodes.get('#trigger'));
   }finally{h.destroy();env.restore();}
 });

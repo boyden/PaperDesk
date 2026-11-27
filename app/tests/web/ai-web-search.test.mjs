@@ -12,10 +12,10 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 const require=createRequire(new URL('../../package.json',import.meta.url));
-const entry=`export * from './reader/aiWebSearch.js';export * from './reader/aiAnswerFooter.js';export {AiChatMessage,openAnswerLink} from './reader/AiChatMessage.jsx';`;
+const entry=`export * from './reader/aiWebSearch.js';export * from './shared/aiAnswerFooter.js';export {AiChatMessage,openAnswerLink} from './reader/AiChatMessage.jsx';`;
 const built=await build({stdin:{contents:entry,resolveDir:fileURLToPath(new URL('../../web/src/',import.meta.url)),loader:'js'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty','.jsx':'jsx'},jsx:'transform',logLevel:'silent'});
 const mod={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(require,mod,mod.exports);
-const {WEB_SEARCH_KEY,readWebSearch,saveWebSearch,webSearchState,webSearchField,answerFooter,answerNoteContent,AiChatMessage,openAnswerLink}=mod.exports;
+const {WEB_SEARCH_KEY,readWebSearch,saveWebSearch,webSearchState,webSearchField,answerFooter,AiChatMessage,openAnswerLink}=mod.exports;
 const read=path=>readFileSync(new URL('../../web/src/'+path,import.meta.url),'utf8');
 const en=JSON.parse(read('shared/locales/en.json'));
 const memory=(initial={})=>{const data={...initial};return {data,getItem:k=>data[k]??null,setItem:(k,v)=>{data[k]=String(v);}};};
@@ -79,9 +79,10 @@ test('a footer with the web search count stays one line; old footers are unaffec
   const shown=answerFooter(content,[]);
   assert.equal(shown.meta,'DeepSeek Flash · 全文 45/45 页 · 联网搜索 2 次，读取网页 1 次');
   assert.equal(shown.body,'回答\n\n### 来源\n\n1. [DOI](https://doi.org/10.1000/x)','the sources stay in the shown answer');
-  assert.equal(answerFooter('答\n\n> 回答依据：Claude Opus 5.5 · 全文 6/6 页 · 联网搜索 0 次').meta,'Claude Opus 5.5 · 全文 6/6 页 · 联网搜索 0 次');
+  assert.equal(answerFooter('答\n\n> 回答依据：Claude Opus 5.5 · 全文 6/6 页 · 联网搜索 0 次').meta,'Claude Opus 5.5 · 全文 6/6 页');
+  assert.equal(answerFooter('答\n\n> 回答依据：m · 全文 6/6 页 · 联网搜索 0 次，读取网页 0 次').meta,'m · 全文 6/6 页');
+  assert.equal(answerFooter('答\n\n> 回答依据：m · 全文 6/6 页 · 联网搜索 0 次，读取网页 1 次').meta,'m · 全文 6/6 页 · 读取网页 1 次','actual page reads remain visible without a zero-search label');
   assert.equal(answerFooter('旧\n\n> 回答模型：DeepSeek · deepseek-flash\n>\n> 依据范围：已发送全文 45/45 页').meta,'deepseek-flash · 全文 45/45 页');
-  assert.equal(answerNoteContent(content),shown.body+'\n\n> '+shown.meta,'the note keeps the sources and the one provenance line');
   const html=renderToStaticMarkup(React.createElement(AiChatMessage,{message:{id:'a',role:'assistant',content},meta:shown.meta},React.createElement('div',{className:'markdown'},'x')));
   assert.match(html,/<p class="chat-answer-meta">DeepSeek Flash · 全文 45\/45 页 · 联网搜索 2 次，读取网页 1 次<\/p>/);
 });

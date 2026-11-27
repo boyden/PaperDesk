@@ -23,3 +23,14 @@ test('chunked model translation preview lists every request and the request coun
   const single=renderToStaticMarkup(React.createElement(UserRequestPreview,{preview:{...preview,review:{...preview.review,requests:1,sections:preview.review.sections.slice(0,2)}},onSend(){},onClose(){}}));
   assert.doesNotMatch(single,/分为 \d+ 次请求/);
 });
+
+test('engine missing-segment preview names segments, keeps every source line, and has no unrelated AI model',()=>{
+  const source=['second page first line\nsecond page last line','third page complete source'];
+  const preview={engine:'translation',mode:'translate_full',remote:true,token:'retry',review:{complete:true,kind:'translate_full',service:'微软翻译',host:'translation.example',target:'中文',requests:2,
+    sections:source.map((text,index)=>({label:`第 ${index+2} 页 · 段 ${index+2}（仅此缺译段）`,text,images:[]}))}};
+  const html=renderToStaticMarkup(React.createElement(UserRequestPreview,{preview,onSend(){},onClose(){}}));
+  assert.match(html,/按段发送 2 次，下方逐一列出；只发送这些内容。/);
+  assert.doesNotMatch(html,/按模型上下文|gpt-|实际请求|request_json/);
+  for(const text of source)assert.ok(html.includes(text));
+  assert.match(html,/译为中文/);assert.match(html,/开始翻译 · Send/);
+});

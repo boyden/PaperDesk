@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {figureViewerHarness} from '../helpers/figure-viewer-harness.mjs';
 const frame=f=>f.byClass('figure-floating-window').props.style;
 const zoom=f=>f.find(node=>node.type==='output').props.children[0];
+const menu=f=>{f.find(n=>n.props?.['aria-label']==='图表窗口操作'&&n.type==='button').props.onClick();f.render();f.flushEffects();};
 const ready=f=>{f.flushEffects();f.find(node=>node.type==='img').props.onLoad();f.render();f.flushEffects();};
 
 test('actual title handler previews movement without persisting it, Esc reverts, and a second Esc closes',async()=>{
@@ -62,10 +63,10 @@ test('actual image drag remains bounded and cancels to its start; stage resizing
 test('compact and maximized windows retain their original restore frame and shrink inside a smaller viewport',async()=>{
   const f=await figureViewerHarness();try{
     ready(f);const original={...frame(f)};
-    f.find(n=>n.props?.['aria-label']==='最大化图表窗口').props.onClick();f.render();
+    menu(f);f.find(n=>n.props?.role==='menuitem'&&n.props.children.flat?.().includes('最大化图表窗口')).props.onClick();f.render();
     assert.deepEqual(frame(f),{left:8,top:8,width:1184,height:884});
-    f.find(n=>n.props?.['aria-label']==='还原图表窗口').props.onClick();f.render();assert.deepEqual(frame(f),original);
-    f.find(n=>n.props?.['aria-label']==='紧凑图表窗口').props.onClick();f.render();assert.equal(frame(f).width,360);assert.equal(frame(f).height,320);
+    menu(f);f.find(n=>n.props?.role==='menuitem'&&n.props.children.flat?.().includes('还原图表窗口')).props.onClick();f.render();assert.deepEqual(frame(f),original);
+    menu(f);f.find(n=>n.props?.role==='menuitem'&&n.props.children.flat?.().includes('紧凑图表窗口')).props.onClick();f.render();assert.equal(frame(f).width,360);assert.equal(frame(f).height,320);
     window.innerWidth=280;window.innerHeight=220;f.listeners.get('resize')();f.render();
     assert.ok(frame(f).left>=0&&frame(f).top>=0);assert.ok(frame(f).left+frame(f).width<=280);assert.ok(frame(f).top+frame(f).height<=220);
   }finally{f.cleanup();}
@@ -80,4 +81,54 @@ test('figure window prepares an image question directly and keeps pinning indepe
     f.find(node=>node.props?.['aria-label']==='就此图提问').props.onClick();
     assert.deepEqual(asked,[figure]);assert.equal(pins.length,0);assert.equal(f.closed,1);
   }finally{f.cleanup();}
+});
+
+
+test('normal figure prioritizes image/caption; window actions and focused help are on request and Escape consumes one layer',async()=>{
+ const f=await figureViewerHarness({figure:{id:'f',page:2,caption:'Full readable caption'}});try{
+  ready(f);assert.equal(f.find(n=>n.props?.role==='menu'),null);assert.equal(f.byClass('figure-window-help'),null);
+  assert.equal(f.find(n=>n.type==='footer').props.children.props.children,'Full readable caption');
+  assert.equal(f.byClass('figure-window-title').props.children.length,2);
+  menu(f);assert.ok(f.find(n=>n.props?.role==='menu'));f.byClass('figure-floating-window').props.onKeyDown(f.event({key:'+'}));f.render();assert.equal(zoom(f),100,'menu keystrokes do not zoom the image behind it');
+  f.byClass('figure-floating-window').props.onKeyDown(f.event({key:'Escape'}));f.render();assert.equal(f.closed,0);assert.equal(f.find(n=>n.props?.role==='menu'),null);
+  menu(f);f.find(n=>n.props?.role==='menuitem'&&n.props.children==='图表操作帮助').props.onClick();f.render();assert.ok(f.byClass('figure-window-help'));assert.equal(f.find(n=>n.props?.role==='menu'),null);
+  f.byClass('figure-floating-window').props.onKeyDown(f.event({key:'Escape'}));f.render();assert.equal(f.byClass('figure-window-help'),null);assert.equal(f.closed,0);
+  f.byClass('figure-floating-window').props.onKeyDown(f.event({key:'Escape'}));assert.equal(f.closed,1);
+ }finally{f.cleanup();}
+});
+
+test('in-window retry remounts the same source and old failed/load events cannot replace the active attempt',async()=>{
+ const source='/crop/paper/2?rect=0.1,0.2,0.5,0.3',f=await figureViewerHarness({src:source});try{
+  f.flushEffects();const old=f.find(n=>n.type==='img');old.props.onError();f.render();assert.ok(f.find(n=>n.props?.role==='alert'));
+  const original={...frame(f)};f.find(n=>n.type==='button'&&n.props.children==='重试').props.onClick();f.render();
+  const retried=f.find(n=>n.type==='img');assert.notEqual(old.key,retried.key);assert.equal(retried.props.src,source);assert.equal(f.find(n=>n.props?.role==='alert'),null);assert.deepEqual(frame(f),original);
+  old.props.onError();old.props.onLoad();f.render();assert.equal(f.find(n=>n.type==='img').props.style.visibility,'hidden');
+  retried.props.onLoad();f.render();assert.equal(f.find(n=>n.type==='img').props.style.visibility,'visible');assert.equal(f.closed,0);
+  f.render({figure:{id:'next',page:3,caption:'Next'},src:'/crop/paper/3'});f.flushEffects();retried.props.onLoad();retried.props.onError();f.render();
+  assert.equal(f.find(n=>n.type==='img').props.src,'/crop/paper/3');assert.equal(f.find(n=>n.type==='img').props.style.visibility,'hidden');assert.equal(f.find(n=>n.props?.role==='alert'),null);
+ }finally{f.cleanup();}
+});
+
+test('window menu keeps keyboard ordering, outside dismissal and collapsed restore without changing pin/locate/source',async()=>{
+ const figure={id:'keep',page:4,rect:[.1,.2,.3,.4]},pins=[],located=[],f=await figureViewerHarness({figure,onPin:x=>pins.push(x),onLocate:x=>located.push(x)});try{
+  ready(f);menu(f);const items=[{focus(){document.activeElement=this;}},{focus(){document.activeElement=this;}},{focus(){document.activeElement=this;}},{focus(){document.activeElement=this;}}];document.activeElement=items[0];
+  f.find(n=>n.props?.role==='menu').props.onKeyDown(f.event({key:'ArrowDown',currentTarget:{querySelectorAll:()=>items}}));assert.equal(document.activeElement,items[1]);
+  f.find(n=>n.props?.role==='menu').props.onKeyDown(f.event({key:'End',currentTarget:{querySelectorAll:()=>items}}));assert.equal(document.activeElement,items[3]);
+  f.documentListeners.get('pointerdown')({target:{}});f.render();assert.equal(f.find(n=>n.props?.role==='menu'),null);
+  menu(f);f.find(n=>n.props?.role==='menuitem'&&n.props.children.flat?.().includes('收起图表窗口')).props.onClick();f.render();assert.ok(f.byClass('is-collapsed'));assert.ok(f.find(n=>n.props?.['aria-label']==='展开图表窗口'));
+  f.find(n=>n.props?.['aria-label']==='展开图表窗口').props.onClick();f.render();assert.equal(f.byClass('is-collapsed'),null);
+  f.find(n=>n.props?.['aria-label']==='固定到侧栏').props.onClick();assert.deepEqual(pins,[figure]);assert.equal(located.length,0);
+  assert.equal(figure.page,4);assert.deepEqual(figure.rect,[.1,.2,.3,.4]);
+ }finally{f.cleanup();}
+});
+
+
+test('opening window actions with ArrowUp focuses its last item and the menu flips above a bottom title bar',async()=>{
+ const f=await figureViewerHarness();try{
+  ready(f);const trigger=f.find(n=>n.type==='button'&&n.props?.['aria-label']==='图表窗口操作');trigger.props.onKeyDown(f.event({key:'ArrowUp'}));f.render();
+  assert.equal(f.find(n=>n.props?.role==='menuitem'&&n.props.children==='图表操作帮助').props.autoFocus,true);
+  f.find(n=>n.props?.role==='menuitem'&&n.props.children.flat?.().includes('收起图表窗口')).props.onClick();f.render();
+  f.byClass('figure-viewer-header').props.onPointerDown(f.event());f.byClass('figure-viewer-header').props.onPointerMove(f.event({clientY:2000}));f.render();f.byClass('figure-viewer-header').props.onPointerUp(f.event());f.render();
+  menu(f);assert.equal(f.find(n=>n.props?.role==='menu').props.style.top,'auto');assert.equal(f.find(n=>n.props?.role==='menu').props.style.bottom,32);assert.ok(f.find(n=>n.props?.role==='menu').props.style.maxHeight>0);
+ }finally{f.cleanup();}
 });

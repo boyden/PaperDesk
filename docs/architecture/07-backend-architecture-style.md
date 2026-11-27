@@ -144,12 +144,12 @@ import 检查覆盖不到的规则（路由和适配器不写业务 SQL、D8–D
 |---|---|
 | `library` | `papers`（下列阅读位置列除外）、`folders`、`folder_order`、`paper_folders`、`paper_short_ids`、`paper_sources`、`sidebar_order`、`page_text`、`readpaper_sources`、`readpaper_migrations` |
 | `reading` | `papers` 的阅读位置列 `page`、`read_offset`、`reading_progress`、`last_read_at`、`read_position_known`、`read_position_evidence`；`reading_activity` |
-| `notes` | `notes`、`note_history`、`note_creation_receipts`、`attachments`、`translation_task_notes`、`translation_task_note_members` |
-| `translation` | `translations`、`translation_batches`、`translation_jobs`、`translation_job_units`、`translation_history_upgrades`、`chats`、`ai_context_snapshots`、`ai_paper_summaries` |
+| `notes` | `notes`、`note_history`、`note_creation_receipts`、`attachments`、`translation_task_notes`、`translation_task_note_members`、`ai_answer_notes`、`ai_note_sources`、`note_origins`；当前对象来源映射由notes维护，不永久积累已删笔记的恢复名单 |
+| `translation` | `translations`、`translation_batches`、`translation_jobs`、`translation_job_units`、`translation_history_upgrades`、`chats`、`ai_context_snapshots`、`ai_paper_summaries`、`ai_turns`、`remote_translation_tasks`、`remote_translation_units` |
 | `analysis` | `figure_regions`；分析缓存库中的 `results`、`quarantine` |
-| `storage` | `schema_upgrades` |
+| `storage` | `schema_upgrades`、`library_identity`、`restore_source_bindings`；`portable_database`按调用方明确白名单构建新数据库，不导入业务领域 |
 | `settings` | `restore_operations`（恢复合并同事务的本机提交凭据，不参与备份资料合并） |
-| 入口适配器 | 各自的台账与任务表（`mcp_*`、`extension_imports*`），见源码检查测试中的允许清单 |
+| 入口适配器 | 各自的台账（`mcp_*`、`extension_imports*`）；MCP翻译仅`mcp_translation_bindings`关联领域任务，旧自有任务／段表一次转换后删除，不维护第二套业务队列。见源码检查测试中的允许清单 |
 
 - **写**（INSERT、UPDATE、DELETE）只能由所有者领域执行。唯一列出的例外：`papers.status` 归 `library`（用户手动修改阅读状态），但阅读位置首次保存时把 `unread` 自动改为 `reading` 属于阅读位置写入的一部分，由 `reading` 的位置写入函数完成。`storage` 的一次性升级可以写任何表（[05](05-protocol-and-git.md) 第 1 节）。`settings` 的备份恢复必须调用各所有者的批量写入函数。
 - **读**：允许跨领域只读 SQL（join、计数、存在性检查）。但不得在读取方重新实现所有者的业务判断；需要判断时调用所有者函数。

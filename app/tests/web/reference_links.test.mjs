@@ -49,7 +49,7 @@ test('the reader panel renders compact rows without a list-level or per-row miss
   const page=await readFile(new URL('../../web/src/reader/ReaderPage.jsx',import.meta.url),'utf8');
   const panel=page.slice(page.indexOf("{tab==='references'&&"),page.indexOf("<div hidden={tab!=='ai'}"));
   assert.match(panel,/<ReferenceRow /);assert.doesNotMatch(panel,/ReferenceNoLinkNote|<ReferenceCard /);
-  const row=src.slice(src.indexOf('export function ReferenceRow('),src.indexOf('export function ReferenceNoLinkNote'));
+  const row=src.slice(src.indexOf('export function ReferenceRow('),src.indexOf('export function ReferenceSourceInfo'));
   assert.match(row,/className="reference-row-title" onClick=\{\(\)=>onDetails\(item\)\}/,'the title opens details');
   assert.doesNotMatch(row,/原文无链接"\)\}<|reference-state|原文未提供/,'no repeated missing-link paragraph');
   assert.match(row,/primary\?\.kind==='search'[^\n]*原文无链接，在外部检索此标题/,'the search action says it is a search');
@@ -57,15 +57,17 @@ test('the reader panel renders compact rows without a list-level or per-row miss
   for(const label of ['查看引文卡片','定位参考文献','复制引文'])assert.ok(menu.includes(label),label+' stays reachable in more');
   assert.match(menu,/aria-haspopup="menu"/);assert.match(menu,/role="menuitem"/);assert.match(menu,/ArrowDown/);assert.match(menu,/Escape/);
 });
-test('the full card keeps its actions and shows search only for unlinked entries; popup and popover state the reason once',async()=>{
+test('the full card keeps one locator, short real states and on-demand collection source details',async()=>{
   const {readFile}=await import('node:fs/promises');
   const src=await readFile(new URL('../../web/src/reader/ReferenceCards.jsx',import.meta.url),'utf8');
   const full='原文未提供可确定的文章链接，可检索标题或查看原文。';
   const card=src.slice(src.indexOf('export function ReferenceCard('),src.indexOf('function ReferenceMoreMenu('));
   assert.ok(!card.includes(`>{tr("${full}")}<`),'full explanation is not a per-card paragraph');
   assert.ok(card.includes('reference-state')&&card.includes('原文无链接'),'unlinked cards keep a short state');
-  assert.match(card,/unlinked&&item\.search_url&&/);
+  assert.match(card,/unlinked&&referenceTarget\(item\.search_url\)&&/);
+  assert.equal((card.match(/onLocate\?\.\(item\)/g)||[]).length,1,'only the labelled page control locates');
   for(const action of ['检索文章','参考文献原文','复制引文','定位参考文献'])assert.ok(src.includes(action),action+' stays available');
-  assert.equal(src.split(full).length-1,1,'one shared note component carries the full explanation');
-  assert.equal((src.match(/<ReferenceNoLinkNote /g)||[]).length,2,'popup and popover show it once');
+  assert.equal(src.split(full).length-1,1,'one shared source disclosure carries the full explanation');
+  assert.equal((src.match(/<ReferenceSourceInfo /g)||[]).length,2,'popup and popover use the same closed disclosure');
+  assert.doesNotMatch(src,/<p className="fineprint">/,'no standing generic verification paragraph');
 });

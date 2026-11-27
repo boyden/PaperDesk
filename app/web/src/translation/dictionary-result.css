@@ -18,3 +18,7 @@ div.dictionary-result .markdown{font-size:12px;line-height:18px}
 div.dictionary-result .markdown p,div.dictionary-result .markdown ul,div.dictionary-result .markdown ol{margin:0 0 4px}
 div.dictionary-result .markdown>:last-child{margin-bottom:0}
 .dictionary-result .dictionary-speak svg{width:16px;height:16px}
+.dictionary-attribution{display:flex;align-items:center;gap:8px;margin-top:8px;color:inherit;font-size:11px;line-height:16px;text-decoration:none}
+.dictionary-attribution-mark{display:inline-flex;align-items:flex-end;flex:none;gap:1px;font-size:10px;line-height:12px}
+.dictionary-attribution-mark img{display:block;width:50px;height:50px;flex:none;object-fit:contain;background:#fff}
+.dictionary-attribution:focus-visible{outline:2px solid var(--brand,#2563eb);outline-offset:3px}

@@ -11,7 +11,7 @@ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getIte
 test.after(()=>{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;});
 const built=await build({entryPoints:[fileURLToPath(new URL('../../web/src/settings/McpSettings.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 const load=(react=React)=>{const module={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?react:require(name),module,module.exports);return module.exports;};
-const {default:McpSettings,createMcpAdminClient,copyMcpConfiguration,importRootsFromText,MCP_READ_TOOLS,MCP_READER_TOOLS,MCP_WRITE_TOOLS,MCP_TASK_TOOLS,MCP_IMPORT_TOOLS,MCP_TRANSLATION_TOOLS}=load();
+const {default:McpSettings,createMcpAdminClient,copyMcpConfiguration,importRootsFromText,mcpNameSubmission,MCP_READ_TOOLS,MCP_READER_TOOLS,MCP_WRITE_TOOLS,MCP_TASK_TOOLS,MCP_IMPORT_TOOLS,MCP_TRANSLATION_TOOLS}=load();
 const response=(body,status=200)=>({ok:status<400,status,json:async()=>body});
 
 test('fresh admin client only creates the browser session explicitly and sends its CSRF on every admin call',async()=>{
@@ -109,9 +109,9 @@ test('edit and revoke handlers submit their observed revision and the chosen per
     let stateIndex=0,refIndex=0,tree;
     const api={request:async(path,options)=>{calls.push([path,options]);if(path.endsWith('/test')&&failTest)throw Error('MCP protocol test failed');if(path==='/mcp/admin')return values[0];return {...initial,name:'Renamed',scope_revision:'new-revision',revoked:path.endsWith('/revoke')};}};
     const refs=[{current:api},{current:false},{current:true}];
-    const component=load({...React,useEffect(){},useRef:()=>refs[refIndex++],useState:value=>{const index=stateIndex++;return [values[index],next=>{values[index]=typeof next==='function'?next(values[index]):next;}];}}).default;
+    const component=load({...React,useEffect(){},useRef:value=>{const at=refIndex++;if(!refs[at])refs[at]={current:at===4?{name:'',permission:'read',editing}:value};return refs[at];},useState:value=>{const index=stateIndex++;return [values[index],next=>{values[index]=typeof next==='function'?next(values[index]):next;}];}}).default;
     const render=()=>{stateIndex=0;refIndex=0;tree=component();};
-    const walk=(node,predicate)=>{if(!node||typeof node!=='object')return null;if(predicate(node))return node;for(const child of React.Children.toArray(node.props?.children)){const found=walk(child,predicate);if(found)return found;}return null;};
+    const walk=(node,predicate)=>{if(!node||typeof node!=='object')return null;if(predicate(node))return node;if(typeof node.type==='function')return walk(node.type(node.props),predicate);for(const child of React.Children.toArray(node.props?.children)){const found=walk(child,predicate);if(found)return found;}return null;};
     render();return {calls,values,render,find:predicate=>walk(tree,predicate)};
   };
   const rename=make({id:'active',name:'Renamed',permission:'organize',revision:'observed-revision',roots:'  /Synthetic/a \r\n\n/Synthetic/b\n',translation:false});
@@ -144,4 +144,45 @@ test('connections group into active (saved order) and revoked history; nothing i
   const groups=mcpConnectionGroups(list);
   assert.deepEqual(groups.active.map(c=>c.id),['a1','a2']);assert.deepEqual(groups.revoked.map(c=>c.id),['r1','r2']);
   assert.deepEqual(mcpConnectionGroups(undefined),{active:[],revoked:[]});
+});
+
+test('automatic connection rename retains the current permission and never applies a pending permission/directory/translation grant',()=>{
+ const current={id:'one',name:'Old',scopes:['read'],scope_revision:'r'};
+ assert.deepEqual(mcpNameSubmission(current,{id:'one',name:' New ',revision:'r',permission:'organize',roots:'/Synthetic/secret',translation:true}),{name:'New',permission:'read',expected_revision:'r'});
+ for(const edit of [{id:'one',name:''},{id:'two',name:'New'},{id:'one',name:'Old'}])assert.equal(mcpNameSubmission(current,edit),null);
+ assert.equal(mcpNameSubmission({...current,revoked:true},{id:'one',name:'New'}),null);
+});
+
+test('explicit MCP test shows one timed result and keeps protocol/tool diagnostics in closed details; failed retry removes success',async()=>{
+  const connection={id:'one',name:'Synthetic client',connected:false,scopes:['read'],scope_revision:'r',last_call:1730000000};
+  const values=[{enabled:true,available:true,node_available:true,connections:[connection]},false,'','','','','read',null,null,null,'',false];
+  const calls=[],refs=[];let stateIndex=0,refIndex=0,tree,resolveTest,rejectTest;
+  const api={request:async(path,options)=>{calls.push([path,options]);if(path.endsWith('/test'))return new Promise((resolve,reject)=>{resolveTest=resolve;rejectTest=reject;});return values[0];}};
+  refs.push({current:api},{current:false},{current:true});
+  const Component=load({...React,useEffect(){},useRef:value=>{const at=refIndex++;return refs[at]||(refs[at]={current:value});},useState:value=>{const at=stateIndex++;if(at>=values.length)values[at]=typeof value==='function'?value():value;return [values[at],next=>{values[at]=typeof next==='function'?next(values[at]):next;}];}}).default;
+  const render=()=>{stateIndex=0;refIndex=0;tree=Component();};
+  const walk=(node,predicate)=>{if(!node||typeof node!=='object')return null;if(predicate(node))return node;if(typeof node.type==='function')return walk(node.type(node.props),predicate);for(const child of React.Children.toArray(node.props?.children)){const found=walk(child,predicate);if(found)return found;}return null;};
+  const button=()=>walk(tree,node=>node.type==='button'&&React.Children.toArray(node.props.children).some(child=>typeof child==='string'&&child.includes('测试连接')));
+  render();assert.deepEqual(calls,[],'rendering does not test the service');
+  const started=Date.now(),pending=button().props.onClick();render();
+  assert.equal(calls.length,1);assert.deepEqual(calls[0],['/mcp/connections/one/test',{method:'POST',body:{}}]);
+  assert.match(renderToStaticMarkup(tree),/正在测试…/);assert.equal(button().props.disabled,true);
+  await button().props.onClick();assert.equal(calls.length,1,'double click while pending cannot start another protocol test');
+  resolveTest({ok:true,protocol_version:'2025-11-25',server_version:'synthetic-1',tools:['paperdesk_get_status','paperdesk_list_notes']});await pending;render();
+  const passed=values[9],html=renderToStaticMarkup(tree);
+  assert.equal(passed.ok,true);assert.ok(passed.completedAt>=started&&passed.completedAt<=Date.now());
+  assert.match(html,/<span class="mcp-state" role="status">测试通过 · <time dateTime="[^"]+">[^<]+<\/time><\/span>/);
+  assert.equal((html.match(/测试通过/g)||[]).length,1,'the same success is not repeated globally');
+  assert.match(html,/<details class="mcp-create-details"><summary>测试详情<\/summary><p class="fineprint">协议版本：2025-11-25 · 服务版本：synthetic-1<\/p><ul class="mcp-tool-list"><li><code>paperdesk_get_status<\/code>/);
+  const details=walk(tree,node=>node.type==='details'&&React.Children.toArray(node.props.children).some(child=>child.type==='summary'&&child.props.children==='测试详情'));
+  assert.ok(details);assert.notEqual(details.props.open,true);
+  assert.equal(values[0].connections[0].last_call,connection.last_call,'test time is not substituted for the last tool invocation');
+  assert.doesNotMatch(html,/永久在线状态/);
+  const retryStarted=Date.now(),retry=button().props.onClick();rejectTest(Error('MCP协议连接测试失败，请检查依赖和服务'));await retry;render();
+  const failed=renderToStaticMarkup(tree);
+  assert.equal(values[9].ok,false);assert.ok(values[9].completedAt>=retryStarted);
+  assert.match(failed,/测试失败 · <time/);assert.match(failed,/MCP协议连接测试失败，请检查依赖和服务/);
+  assert.doesNotMatch(failed,/<summary>测试详情<\/summary>|synthetic-1|测试通过/);
+  assert.equal(values[0].connections[0].connected,false);assert.equal(values[0].connections[0].last_call,connection.last_call);
+  assert.equal(button().props.disabled,false,'the existing explicit test button is available to retry');
 });

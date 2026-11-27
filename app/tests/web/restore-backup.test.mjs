@@ -11,14 +11,14 @@ const module={exports:{}};Function('require','module','exports',output.outputFil
 const {RESTORE_IDLE,restoreReducer,restoreBusy,restoreSummaryLines,restoreWarnings,restoreItems,paperReason,formatBytes,reportHeadline,apiErrorMessage}=module.exports;
 
 const en=JSON.parse(readFileSync(new URL('../../web/src/shared/locales/en.json',import.meta.url),'utf8'));
-const summary={papers:{new:1,existing:2,conflicts:1,unresolved:1},notes:{new:3,existing:4,conflicts:1,deleted:1},
+const summary={papers:{new:1,existing:2,conflicts:1,unresolved:1},notes:{new:3,existing:4,conflicts:1},
   attachments:{new:0,existing:0,conflicts:0},translations:{new:2,existing:0},chats:{new:0,existing:0},folders:{new:1,existing:0},
   figures:{new:0,existing:0},reading:{new:0,existing:0},pdfs:{new:1,bytes:3*1024*1024},replaced_files:0,history_reset:2};
 const preview={id:'a'.repeat(32),name:'b.zip',summary,space:{needed:10,free:100,enough:true},items:[
-  {backup_id:'p1',title:'New one',status:'new',reason:'new',fields:[],notes:{new:2,existing:0,conflicts:0,deleted:0}},
-  {backup_id:'p2',title:'Same',status:'existing',reason:'pdf',fields:[],notes:{new:0,existing:3,conflicts:0,deleted:0}},
-  {backup_id:'p3',title:'Merged',status:'existing',reason:'pdf',fields:['title'],notes:{new:1,existing:1,conflicts:1,deleted:1}},
-  {backup_id:'p4',title:'Taken',status:'unresolved',reason:'id_taken',fields:[],notes:{new:0,existing:0,conflicts:0,deleted:0,skipped:2}}]};
+  {backup_id:'p1',title:'New one',status:'new',reason:'new',fields:[],notes:{new:2,existing:0,conflicts:0}},
+  {backup_id:'p2',title:'Same',status:'existing',reason:'pdf',fields:[],notes:{new:0,existing:3,conflicts:0}},
+  {backup_id:'p3',title:'Merged',status:'existing',reason:'pdf',fields:['title'],notes:{new:1,existing:1,conflicts:1}},
+  {backup_id:'p4',title:'Taken',status:'unresolved',reason:'id_taken',fields:[],notes:{new:0,existing:0,conflicts:0,skipped:2}}]};
 
 test('restore goes choose → checking → preview → applying → done; cancel and failures return to idle',()=>{
   let s=restoreReducer(RESTORE_IDLE,{type:'choose',name:'b.zip'});
@@ -40,14 +40,14 @@ test('restore goes choose → checking → preview → applying → done; cancel
 test('preview lines give every count from the server, the history and space consequences, and per-paper reasons',()=>{
   const lines=restoreSummaryLines(summary);
   assert.equal(lines[0],'文献：新增 1，已有 2，信息不同（保留本机）1，无法合并 1');
-  assert.equal(lines[1],'笔记：新增 3，已有 4，冲突（另存副本）1，本机已删除（不恢复）1');
+  assert.equal(lines[1],'笔记：新增 3，已有 4，冲突（另存副本）1');
   assert.ok(!lines.some(l=>l.startsWith('附件')),'empty kinds are left out');
   assert.ok(lines.includes('译文新增 2，对话新增 0，文件夹新增 1')&&lines.includes('PDF 新增 1 个，约 3.0 MB'));
   assert.deepEqual(restoreWarnings(preview),['2 篇已有文献的笔记会变化，这些文献的撤销/重做记录将清空']);
   assert.match(restoreWarnings({...preview,space:{needed:2*1024**3,free:1024**2,enough:false}})[1],/^磁盘空间不足：需要约 2.00 GB，可用 1.0 MB$/);
   const items=restoreItems(preview);
   assert.deepEqual(items.map(i=>i.id),['p1','p3','p4'],'unchanged existing papers are left out');
-  assert.equal(items[1].detail,'已有（PDF 相同） · 笔记新增 1，冲突 1，已删除不恢复 1 · 信息不同，保留本机：标题');
+  assert.equal(items[1].detail,'已有（PDF 相同） · 笔记新增 1，冲突 1 · 信息不同，保留本机：标题');
   assert.equal(items[2].detail,'无法合并：本机已有同一编号但 PDF 不同的文献 · 2 条笔记未合并');
   assert.equal(paperReason('unknown_code'),'unknown_code');
   assert.equal(formatBytes(1),'1 KB');

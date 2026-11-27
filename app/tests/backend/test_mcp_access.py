@@ -400,11 +400,23 @@ def test_real_app_public_responses_and_backup_never_include_pairing_secrets(tmp_
         assert response.status_code == 200
         assert response.headers['Cache-Control'] == 'no-store'
         assert secret not in response.text and 'secret' not in response.json()
+    settings = backend.ctx.get_settings()
+    synthetic_keys = ['model-key-' + secret, 'translation-key-' + secret, 'dictionary-key-' + secret, 'profile-key-' + secret]
+    settings.update(api_key=synthetic_keys[0], translation_key=synthetic_keys[1], dictionary_key=synthetic_keys[2],
+                    translation_keys={'merriam_webster': {'url': 'https://dictionaryapi.com', 'key': synthetic_keys[2]}},
+                    model_profiles={'compatible': {'base_url': 'https://model.example/v1', 'model': 'synthetic', 'key': synthetic_keys[3]}})
+    monkeypatch.setattr(backend.ctx, 'get_settings', lambda: settings)
     backup = app_client.get('/api/backup')
     assert backup.status_code == 200
     with zipfile.ZipFile(io.BytesIO(backup.content)) as archive:
-        assert not any('mcp' in name or 'settings' in name for name in archive.namelist())
+        assert not any('mcp' in name for name in archive.namelist())
+        saved_settings = json.loads(archive.read('settings.json'))
+        from backend.settings import portable
+        assert set(saved_settings) <= set(portable.FIELDS) | {'model_profiles'}
+        assert not {'api_key', 'translation_key', 'dictionary_key', 'translation_keys', 'settings_revision'} & set(saved_settings)
+        assert all('key' not in profile for profile in saved_settings.get('model_profiles', {}).values())
         assert all(secret.encode() not in archive.read(name) for name in archive.namelist())
+        assert all(key.encode() not in archive.read(name) for key in synthetic_keys for name in archive.namelist())
     assert app_client.post(f"/api/mcp/connections/{connection['id']}/revoke", headers=app_client.admin_headers,
                            json={'expected_revision': connection['scope_revision']}).status_code == 200
     assert app_client.post('/api/mcp/tools/get_status', headers=auth, json={}).status_code == 403

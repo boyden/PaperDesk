@@ -16,10 +16,10 @@ import {renderToStaticMarkup} from 'react-dom/server';
 const require=createRequire(new URL('../../package.json',import.meta.url));
 const store={};
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=String(v);}}});
-const entry=`export {AiChatMessage,AiPendingQuestion} from './reader/AiChatMessage.jsx';export * from './reader/aiAnswerFooter.js';export * from './reader/aiPendingAsk.js';export {DeepReading} from './reader/ReaderTools.jsx';export {setLanguage} from './shared/i18n.js';`;
+const entry=`export {AiChatMessage,AiPendingQuestion} from './reader/AiChatMessage.jsx';export * from './shared/aiAnswerFooter.js';export * from './reader/aiPendingAsk.js';export {DeepReading} from './reader/ReaderTools.jsx';export {setLanguage} from './shared/i18n.js';`;
 const built=await build({stdin:{contents:entry,resolveDir:fileURLToPath(new URL('../../web/src/',import.meta.url)),loader:'js'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty','.jsx':'jsx'},jsx:'transform',logLevel:'silent'});
 const mod={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(require,mod,mod.exports);
-const {AiChatMessage,AiPendingQuestion,answerFooter,answerNoteContent,pendingAsk,askFailure,reconcilePending,clearSentDraft,DeepReading,setLanguage}=mod.exports;
+const {AiChatMessage,AiPendingQuestion,answerFooter,pendingAsk,askFailure,reconcilePending,clearSentDraft,DeepReading,setLanguage}=mod.exports;
 const en=JSON.parse(readFileSync(new URL('../../web/src/shared/locales/en.json',import.meta.url),'utf8'));
 const read=path=>readFileSync(new URL('../../web/src/'+path,import.meta.url),'utf8');
 const render=(Component,props,children)=>renderToStaticMarkup(React.createElement(Component,props,children));
@@ -39,20 +39,19 @@ test('an old two-line footer is shown as the same single line, without labels, a
   assert.equal(answerFooter('旧\n\n> 回答模型：本机 Ollama · qwen3-vl:4b\n>\n> 依据范围：已发送 3/6 页；第 4 页无可提取文字，未计为已发送',entries).meta,'qwen3-vl:4b · 已发送 3/6 页；第 4 页无可提取文字，未计为已发送','partial scope and missing pages stay as recorded; a service-only short name is replaced by the real model');
   assert.equal(answerFooter('旧\n\n> 回答模型：OpenAI · gpt-unknown').meta,'gpt-unknown');
   assert.equal(answerFooter('旧\n\n> 依据范围：已发送全文 6/6 页').meta,'全文 6/6 页');
-  assert.equal(answerNoteContent(old,entries),'旧答案\n\n> DeepSeek Flash · 全文 45/45 页','a saved note keeps one provenance line');
-  assert.equal(answerNoteContent('无页脚'),'无页脚');
 });
 test('the answer card shows the meta once, below the answer, and never the old labels',()=>{
   setLanguage('zh');
   const html=render(AiChatMessage,{message:{id:'a',role:'assistant',content:'x'},meta:'DeepSeek Flash · 全文 45/45 页',onSave(){},onDelete(){}},React.createElement('div',{className:'markdown'},'答案'));
-  assert.match(html,/<div class="markdown">答案<\/div><p class="chat-answer-meta">DeepSeek Flash · 全文 45\/45 页<\/p><button[^>]*class="chat-save"/);
+  assert.match(html,/<div class="markdown">答案<\/div><p class="chat-answer-meta">DeepSeek Flash · 全文 45\/45 页<\/p>[\s\S]*<button[^>]*class="chat-save"/);
   assert.equal((html.match(/chat-answer-meta/g)||[]).length,1);assert.doesNotMatch(html,/回答模型|依据范围|回答依据/);
   assert.doesNotMatch(render(AiChatMessage,{message:{id:'q',role:'user',content:'x'},meta:'ignored'}),/chat-answer-meta/);
   const css=read('reader/ai-chat.css');assert.match(css,/\.chat-answer-meta\{[^}]*overflow-wrap:anywhere/,'wraps in a narrow panel instead of being cut');
   assert.doesNotMatch(css,/\.chat-answer-meta\{[^}]*(text-overflow|nowrap)/);
   const page=read('reader/ReaderPage.jsx');
   assert.match(page,/meta=\{shown\.meta\}/);assert.match(page,/<Markdown text=\{shown\.body\} \/>/);
-  assert.match(page,/content: answerNoteContent\(m\.content,aiModels\)/);
+  assert.match(page,/api\('\/ai\/answers\/'/);
+  assert.doesNotMatch(page,/answerNoteContent/);
 });
 
 test('the temporary question is replaced by its saved copy only, newest first, never twice',()=>{
@@ -81,7 +80,7 @@ test('a pending question shows as its own message; a failure keeps the text with
   setLanguage('zh');
   const item=pendingAsk({question:'方法是什么？',selection:'Selected text',body:{page:2}});
   const sending=render(AiPendingQuestion,{item});
-  assert.match(sending,/class="chat-message user chat-pending" data-status="preparing" aria-label="你的问题"><p class="chat-pending-selection">所选内容：Selected text<\/p>方法是什么？<\/div>/,'no heading row in the bubble');
+  assert.match(sending,/class="chat-message user chat-pending" data-status="preparing" aria-label="你的问题"><details class="chat-question-selection"><summary>所选内容：Selected text<\/summary><blockquote><p>Selected text<\/p><\/blockquote><\/details>方法是什么？<\/div>/,'question stays compact; attached selection is fully inspectable without a source panel');
   assert.match(sending,/role="status">.*<span>准备中…<\/span><\/div>$/,'the state follows the question');
   assert.doesNotMatch(sending,/role="alert"|重试|取消/,'no cancel while only planning');
   const failed=render(AiPendingQuestion,{item:{...item,status:'failed',error:'模型服务返回 HTTP 401'}});

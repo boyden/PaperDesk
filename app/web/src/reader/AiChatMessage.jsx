@@ -2,12 +2,17 @@
 // 回答, HOF-20261121-010): shown on hover or keyboard focus, always visible on touch screens; a short confirmation
 // says only this answer is deleted; a failure keeps the answer and offers a retry. Saving as a note is unchanged.
 // Below the answer, `meta` is its one model · scope line (PD-AI-001 回答信息, HOF-20261121-014, aiAnswerFooter.js);
-// a compacted answer's `details` (process, segments, request counts, retries) open on demand under 详情 (HOF-20261122-006).
+// a compacted answer's `details` (process, segments, request counts, retries) live in the source's 技术信息 disclosure.
 // An `unfinished` answer (stopped or broken off mid-stream, HOF-20261122-024) is marked 未完成 next to its label; its
 // text says why, and it can be deleted like any answer.
 import React,{useEffect,useRef,useState} from 'react';
 import {LoaderCircle,NotebookPen,Pencil,RotateCcw,Trash2,X} from 'lucide-react';
 import {tr} from '../shared/i18n';
+import {apiErrorMessage} from '../shared/apiErrorMessage';
+import {api,Modal} from '../shared/ui';
+import {answerFooter} from '../shared/aiAnswerFooter.js';
+import {AiAnswerSource,AiQuestionAttachments,AiQuestionSelection} from '../shared/AiAnswerSource.jsx';
+import {createEditDraftStore} from '../shared/editDrafts';
 import {ACTIVE,statusText,streamingBody} from './aiPendingAsk.js';
 import './ai-chat.css';
 
@@ -19,9 +24,39 @@ export function openAnswerLink(event,open=(url)=>window.open(url,'_blank','noope
   event.preventDefault();open(href);return true;
 }
 
-export function AiChatMessage({message,meta='',details='',onSave,onDelete,disabled=false,unfinished=false,children}){
+export function AiChatMessage({message,meta='',details='',currentPdfSha,onLocateSource,onSave,onSaved,onViewNote,onDelete,disabled=false,unfinished=false,children}){
   const assistant=message.role==='assistant';
   const [confirming,setConfirming]=useState(false),[deleting,setDeleting]=useState(false),[error,setError]=useState('');
+  const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState(''),[saved,setSaved]=useState(message.saved_note||{status:'unsaved'});
+  const [draftWriteFailed,setDraftWriteFailed]=useState(false),[draftReady,setDraftReady]=useState(false),[draftAttempt,setDraftAttempt]=useState(0),[editing,setEditing]=useState(false),[editDraft,setEditDraft]=useState(()=>answerFooter(message.content||'').body);
+  const answerId=message.answer_id||message.id;
+  const saveEpoch=useRef(0),saveLock=useRef(false),draftChanged=useRef(false),draftWrite=useRef(Promise.resolve(true));
+  const draftStore=useRef(null);if(!draftStore.current)draftStore.current=createEditDraftStore('ai-note:'+answerId);
+  useEffect(()=>{if(!assistant)return;let active=true;const epoch=saveEpoch.current;draftStore.current.load().then(value=>{if(!active)return;if(value&&typeof value.content==='string'&&!draftChanged.current&&saveEpoch.current===epoch){setEditDraft(value.content);draftChanged.current=true;}setDraftReady(true);setSaveError('');}).catch(reason=>{if(active)setSaveError(reason.message);});return()=>{active=false;};},[answerId,assistant,draftAttempt]);
+  function changeDraft(content){draftChanged.current=true;setEditDraft(content);draftWrite.current=draftStore.current.write({content}).then(()=>{setDraftWriteFailed(false);setSaveError('');return true;},reason=>{setDraftWriteFailed(true);setSaveError(reason.message);return false;});}
+  async function closeEdit(){if(await draftWrite.current)setEditing(false);}
+
+  useEffect(()=>{
+    if(!assistant)return;
+    let current=true;const epoch=saveEpoch.current;
+    api('/ai/answers/'+answerId+'/note').then(result=>{if(current&&saveEpoch.current===epoch)setSaved(result);}).catch(()=>{});
+    return ()=>{current=false;};
+  },[answerId,assistant]);
+  async function save(editedContent){
+    if(saveLock.current)return;
+    if(saved.status==='saved'){
+      try{await onViewNote?.(saved.note_id);}
+      catch(e){setSaveError(e?.message||tr('原笔记已删除'));const next=await api('/ai/answers/'+answerId+'/note').catch(()=>null);if(next)setSaved(next);}
+      return;
+    }
+    saveLock.current=true;saveEpoch.current+=1;setSaving(true);setSaveError('');
+    const body={...(saved.status==='deleted'?{recreate:true,deleted_note_id:saved.note_id}:{}),...(typeof editedContent==='string'?{edited_content:editedContent}:{})};
+    try{
+      const result=await (onSave?onSave(body):api('/ai/answers/'+answerId+'/note',{method:'POST',body:JSON.stringify(body)}));
+      if(result?.note_id||result?.id){setSaved({...result,status:'saved',note_id:result.note_id||result.id});setEditing(false);await draftStore.current.clear();draftChanged.current=false;await onSaved?.(result);}
+    }catch(e){setSaveError(e?.message||tr('保存失败'));const next=await api('/ai/answers/'+answerId+'/note').catch(()=>null);if(next)setSaved(next);}
+    finally{saveLock.current=false;setSaving(false);}
+  }
   const trigger=useRef(null),cancelButton=useRef(null);
   useEffect(()=>{if(confirming)cancelButton.current?.focus({preventScroll:true});},[confirming]);
   function cancel(){setConfirming(false);setError('');requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}
@@ -42,10 +77,18 @@ export function AiChatMessage({message,meta='',details='',onSave,onDelete,disabl
       <div className="chat-delete-actions"><button ref={cancelButton} type="button" className="btn small" disabled={deleting} onClick={cancel}>{tr('取消')}</button>
         <button type="button" className="btn small danger" disabled={deleting} onClick={remove}>{deleting?<LoaderCircle size={12} className="spin" aria-hidden="true"/>:null}{error?tr('重试'):tr('删除')}</button></div>
     </div>}
+    {!assistant&&<AiQuestionAttachments source={message.provenance}/>}
     {children}
     {assistant&&meta&&<p className="chat-answer-meta">{meta}</p>}
-    {assistant&&details&&<details className="chat-answer-details"><summary>{tr('详情')}</summary><p>{details}</p></details>}
-    {assistant&&<button type="button" className="chat-save" onClick={onSave}><NotebookPen size={13}/>{tr('存为笔记')}</button>}
+    {assistant&&<><AiAnswerSource source={message.provenance} currentPdfSha={currentPdfSha} onLocate={onLocateSource} technicalDetails={details}/>
+      {saveError&&<p role="alert" className="chat-delete-error">{apiErrorMessage(saveError)}{(!draftReady||draftWriteFailed)&&<button type="button" onClick={()=>draftReady?changeDraft(editDraft):setDraftAttempt(value=>value+1)}>{tr('重试')}</button>}</p>}
+      {saved.status==='deleted'&&<p className="chat-answer-meta">{tr('原笔记已删除；重新保存会创建新笔记')}</p>}
+      <div className="chat-result-actions">{saved.status!=='saved'&&<button type="button" className="chat-save" disabled={disabled||saving||!draftReady} onClick={()=>setEditing(true)}><Pencil size={13}/>{tr('编辑')}</button>}
+      <button type="button" className="chat-save" disabled={disabled||saving||saved.status!=='saved'&&!draftReady} onClick={()=>save(draftChanged.current?editDraft:undefined)}>{saving?<LoaderCircle size={13} className="spin"/>:<NotebookPen size={13}/>}{saving?tr('正在保存…'):saved.status==='saved'?tr('查看笔记'):saved.status==='deleted'?tr('重新存为笔记'):tr('存为笔记')}</button></div>
+      {editing&&<Modal title={tr('编辑笔记')} onClose={closeEdit} wide><label className="chat-ai-note-editor">{tr('笔记内容')}<textarea aria-label={tr('笔记内容')} value={editDraft} onChange={event=>changeDraft(event.target.value)} rows={12} style={{width:'100%'}} disabled={saving}/></label>{saveError&&<p role="alert" className="chat-delete-error">{apiErrorMessage(saveError)}{(!draftReady||draftWriteFailed)&&<button type="button" onClick={()=>draftReady?changeDraft(editDraft):setDraftAttempt(value=>value+1)}>{tr('重试')}</button>}</p>}</Modal>}
+
+    </>}
+
   </div>;
 }
 
@@ -66,8 +109,10 @@ export function AiPendingQuestion({item,busy=false,onRetry,onEdit,onDismiss,onCa
   const text=active||failed?item.text||'':'';
   return <>
     <div className={'chat-message user chat-pending'+(failed?' is-failed':'')} data-status={item.status} aria-label={tr('你的问题')}>
-      {item.body?.figure&&<button type="button" className="chat-pending-selection" onClick={()=>onViewFigure?.(item.body.figure)} aria-label={tr('查看附图')}>{tr`第 ${item.body.figure.page} 页图表 · 附该页文字`}</button>}
-      {item.selection&&<p className="chat-pending-selection">{tr('所选内容：')}{item.selection.slice(0,75)}</p>}
+      {item.provenance?.status==='known'?<AiQuestionAttachments source={item.provenance}/>:<>
+        {item.body?.figure&&<button type="button" className="chat-pending-selection" onClick={()=>onViewFigure?.(item.body.figure)} aria-label={tr('查看附图')}>{tr('第 ')}{item.body.figure.page}{tr(' 页图表')}{item.body.figure.label?` · ${item.body.figure.label}`:''}</button>}
+        <AiQuestionSelection segments={item.body?.selection_segments} text={item.selection}/>
+      </>}
       {renderText(item.question)}
       {failed&&<div className="chat-pending-error" role="alert"><span>{item.error}</span>
         <div className="chat-delete-actions">

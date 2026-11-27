@@ -52,8 +52,8 @@ test('a level is remembered per model for this reader only and sent with the que
   assert.deepEqual(modelChoiceField(entries,choice),{model_choice:{provider:'openai',model:'gpt-6.2-astra',effort:''}});
   choice=chooseModelEntry(choice,terra);
   assert.equal(currentEffort(terra,choice),'high','returning keeps the level picked for that model');
-  // Back to the saved model at its saved level: nothing is named, the saved settings are asked.
-  assert.deepEqual(modelChoiceField(entries,chooseEffort(choice,terra,'medium')),{});
+  // Back to the saved model at its saved level: the explicit identity still prevents later default switching.
+  assert.deepEqual(modelChoiceField(entries,chooseEffort(choice,terra,'medium')),{model_choice:{provider:terra.provider,model:terra.model,effort:'medium'}},'an explicit same-default choice remains bound to its identity');
   // A level the model does not document is never used.
   assert.equal(currentEffort(astra,chooseEffort(null,astra,'none')),'');
   assert.equal(modelChoiceField(entries,chooseModelEntry(null,ollama)).model_choice.effort,'');

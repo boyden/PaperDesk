@@ -16,6 +16,7 @@ import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {AlertCircle,Check,ChevronDown} from 'lucide-react';
 import {ActionHint} from '../shared/ActionHint';
+import {readerPortalHost} from '../shared/readerPortal';
 import {tr} from '../shared/i18n';
 import {MODEL_SETTINGS_PATH,chooseEffort,chooseModelEntry,currentEffort,currentModel,effortLabel,modelMenuLabel,modelShortName} from './aiModelChoice.js';
 import './ai-chat.css';
@@ -34,6 +35,7 @@ export function modelMenuPosition(anchor,size,viewport){
 }
 
 export function AiModelPicker({entries=[],choice=null,onChoose,loading=false,loadError='',onReload,disabled=false}){
+  const portalHost=readerPortalHost();
   const [open,setOpen]=useState(false),[position,setPosition]=useState(null);
   const button=useRef(null),menu=useRef(null),id=useId();
   const current=currentModel(entries,choice),short=current?modelMenuLabel(current,choice):'';
@@ -71,6 +73,7 @@ export function AiModelPicker({entries=[],choice=null,onChoose,loading=false,loa
       {current&&!current.available&&<AlertCircle size={12} aria-hidden="true"/>}<span className="ai-model-name">{short||'…'}</span><ChevronDown size={12} aria-hidden="true"/></button>)}
     {open&&createPortal(<div ref={menu} id={id} role="menu" aria-label={tr('选择模型')} className="ai-model-menu" onKeyDown={keys}
       style={position?{left:position.left,top:position.top,maxWidth:position.maxWidth,...(position.maxHeight?{maxHeight:position.maxHeight}:{}),visibility:'visible'}:{left:0,top:0,visibility:'hidden'}}>
+      {current&&!current.available&&<p className="ai-model-status" role="status">{problem}</p>}
       {!entries.length&&<p className="ai-model-status" role={loadError?'alert':'status'}>{loadError||tr(loading?'正在读取模型…':'还没有可用的模型')}{loadError&&onReload&&<button type="button" className="btn small" onClick={onReload}>{tr('重试')}</button>}</p>}
       {entries.map(entry=>{const checked=!!current&&entry.provider===current.provider&&entry.model===current.model,name=modelShortName(entry);
         // The accessible name is the visible one line; an unusable entry adds its reason. No hover/focus hint (r5).
@@ -80,6 +83,6 @@ export function AiModelPicker({entries=[],choice=null,onChoose,loading=false,loa
       {levels.length>0&&<div role="group" aria-label={tr('推理强度')} className="ai-effort-row">{levels.map(effort=>
         <button key={effort} type="button" role="menuitemradio" aria-checked={effort===level} className={effort===level?'active':''} onClick={()=>chooseLevel(effort)}>{effortLabel(effort)}</button>)}</div>}
       <a role="menuitem" className="ai-model-settings" href={MODEL_SETTINGS_PATH} target="_blank" rel="noopener noreferrer" onClick={()=>close(false)}>{tr('管理模型…')}</a>
-    </div>,document.body)}
+    </div>,portalHost)}
   </>;
 }

@@ -1,4 +1,4 @@
-// Card view (PD-LIB-005 r10): cover on the left, title and authors to its right, status and More on one bottom row.
+// Card view (PD-LIB-005 U06): cover left; page count, status and note count share the right-hand information row.
 // Checkbox, cover/title, status and More each do only their own action. Right-click on the cover, title or plain card
 // space (or Shift+F10 / ContextMenu on the focused title) opens the paper menu for this paper only (PD-FLD-008 r27).
 import React,{useState} from 'react';
@@ -29,15 +29,17 @@ export function PaperCard({paper:p,selected,onSelect,onStatus,onEdit,notify,sele
         :<a className="paper-card-title" href={paperPath(p)} target="_blank" rel="noopener noreferrer" data-paper-menu-title={p.id} aria-haspopup={paperMenu?'menu':undefined} title={p.title}>{p.title}</a>}
       <p className="paper-card-authors" title={authors.join('; ')}>{authors.length?authors.join('; '):tr('作者待补充')}</p>
       {source&&<p className="paper-card-source" title={source}>{source}</p>}
-      {p.filename&&<p className="paper-card-source">{p.pages?tr`${p.pages} 页`:tr('页数未知')}</p>}
+      <div className="paper-card-meta">
+        {p.filename&&<span className="paper-card-pages" title={p.pages?tr`${p.pages} 页`:tr('页数未知')}>{p.pages?tr`${p.pages} 页`:tr('页数未知')}</span>}
+        <ReadingStatusMenu compact showProgress paper={p} onChange={onStatus?status=>onStatus(p,status):undefined} notify={notify}/>
+        {p.note_count>0&&<span className="paper-card-flag paper-card-notes" title={tr`${p.note_count} 条笔记`}><NotebookPen size={11}/>{p.note_count}</span>}
+      </div>
       <TakeawayPreview value={p.takeaway} compact/>
-    </div>
-    <footer className="paper-card-foot">
-      <ReadingStatusMenu compact showProgress paper={p} onChange={onStatus?status=>onStatus(p,status):undefined} notify={notify}/>
+      <div className="paper-card-actions">
       {p.importance>0&&<span className="importance-stars" aria-label={tr`重要度 ${p.importance} 星`}>{'★'.repeat(p.importance)}</span>}
       {!p.filename&&<span className="paper-card-flag"><FileText size={11}/>{tr('仅元数据')}</span>}
-      {p.note_count>0&&<span className="paper-card-flag" title={tr`${p.note_count} 条笔记`}><NotebookPen size={11}/>{p.note_count}</span>}
       <button type="button" className="icon-btn paper-card-more" aria-label={tr('更多操作')+'：'+p.title} title={tr('更多操作')} aria-haspopup={paperMenu?'menu':undefined} aria-expanded={paperMenu?paperMenu.isOpen(p.id,menuScope):undefined} onClick={event=>paperMenu?openPaperMenuFromButton(paperMenu,event,p,menuScope):onEdit?.(p)}><MoreHorizontal size={17}/></button>
-    </footer>
+      </div>
+    </div>
   </article>;
 }

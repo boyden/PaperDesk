@@ -72,12 +72,19 @@ test('an unusable default shows its real state; no entries offer a reload and se
   assert.doesNotMatch(menu,/<small>\{modelIdentity|<small className="ai-model-reason"/,'no standing second line');
 });
 
-test('a choice is sent only when it is not the default, only while listed and usable, as {provider, model, effort}',()=>{
+test('an explicit choice keeps its identity when unavailable or removed, while a new reader uses its default',()=>{
   const entries=[flash,pro,ollama];
   assert.deepEqual(modelChoiceField(entries,null),{});
   assert.deepEqual(modelChoiceField(entries,{provider:'ollama',model:'qwen3-vl:4b'}),{model_choice:{provider:'ollama',model:'qwen3-vl:4b',effort:''}});
-  assert.deepEqual(modelChoiceField(entries,{provider:'compatible',model:'gone'}),{},'a choice no longer listed falls back to the default');
-  assert.deepEqual(modelChoiceField([flash,{...pro,available:false}],{provider:'deepseek',model:'deepseek-v4-pro'}),{});
+  assert.deepEqual(modelChoiceField(entries,{provider:'compatible',model:'gone'}),{model_choice:{provider:'compatible',model:'gone',effort:''}},'a removed choice never becomes an unnamed default request');
+  assert.deepEqual(modelChoiceField([flash,{...pro,available:false}],{provider:'deepseek',model:'deepseek-v4-pro'}),{model_choice:{provider:'deepseek',model:'deepseek-v4-pro',effort:''}});
+  const disabled={...pro,available:false,reason:'尚未配置 API 密钥'};
+  assert.equal(currentModel([flash,disabled],{provider:pro.provider,model:pro.model}),disabled);
+  const missing=currentModel([flash],{provider:pro.provider,model:pro.model,short:pro.short});
+  assert.equal(missing.available,false);assert.equal(missing.short,pro.short);assert.equal(missing.model,pro.model);
+  assert.match(missing.reason,/所选模型已不在/);
+  assert.match(picker({entries:[flash],choice:{provider:pro.provider,model:pro.model,short:pro.short}}),/DeepSeek Pro/);
+  assert.doesNotMatch(picker({entries:[flash],choice:{provider:pro.provider,model:pro.model,short:pro.short}}),/ai-model-name">DeepSeek Flash/);
   assert.equal(previewModelChanged({model_choice:{provider:'deepseek',model:'deepseek-flash'}},entries,{provider:'ollama',model:'qwen3-vl:4b'}),true);
   assert.equal(previewModelChanged({model_choice:{provider:'deepseek',model:'deepseek-flash'}},entries,null),false);
   assert.equal(previewModelChanged({engine:'translation'},entries,{provider:'ollama',model:'qwen3-vl:4b'}),false,'a translation preview is not the picker\'s');

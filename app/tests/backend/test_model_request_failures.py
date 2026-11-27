@@ -14,7 +14,8 @@ from test_core_api import client
 from test_ai_full_text_budget import DEEPSEEK, ask, paper, send, settings_file  # noqa: F401 (fixtures)
 from test_reader_details import clean_added_records  # noqa: F401 (autouse fixture)
 from test_cloud_services_and_direct_ask import CLAUDE, CLAUDE_KEY, OPENAI, OPENAI_KEY, write
-from backend.integrations.mcp.translations import classify
+from backend.translation.execution import failure
+from translation_contract_helpers import run_reviewed_translation
 from backend.translation import service
 
 LOCAL_OLLAMA = 'http://127.0.0.1:11434/v1'
@@ -158,9 +159,13 @@ def test_page_translation_batch_names_its_service_and_category(settings_file, pa
         session = AsyncMock()
         session.post.side_effect = [failure]
         transport.return_value.__aenter__.return_value = session
-        result = client.post('/api/ai/run', json={'token': preview.json()['token'], 'approval': 'Send'})
-    detail = result.json()['detail']
-    assert result.status_code == status and detail.startswith(expected), detail
+        result = run_reviewed_translation(client, '/api/ai/run', {'token': preview.json()['token'], 'approval': 'Send'})
+    assert result.status_code == 200, result.text
+    outcome = result.json()
+    detail = outcome['error']
+    assert detail.startswith(expected), detail
+    assert outcome['partial'] and outcome['completed'] == 0 and 'dispatch_token' not in outcome
+    assert outcome['units'][0]['status'] == ('unknown' if status == 504 else 'error')
     assert 'Ollama' not in detail and session.post.call_count == 1
 
 
@@ -180,18 +185,24 @@ def test_request_failure_maps_service_and_category():
 
 def test_mcp_tasks_name_the_unreachable_service_and_tell_quota_from_rate_limit():
     deepseek = {**SERVICES['deepseek'][0], 'translation_url': 'https://edge.microsoft.com/translate/translatetext'}
-    error, unknown = classify(httpx.ConnectError('down'), deepseek, 'model_request')
-    assert error.code == 'PROVIDER_UNREACHABLE' and 'api.deepseek.com' in error.message and 'Ollama' not in error.message and not unknown
-    error, _ = classify(httpx.ConnectError('down'), deepseek, 'engine')
-    assert 'edge.microsoft.com' in error.message and 'Ollama' not in error.message
-    error, _ = classify(httpx.ConnectError('refused'), {'provider': 'ollama', 'base_url': LOCAL_OLLAMA}, 'model_single')
-    assert 'Local Ollama' in error.message
+    code, message, unknown = failure(httpx.ConnectError('down'), deepseek, 'model_request')
+    assert code == 'PROVIDER_UNREACHABLE' and 'api.deepseek.com' in message and 'Ollama' not in message and not unknown
+    code, message, unknown = failure(httpx.ConnectError('down'), deepseek, 'engine')
+    assert code == 'PROVIDER_UNREACHABLE' and 'edge.microsoft.com' in message and 'Ollama' not in message and not unknown
+    code, message, unknown = failure(httpx.ConnectError('refused'), {'provider': 'ollama', 'base_url': LOCAL_OLLAMA}, 'model_single')
+    assert code == 'PROVIDER_UNREACHABLE' and '本机 Ollama' in message and '正在运行' in message and not unknown
+    # A remote Ollama model and an engine request must never inherit local-model startup advice.
+    remote = {'provider': 'ollama', 'base_url': 'https://ollama.example/v1', 'translation_url': 'https://engine.example/translate'}
+    assert 'ollama.example' in failure(httpx.ConnectError('down'), remote, 'model_request')[1]
+    assert '正在运行' not in failure(httpx.ConnectError('down'), remote, 'model_request')[1]
+    assert 'engine.example' in failure(httpx.ConnectError('down'), remote, 'engine')[1]
+    assert 'Ollama' not in failure(httpx.ConnectError('down'), remote, 'engine')[1]
     quota = status_error(429, 'You exceeded your current quota, please check your plan and billing details.', OPENAI)
-    assert classify(httpx.HTTPStatusError('429', request=quota.request, response=quota), deepseek, 'model_request')[0].code == 'QUOTA_EXHAUSTED'
+    assert failure(httpx.HTTPStatusError('429', request=quota.request, response=quota), deepseek, 'model_request')[0] == 'QUOTA_EXHAUSTED'
     limited = status_error(429, 'Rate limit reached for requests', OPENAI)
-    assert classify(httpx.HTTPStatusError('429', request=limited.request, response=limited), deepseek, 'model_request')[0].code == 'RATE_LIMITED'
+    assert failure(httpx.HTTPStatusError('429', request=limited.request, response=limited), deepseek, 'model_request')[0] == 'RATE_LIMITED'
     balance = status_error(402, 'Insufficient Balance')
-    assert classify(httpx.HTTPStatusError('402', request=balance.request, response=balance), deepseek, 'model_request')[0].code == 'QUOTA_EXHAUSTED'
+    assert failure(httpx.HTTPStatusError('402', request=balance.request, response=balance), deepseek, 'model_request')[0] == 'QUOTA_EXHAUSTED'
 
 
 def test_settings_are_untouched_by_a_failure(settings_file, paper):

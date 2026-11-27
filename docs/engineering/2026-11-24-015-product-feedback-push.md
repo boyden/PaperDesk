@@ -26,3 +26,12 @@
 ## 限制与下一步
 
 只准备当前批次候选；对外推送目的地为私有 `boyden/PaperDesk` 的 `main` 和 `codex/paperdesk-layout-structure`。独立QA、正式部署和后续AP-04～07不包含在本次Git指令里。推送成功后追加实际远端核验，不能预先记成已上传。
+
+## 批准与上传回执（2026-11-24）
+
+- 用户在展示完整差异及提交说明后回复 `send`，批准固定提交 `e301d84b0df01e40fd74f2269e7f26be8ba5c7f7`；上传前核对目录树 `00da5dd2e36a61be59a7fe3f946c25b92f76263a`、完整差异 SHA-256 `518dec4758a1762f6840b668788e3ab0149f6e9c50cc68144d8d7e38c2770d2d` 和提交说明均未变化。
+- 使用 `git push --atomic` 正常快进，main从93b9ba7、工作分支从b061fbd更新至e301d84；没有强推。随后独立 `git ls-remote --heads origin main codex/paperdesk-layout-structure` 核对两个远端均为完整批准SHA。
+- 本地工作分支也正常快进到e301d84，索引对齐；没有checkout/reset/clean，工作文件逐项核验保持原字节。其他未提交的文档、架构清理和本机构建产物保留。
+- 推送83个变化文件（60个源码／测试及23个相关文档），保留已发布架构父提交；没有操作正式库、部署或发送跨角色消息。
+- 原始推送输出、独立核验、候选hash和本地对齐证据见 `archive/engineering/ENG-20261124-015/` 的 `push.log`、`upload-receipt.json`、`prepush-verification.json`、`local-sync.json`。回执记录时间：2026-11-24T12:26:55.197507-05:00。
+- 本追加及工程索引状态是上传后本地回执，不属于刚才批准的提交，未另行上传。

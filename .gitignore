@@ -1,5 +1,6 @@
 # Local archives, previous paths and temporary material (never source inputs).
 /archive/
+/app/archive/
 
 # Runtime, private library, credentials and installed dependencies.
 **/data/

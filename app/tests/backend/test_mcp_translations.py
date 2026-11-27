@@ -264,6 +264,7 @@ def test_partial_failure_then_retry_failed_units_reuses_the_successful_unit(tx):
     args = {'request_id': 'partial-retry-1', 'operation_id': started['operation_id'], 'expected_revision': task['revision'], 'scope': 'failed_units'}
     retried = mcp.call('retry_translation', args)
     assert retried['operation_id'] != started['operation_id'] and retried['data']['retry_of'] == started['operation_id']
+    assert retried.get('operation_id'), retried
     second = mcp.finished(retried['operation_id'])
     assert second['status'] == 'succeeded' and [item['status'] for item in second['result']['items']] == ['reused', 'succeeded', 'succeeded']
     assert second['result']['batch'] == batch and second['result']['items'][0]['result_id'] == task['result']['items'][0]['result_id']
@@ -300,6 +301,7 @@ def test_timeout_is_execution_unknown_and_never_resent_automatically(tx):
     whole = failed(mcp.call('retry_translation', {'request_id': 'timeout-retry-1', 'operation_id': started['operation_id'], 'expected_revision': task['revision'], 'scope': 'whole_request'}), 'CONFIRMATION_REQUIRED')
     assert whole['details']['unknown_units'] == [1]
     retried = mcp.call('retry_translation', {'request_id': 'timeout-retry-2', 'operation_id': started['operation_id'], 'expected_revision': task['revision'], 'scope': 'failed_units'})
+    assert retried.get('operation_id'), retried
     second = mcp.finished(retried['operation_id'])
     assert [item['status'] for item in second['result']['items']] == ['reused', 'unknown', 'succeeded']
     assert second['status'] == 'execution_unknown' and tx.provider.count == 3  # the unknown unit was not sent again
@@ -325,7 +327,7 @@ def blocking(provider, at):
     return entered, release
 
 
-def test_cancel_waits_for_the_unit_in_flight_and_keeps_its_result(tx):
+def test_cancel_fences_late_inflight_success_and_failure(tx):
     mcp = tx.mcp
     entered, release = blocking(tx.provider, 2)
     prepared = ok(mcp.call('prepare_translation', {'paper_id': mcp.pid} | FULL))
@@ -338,9 +340,9 @@ def test_cancel_waits_for_the_unit_in_flight_and_keeps_its_result(tx):
     release.set()
     task = mcp.finished(started['operation_id'])
     assert task['status'] == 'cancelled' and task['error']['code'] == 'CANCELLED'
-    assert [item['status'] for item in task['result']['items']] == ['succeeded', 'succeeded', 'not_started'] and tx.provider.count == 2
-    assert len([row for row in tx.history() if row['batch'] == task['result']['batch']]) == 2
-    # If the unit in flight then has no confirmed answer, the task is execution_unknown, not "cancelled".
+    assert [item['status'] for item in task['result']['items']] == ['succeeded', 'unknown', 'not_started'] and tx.provider.count == 2
+    assert len([row for row in tx.history() if row['batch'] == task['result']['batch']]) == 1
+    # A late failure also cannot change the cancelled attempt into success or failure.
     entered, release = threading.Event(), threading.Event()
 
     def stalled(request):
@@ -354,7 +356,7 @@ def test_cancel_waits_for_the_unit_in_flight_and_keeps_its_result(tx):
     ok(mcp.call('cancel_operation', {'operation_id': started['operation_id']}))
     release.set()
     task = mcp.finished(started['operation_id'])
-    assert task['status'] == 'execution_unknown' and [item['status'] for item in task['result']['items']] == ['unknown', 'not_started', 'not_started']
+    assert task['status'] == 'cancelled' and [item['status'] for item in task['result']['items']] == ['unknown', 'not_started', 'not_started']
 
 
 def test_narrowing_the_setting_stops_units_not_yet_started(tx):
@@ -371,6 +373,6 @@ def test_narrowing_the_setting_stops_units_not_yet_started(tx):
         if row['status'] not in mcp_tasks.ACTIVE:
             break
         time.sleep(.02)
-    assert row['status'] == 'cancelled' and [item['status'] for item in json.loads(row['result_json'])['items']] == ['succeeded', 'not_started', 'not_started']
+    assert row['status'] == 'cancelled' and [item['status'] for item in json.loads(row['result_json'])['items']] == ['unknown', 'not_started', 'not_started']
     assert tx.provider.count == 1
     failed(mcp.call('prepare_translation', {'paper_id': mcp.pid} | FULL), 'PERMISSION_DENIED')

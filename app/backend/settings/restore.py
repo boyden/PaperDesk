@@ -28,10 +28,12 @@ import json
 import os
 import re
 import shutil
+import stat
 import sqlite3
 import tempfile
 import time
 import uuid
+import unicodedata
 import zipfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -43,8 +45,10 @@ from backend.notes import service as notes_service
 from backend.reading import service as reading_service
 from backend.shared.errors import Conflict, DomainError, InvalidInput, NotFound, OperationFailed
 from backend.translation import service as translation_service
+from backend.settings import portable
+from backend.storage import library_identity
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = portable.FORMAT_VERSION
 STAGING_DIR = 'restore-staging'
 POINTS_DIR = 'restore-points'
 REPORTS_DIR = 'restore-reports'
@@ -61,7 +65,7 @@ REPLACED_DIR = 'replaced-pdfs'
 REPLACED_ENTRY = re.compile(r'replaced-pdfs/([a-f0-9]{32})/[A-Za-z0-9_-]{1,80}/(?:previous\.pdf|anchors\.json)')
 
 # Paper-owned and library tables merged after the papers, in this order; OWNERS maps each to its owner module.
-TABLES = ('folders', 'folder_order', 'paper_folders', 'sidebar_order', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'chats', 'translations', 'translation_batches', 'attachments', 'reading_activity', 'translation_jobs', 'translation_job_units', 'figure_regions', 'paper_sources')
+TABLES = ('folders', 'folder_order', 'paper_folders', 'sidebar_order', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'chats', 'translations', 'translation_batches', 'attachments', 'reading_activity', 'translation_jobs', 'translation_job_units', 'figure_regions', 'paper_sources', 'paper_citations', 'ai_turns', 'ai_answer_notes', 'ai_note_sources', 'remote_translation_tasks', 'remote_translation_units')
 OWNERS = {table: owner for owner in (library_service, notes_service, translation_service, reading_service, analysis_service)
           for table in owner.BACKUP_TABLES}
 # Rows without a paper: merged whatever the papers.
@@ -89,13 +93,15 @@ def _check_archive(z):
     entries = z.infolist()
     # SQLite contains all legal attachment bytes and can itself exceed 512 MiB. Keep the archive/expanded/entry-count
     # budgets, exempting only the one required database member from the per-resource cap.
-    if (len(entries) > 50000 or len({i.filename for i in entries}) != len(entries)
+    if (len(entries) > 50000 or len({unicodedata.normalize('NFC', i.filename).casefold() for i in entries}) != len(entries)
             or sum(i.file_size for i in entries) > 20 * 1024 ** 3
             or any(i.file_size > 512 * 1024 ** 2 and i.filename != 'library.sqlite3' for i in entries)):
         raise _bad('备份包过大、条目过多或有重复条目，未做任何修改')
     for i in entries:
         name = i.filename
-        if name.startswith(('/', '\\')) or '\\' in name or re.match(r'[A-Za-z]:', name) or '..' in name.split('/'):
+        if (name.startswith(('/', '\\')) or '\\' in name or re.match(r'[A-Za-z]:', name)
+                or any(p in {'', '.', '..'} for p in name.split('/'))
+                or stat.S_ISLNK(i.external_attr >> 16) or i.is_dir()):
             raise _bad('备份包含不安全的文件路径，已拒绝，未做任何修改')
     try:
         manifest = json.loads(z.read('manifest.json'))
@@ -103,14 +109,64 @@ def _check_archive(z):
         raise _bad('不是 PaperDesk 备份：缺少有效的 manifest.json')
     if not isinstance(manifest, dict) or manifest.get('app') != 'PaperDesk':
         raise _bad('不是 PaperDesk 备份：缺少有效的 manifest.json')
-    version = manifest.get('version')
+    version = manifest.get('format_version', manifest.get('version'))
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
         raise _bad('备份格式版本无效，未做任何修改')
     if version > FORMAT_VERSION:
         raise _bad('备份格式版本高于当前 PaperDesk 支持的版本，请先升级 PaperDesk')
     if 'library.sqlite3' not in z.namelist():
         raise _bad('备份缺少文献数据库，未做任何修改')
+    if version == FORMAT_VERSION:
+        if (manifest.get('database_schema_version') != portable.SCHEMA_VERSION
+                or not re.fullmatch(r'[a-f0-9]{32}', str(manifest.get('source_library_id', '')))):
+            raise _bad('备份数据库协议或来源库身份无效')
+        members = manifest.get('members')
+        if not isinstance(members, list) or any(not isinstance(m, dict) or set(m) != {'path', 'size', 'sha256'} or not isinstance(m['path'], str) for m in members):
+            raise _bad('备份缺少完整资源清单')
+        if len({m['path'] for m in members}) != len(members) or {m['path'] for m in members} != set(z.namelist()) - {'manifest.json'}:
+            raise _bad('备份资源集合与清单不一致')
+        for member in members:
+            name = member['path']
+            if not (name in {'library.sqlite3', 'settings.json'} or re.fullmatch(r'pdfs/[a-f0-9]{32}\.pdf', name) or replaced_entry(name)):
+                raise _bad('备份包含未支持的资源')
+            if (type(member['size']) is not int or member['size'] != z.getinfo(name).file_size
+                    or not re.fullmatch(r'[a-f0-9]{64}', str(member['sha256'])) or _member_sha(z, name) != member['sha256']):
+                raise _bad('备份资源大小或摘要不符，未做任何修改')
     return manifest
+
+
+def write_manifest(z, source_id, created=None, conversion=None):
+    manifest = {'app': 'PaperDesk', 'format_version': FORMAT_VERSION, 'database_schema_version': portable.SCHEMA_VERSION,
+                'source_library_id': source_id, 'created': created or time.time(),
+                'members': [{'path': i.filename, 'size': i.file_size, 'sha256': _member_sha(z, i.filename)} for i in z.infolist()]}
+    if conversion:
+        manifest['conversion'] = conversion
+    z.writestr('manifest.json', json.dumps(manifest, ensure_ascii=False))
+
+
+def _convert_legacy(folder, source_id):
+    """One import boundary: preserve v1 bytes, project them once into the current format."""
+    raw = folder / 'original.zip'
+    out = folder / 'converted.zip'
+    with zipfile.ZipFile(raw) as source:
+        old_manifest = _check_archive(source)
+        with _source(source, current=False) as (old, tables, papers):
+            target = folder / 'converted.sqlite3'
+            target.unlink(missing_ok=True)
+            portable.database(old, target)
+            with sqlite3.connect(target) as c:
+                library_identity.assign_source(c, source_id)
+            with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+                z.write(target, 'library.sqlite3')
+                for member in source.infolist():
+                    if re.fullmatch(r'pdfs/[a-f0-9]{32}\.pdf', member.filename) or replaced_entry(member.filename):
+                        z.writestr(member.filename, source.read(member.filename))
+                write_manifest(z, source_id, old_manifest.get('created'), {'legacy_format': 1, 'original_sha256': _file_sha(raw),
+                               'excluded_tables': sorted(tables - set(portable.TABLES)),
+                               'excluded_members': sorted(set(source.namelist()) - set(z.namelist()) - {'manifest.json'}),
+                               'settings_missing': True})
+            target.unlink(missing_ok=True)
+    os.replace(out, folder / 'backup.zip')
 
 
 def _member_sha(z, name):
@@ -122,7 +178,7 @@ def _member_sha(z, name):
 
 
 @contextmanager
-def _source(z):
+def _source(z, current=True):
     """The package's database opened read-only, its table names and papers, every PDF checked against its hash."""
     with tempfile.TemporaryDirectory(prefix='paperdesk-restore-') as temp:
         path = Path(temp) / 'library.sqlite3'
@@ -142,6 +198,17 @@ def _source(z):
                 raise _bad('备份中的文献数据库已损坏，未做任何修改')
             if not {'papers', 'folders', 'notes', 'page_text', 'chats'}.issubset(tables):
                 raise _bad('备份中的文献数据库缺少必需的表，未做任何修改')
+            if old.execute('PRAGMA integrity_check').fetchone()[0] != 'ok' or old.execute('PRAGMA foreign_key_check').fetchone():
+                raise _bad('备份数据库完整性或关联校验失败')
+            if current:
+                manifest = json.loads(z.read('manifest.json'))
+                if (tables - set(portable.TABLES) - {'sqlite_sequence'} or 'library_identity' not in tables
+                        or old.execute('PRAGMA user_version').fetchone()[0] != portable.SCHEMA_VERSION
+                        or not library_identity.matches(old, manifest['source_library_id'])):
+                    raise _bad('备份成果数据库协议与清单不一致')
+                for table in tables - {'sqlite_sequence'}:
+                    if {r[1] for r in old.execute('PRAGMA table_info(' + table + ')')} - set(portable.COLUMNS[table]):
+                        raise _bad('备份成果数据库包含未经确认的字段')
             names = set(z.namelist())
             for p in papers:
                 if not isinstance(p.get('id'), str) or not re.fullmatch(r'[a-f0-9]{32}', p['id']):
@@ -229,6 +296,8 @@ def _field_differences(c, p, local_id):
 def _merge(ctx, c, z, old, tables, papers):
     """Every database write of a restore, in the caller's open transaction `c`; returns the result (summary, items,
     conflicts and files to place). Commit receipts belong to apply, not to merge heuristics. Writes no file."""
+    manifest = json.loads(z.read('manifest.json'))
+    source = notes_service.backup_provenance(old, tables, manifest['source_library_id'])
     outcome = _match(ctx, c, papers)
     mapping = {pid: local for pid, (status, local, _) in outcome.items() if status != 'unresolved'}
     items, legacy_folders, files, new_papers = [], [], [], []
@@ -238,7 +307,7 @@ def _merge(ctx, c, z, old, tables, papers):
     for p in papers:
         status, local, reason = outcome[p['id']]
         item = {'backup_id': p['id'], 'local_id': local, 'title': p.get('title') or '', 'status': status, 'reason': reason,
-                'fields': [], 'notes': {'new': 0, 'existing': 0, 'conflicts': 0, 'deleted': 0}}
+                'fields': [], 'notes': {'new': 0, 'existing': 0, 'conflicts': 0}}
         items.append(item)
         if status == 'existing':
             item['fields'] = _field_differences(c, p, local)
@@ -256,7 +325,7 @@ def _merge(ctx, c, z, old, tables, papers):
             files.append({'member': 'pdfs/' + p['filename'], 'target': 'pdfs/' + p['filename'], 'size': z.getinfo('pdfs/' + p['filename']).file_size})
     by_backup = {item['backup_id']: item for item in items}
     counts = {table: {'new': 0, 'existing': 0} for table in TABLES}
-    note_result = {'conflicts': [], 'deleted': [], 'added': [], 'papers': set()}
+    note_result = {'conflicts': [], 'added': [], 'papers': set()}
     attachment_conflicts = []
     for table in TABLES:
         if table not in tables:
@@ -266,7 +335,8 @@ def _merge(ctx, c, z, old, tables, papers):
         rows = (dict(row) for row in old.execute('SELECT * FROM ' + table))
         if table not in LIBRARY_WIDE:
             rows = ({**d, 'paper_id': mapping[d['paper_id']]} for d in rows if d.get('paper_id') in mapping)
-        result = OWNERS[table].merge_backup_rows(c, table, table_cols, rows)
+        result = (notes_service.merge_backup_rows(c, table, table_cols, rows, source) if table in notes_service.BACKUP_TABLES
+                  else OWNERS[table].merge_backup_rows(c, table, table_cols, rows))
         counts[table] = {'new': result['new'], 'existing': result['existing']}
         if table == 'notes':
             note_result = result
@@ -283,12 +353,11 @@ def _merge(ctx, c, z, old, tables, papers):
         old_notes[r['id']] = r['paper_id']
     added = set(note_result['added'])
     conflicted = {x['note_id'] for x in note_result['conflicts']}
-    deleted = {x['note_id'] for x in note_result['deleted']}
     for nid, pid in old_notes.items():
         item = by_backup.get(pid)
         if item is None or item['status'] == 'unresolved':
             continue
-        key = 'conflicts' if nid in conflicted else 'deleted' if nid in deleted else 'new' if nid in added else 'existing'
+        key = 'conflicts' if nid in conflicted else 'new' if nid in added else 'existing'
         item['notes'][key] += 1
     for item in items:
         if item['status'] == 'unresolved':
@@ -306,7 +375,7 @@ def _merge(ctx, c, z, old, tables, papers):
         'papers': {'new': sum(i['status'] == 'new' for i in items), 'existing': sum(i['status'] == 'existing' for i in items),
                    'conflicts': sum(bool(i['fields']) for i in items), 'unresolved': sum(i['status'] == 'unresolved' for i in items)},
         'notes': {'new': counts['notes']['new'],
-                  'existing': counts['notes']['existing'], 'conflicts': len(note_result['conflicts']), 'deleted': len(note_result['deleted'])},
+                  'existing': counts['notes']['existing'], 'conflicts': len(note_result['conflicts'])},
         'attachments': {'new': counts['attachments']['new'], 'existing': counts['attachments']['existing'], 'conflicts': len(attachment_conflicts)},
         'pdfs': {'new': sum(1 for f in files if f['target'].startswith('pdfs/')), 'bytes': sum(f['size'] for f in files)},
         'replaced_files': sum(1 for f in files if f['target'].startswith(REPLACED_DIR + '/')),
@@ -314,13 +383,14 @@ def _merge(ctx, c, z, old, tables, papers):
     }
     for group, group_tables in GROUPS.items():
         summary[group] = {'new': sum(counts[t]['new'] for t in group_tables), 'existing': sum(counts[t]['existing'] for t in group_tables)}
-    return {'summary': summary, 'items': items, 'note_conflicts': note_result['conflicts'], 'deleted_notes': note_result['deleted'],
-            'attachment_conflicts': attachment_conflicts, 'history_reset': history, 'files': files}
+    return {'summary': summary, 'items': items, 'note_conflicts': note_result['conflicts'],
+            'attachment_conflicts': attachment_conflicts,
+            'history_reset': history, 'files': files}
 
 
 def _view(result):
     """The part of a merge result the user confirms: what apply must still find before it commits."""
-    return {k: result[k] for k in ('summary', 'items', 'note_conflicts', 'deleted_notes', 'attachment_conflicts', 'history_reset')}
+    return {k: result[k] for k in ('summary', 'items', 'note_conflicts', 'attachment_conflicts', 'history_reset')}
 
 
 # ---------------------------------------------------------------- staging
@@ -378,52 +448,110 @@ def _space(ctx, summary):
 
 
 def _preview_view(meta):
-    return {k: meta[k] for k in ('id', 'name', 'size', 'created', 'expires', 'backup_created', 'space')} | meta['preview']
+    return {k: meta[k] for k in ('id', 'name', 'size', 'created', 'expires', 'backup_created', 'space', 'source', 'settings', 'choices')} | meta['preview']
+
+
+def _calculate(ctx, folder):
+    with zipfile.ZipFile(folder / 'backup.zip') as z:
+        manifest = _check_archive(z)
+        incoming = portable.validate_settings(json.loads(z.read('settings.json'))) if 'settings.json' in z.namelist() else None
+        with _source(z) as (old, tables, papers):
+            c = ctx.connect()
+            try:
+                c.execute('BEGIN IMMEDIATE')
+                result = _merge(ctx, c, z, old, tables, papers)
+            except (sqlite3.Error, KeyError, ValueError, TypeError) as error:
+                raise _bad('备份中的数据无法合并（' + type(error).__name__ + '），未做任何修改')
+            finally:
+                c.rollback()
+                c.close()
+    return result, manifest, portable.settings_preview(ctx, incoming)
 
 
 def preview(ctx, upload, name):
-    """Stage and check an uploaded backup, then dry-run the merge; returns the preview. Changes nothing in the library."""
+    """Stage, validate all payloads, then calculate a rolled-back preview."""
     preview_id = uuid.uuid4().hex
     folder = _staging(ctx) / preview_id
     folder.mkdir(parents=True, exist_ok=True)
+    folder.chmod(0o700)
     try:
         archive = folder / 'backup.zip'
-        digest, size = hashlib.sha256(), 0
         with archive.open('wb') as out:
-            for block in iter(lambda: upload.read(1024 * 1024), b''):
-                digest.update(block)
-                size += len(block)
-                out.write(block)
-        try:
-            z = zipfile.ZipFile(archive)
-        except (zipfile.BadZipFile, OSError):
-            raise _bad('不是有效的 ZIP 文件，未做任何修改')
-        with z:
-            manifest = _check_archive(z)
-            with _source(z) as (old, tables, papers):
-                with ctx.lock:
-                    c = ctx.connect()
-                    try:
-                        c.execute('BEGIN IMMEDIATE')
-                        result = _merge(ctx, c, z, old, tables, papers)
-                    except (sqlite3.Error, KeyError, ValueError, TypeError) as error:
-                        raise _bad('备份中的数据无法合并（' + type(error).__name__ + '），未做任何修改')
-                    finally:
-                        c.rollback()
-                        c.close()
-                    now = time.time()
-                    meta = {'id': preview_id, 'name': str(name or 'backup.zip')[:200], 'size': size, 'sha256': digest.hexdigest(),
-                            'created': now, 'expires': now + PREVIEW_SECONDS, 'backup_created': manifest.get('created'),
-                            'space': _space(ctx, result['summary']), 'preview': _view(result)}
-                    _write_json(folder / 'preview.json', meta)
-                    # One restore at a time: an older preview is replaced by this one.
-                    for other in _staging(ctx).iterdir():
-                        if other.is_dir() and other.name != preview_id and not (other / 'apply.json').exists():
-                            _discard(other)
+            shutil.copyfileobj(upload, out, length=1024 * 1024)
+        original_sha = _file_sha(archive)
+        with ctx.lock:
+            try:
+                with zipfile.ZipFile(archive) as z:
+                    manifest = _check_archive(z)
+            except (zipfile.BadZipFile, OSError):
+                raise _bad('不是有效的 ZIP 文件，未做任何修改')
+            legacy = manifest.get('format_version', manifest.get('version')) == 1
+            with ctx.connect() as c:
+                bindings = library_identity.bindings(c)
+                local_source_id = library_identity.read(c)
+            binding = next((b for b in bindings if b['artifact_sha256'] == original_sha), None)
+            source_id = binding['source_library_id'] if binding else uuid.uuid4().hex if legacy else manifest['source_library_id']
+            source = {'library_id': source_id, 'legacy': legacy, 'confirmed': not legacy or bool(binding),
+                      'original_sha256': original_sha, 'known_sources': list({**{local_source_id: {'id': local_source_id, 'label': '本机文献库'}},
+                          **{b['source_library_id']: {'id': b['source_library_id'], 'label': b['label']} for b in bindings}}.values())}
+            if legacy:
+                os.replace(archive, folder / 'original.zip')
+                _convert_legacy(folder, source_id)
+            result, manifest, setting_view = _calculate(ctx, folder)
+            now = time.time()
+            meta = {'id': preview_id, 'name': str(name or 'backup.zip')[:200], 'size': archive.stat().st_size, 'sha256': _file_sha(archive),
+                    'created': now, 'expires': now + PREVIEW_SECONDS, 'backup_created': manifest.get('created'),
+                    'space': _space(ctx, result['summary']), 'preview': _view(result), 'source': source, 'settings': setting_view,
+                    'conversion': manifest.get('conversion'),
+                    'choices': {'settings_fields': [f['field'] for f in setting_view['fields'] if f['default'] == 'source']}}
+            _write_json(folder / 'preview.json', meta)
+            for other in _staging(ctx).iterdir():
+                if other.is_dir() and other.name != preview_id and not (other / 'apply.json').exists():
+                    _discard(other)
         return _preview_view(meta)
     except BaseException:
         _discard(folder)
         raise
+
+
+def configure(ctx, preview_id, body):
+    """Explicit source/field/object choices update the same preview, never target business rows."""
+    if not isinstance(body, dict) or set(body) - {'source_library_id', 'settings_fields'}:
+        raise InvalidInput('恢复选择格式无效')
+    with ctx.lock:
+        meta = _load_preview(ctx, preview_id)
+        folder = _dir(ctx, preview_id)
+        if _file_sha(folder / 'backup.zip') != meta['sha256']:
+            raise InvalidInput('预览后备份包已变化，请重新选择')
+        source = meta['source']
+        if 'source_library_id' in body:
+            if not source['legacy']:
+                raise InvalidInput('当前备份已含稳定来源，不能重写来源')
+            if _file_sha(folder / 'original.zip') != source['original_sha256']:
+                raise InvalidInput('预览后备份包已变化，请重新选择')
+            sid = body['source_library_id']
+            if sid == 'new':
+                sid = source['library_id'] if not source['confirmed'] else uuid.uuid4().hex
+            if not isinstance(sid, str) or not PREVIEW_ID.fullmatch(sid):
+                raise InvalidInput('请选择已知来源或明确登记新来源')
+            source.update(library_id=sid, confirmed=True)
+            _convert_legacy(folder, sid)
+        for field in ('settings_fields',):
+            if field in body:
+                value = body[field]
+                if not isinstance(value, list) or any(not isinstance(v, str) for v in value) or len(value) != len(set(value)):
+                    raise InvalidInput('恢复选择列表无效')
+                meta['choices'][field] = value
+        result, manifest, view = _calculate(ctx, folder)
+        available = {f['field'] for f in view['fields']}
+        if set(meta['choices']['settings_fields']) - available:
+            raise InvalidInput('恢复设置字段不在备份中')
+        if set(meta['choices']['settings_fields']) & {f['field'] for f in view['fields'] if f.get('blocked')}:
+            raise InvalidInput('其他模型配置含不同地址的本机凭据，已保留本机绑定；请取消该字段后恢复')
+        meta.update(size=(folder / 'backup.zip').stat().st_size, sha256=_file_sha(folder / 'backup.zip'),
+                    preview=_view(result), settings=view, space=_space(ctx, result['summary']), conversion=manifest.get('conversion'))
+        _write_json(folder / 'preview.json', meta)
+        return _preview_view(meta)
 
 
 def read(ctx, preview_id):
@@ -458,11 +586,18 @@ def _restore_point(ctx, preview_id):
                     raise sqlite3.DatabaseError('integrity_check')
             finally:
                 dest.close()
+        if ctx.settings_path.exists():
+            saved = target.with_suffix('.settings.json')
+            _atomic_bytes(saved, ctx.settings_path.read_bytes())
+        else:
+            _atomic_bytes(target.with_suffix('.settings-absent'), b'')
     except (OSError, sqlite3.Error) as error:
         target.unlink(missing_ok=True)
         raise OperationFailed('恢复点未能生成，恢复没有开始，文献库未修改（' + type(error).__name__ + '）')
     for old in sorted(folder.glob('before-restore-*.sqlite3'), key=lambda p: p.stat().st_mtime, reverse=True)[POINTS_KEPT:]:
         old.unlink(missing_ok=True)
+        old.with_suffix('.settings.json').unlink(missing_ok=True)
+        old.with_suffix('.settings-absent').unlink(missing_ok=True)
     return target
 
 
@@ -477,6 +612,57 @@ def _return_to(ctx, point):
             source.backup(dest)
     finally:
         source.close()
+    saved = Path(point).with_suffix('.settings.json')
+    if saved.exists():
+        _atomic_bytes(ctx.settings_path, saved.read_bytes())
+    elif Path(point).with_suffix('.settings-absent').exists():
+        ctx.settings_path.unlink(missing_ok=True)
+
+
+def _atomic_bytes(path, content):
+    temporary = path.with_name(path.name + '.restore-' + uuid.uuid4().hex)
+    try:
+        with temporary.open('xb') as out:
+            temporary.chmod(0o600)
+            out.write(content)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temporary, path)
+        _sync_directory(path.parent)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _sync_directory(path):
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _stage_settings(ctx, z, folder, fields):
+    if not fields:
+        return None
+    incoming = portable.validate_settings(json.loads(z.read('settings.json')))
+    payload = portable.merged_settings(ctx, incoming, fields)
+    _atomic_bytes(folder / 'settings-after.json', payload)
+    return {'sha256': hashlib.sha256(payload).hexdigest()}
+
+
+def _place_settings(ctx, folder, state):
+    change = state.get('settings')
+    if not change:
+        return
+    staged = folder / 'settings-after.json'
+    if staged.exists():
+        if _file_sha(staged) != change['sha256']:
+            raise OSError('staged settings digest mismatch')
+        os.replace(staged, ctx.settings_path)
+        _sync_directory(ctx.settings_path.parent)
+        _sync_directory(folder)
+    elif not ctx.settings_path.exists() or _file_sha(ctx.settings_path) != change['sha256']:
+        raise OSError('placed settings digest mismatch')
 
 
 def _extract(z, files, folder):
@@ -515,10 +701,19 @@ def _report(ctx, meta, status, point=None, result=None, error=None, placed=(), n
     folder = ctx.data / REPORTS_DIR
     folder.mkdir(exist_ok=True)
     now = time.time()
+    source = meta.get('source', {})
+    original = _staging(ctx) / meta['id'] / 'original.zip'
+    retained = None
+    if source.get('legacy'):
+        retained = folder / 'imports' / (source['original_sha256'] + '.zip')
     report = {'id': meta['id'], 'status': status, 'created': now,
               'source': {'name': meta.get('name'), 'sha256': meta.get('sha256'), 'size': meta.get('size'), 'backup_created': meta.get('backup_created')},
               'restore_point': str(point) if point else None, 'error': error, 'note': note,
               'files': sorted(str(Path(p).relative_to(ctx.data)) for p in placed)}
+    report.update(source={**report['source'], **source}, settings_restored=meta.get('choices', {}).get('settings_fields', []),
+                  original_backup=str(retained) if retained else None,
+                  original_backup_staged=str(original) if original.exists() else None,
+                  conversion=meta.get('conversion'))
     report.update(_view(result) if result else meta.get('preview', {}))
     stamp = meta.get('operation_created', now)
     identity = meta.get('operation_id', meta['id'])
@@ -543,6 +738,17 @@ def _forget_operation(ctx, operation_id):
 def _settle(ctx, folder, state):
     # Remove the journal before its receipt. A crash between these steps only leaves an orphan receipt, never a
     # committed journal falsely classified as uncommitted. Recover cleans orphans after checking preserved journals.
+    source = state.get('meta', {}).get('source', {})
+    original = folder / 'original.zip'
+    if source.get('legacy') and original.exists():
+        originals = ctx.data / REPORTS_DIR / 'imports'
+        originals.mkdir(parents=True, exist_ok=True)
+        target = originals / (source['original_sha256'] + '.zip')
+        if _file_sha(original) != source['original_sha256'] or target.exists() and _file_sha(target) != source['original_sha256']:
+            raise OSError('preserved legacy original mismatch')
+        if not target.exists():
+            os.replace(original, target)
+            target.chmod(0o600)
     _discard(folder)
     _forget_operation(ctx, state['operation_id'])
 
@@ -551,31 +757,48 @@ def _compensate(ctx, folder, state):
     """Return the database first. If that fails, keep every file and journal so the next start can retry."""
     if _committed(ctx, state):
         _return_to(ctx, state['point'])
+    elif state.get('settings'):
+        # A previous compensation may already have restored the receipt-bearing DB.
+        saved = Path(state['point']).with_suffix('.settings.json')
+        if saved.exists():
+            _atomic_bytes(ctx.settings_path, saved.read_bytes())
+        elif Path(state['point']).with_suffix('.settings-absent').exists():
+            ctx.settings_path.unlink(missing_ok=True)
     # Only missing staged sources identify files this operation already moved; a pre-existing collision is kept.
     for file in state['files']:
         if not (folder / 'files' / file['target']).exists():
             (ctx.data / file['target']).unlink(missing_ok=True)
 
 
-def apply(ctx, preview_id):
+def apply(ctx, preview_id, body=None):
     """The restore gate: never start a second apply or permit later writes over an unsettled compensation."""
     folder = _dir(ctx, preview_id)
     with ctx.lock:
         if any(_staging(ctx).glob('*/apply.json')):
             raise Conflict('上次恢复尚未结算，请排除磁盘错误后重启；原暂存和恢复点仍保留')
         try:
-            return _apply(ctx, preview_id)
+            return _apply(ctx, preview_id, body)
         except Exception:
             if (folder / 'apply.json').exists():
                 ctx.restore_pending = '恢复尚未结算，文献库已停止读写以保护资料；暂存和恢复点已保留，请排除磁盘错误后重启。'
             raise
 
 
-def _apply(ctx, preview_id):
+def _apply(ctx, preview_id, body=None):
     """Apply a confirmed preview with an atomic database receipt and a recoverable file phase."""
     folder = _dir(ctx, preview_id)
     meta = {**_load_preview(ctx, preview_id), 'operation_id': uuid.uuid4().hex, 'operation_created': time.time()}
     point = result = state = None
+    if body not in (None, {}) and body != meta['choices']:
+        raise Conflict('请先更新恢复选择并核对预览')
+    if not meta['source']['confirmed']:
+        raise InvalidInput('旧备份来源尚未确认，请关联来源或明确登记新来源')
+    if _file_sha(folder / 'backup.zip') != meta['sha256']:
+        raise InvalidInput('预览后备份包已变化，请重新选择')
+    if portable.revision(ctx) != meta['settings']['revision']:
+        _, _, meta['settings'] = _calculate(ctx, folder)
+        _write_json(folder / 'preview.json', meta)
+        raise Conflict('目标设置在预览后已变化，请重新核对设置选择')
     try:
         if not _space(ctx, meta['preview']['summary'])['enough']:
             raise InvalidInput('磁盘空间不足，恢复没有开始，文献库未修改')
@@ -590,13 +813,18 @@ def _apply(ctx, preview_id):
                     if _view(result) != meta['preview']:
                         c.rollback()
                         point.unlink(missing_ok=True)
+                        point.with_suffix('.settings.json').unlink(missing_ok=True)
+                        point.with_suffix('.settings-absent').unlink(missing_ok=True)
                         point = None
                         meta.update(preview=_view(result), space=_space(ctx, result['summary']), backup_created=manifest.get('created'))
                         _write_json(folder / 'preview.json', meta)
                         raise Conflict('文献库在预览后已变化，预览已更新；请重新核对后再应用')
                     _extract(z, result['files'], folder)
+                    settings_change = _stage_settings(ctx, z, folder, meta['choices']['settings_fields'])
                     state = {'operation_id': meta['operation_id'], 'phase': 'placing', 'files': result['files'],
-                             'point': str(point), 'meta': meta, 'view': _view(result)}
+                             'point': str(point), 'meta': meta, 'view': _view(result), 'settings': settings_change}
+                    if meta['source']['legacy']:
+                        library_identity.bind(c, meta['source']['original_sha256'], meta['source']['library_id'], meta['name'], time.time())
                     c.execute('INSERT INTO restore_operations(operation_id,preview_id,created) VALUES(?,?,?)',
                               (state['operation_id'], preview_id, meta['operation_created']))
                     _write_json(folder / 'apply.json', state)
@@ -624,6 +852,7 @@ def _apply(ctx, preview_id):
     placed = []
     try:
         _place(ctx, folder, result['files'], placed)
+        _place_settings(ctx, folder, state)
     except Exception as error:
         state['phase'] = 'rollback'
         # This intent must be durable before compensation; otherwise a crash could be resumed as success.
@@ -682,6 +911,16 @@ def _current_journal(ctx, path, state):
     point = state.get('point')
     if not isinstance(point, str) or Path(point).parent != ctx.data / POINTS_DIR:
         return False
+    settings = state.get('settings')
+    if settings is not None and (not isinstance(settings, dict) or set(settings) != {'sha256'}
+                                 or not re.fullmatch(r'[a-f0-9]{64}', str(settings.get('sha256', '')))):
+        return False
+    source = state['meta'].get('source', {})
+    if not isinstance(source, dict):
+        return False
+    if source.get('legacy') and (not re.fullmatch(r'[a-f0-9]{64}', str(source.get('original_sha256', '')))
+                                 or not PREVIEW_ID.fullmatch(str(source.get('library_id', '')))):
+        return False
     for file in state['files']:
         if (not isinstance(file, dict) or not isinstance(file.get('target'), str)
                 or not (re.fullmatch(r'pdfs/[a-f0-9]{32}\.pdf', file['target']) or replaced_entry(file['target']))
@@ -721,6 +960,7 @@ def recover(ctx):
                 elif _committed(ctx, state):
                     placed = []
                     _place(ctx, path, state['files'], placed)
+                    _place_settings(ctx, path, state)
                     _report(ctx, meta, 'completed', state['point'], placed=[ctx.data / f['target'] for f in state['files']], note='恢复在中断后于启动时完成')
                     outcome = 'finished'
                 else:

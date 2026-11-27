@@ -44,7 +44,16 @@ async def local_only(request: Request, call_next):
         # Vite forwards localhost requests to the same local backend during development.
         if origin not in {'http://127.0.0.1:5173', 'http://localhost:5173'}:
             return JSONResponse({'detail': '不允许跨站请求'}, status_code=403)
-    if request.headers.get('sec-fetch-site') == 'cross-site' and not extension:
+    # Opening the local app from another page is a document navigation, not an API call.
+    # Only the HTML shell may be opened this way; data, mutations and embedded loads stay guarded.
+    page_navigation = (
+        request.method in {'GET', 'HEAD'}
+        and request.headers.get('sec-fetch-mode') == 'navigate'
+        and request.headers.get('sec-fetch-dest') == 'document'
+        and (request.url.path in {'/', '/feature-tree'}
+             or re.fullmatch(r'/papers/(?:[a-z]{6}|[a-f0-9]{32})/?', request.url.path) is not None)
+    )
+    if request.headers.get('sec-fetch-site') == 'cross-site' and not extension and not page_navigation:
         return JSONResponse({'detail': '不允许跨站请求'}, status_code=403)
     response = await call_next(request)
     if request.url.path.startswith('/api/extension/'):
@@ -86,6 +95,10 @@ def create_app(ctx):
 
     dist = ctx.root / 'dist'
     if dist.exists():
+        @app.get('/feature-tree', include_in_schema=False)
+        def feature_tree_page():
+            return FileResponse(dist / 'index.html', headers={'Cache-Control': 'no-cache'})
+
         @app.api_route('/papers/{pid}/', methods=['GET', 'HEAD'], include_in_schema=False)
         @app.api_route('/papers/{pid}', methods=['GET', 'HEAD'], include_in_schema=False)
         def reader_page(pid: str):

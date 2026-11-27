@@ -399,6 +399,11 @@ VENUE_LINES = (
 PREPRINT_LINE = re.compile(r'^(bioRxiv|medRxiv)\s+preprint\b', re.I)
 ARXIV_DOI = re.compile(r'^10\.48550/arxiv\.', re.I)
 SUBJECT_CITATION = re.compile(r'^\s*([^,;]{2,200}?)\s*,\s*(?:doi:?\s*10\.|\d+\s*\((?:19|20)\d{2}\)|vol\.?\s*\d+|(?:19|20)\d{2},?\s*\d+)', re.I)
+# A complete citation in the PDF Subject (e.g. "Journal of Example 2026.270:497-506").
+# This format is never applied to page/body text or a bare journal-like heading.
+SUBJECT_COMPACT_CITATION = re.compile(
+    r'^\s*([^,;]{2,200}?)\s+(?:19|20)\d{2}\s*[.;,]\s*\d{1,4}(?:\(\d+(?:[-–]\d+)?\))?\s*:\s*'
+    r'[A-Za-z]?\d+(?:\s*[-–—−]\s*[A-Za-z]?\d+)?\.?\s*$', re.I)
 XMP_NAME = re.compile(r'<prism:publicationName\b[^>]*>(.*?)</prism:publicationName>|prism:publicationName\s*=\s*"([^"]*)"', re.I | re.S)
 
 
@@ -438,6 +443,9 @@ def pdf_venue(xmp='', subject='', lines=(), doi='', stamps=()):
     match = SUBJECT_CITATION.match(unicodedata.normalize('NFKC', subject if isinstance(subject, str) else ''))
     if match and clean_venue(match.group(1)):
         return clean_venue(match.group(1))
+    match = SUBJECT_COMPACT_CITATION.fullmatch(unicodedata.normalize('NFKC', subject if isinstance(subject, str) else ''))
+    if match and clean_venue(match.group(1)):
+        return clean_venue(match.group(1))
     texts = [re.sub(r'\s+', ' ', unicodedata.normalize('NFKC', line)).strip() for line in lines if isinstance(line, str)]
     texts = [text for text in texts if 0 < len(text) <= 400]
     for text in texts:
@@ -461,6 +469,37 @@ def pdf_venue(xmp='', subject='', lines=(), doi='', stamps=()):
     if any(arxiv_stamp(text) for text in list(texts) + [s for s in stamps if isinstance(s, str)]) or ARXIV_DOI.match(doi if isinstance(doi, str) else ''):
         return 'arXiv'
     return ''
+
+
+# A cover can hide the first printed running head. Only corroborated running
+# citations in the first three physical pages count; never arbitrary body text.
+RUNNING_MONTH = r'(?:JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|AUG(?:UST)?|SEP(?:TEMBER)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)\.?'
+RUNNING_VENUE = r'(?P<venue>[A-Za-z][A-Za-z&.,:\'\- ]{2,150}?)'
+RUNNING_DATE = RUNNING_MONTH + r'\s+(?P<year>(?:19|20)\d{2})'
+RUNNING_CITATIONS = (
+    re.compile(r'^' + RUNNING_DATE + r'\s+' + RUNNING_VENUE + r'\s*\|\s*(?P<page>\d{1,6})$', re.I),
+    re.compile(r'^(?P<page>\d{1,6})\s*\|\s*' + RUNNING_VENUE + r'\s+' + RUNNING_DATE + r'$', re.I),
+)
+
+
+def pdf_running_venue(page_lines):
+    """One identical venue/year on two distinct physical AND printed pages, else no guess."""
+    found = {}
+    for index, lines in enumerate(page_lines[:3]):
+        for line in lines:
+            text = re.sub(r'\s+', ' ', unicodedata.normalize('NFKC', line)).strip()
+            for pattern in RUNNING_CITATIONS:
+                match = pattern.fullmatch(text)
+                venue = clean_venue(match['venue']) if match else ''
+                if venue:
+                    key = (venue.casefold(), match['year'])
+                    evidence = found.setdefault(key, {'venue': venue, 'physical': set(), 'printed': set()})
+                    evidence['physical'].add(index)
+                    evidence['printed'].add(int(match['page']))
+    if len(found) != 1:
+        return ''
+    evidence = next(iter(found.values()))
+    return evidence['venue'] if len(evidence['physical']) >= 2 and len(evidence['printed']) >= 2 else ''
 
 
 def page_venue_matches(page, judged, filename=''):

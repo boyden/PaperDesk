@@ -1,3 +1,4 @@
+from translation_contract_helpers import run_reviewed_translation
 """PD-AI-004: model page/full translation is split into per-request chunks that are all reviewed and sent exactly.
 
 Only synthetic PDFs and a mocked model transport are used; nothing reaches the network."""
@@ -31,7 +32,7 @@ def run(preview, responses):
         session = AsyncMock()
         session.post.side_effect = responses
         transport.return_value.__aenter__.return_value = session
-        result = client.post('/api/ai/run', json={'token': preview['token'], 'approval': 'Send'})
+        result = run_reviewed_translation(client, '/api/ai/run', {'token': preview['token'], 'approval': 'Send'})
     return result, session
 
 
@@ -113,7 +114,8 @@ def test_truncated_chunk_is_never_counted_complete(paper, remote):
     set_pages(paper, {1: words('alpha', 900)})
     first = prepare(paper, mode='translate_page').json()
     result, session = run(first, [model_response('length')])
-    assert result.status_code == 502 and '长度限制' in result.json()['detail'] and session.post.call_count == 1
+    assert result.status_code == 200 and result.json()['partial'] and result.json()['completed'] == 0
+    assert '截断' in result.json()['error'] and 'dispatch_token' not in result.json() and session.post.call_count == 1
     assert batch(paper, first['token']) == (None, [])
     later = prepare(paper, mode='translate_page').json()
     result, _ = run(later, [model_response('stop'), model_response('length')])

@@ -1,3 +1,4 @@
+import {readerPortalHost} from './readerPortal';
 import React,{Children,cloneElement,useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {tr} from './i18n';
@@ -18,6 +19,7 @@ export function actionHintPosition(anchor,bounds,size={},placement='above'){
 }
 
 export function ActionHint({label,reason='',disabled=false,placement='above',children}){
+  const portalHost=readerPortalHost();
   const child=Children.only(children),anchor=useRef(null),tooltip=useRef(null),timer=useRef(null);
   const [open,setOpen]=useState(false),[position,setPosition]=useState(null),id=useId();
   const name=tr(label),explanation=reason?tr(reason):'',description=[name,explanation].filter(Boolean).join(' · ');
@@ -48,6 +50,6 @@ export function ActionHint({label,reason='',disabled=false,placement='above',chi
   const button=cloneElement(child,{'aria-label':child.props['aria-label']||name,title:undefined,...(disabled?{disabled:true,tabIndex:-1,'aria-hidden':true}:{'aria-describedby':describedBy})});
   return <span ref={anchor} className={'action-hint-anchor'+(disabled?' is-disabled':'')} tabIndex={disabled?0:undefined} role={disabled?'button':undefined} aria-disabled={disabled?true:undefined} aria-label={disabled?description:undefined} aria-describedby={disabled&&open?id:undefined} onPointerEnter={hover} onPointerLeave={hide} onFocus={show} onBlur={hide} onClickCapture={hide}>
     {button}
-    {open&&createPortal(<span ref={tooltip} role="tooltip" id={id} className="action-hint-tooltip" data-action-hint-open="true" style={position?{...position,visibility:'visible'}:{left:0,top:0,visibility:'hidden'}}>{name}{explanation&&<span className="action-hint-reason">{explanation}</span>}</span>,document.body)}
+    {open&&createPortal(<span ref={tooltip} role="tooltip" id={id} className="action-hint-tooltip" data-action-hint-open="true" style={position?{...position,visibility:'visible'}:{left:0,top:0,visibility:'hidden'}}>{name}{explanation&&<span className="action-hint-reason">{explanation}</span>}</span>,portalHost)}
   </span>;
 }

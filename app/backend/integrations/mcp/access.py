@@ -432,7 +432,8 @@ def build(ctx, save_settings):
         return access._public(found) if state['enabled'] and found else None
 
     # MCP export kinds (PD-MCP-007) onto the functions the web export menu uses: per-paper kinds through the library's
-    # single export dispatch, BibTeX of the listed papers, bilingual from notes, a table from this instance's figures.
+    # single export dispatch (notes_markdown is the notes.md + images ZIP, with its real MIME/details),
+    # BibTeX of the listed papers, bilingual from notes, a table from this instance's figures.
     paper_kinds = {'original_pdf': 'original', 'annotated_pdf': 'pdf', 'notes_markdown': 'md', 'notes_html': 'html'}
 
     def export(kind, paper_ids, batch, figure_id):
@@ -450,7 +451,7 @@ def build(ctx, save_settings):
                                             papers=papers, folders_exist=folders_exist, connection=current_connection,
                                             exports_dir=Path(ctx.data) / 'mcp-exports')
     access.tasks.readers = access.readers
-    access.tasks.translations = TranslationTasks(access.tasks, plan=lambda body, target: translation_plans.translation_plan(ctx, body, target),
+    access.tasks.translations = TranslationTasks(access.tasks, context=ctx, plan=lambda body, target: translation_plans.translation_plan(ctx, body, target),
                                                  settings=lambda mode, service, target: translation_plans.effective_settings(ctx, mode, service, target),
                                                  current_settings=ctx.get_settings, paper=ctx.paper,
                                                  sources=lambda c, pid, refs: writes._sources(c, {'id': pid}, refs))

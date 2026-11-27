@@ -1,7 +1,7 @@
 """Two-step backup restore (HOF-20261121-001 C01; PD-DAT-002/004/005/006), each test on its own temporary data dirs.
 
 Preview changes nothing; apply merges new and existing papers, adds the backup's extra notes to a paper already here,
-keeps both versions of a conflicting note, skips notes this library deleted, writes a restore point and a report,
+keeps both versions of a conflicting note, restores missing notes regardless of prior bounded undo history, writes a restore point and a report,
 and on failure leaves neither database changes nor files. Start-up settles interrupted applies and stale previews.
 """
 import hashlib
@@ -110,10 +110,10 @@ def test_preview_changes_nothing_and_apply_merges_notes_into_existing_papers(lib
     body = shown.json()
     assert body['name'] == 'second.zip' and body['space']['enough'] is True
     assert body['summary']['papers'] == {'new': 1, 'existing': 1, 'conflicts': 0, 'unresolved': 0}
-    assert body['summary']['notes'] == {'new': 2, 'existing': 0, 'conflicts': 1, 'deleted': 0}
+    assert body['summary']['notes'] == {'new': 2, 'existing': 0, 'conflicts': 1}
     assert body['summary']['pdfs']['new'] == 1 and body['summary']['history_reset'] == 1
     item = next(i for i in body['items'] if i['backup_id'] == p1['id'])
-    assert item['status'] == 'existing' and item['reason'] == 'pdf' and item['notes'] == {'new': 1, 'existing': 0, 'conflicts': 1, 'deleted': 0}
+    assert item['status'] == 'existing' and item['reason'] == 'pdf' and item['notes'] == {'new': 1, 'existing': 0, 'conflicts': 1}
     assert [c['note_id'] for c in body['note_conflicts']] == [n1]
     # Nothing in the library changed; the ZIP waits in the staging directory.
     assert state(ctx) == before and staged(ctx) == [body['id']]
@@ -139,11 +139,11 @@ def test_preview_changes_nothing_and_apply_merges_notes_into_existing_papers(lib
 
     # Restoring the same package again changes nothing (PD-DAT-004 重恢复不变).
     again = restore_backup(target, second_backup).json()
-    assert again['summary']['papers']['new'] == 0 and again['summary']['notes'] == {'new': 0, 'existing': 3, 'conflicts': 0, 'deleted': 0}
+    assert again['summary']['papers']['new'] == 0 and again['summary']['notes'] == {'new': 0, 'existing': 3, 'conflicts': 0}
     assert set(notes(target, p1['id'])) == {n1, n2, copy}
 
 
-def test_a_note_deleted_here_is_listed_and_not_restored(libraries):
+def test_explicit_backup_restore_adds_deleted_note_even_with_live_undo_history(libraries):
     (_, source), (_, target) = libraries
     p = upload(source, 'Deleted')
     n = note(source, p['id'], 'deleted locally later')
@@ -151,9 +151,11 @@ def test_a_note_deleted_here_is_listed_and_not_restored(libraries):
     assert restore_backup(target, backup).status_code == 200
     assert target.delete('/api/notes/' + n).status_code == 200
     body = preview(target, backup).json()
-    assert body['summary']['notes']['deleted'] == 1 and body['deleted_notes'][0]['note_id'] == n
+    assert body['summary']['notes']['new'] == 1
+    assert not {'deleted_notes', 'deletion_choices', 'deletion_decision_conflicts'} & set(body)
     assert target.post('/api/restore/previews/' + body['id'] + '/apply').status_code == 200
-    assert notes(target, p['id']) == {}
+    assert set(notes(target, p['id'])) == {n}
+    assert restore_backup(target, backup).json()['summary']['notes']['new'] == 0
 
 
 def test_cancel_removes_the_staged_zip_and_the_library_stays(libraries):
@@ -200,10 +202,10 @@ def test_failure_before_commit_rolls_back_and_leaves_no_files(libraries):
     before = state(ctx)
     real = notes_service.merge_backup_rows
 
-    def broken(c, table, cols, rows):
+    def broken(c, table, cols, rows, *args):
         if table == 'attachments':
             raise sqlite3.OperationalError('disk I/O error')
-        return real(c, table, cols, rows)
+        return real(c, table, cols, rows, *args)
 
     with patch.object(notes_service, 'merge_backup_rows', broken):
         failed = target.post('/api/restore/previews/' + body['id'] + '/apply')
@@ -466,13 +468,13 @@ def test_invalid_packages_are_refused_with_their_reason_and_leave_nothing(librar
     p = upload(source, 'Refused')
     backup = source.get('/api/backup').content
     before = state(ctx)
-    newer = rebuilt(backup, lambda m: m.update({'manifest.json': json.dumps({'app': 'PaperDesk', 'version': 2}).encode()}))
+    newer = rebuilt(backup, lambda m: m.update({'manifest.json': json.dumps({'app': 'PaperDesk', 'format_version': 3}).encode()}))
     traversal = rebuilt(backup, lambda m: m.update({'../outside.txt': b'x'}))
     damaged = rebuilt(backup, lambda m: m.update({'pdfs/' + p['id'] + '.pdf': b'%PDF-1.4 changed'}))
     missing = rebuilt(backup, lambda m: m.pop('pdfs/' + p['id'] + '.pdf'))
     foreign = rebuilt(backup, lambda m: m.update({'manifest.json': b'{"app": "Other"}'}))
     for content, reason in ((b'not a zip', '不是有效的 ZIP'), (newer, '版本高于'), (traversal, '不安全的文件路径'),
-                            (damaged, 'PDF 校验不符'), (missing, '缺少文献的 PDF'), (foreign, '不是 PaperDesk 备份')):
+                            (damaged, '资源大小或摘要不符'), (missing, '资源集合与清单不一致'), (foreign, '不是 PaperDesk 备份')):
         refused = preview(target, content)
         assert refused.status_code == 400 and reason in refused.json()['detail'], (reason, refused.text)
     assert state(ctx) == before and staged(ctx) == []

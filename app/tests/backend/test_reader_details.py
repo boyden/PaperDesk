@@ -1,3 +1,4 @@
+from export_contract_helpers import markdown_text
 """Behavioral tests use only the isolated test library, never the user's files."""
 
 from api_contract_helpers import update_paper
@@ -51,7 +52,7 @@ def test_multi_page_selection_persists_and_exports_to_each_source_page(paper):
     create(paper,segments=pieces,quote='first\nlast',color='blue',content='Evidence #methods',tags=['methods'])
     saved=notes(pid)[0]
     assert saved['segments']==pieces and saved['tags']==['methods']
-    assert '[第 3 页] last' in client.get(f'/api/papers/{pid}/export/md').text
+    assert '[第 3 页] last' in markdown_text(client.get(f'/api/papers/{pid}/export/md'))
     with pymupdf.open(stream=client.get(f'/api/papers/{pid}/export/pdf').content,filetype='pdf') as doc:
         assert len(list(doc[0].annots()))==1
         assert not list(doc[1].annots())
@@ -107,7 +108,7 @@ def test_pure_highlights_are_not_organized_notes(paper):
     pid=paper['id'];create(paper,kind='highlight',quote='only a mark');create(paper,kind='summary',content='my thinking')
     row=next(p for p in client.get('/api/library').json()['papers'] if p['id']==pid)
     assert row['note_count']==1
-    exported=client.get(f'/api/papers/{pid}/export/md').text
+    exported=markdown_text(client.get(f'/api/papers/{pid}/export/md'))
     assert 'my thinking' in exported and 'only a mark' not in exported
 
 def test_folder_cycles_bulk_changes_and_searchable_remarks(paper):
@@ -162,10 +163,12 @@ def test_older_backups_restore_with_schema_defaults(paper):
             with sqlite3.connect(path) as c:
                 for table,fields in {'papers':['remarks','importance','impact_factor','quartile','metric_year','read_offset','version_group'],'notes':['segments','geometry','sort_order']}.items():
                     for field in fields:c.execute(f'ALTER TABLE {table} DROP COLUMN {field}')
-                for table in ('translations','attachments','reading_activity','note_history'):c.execute('DROP TABLE '+table)
+                for table in ('translations','attachments','reading_activity','note_history'):c.execute('DROP TABLE IF EXISTS '+table)
             out=io.BytesIO()
             with zipfile.ZipFile(out,'w') as z:
-                for item in source.infolist():z.writestr(item.filename,path.read_bytes() if item.filename=='library.sqlite3' else source.read(item.filename))
+                for item in source.infolist():
+                    if item.filename == 'settings.json':continue
+                    z.writestr(item.filename,json.dumps({'app':'PaperDesk','version':1}).encode() if item.filename=='manifest.json' else path.read_bytes() if item.filename=='library.sqlite3' else source.read(item.filename))
         client.delete('/api/papers/'+pid)
         r=restore_backup(client, out.getvalue(), 'old.zip')
     assert r.status_code==200,r.text

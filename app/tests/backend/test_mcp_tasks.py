@@ -1,3 +1,4 @@
+from export_contract_helpers import markdown_text
 """MCP import_pdf, export artifacts and cancel_operation (PD-MCP-004/007/008) against an isolated synthetic library."""
 import base64
 import hashlib
@@ -10,6 +11,8 @@ import pymupdf
 import pytest
 
 from backend.integrations.mcp import tasks as mcp_tasks
+from backend.library import citations
+from api_contract_helpers import update_paper
 from test_mcp_access import pair
 
 
@@ -269,11 +272,11 @@ def test_export_artifacts_match_the_web_exports_and_belong_to_one_connection(mcp
     if result['status'] != 'succeeded':
         result = {'data': mcp.finished(result['operation_id'])['result']}
     artifact = result['data']['artifact']
-    assert artifact['mime_type'].startswith('text/markdown') and artifact['bytes'] == len(web)
+    assert artifact['mime_type'] == 'application/zip' and artifact['bytes'] == len(web)
     assert artifact['sha256'] == hashlib.sha256(web).hexdigest() and artifact['scope']['notes'] >= 1
     assert artifact['expires_at'] - time.time() > 23 * 3600 and artifact['scope']['paper_ids'] == [mcp.pid]
     read = mcp.client.post('/api/mcp/resources/read', headers=mcp.auth, json={'uri': artifact['uri']}).json()
-    assert read['ok'] and base64.b64decode(read['data']['blob']) == web and 'Exported thought' in web.decode()
+    assert read['ok'] and base64.b64decode(read['data']['blob']) == web and 'Exported thought' in markdown_text(mcp.client.get(f'/api/papers/{mcp.pid}/export/md'))
     # The same request_id returns the same artifact without exporting again.
     replay = mcp.call('export', args)
     assert replay['operation_id'] == result.get('operation_id', replay['operation_id']) and replay['data']['artifact']['artifact_id'] == artifact['artifact_id']
@@ -296,7 +299,7 @@ def test_export_artifacts_match_the_web_exports_and_belong_to_one_connection(mcp
 
 
 def test_export_kind_rules_and_large_artifacts_in_parts(mcp, monkeypatch):
-    second = mcp.client.post('/api/metadata', json={'title': 'Second', 'doi': '10.1/x'}).json()['paper']
+    second = mcp.client.post('/api/metadata', json={'title': 'Second', 'doi': '10.1000/second'}).json()['paper']
     unknown = failed(mcp.call('export', {'request_id': 'export-bogus-1', 'kind': 'bogus', 'paper_ids': [mcp.pid]}), 'VALIDATION_ERROR')
     assert unknown['details'] == {'field': 'kind'} and unknown['message'] == 'kind must be one of ' + ', '.join(mcp_tasks.EXPORT_KINDS) + '.'
     assert mcp.count('mcp_tasks') == 0
@@ -306,11 +309,16 @@ def test_export_kind_rules_and_large_artifacts_in_parts(mcp, monkeypatch):
     failed(mcp.call('export', {'request_id': 'export-csv-1', 'kind': 'table_csv', 'paper_ids': [mcp.pid]}), 'VALIDATION_ERROR')
     failed(mcp.call('export', {'request_id': 'export-pdf-1', 'kind': 'annotated_pdf', 'paper_ids': [second['id']]}), 'NOT_FOUND')
     failed(mcp.call('export', {'request_id': 'export-missing-1', 'kind': 'bibtex', 'paper_ids': [mcp.pid, 'missing']}), 'NOT_FOUND')
+    assert update_paper(mcp.client, '/api/papers/'+mcp.pid, {'doi':'10.1000/first'}).status_code == 200
+    def native(doi, style):
+        title = 'Second' if doi.endswith('/second') else 'A calmer way'
+        return '@inproceedings{'+doi.rsplit('/',1)[-1]+', title={'+title+'}, doi={'+doi+'}}', 'https://doi.org/'+doi
+    monkeypatch.setattr(citations, 'fetch', native)
     bib = mcp.call('export', {'request_id': 'export-bib-1', 'kind': 'bibtex', 'paper_ids': [second['id'], mcp.pid]})
     data = bib['data'] if bib['status'] == 'succeeded' else mcp.finished(bib['operation_id'])['result']
     text = base64.b64decode(mcp.client.post('/api/mcp/resources/read', headers=mcp.auth, json={'uri': data['artifact']['uri']}).json()['data']['blob']).decode()
-    assert text.count('@article{') == 2 and text.index('Second') < text.index('A calmer way')
-    assert data['artifact']['scope']['papers'] == 2 and data['artifact']['scope']['incomplete_entries'] == 2
+    assert text.count('@inproceedings{') == 2 and text.index('Second') < text.index('A calmer way')
+    assert data['artifact']['scope']['papers'] == 2 and data['artifact']['scope']['citation_source'] == 'native'
     # A failed export (missing batch) reports the business error and keeps no artifact.
     missing = mcp.call('export', {'request_id': 'export-bilingual-1', 'kind': 'bilingual_pdf', 'paper_ids': [mcp.pid], 'batch': 'missing'})
     final = mcp.finished(missing['operation_id']) if missing['ok'] else None
@@ -325,6 +333,26 @@ def test_export_kind_rules_and_large_artifacts_in_parts(mcp, monkeypatch):
     assert whole['error']['code'] == 'LIMIT_EXCEEDED' and whole['error']['details']['part_uris'] == artifact['part_uris']
     joined = b''.join(base64.b64decode(mcp.client.post('/api/mcp/resources/read', headers=mcp.auth, json={'uri': uri}).json()['data']['blob']) for uri in artifact['part_uris'])
     assert hashlib.sha256(joined).hexdigest() == artifact['sha256'] and joined.startswith(b'%PDF')
+
+
+def test_mcp_citation_artifact_reuses_the_web_cleaned_native_record(mcp, monkeypatch):
+    from test_citation_api import BIB, entries
+    raw = BIB.replace('Proceedings, Volume A', '<i>Proceedings</i> &amp; <scp>CLDN18</scp>')
+    assert update_paper(mcp.client, '/api/papers/'+mcp.pid, {'doi': '10.1000/native'}).status_code == 200
+    calls = []
+    monkeypatch.setattr(citations, 'fetch', lambda *args: (calls.append(args) or raw, 'https://doi.org/10.1000/native'))
+    shown = mcp.client.get('/api/papers/'+mcp.pid+'/citation?style=bib').json()['text']
+    operation = mcp.call('export', {'request_id': 'clean-native-bib', 'kind': 'bibtex', 'paper_ids': [mcp.pid]})
+    assert operation['ok'], operation
+    result = operation['data'] if operation['status'] == 'succeeded' else mcp.finished(operation['operation_id'])['result']
+    artifact = result['artifact']
+    response = mcp.client.post('/api/mcp/resources/read', headers=mcp.auth, json={'uri': artifact['uri']}).json()
+    content = base64.b64decode(response['data']['blob']).decode()
+    assert content == shown and entries(content)[0]['ENTRYTYPE'] == 'inproceedings'
+    assert r'\textsc{CLDN18}' in content and r'\emph{Proceedings}' in content
+    assert len(calls) == 1
+    with mcp.backend.ctx.connect() as c:
+        assert c.execute('SELECT content FROM paper_citations WHERE paper_id=?', (mcp.pid,)).fetchone()[0] == raw
 
 
 def test_cancel_operation_reports_the_true_state_of_writes_and_reader_commands(mcp):

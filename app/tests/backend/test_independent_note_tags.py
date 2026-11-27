@@ -1,3 +1,4 @@
+from export_contract_helpers import markdown_text
 """Confirmed tag sets are independent from personal Markdown content."""
 import pytest
 
@@ -17,7 +18,7 @@ def test_only_confirmed_create_tags_are_normalized_and_exported(paper,tags,expec
     assert created.status_code==200,created.text
     value=note(paper,created.json()['id'])
     assert value['tags']==expected and value['content']==body
-    md=client.get(f"/api/papers/{paper['id']}/export/md").text
+    md=markdown_text(client.get(f"/api/papers/{paper['id']}/export/md"))
     html=client.get(f"/api/papers/{paper['id']}/export/html").text
     if expected:
         line='标签：'+'、'.join(expected)
@@ -57,7 +58,7 @@ def test_removed_tags_never_resurrect_on_body_edit_reopen_or_undo_redo(paper,unl
         assert client.post(f"/api/papers/{paper['id']}/history/{action}",json={}).status_code==200
         saved=note(paper,nid)
         assert saved['tags']==expected_tags and saved['content']==expected_content
-    md=client.get(f"/api/papers/{paper['id']}/export/md").text
+    md=markdown_text(client.get(f"/api/papers/{paper['id']}/export/md"))
     assert '标签：Renamed' in md and '标签：方法' not in md and final in md
     assert update_note(client, nid, {'tags':[]}).status_code==200
     assert update_note(client, nid, {'content':final+' Still #Renamed.'}).status_code==200

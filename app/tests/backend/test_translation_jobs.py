@@ -14,15 +14,14 @@ from api_contract_helpers import restore_backup
 @pytest.fixture(autouse=True)
 def local_model():
     settings = {'provider': 'ollama', 'base_url': 'http://localhost:11434/v1',
-                'model': 'local-test', 'context_chars': 4000, 'api_key': 'never-persist-me'}
+                'model': 'local-test', 'context_chars': 4000, 'api_key': 'never-persist-me', 'settings_revision': 'local-settings'}
     with patch.object(ctx, 'get_settings', lambda: settings):
         yield settings
 
 
-def preview(paper, **body):
-    result = client.post('/api/papers/' + paper['id'] + '/translation-jobs/preview', json=body)
-    assert result.status_code == 200, result.text
-    return result.json()
+def prepared_job(paper, **body):
+    # Worker lifecycle tests start from an internal durable snapshot; there is no public prepare step.
+    return jobs._prepare_job(ctx, paper['id'], body, ctx.get_settings())
 
 
 def resume(jid):
@@ -38,7 +37,7 @@ def test_chunking_preserves_every_character_and_page(paper):
     with connect() as c:
         c.execute('UPDATE page_text SET text=? WHERE paper_id=? AND page=1', (source, paper['id']))
         c.execute("UPDATE page_text SET text='' WHERE paper_id=? AND page=2", (paper['id'],))
-    job = preview(paper, scope='full')
+    job = prepared_job(paper, scope='full')
     assert job['status'] == 'ready' and job['completed'] == 0
     assert len(job['source_pages']) == 3 and job['source_pages'][1]['has_text'] is False
     assert job['endpoint'] == 'http://127.0.0.1:11434/v1/chat/completions'
@@ -52,7 +51,7 @@ def test_chunking_preserves_every_character_and_page(paper):
 
 
 def test_pause_commits_current_unit_and_resume_has_no_duplicates(paper):
-    job = preview(paper)
+    job = prepared_job(paper)
     resume(job['id'])
     seen = []
     def translate(job, unit):
@@ -73,7 +72,7 @@ def test_pause_commits_current_unit_and_resume_has_no_duplicates(paper):
 
 
 def test_failure_retry_keeps_completed_units(paper):
-    job = preview(paper)
+    job = prepared_job(paper)
     resume(job['id'])
     def failure(job, unit):
         if unit['page'] == 2:
@@ -92,7 +91,7 @@ def test_failure_retry_keeps_completed_units(paper):
 def test_an_unreachable_or_slow_local_ollama_is_reported_by_its_category(paper):
     # HOF-20261122-012 (PD-NET-003): a job always targets local Ollama; the message follows the real error.
     for error, expected in ((httpx.ConnectError('refused'), '无法连接本机 Ollama。'), (httpx.ReadTimeout('slow'), '本机 Ollama 响应超时')):
-        job = preview(paper)
+        job = prepared_job(paper)
         resume(job['id'])
         def failure(job, unit, error=error):
             raise error
@@ -102,7 +101,7 @@ def test_an_unreachable_or_slow_local_ollama_is_reported_by_its_category(paper):
 
 
 def test_restart_pauses_pending_work_without_erasing_results(paper):
-    job = preview(paper)
+    job = prepared_job(paper)
     resume(job['id'])
     def first(job, unit):
         client.post('/api/translation-jobs/' + job['id'] + '/pause', json={})
@@ -117,8 +116,8 @@ def test_restart_pauses_pending_work_without_erasing_results(paper):
     assert current['units'][1]['status'] == 'pending'
 
 
-def test_backup_restore_retains_completed_units_and_pauses_snapshot(paper):
-    job = preview(paper)
+def test_backup_restore_retains_completed_units_and_pauses_snapshot(paper, tmp_path):
+    job = prepared_job(paper)
     resume(job['id'])
     def first(job, unit):
         client.post('/api/translation-jobs/' + job['id'] + '/pause', json={})
@@ -127,22 +126,30 @@ def test_backup_restore_retains_completed_units_and_pauses_snapshot(paper):
     resume(job['id'])  # Snapshot during a running task; no worker was launched by this helper.
     backup = client.get('/api/backup')
     assert backup.status_code == 200
-    client.delete('/api/papers/' + paper['id'])
-    result = restore_backup(client, backup.content, 'jobs-backup.zip')
+    # A fresh isolated destination exercises relocation without deleting or
+    # clearing the source library through a business operation.
+    from backend.app import create_app
+    from backend.context import AppContext
+    from fastapi.testclient import TestClient
+    restored = AppContext(ctx.root, tmp_path / 'restored-library')
+    restored.initialize()
+    destination = TestClient(create_app(restored))
+    result = restore_backup(destination, backup.content, 'jobs-backup.zip')
     assert result.status_code == 200, result.text
-    current = jobs.get_job(ctx, job['id'])
+    current = jobs.get_job(restored, job['id'])
     assert current['status'] == 'paused' and current['completed'] == 1
-    resume(job['id'])
+    with patch.object(jobs, 'launch'):
+        jobs.control_job(restored, job['id'], 'resume')
     seen = []
-    jobs.run_job(ctx, job['id'], lambda j, u: seen.append(u['page']) or 'restored next translation')
+    jobs.run_job(restored, job['id'], lambda j, u: seen.append(u['page']) or 'restored next translation')
     assert seen == [2, 3]
-    with connect() as c:
+    with restored.connect() as c:
         rows = c.execute('SELECT translated FROM translations WHERE batch=? ORDER BY created', (job['id'],)).fetchall()
     assert len(rows) == 3 and rows[0]['translated'] == 'backed up translation'
 
 
 def test_live_worker_duplicate_resume_pause_and_cancel_preserve_completed(paper):
-    job = preview(paper)
+    job = prepared_job(paper)
     started, release = threading.Event(), threading.Event()
     seen = []
     def blocked(job, unit):
@@ -172,14 +179,14 @@ def test_live_worker_duplicate_resume_pause_and_cancel_preserve_completed(paper)
 @pytest.mark.parametrize('url', ['https://example.com/v1', 'http://127.0.0.1.evil.test/v1',
                               'http://user:password@localhost:11434/v1', 'http://localhost/v1?key=secret',
                               'file:///tmp/model', 'http://localhost/v1#fragment'])
-def test_preview_rejects_nonlocal_or_credential_urls(paper, local_model, url):
+def test_start_rejects_nonlocal_or_credential_urls(paper, local_model, url):
     local_model['base_url'] = url
-    result = client.post('/api/papers/' + paper['id'] + '/translation-jobs/preview', json={})
+    result = client.post('/api/papers/' + paper['id'] + '/translation-jobs', json={'expected_revision': 'local-settings'})
     assert result.status_code == 400
 
 
 def test_restored_endpoint_is_revalidated_before_request(paper):
-    job = preview(paper)
+    job = prepared_job(paper)
     with connect() as c:
         c.execute("UPDATE translation_jobs SET endpoint='https://example.com/v1/chat/completions' WHERE id=?", (job['id'],))
     with patch.object(jobs, 'translate_unit') as remote:
@@ -192,7 +199,7 @@ def test_restored_endpoint_is_revalidated_before_request(paper):
 
 
 def test_cancel_and_deleted_paper_during_request(paper):
-    job = preview(paper)
+    job = prepared_job(paper)
     resume(job['id'])
     def cancelled(job, unit):
         client.post('/api/translation-jobs/' + job['id'] + '/cancel', json={})
@@ -201,7 +208,7 @@ def test_cancel_and_deleted_paper_during_request(paper):
     assert jobs.get_job(ctx, job['id'])['status'] == 'cancelled'
     assert jobs.get_job(ctx, job['id'])['completed'] == 0
     assert client.post('/api/translation-jobs/' + job['id'] + '/resume', json={}).status_code == 400
-    other = preview(paper)
+    other = prepared_job(paper)
     resume(other['id'])
     def deleted(job, unit):
         client.delete('/api/papers/' + paper['id'])
@@ -226,7 +233,7 @@ def test_model_call_has_no_credentials_redirects_or_proxy_and_rejects_truncation
 
 @pytest.mark.parametrize('late_error', [False, True])
 def test_cancel_is_terminal_when_real_worker_returns_late_success_or_error(paper, late_error):
-    job = preview(paper)
+    job = prepared_job(paper)
     started, release = threading.Event(), threading.Event()
     seen = []
 
@@ -270,7 +277,7 @@ def test_cancel_is_terminal_when_real_worker_returns_late_success_or_error(paper
 @pytest.mark.parametrize('last_unit', [False, True])
 @pytest.mark.parametrize('late_error', [False, True])
 def test_pause_allows_current_unit_to_settle_then_real_worker_cleans_up(paper, last_unit, late_error):
-    job = preview(paper, scope='page' if last_unit else 'full', page=1)
+    job = prepared_job(paper, scope='page' if last_unit else 'full', page=1)
     started, release = threading.Event(), threading.Event()
 
     def translator(_job, _unit):
@@ -309,7 +316,7 @@ def test_pause_allows_current_unit_to_settle_then_real_worker_cleans_up(paper, l
 
 @pytest.mark.parametrize('late_error', [False, True])
 def test_deleted_paper_discards_late_real_worker_result_and_releases_registry(paper, late_error):
-    job = preview(paper)
+    job = prepared_job(paper)
     started, release = threading.Event(), threading.Event()
 
     def translator(_job, _unit):
@@ -336,7 +343,7 @@ def test_deleted_paper_discards_late_real_worker_result_and_releases_registry(pa
 
 
 def test_settling_translation_unit_is_atomic_with_batch_and_job_state(paper):
-    job = preview(paper)
+    job = prepared_job(paper)
     resume(job['id'])
     real_connect = ctx.connect
     fail = [True]

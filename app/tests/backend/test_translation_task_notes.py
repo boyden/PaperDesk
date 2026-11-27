@@ -1,3 +1,5 @@
+from translation_contract_helpers import run_reviewed_translation
+from export_contract_helpers import markdown_text
 """Task provenance, language and idempotence use only synthetic PDFs and fake APIs."""
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import AsyncMock, patch
@@ -57,7 +59,7 @@ def test_model_target_matches_preview_payload_execution_and_history(paper, servi
         transport.return_value.__aenter__.return_value = session
         assert client.post('/api/ai/run', json={'token': preview['token']}).status_code == 403
         transport.assert_not_called()
-        result = client.post('/api/ai/run', json={'token': preview['token'], **({'action':'translate_selection'} if scope=='translate_selection' else {'approval':'Send'})})
+        result = run_reviewed_translation(client, '/api/ai/run', {'token': preview['token'], **({'action':'translate_selection'} if scope=='translate_selection' else {'approval':'Send'})})
         assert result.status_code == 200, result.text
         assert [call.kwargs['json'] for call in session.post.call_args_list] == sent
     history = client.get(f"/api/papers/{paper['id']}/translations").json()
@@ -99,7 +101,7 @@ def test_task_note_is_atomic_single_identity_and_keeps_original_task_metadata(pa
     repeat = client.post('/api/notes', json={**body, 'content': 'A later edited draft must not overwrite an existing saved note.'})
     assert repeat.status_code == 200 and repeat.json()['id'] == note['id']
     assert client.get('/api/notes', params={'paper_id': paper['id']}).json()[0]['content'] == result['content']
-    exported = client.get(f"/api/papers/{paper['id']}/export/md").text
+    exported = markdown_text(client.get(f"/api/papers/{paper['id']}/export/md"))
     assert '目标语言：en' in exported and 'acceptance-test' in exported
 
 

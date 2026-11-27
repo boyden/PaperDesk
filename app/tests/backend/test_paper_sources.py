@@ -11,6 +11,7 @@ a package without the column); deleting a paper removes its rows. MCP imports ar
 """
 import hashlib
 import io
+import json
 import os
 import sqlite3
 import zipfile
@@ -274,7 +275,11 @@ def test_a_package_from_before_pdf_sha256_restores_rows_and_proves_the_current_o
     out = io.BytesIO()
     with zipfile.ZipFile(out, 'w') as z:
         for info in source_zip.infolist():
-            z.writestr(info, db_path.read_bytes() if info.filename == db_name else source_zip.read(info.filename))
+            if info.filename == 'settings.json':
+                continue
+            data = (json.dumps({'app': 'PaperDesk', 'version': 1, 'created': 1}).encode() if info.filename == 'manifest.json'
+                    else db_path.read_bytes() if info.filename == db_name else source_zip.read(info.filename))
+            z.writestr(info, data)
     with make_client(tmp_path / 'restored') as other:
         response = restore_backup(other, out.getvalue(), 'old.zip')
         assert response.status_code == 200, response.text

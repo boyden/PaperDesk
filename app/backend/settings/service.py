@@ -17,7 +17,6 @@ import math
 import os
 import re
 import secrets
-import sqlite3
 import tempfile
 import time
 import uuid
@@ -27,6 +26,9 @@ from urllib.parse import urlparse
 
 from backend.shared.errors import Conflict, InvalidInput, OperationFailed, PreconditionFailed
 from backend.settings import restore as restore_library
+from backend.settings import feature_tree
+from backend.settings import portable
+from backend.storage import library_identity
 from backend.translation import model_choice
 from backend.translation.transports import (DICTIONARY_PROVIDERS, EFFORT_UNSUPPORTED, ENGINES, MODEL_SERVICES, MODEL_WINDOW_RANGE,
                                            dictionary_engines, model_efforts, preset_effort, service_availability)
@@ -35,6 +37,10 @@ from backend.translation.transports import (DICTIONARY_PROVIDERS, EFFORT_UNSUPPO
 SETTINGS_EDIT_FIELDS = {'provider', 'base_url', 'model', 'context_window', 'reasoning_effort', 'translation_provider',
                         'translation_url', 'translation_target', 'dictionary_provider', 'selection_action', 'ai_instructions'}
 SETTINGS_CREDENTIAL_FIELDS = {'api_key', 'clear_key', 'translation_key', 'clear_translation_key', 'dictionary_key', 'clear_dictionary_key'}
+
+
+def read_feature_tree(ctx):
+    return feature_tree.read(ctx)
 
 
 def read_settings(ctx):
@@ -225,7 +231,7 @@ def save(ctx, body):
 
 
 def backup(ctx):
-    """Build the full backup ZIP (database snapshot, manifest, every PDF, the replaced-PDF backups) in a new temporary directory.
+    """Build a portable current-results ZIP, safe settings, manifest and PDF resources in a new temporary directory.
 
     Returns (zip path, cleanup); the caller streams the file and calls cleanup() afterwards. Real libraries can be
     several GB, so the ZIP is built on disk rather than in memory. On failure the directory is removed here."""
@@ -234,11 +240,12 @@ def backup(ctx):
         with ctx.lock:
             target = Path(temp.name) / 'library.sqlite3'
             archive = Path(temp.name) / 'paperdesk-backup.zip'
-            with ctx.connect() as source, sqlite3.connect(target) as dest:
-                source.backup(dest)
+            with ctx.connect() as source:
+                portable.database(source, target)
+                source_id = library_identity.read(source)
             with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
                 z.write(target, 'library.sqlite3')
-                z.writestr('manifest.json', json.dumps({'app': 'PaperDesk', 'version': 1, 'created': time.time()}))
+                z.writestr('settings.json', json.dumps(portable.settings(ctx.get_settings()), ensure_ascii=False))
                 for p in ctx.files.glob('*.pdf'):
                     z.write(p, 'pdfs/' + p.name)
                 # Old PDFs and their anchors kept by PDF replacement (PD-REF-003), restored by restore_library.apply.
@@ -246,6 +253,7 @@ def backup(ctx):
                 for p in sorted(replaced.rglob('*')) if replaced.is_dir() else []:
                     if p.is_file() and restore_library.replaced_entry(p.relative_to(ctx.data).as_posix()):
                         z.write(p, p.relative_to(ctx.data).as_posix())
+                restore_library.write_manifest(z, source_id)
         return archive, temp.cleanup
     except BaseException:
         temp.cleanup()
@@ -262,9 +270,13 @@ def restore_read(ctx, preview_id):
     return restore_library.read(ctx, preview_id)
 
 
-def restore_apply(ctx, preview_id):
+def restore_apply(ctx, preview_id, body=None):
     """Apply a previewed restore: restore point, one transaction, files placed after the commit; returns the report."""
-    return restore_library.apply(ctx, preview_id)
+    return restore_library.apply(ctx, preview_id, body)
+
+
+def restore_configure(ctx, preview_id, body):
+    return restore_library.configure(ctx, preview_id, body)
 
 
 def restore_cancel(ctx, preview_id):

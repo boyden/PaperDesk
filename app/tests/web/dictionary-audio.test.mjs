@@ -109,6 +109,21 @@ function withWindow(run){
 const US={lang:'en-US',localService:true};
 const mwText='韦氏 \\in-ˈten(t)-sə-tē\\ '+MW+'\n\nnoun\n1. extreme degree of strength';
 
+test('dictionary attribution follows the result provider, including results without pronunciation',()=>withWindow(()=>{
+  const initial=audios.length,h=lifecycle(DictionaryResult,{text:'noun\n1. a definition',word:'example',provider:'merriam_webster'});
+  try{
+    let tree=h.render(),logos=nodes(tree,node=>node.type==='img');
+    assert.equal(logos.length,1);assert.equal(logos[0].props.src,'/third-party/merriam-webster-logo.png');
+    assert.equal(logos[0].props.width,'50');assert.equal(logos[0].props.height,'50');
+    assert.equal(logos[0].props.alt,'Merriam-Webster Inc.');
+    tree=h.render({text:mwText,word:'example',provider:'youdao_dict'});
+    assert.equal(nodes(tree,node=>node.type==='img').length,0,'words in a definition do not choose the brand');
+    tree=h.render({text:'',word:'example',provider:'merriam_webster'});
+    assert.equal(nodes(tree,node=>node.type==='img').length,0,'no logo for an empty result');
+    assert.equal(audios.length,initial,'attribution does not fetch dictionary audio');
+  }finally{h.destroy();}
+}));
+
 test('Merriam-Webster audio is fetched only on click; a second click, another dictionary, leaving or closing stops it',()=>withWindow(()=>{
   audios.length=0;voices.splice(0,voices.length,US);
   const props={text:mwText,word:'intensity',active:true},h=lifecycle(DictionaryResult,props);
@@ -247,19 +262,22 @@ test('note content made from a dictionary result carries the pronunciation but n
   assert.equal(historyNoteContent({mode:'dictionary',translated}),'韦氏 \\in-ˈten(t)-sə-tē\\\n\nnoun\n1. extreme degree of strength');
   assert.equal(historyNoteContent({mode:'translate_selection',translated:'see '+MW}),'see '+MW,'only dictionary results are rewritten');
   // History keeps the address as the playback source; saving from history sends the stripped content.
-  const old=globalThis.window;globalThis.window={addEventListener(){},removeEventListener(){}};
+  const old=globalThis.window,oldFetch=globalThis.fetch;globalThis.window={addEventListener(){},removeEventListener(){}};
+  let revision=0,held=null;
+  globalThis.fetch=async(url,options={})=>{assert.match(url,/^\/api\/edit-drafts\//);const method=options.method||'GET';if(method!=='GET'){const body=JSON.parse(options.body);assert.equal(body.expected_revision,revision);revision++;held=method==='DELETE'?null:body.value;}return {ok:true,async json(){return {revision,value:held};}};};
   const sent=[];globalThis[key].api=(path,options)=>{sent.push([path,JSON.parse(options?.body||'null')]);return Promise.resolve(path==='/notes'?{id:'n1'}:[]);};
-  const row={id:'r1',batch:'task',mode:'dictionary',page:2,source_pages:[2],original:'intensity',translated,source_segments:[{page:2,quote:'intensity',rects:[]}],completeness_known:1};
-  const h=lifecycle(TranslationHistory,{pid:'synthetic',rows:[row],onLocate(){},notify(){},reload:async()=>{},onEditNote(){},active:true});
+  const row={id:'r1',batch:'task',mode:'dictionary',source_provider:'merriam_webster',page:2,source_pages:[2],original:'intensity',translated,source_segments:[{page:2,quote:'intensity',rects:[]}],completeness_known:1};
+  const h=lifecycle(TranslationHistory,{pid:'synthetic',rows:[row],onLocate(){},notify(){},reload:async()=>{},onViewNote(){},active:true});
   try{
     nodes(h.render(),node=>node.type==='select'&&node.props['aria-label']==='历史类型筛选')[0].props.onChange({target:{value:'dictionary'}});
     let tree=h.render();assert.equal(nodes(tree,node=>node.type===DictionaryResult)[0].props.text,translated);
+    assert.equal(nodes(tree,node=>node.type===DictionaryResult)[0].props.provider,'merriam_webster','history retains its actual dictionary for attribution');
     await nodes(tree,node=>node.type==='button'&&text(node)==='存入生词笔记')[0].props.onClick();
     tree=h.render();assert.doesNotMatch(nodes(tree,node=>node.type==='textarea')[0].props.value,/https:/);
     await nodes(tree,node=>node.type==='form')[0].props.onSubmit({preventDefault(){}});
     const [path,body]=sent.find(([path])=>path==='/notes');assert.equal(body.kind,'vocabulary');
     assert.equal(body.content,'韦氏 \\in-ˈten(t)-sə-tē\\\n\nnoun\n1. extreme degree of strength');assert.equal(path,'/notes');
-  }finally{h.destroy();globalThis[key].api=()=>assert.fail('playback must not query');if(old===undefined)delete globalThis.window;else globalThis.window=old;}
+  }finally{h.destroy();globalThis[key].api=()=>assert.fail('playback must not query');globalThis.fetch=oldFetch;if(old===undefined)delete globalThis.window;else globalThis.window=old;}
   // The lookup card saves the same stripped content.
   assert.match(readFileSync(new URL('../../web/src/translation/SelectionTranslation.jsx',import.meta.url),'utf8'),/selectionNote\(snapshot,state,dictionary\?dictionaryCopyText\(text\):text\),kind:dictionary\?'vocabulary':'excerpt'/);
 });

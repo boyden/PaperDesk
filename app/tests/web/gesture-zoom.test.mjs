@@ -57,15 +57,19 @@ test('idle timeout ends the gesture and drops residue', () => {
   assert.equal(run(144, [[-T * 0.9, 0], [-T * 0.2, GESTURE_IDLE_MS - 1]]).zoom, 154);
 });
 
-test('zoom is clamped to 40-400 and residue at a limit is dropped', () => {
+test('zoom is clamped to 25-400 and residue at a limit is dropped', () => {
   assert.equal(gestureZoomStep(395, wheel(-100)).zoom, 400);
-  assert.equal(gestureZoomStep(42, wheel(100)).zoom, 40);
+  assert.equal(gestureZoomStep(27, wheel(100)).zoom, 25);
+  assert.equal(gestureZoomStep(25, wheel(-100)).zoom, 35);
+  assert.equal(gestureZoomStep(35, wheel(100)).zoom, 25);
   let zoom = 100;
   for (let i = 0; i < 200; i++) zoom = gestureZoomStep(zoom, wheel(-100)).zoom;
   assert.equal(zoom, 400);
   const atMax = run(400, [[-T * 5.5, 0]]);
   assert.equal(atMax.zoom, 400); assert.equal(atMax.state.residue, 0);
-  assert.equal(run(40, [[T * 0.9, 0], [T * 0.2, 16]]).zoom, 40);
+  const atMin=run(25,[[T*.9,0],[T*.2,16]]);
+  assert.equal(atMin.zoom,25);assert.equal(atMin.state.residue,0);
+  assert.equal(run(atMin.zoom,[[-T,32]],atMin.state).zoom,35,'reversing from the new lower limit does not carry pinch residue');
 });
 
 test('fit width (100) leaves to a manual value and manual can return to 100', () => {

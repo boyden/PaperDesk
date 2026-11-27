@@ -2,11 +2,12 @@
 
 Adapters only (ADR-07 D9): parse the request, call one settings use case (settings/service.py), wrap the response.
 Small, but kept (ADR-07 D12 rule 1): the settings domain's only file that depends on the web framework."""
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
 from backend.settings import service as settings
+from backend.settings import edit_drafts
 
 
 def router(ctx):
@@ -16,6 +17,11 @@ def router(ctx):
     def health():
         return settings.health(ctx)
 
+    @api.get('/api/feature-tree')
+    def feature_tree(response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return settings.read_feature_tree(ctx)
+
     @api.get('/api/settings')
     def settings_read():
         return settings.read_settings(ctx)
@@ -23,6 +29,21 @@ def router(ctx):
     @api.put('/api/settings')
     def settings_save(body: dict):
         return settings.save(ctx, body)
+
+    @api.get('/api/edit-drafts/{key}')
+    def edit_draft_read(key: str, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return edit_drafts.read(ctx, key)
+
+    @api.put('/api/edit-drafts/{key}')
+    def edit_draft_write(key: str, body: dict, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return edit_drafts.write(ctx, key, body)
+
+    @api.delete('/api/edit-drafts/{key}')
+    def edit_draft_clear(key: str, body: dict, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return edit_drafts.write(ctx, key, body, clear=True)
 
     @api.get('/api/backup')
     def backup():
@@ -42,8 +63,12 @@ def router(ctx):
         return settings.restore_read(ctx, preview_id)
 
     @api.post('/api/restore/previews/{preview_id}/apply')
-    def restore_apply(preview_id: str):
-        return settings.restore_apply(ctx, preview_id)
+    def restore_apply(preview_id: str, body: dict = None):
+        return settings.restore_apply(ctx, preview_id, body)
+
+    @api.post('/api/restore/previews/{preview_id}/choices')
+    def restore_configure(preview_id: str, body: dict):
+        return settings.restore_configure(ctx, preview_id, body)
 
     @api.delete('/api/restore/previews/{preview_id}')
     def restore_cancel(preview_id: str):

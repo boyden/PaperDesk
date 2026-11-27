@@ -259,3 +259,61 @@ def test_extension_replace_offers_the_page_venue_against_a_manual_value(server):
     assert done['status'] == 'replaced'
     row = paper_row(server, first['id'])
     assert (row['journal'], row['journal_provenance'], row['journal_candidate']) == ('Typed By Me', 'manual', 'Nature Medicine')
+
+
+def test_subject_compact_journal_citation_is_recognised_without_a_comma():
+    for subject in ('The Journal of Example Pathology 2026.270:497-506',
+                    'The Journal of Example Pathology 2026.270:497–506',
+                    'The Journal of Example Pathology 2026; 270(6):e497-e506.'):
+        assert rules.pdf_venue(subject=subject)=='The Journal of Example Pathology'
+    raw=venue_pdf('A Synthetic Spatial Study',header='Journal of Example Pathology',meta={'subject':'The Journal of Example Pathology 2026.270:497-506'})
+    assert read_pdf(raw,'synthetic.pdf')['venue']=='The Journal of Example Pathology'
+
+
+def test_compact_citation_rule_does_not_turn_body_references_or_publishers_into_venues():
+    assert rules.pdf_venue(lines=['The Journal of Example Pathology 2026.270:497-506'])==''
+    for subject in ('The Journal of Example Pathology','The Journal of Example Pathology 2026',
+                    'A method in 2026.270:497-506 improves results','Wiley Online Library 2026.270:497-506',
+                    'Elsevier 2026.270:497-506','deep learning, 2026.270:497-506'):
+        assert rules.pdf_venue(subject=subject)=='',subject
+
+
+def test_local_import_uses_compact_subject_citation_as_an_automatic_venue(env):
+    ctx,client=env
+    paper=upload(client,venue_pdf('A Synthetic Subject Citation Paper',meta={'subject':'The Journal of Example Pathology 2026.270:497-506'}))
+    assert stored(ctx,paper['id'])=={'journal':'The Journal of Example Pathology','journal_provenance':'auto','journal_candidate':''}
+
+
+def covered_pdf(footers, body=False, subject=''):
+    doc=pymupdf.open()
+    for index,footer in enumerate(footers):
+        page=doc.new_page(width=612,height=792)
+        page.insert_text((72,140),'A Synthetic Covered Article' if index==0 else 'Article continuation',fontsize=16)
+        if footer:page.insert_text((72,350 if body else 765),footer,fontsize=10)
+    doc.set_metadata({'title':'A Synthetic Covered Article','subject':subject})
+    raw=doc.tobytes();doc.close();return raw
+
+
+def test_cover_fallback_uses_two_consistent_running_citations():
+    raw=covered_pdf(['','JUNE 2022 JOURNAL OF EXAMPLE PATHOLOGY | 1519','1520 | JOURNAL OF EXAMPLE PATHOLOGY JUNE 2022'])
+    assert read_pdf(raw,'cover.pdf')['venue']=='JOURNAL OF EXAMPLE PATHOLOGY'
+    # Existing explicit metadata wins, even when later running heads are different.
+    assert read_pdf(covered_pdf(['','JUNE 2022 EXAMPLE JOURNAL | 2','3 | EXAMPLE JOURNAL JUNE 2022'],subject='Other Venue, 183 (2020) 1-15'),'priority.pdf')['venue']=='Other Venue'
+
+
+def test_cover_fallback_does_not_trust_body_or_single_or_conflicting_headers():
+    footers=['','JUNE 2022 EXAMPLE JOURNAL | 2','3 | EXAMPLE JOURNAL JUNE 2022']
+    assert read_pdf(covered_pdf(footers,body=True),'body.pdf')['venue']==''
+    assert read_pdf(covered_pdf(footers[:2]),'single.pdf')['venue']==''
+    assert read_pdf(covered_pdf(['','JUNE 2022 EXAMPLE JOURNAL | 2','3 | OTHER JOURNAL JUNE 2022']),'mixed.pdf')['venue']==''
+    assert read_pdf(covered_pdf(['','JUNE 2022 EXAMPLE JOURNAL | 2','2 | EXAMPLE JOURNAL JUNE 2022']),'duplicate-page.pdf')['venue']==''
+    assert read_pdf(covered_pdf(['','','','JUNE 2022 EXAMPLE JOURNAL | 4','5 | EXAMPLE JOURNAL JUNE 2022']),'late.pdf')['venue']==''
+    assert rules.pdf_running_venue([['JUNE 2022 Elsevier | 1'],['2 | Elsevier JUNE 2022']])==''
+
+
+def test_local_import_handles_an_article_cover_without_adding_another_record(env):
+    ctx,client=env
+    raw=covered_pdf(['','JUNE 2022 EXAMPLE JOURNAL | 2','3 | EXAMPLE JOURNAL JUNE 2022'])
+    first=upload(client,raw);second=upload(client,raw)
+    assert first['id']==second['id']
+    assert stored(ctx,first['id'])['journal']=='EXAMPLE JOURNAL'

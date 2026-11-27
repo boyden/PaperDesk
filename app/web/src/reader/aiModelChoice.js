@@ -14,10 +14,12 @@ export const MODEL_SETTINGS_PATH='/?view=settings&section=model';
 
 const same=(a,b)=>!!a&&!!b&&a.provider===b.provider&&String(a.model).trim()===String(b.model).trim();
 
-/** The entry the picker shows: the reader's choice while it is still listed and usable, else the settings default. */
+/** Keep an explicit choice even after settings make it unavailable. Only a new reader without a choice uses the default. */
 export function currentModel(entries=[],choice=null){
-  const picked=choice&&entries.find(entry=>same(entry,choice)&&entry.available);
-  return picked||entries.find(entry=>entry.default)||null;
+  if(!choice)return entries.find(entry=>entry.default)||null;
+  const picked=entries.find(entry=>same(entry,choice));
+  return picked||{provider:choice.provider,model:choice.model,short:choice.short||choice.model,
+    available:false,default:false,efforts:[],reason:'所选模型已不在已配置的模型中，请重新选择或在 设置 → AI 模型 中配置'};
 }
 
 const key=entry=>entry.provider+'\u0000'+String(entry.model).trim();
@@ -34,21 +36,21 @@ export function currentEffort(entry,choice=null){
 
 /** The reader's choice after picking a model: that model, every level picked so far kept. */
 export function chooseModelEntry(choice,entry){
-  return {provider:entry.provider,model:entry.model,efforts:{...(choice?.efforts||{})}};
+  return {provider:entry.provider,model:entry.model,short:entry.short||entry.model,efforts:{...(choice?.efforts||{})}};
 }
 
 /** The reader's choice after picking a level for the shown model. */
 export function chooseEffort(choice,entry,effort){
-  return {provider:entry.provider,model:entry.model,efforts:{...(choice?.efforts||{}),[key(entry)]:effort}};
+  return {provider:entry.provider,model:entry.model,short:entry.short||entry.model,efforts:{...(choice?.efforts||{}),[key(entry)]:effort}};
 }
 
-/** Request field of a question: only a choice that differs from the saved settings (another model, or another level
- *  of the saved model) is named, with its level; the saved default is asked as before. */
+/** Every explicit choice carries its identity, even if settings later remove it or change the default.
+ *  A new reader with no explicit choice still asks the saved default without overriding it. */
 export function modelChoiceField(entries=[],choice=null){
   const current=currentModel(entries,choice);
   if(!current)return {};
   const effort=currentEffort(current,choice);
-  return current.default&&effort===(current.effort||'')?{}:{model_choice:{provider:current.provider,model:current.model,effort}};
+  return !choice&&current.default&&effort===(current.effort||'')?{}:{model_choice:{provider:current.provider,model:current.model,effort}};
 }
 
 export {effortLabel};
@@ -63,7 +65,7 @@ export function modelMenuLabel(entry,choice=null){
 
 /** The short name shown in the input box: never abbreviated (r3); only the service name is translated. */
 export function modelShortName(entry){
-  return entry?tr(entry.short):'';
+  return entry?tr(entry.short||entry.model):'';
 }
 
 /** True when a prepared preview was made for another model than the one now picked: it must be previewed again. */

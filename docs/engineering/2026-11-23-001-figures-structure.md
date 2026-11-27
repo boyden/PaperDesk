@@ -79,3 +79,5 @@
 - 本人提交：`8b979c5`（流程说明、本记录，以及架构文档中本人加的那一句；架构文档里其他会话未提交的改动没有带入）。没有改代码，未部署（文档不影响运行）。
 - 用户看后认为 Mermaid 自动排版的图不如对话里手画的卡片图好看。改为由 `docs/architecture/03-features/figure-recognition-diagrams/make.py` 按手排坐标生成 6 张 SVG（同一配色：每篇一次为紫色、每页为绿色、结果为灰色、漏掉为红色），替换文档里的 6 个 Mermaid 块。逐张在浏览器里看过，修掉了文字压线、箭头重叠和超出边界的地方。
 - 用户要求图里标出每处用的函数：每个框加了一行等宽字体的函数名（以及关键常数），共 106 个名字，脚本核对过都在 `figures.py` 或 `jobs.py` 里。
+
+2026-11-24 后续：SVG 手排生成链路已按用户反馈退出；当前流程图统一内嵌在[架构正文](../architecture/03-features/03.04-figure-table-parsing.md)，清理与核对证据追加到 [ENG-20261124-004](2026-11-24-004-figure-table-architecture.md#inline-diagram-cleanup)。本节 SVG／浏览器检查仍是当时记录，不再作为现行生成操作。

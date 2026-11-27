@@ -1,5 +1,5 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import {AppShell} from './app/AppShell';
+import {App} from './app/AppShell';
 
-createRoot(document.getElementById('root')).render(<AppShell />);
+createRoot(document.getElementById('root')).render(<App />);

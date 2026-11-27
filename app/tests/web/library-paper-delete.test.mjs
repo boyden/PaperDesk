@@ -50,7 +50,7 @@ test('dialog buttons by context: folder has 取消 / 从此文件夹移除 / 从
   const library=render({paper:paper(['a']),folder:null,lists:none});
   assert.deepEqual(buttons(library),['取消','从文献库删除']);
   assert.doesNotMatch(library,/从此文件夹移除|仅移出/);
-  assert.match(library,/<a href="\/api\/backup" download="">.*先导出完整备份<\/a>/,'backup entry');
+  assert.match(library,/<p class="paper-delete-backup"><a [^>]*href="\/api\/backup"[^>]*>.*先导出完整备份<\/a>/,'backup entry');
 });
 
 test('impact names only the data the paper has, joined naturally; unread lists fall back to a hedged line',()=>{

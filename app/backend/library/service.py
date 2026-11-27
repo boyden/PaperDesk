@@ -9,7 +9,7 @@ Per-paper exports (PD-EXP-001/002/003, PD-MCP-007): `paper_export` is the single
 `GET /api/papers/{pid}/export/{kind}` and the MCP per-paper kinds: the library answers `original` and `bib` itself and
 hands `pdf` (annotated PDF), `md` and `html` to the notes exports. Each returns a shared.export.Export: the web route
 answers it as a download and MCP stores the same bytes as an artifact, so both entries produce identical content.
-Exports never change the library.
+Exports never rewrite paper metadata; validated native citations are saved for reuse.
 
 Paper sources (PD-LIB-001 来源记录, PD-EXT-001 来源记录, PD-RDR-002; HOF-20261121-002 r2/r3): `web` with the http(s)
 URL of the page the user was on when the browser extension imported the PDF (the article page or the PDF page itself,
@@ -38,6 +38,7 @@ from backend.library import rules as library_rules
 from backend.library import folders as library_folders
 from backend.library import readpaper_sources
 from backend.library import sidebar_order
+from backend.library import citations
 from backend.library.records import all_rows, bulk_update, library_rows
 from backend.notes import exports as note_exports
 from backend.notes import service as notes
@@ -198,14 +199,14 @@ def library_bibtex(ctx, ids=''):
     with ctx.connect() as c:
         rows = all_rows(c)
     selected = set(ids.split(',')) if ids else None
-    return bibtex_export([dict(p) for p in rows if selected is None or p['id'] in selected])
+    return citations.export(ctx, [dict(p) for p in rows if selected is None or p['id'] in selected])
 
 
 def papers_bibtex(ctx, paper_ids):
     """BibTeX of exactly these papers, in the given order (MCP bibtex export)."""
     with ctx.connect() as c:
         rows = [dict(c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone()) for pid in paper_ids]
-    return bibtex_export(rows)
+    return citations.export(ctx, rows)
 
 
 def paper_export(ctx, pid, kind):
@@ -215,41 +216,28 @@ def paper_export(ctx, pid, kind):
     if kind == 'original':
         return Export('original.pdf', 'application/pdf', path=ctx.pdf_path(p), details={'complete': True})
     if kind == 'bib':
-        return bibtex_export([p], 'reference.bib', 'text/plain')
+        return citations.export(ctx, [p], filename='reference.bib')
     if kind == 'pdf':
         return note_exports.annotated_pdf(ctx, pid)
     return note_exports.notes_document(ctx, p, kind)
 
 
 def citation(ctx, pid, style='plain'):
-    """Citation of one paper from its saved metadata: an RIS download (Export), or a plain one-line reference."""
+    """Native BibTeX/RIS, or an explicitly simple one-line reference from saved metadata."""
     p = ctx.paper(pid)
     if style == 'ris':
-        lines = ['TY  - JOUR', 'TI  - '+p['title']]+['AU  - '+a for a in library_rules.author_names(p['authors'])]+['PY  - '+p['year'], 'JO  - '+p['journal'], 'DO  - '+p['doi']]+['KW  - '+k for k in library_rules.term_values(p.get('keywords'))]+['AD  - '+a for a in library_rules.term_values(p.get('affiliations'))]+['ER  - ']
-        return Export('reference.ris', 'application/x-research-info-systems', ('\n'.join(lines)+'\n').encode('utf-8'))
+        return citations.export(ctx, [p], 'ris', 'reference.ris')
+    if style == 'bib':
+        return citations.get(ctx, p, 'bib')
+    if style != 'plain':
+        raise InvalidInput('不支持此引用格式')
     return {'text': '. '.join(v for v in [', '.join(library_rules.author_names(p['authors'])), '('+p['year']+')' if p['year'] else '', p['title'], p['journal'], 'https://doi.org/'+p['doi'] if p['doi'] else ''] if v)+'.', 'format': '简式引用（基于已保存元数据）'}
-
-
-def bibtex(p):
-    clean = lambda v: re.sub(r'[{}\\]', '', str(v)).replace('\n', ' ')
-    authors = library_rules.author_names(p['authors'])
-    key = re.sub(r'[^A-Za-z0-9]', '', (authors[0] if authors else '').split(' ')[0]) or 'paper'
-    fields = {'title': p['title'], 'author': ' and '.join(authors), 'year': p['year'], 'journal': p['journal'], 'doi': p['doi'],
-              'keywords': ', '.join(library_rules.term_values(p.get('keywords'))), 'affiliation': '; '.join(library_rules.term_values(p.get('affiliations')))}
-    return '@article{' + key + p['year'] + p['id'][:6] + ',\n' + ',\n'.join('  ' + k + ' = {' + clean(v) + '}' for k, v in fields.items() if v) + '\n}\n'
-
-
-def bibtex_export(papers, filename='references.bib', media_type='text/plain; charset=utf-8'):
-    """BibTeX of the given paper rows in order; missing authors/year/DOI are counted, never invented (PD-EXP-003)."""
-    incomplete = sum(1 for p in papers if not library_rules.author_names(p['authors']) or not p['year'] or not p['doi'])
-    return Export(filename, media_type, '\n'.join(bibtex(p) for p in papers).encode('utf-8'),
-                  details={'papers': len(papers), 'incomplete_entries': incomplete})
 
 
 # The library's part of a backup restore (settings/restore.py), inside the restore's transaction `c`.
 
 # Library tables whose backup rows are merged after the papers; existing rows win.
-BACKUP_TABLES = ('folders', 'folder_order', 'paper_folders', 'sidebar_order', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'paper_sources')
+BACKUP_TABLES = ('folders', 'folder_order', 'paper_folders', 'sidebar_order', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'paper_sources', 'paper_citations')
 
 
 def restore_reservations(c, rows):

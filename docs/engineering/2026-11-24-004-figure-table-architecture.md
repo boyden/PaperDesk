@@ -23,7 +23,7 @@
 |---|---|---|---|
 | 2026-11-24；`python3 archive/architecture/figure-parsing-20261124/check_docs.py` | 本地文档、静态源码，无正式数据写入 | PASS：14 个机制六段式、信息头、链接／锚点／图片路径、历史样本名／版本／百分比保留、旧入口删除；120 个业务源文件指纹一致 | [检查结果](../../archive/architecture/figure-parsing-20261124/documentation-checks.json)、[检查脚本](../../archive/architecture/figure-parsing-20261124/check_docs.py) |
 | `node /tmp/paperdesk-mermaid-check/figure-parsing.mjs` | 本机 Mermaid + JSDOM，仅解析 | PASS：架构目录 39 个 Mermaid 块，09 页新增 8 个；迁入 6 张 SVG，合计 14 张图 | [语法检查](../../archive/architecture/figure-parsing-20261124/mermaid-checks.json) |
-| `python3 docs/architecture/03-features/figure-recognition-diagrams/make.py` | 本地 SVG 生成 | PASS：6 张生成；5 张与原文件字节一致，验证图更正为当前源码基线与交付集成人 | [图资源](../architecture/03-features/figure-recognition-diagrams/) |
+| `python3 docs/architecture/03-features/figure-recognition-diagrams/make.py`（当时命令，现已退役） | 本地 SVG 生成 | PASS：6 张生成；5 张与原文件字节一致，验证图更正为当前源码基线与交付集成人 | [当时图资源](https://github.com/boyden/PaperDesk/tree/93b9ba755ee147c25e41ad802c9aed7cd20c1ba9/docs/architecture/03-features/figure-recognition-diagrams) |
 | MuPDF 栅格化并查看修改后的验证图 | 本机 SVG，非真实论文 | 已核对文字与框边界；Chrome headless 尝试退出 134，未完成浏览器视觉检查；MuPDF 预览不作为 SVG 箭头 marker 的浏览器呈现证明 | [预览](../../archive/architecture/figure-parsing-20261124/verify-preview.png) |
 | `bash -n`；本人涉及文件 `git diff --check` | 仅文档内维护命令语法与空白 | PASS；未执行全库维护命令 | [提取的维护命令](../../archive/architecture/figure-parsing-20261124/maintenance-recipe.sh) |
 
@@ -40,3 +40,14 @@
 ## 协作与交接
 
 轻量文档工作，无新增 HOF/MSG；未请求角色签收，不把本轮自查称为独立验收。现有其他聊天的工程、QA 差异未纳入本人交付。
+
+<a id="inline-diagram-cleanup"></a>
+## 2026-11-24 追加：统一正文内图定义，移除 SVG 生成链路
+
+- 来源与纠错：用户指出额外图目录与正文流程图令人混淆。本聊天此前未查引用就建议搬资源目录，判断不准确。实际 6 张 SVG 就是正文嵌入的 6 张图，不是另外 6 张重复图；问题是 SVG／Python 生成与内嵌 Mermaid 两种维护方式并存。直接删资源会造成正文缺图，因此先转换，再删除生成链路。
+- 本人改动：6 个 SVG 引用转换为所在机制内的 Mermaid；保留原 8 个 Mermaid 块与各机制规则、阈值、源码入口，正文仍有 14 张图。共享状态图只说明状态读写，顺序引用总流程，避免重复绘制配对顺序。
+- 清理：删除 6 张 SVG、make.py 及空目录，不新建 assets 或另一套生成器。架构 README 删除资源目录项并统一图的维护规则；更新历史记录的现行引用，原生成／渲染命令和结果保留为当时记录，注明退役。旧图可通过已发布提交 `93b9ba7` 追溯。
+- 验证：全架构 82 个 Mermaid 块语法通过；本页原 8 个 Mermaid 块原文保留、6 个 SVG 图改为内嵌，共 14 图。原 SVG 标出的 60 个解析函数／类／常量符号在本页全部保留。固定格式、现行本地引用及空白检查结果见下方证据；未修改业务代码、正式资料，未做浏览器视觉验收或独立 QA。
+- 并行边界：源码指纹比对检测到其他聊天的业务与测试修改，清单单列在 checks.json，不认领为本次改动，也不声称整个工作区源码未变；图表规则 figures.py 与 reading/pdf.py 在本次前后未变。
+- 证据：[清理前快照](../../archive/architecture/figure-parsing-20261124/inline-cleanup/before/)、[图保留检查](../../archive/architecture/figure-parsing-20261124/inline-cleanup/diagram-preservation.json)、[Mermaid 结果](../../archive/architecture/figure-parsing-20261124/inline-cleanup/mermaid-checks.json)、[文档检查](../../archive/architecture/figure-parsing-20261124/inline-cleanup/checks.json)、[本人差异](../../archive/architecture/figure-parsing-20261124/inline-cleanup/task.diff)。
+- 身份与边界：本次为原归并工作的纠错追加，架构师维护文档；不新建同用途计划或工程编号。共享 checkout 仍为混合工作区，本机源文件前后指纹与并行变化分开记录。未操作 Git 暂存／提交／推送；这次清理尚未更新远端 main。

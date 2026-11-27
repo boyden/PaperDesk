@@ -42,3 +42,9 @@ test('tags and colour share one compact row: "+ 标签" when empty, named chips 
   assert.match(tagged,/aria-label="移除标签 方法"/);assert.match(tagged,/aria-label="添加标签"/);assert.match(tagged,/笔记颜色：紫色/);
   const unknown=render(NoteMetaRow,{tags:'',color:'green',onTags(){},onColor(){}});assert.match(unknown,/笔记颜色：green/,'an unexpected stored value is still shown, not hidden');
 });
+
+test('editing an old PDF screenshot retains text and provenance but never requests a crop from the replacement',()=>{
+  const note={id:'old-shot',paper_id:'paper',kind:'screenshot',page:3,content:'Preserved observation',quote:'',rects:[[.1,.2,.3,.4]],old_file_anchor:true};
+  const old=render(NoteEditor,{note,onSave(){throw Error('passive display saved');},onClose(){}});assert.match(old,/Preserved observation/);assert.match(old,/来自替换前的旧 PDF/);assert.doesNotMatch(old,/compose-crop|<img/);assert.doesNotMatch(old,/>保存笔记<|保存并离开|放弃修改/);
+  const current=render(NoteEditor,{note:{...note,old_file_anchor:false},onSave(){},onClose(){}});assert.match(current,/class="compose-crop"/);assert.match(current,/crop/);
+});

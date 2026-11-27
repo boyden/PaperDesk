@@ -1,4 +1,6 @@
 import {tr} from '../shared/i18n';
+import {DownloadLink} from '../shared/DownloadLink';
+import {exportFiles} from '../shared/controlledDownload.js';
 import React,{useEffect,useRef,useState} from 'react';
 import {api,json,Modal} from '../shared/ui';
 import {pageSelection,togglePageSelection} from './libraryList';
@@ -21,7 +23,7 @@ export function BulkToolbar({selected,setSelected,rows,pageRows=rows,folders,rel
       <select aria-label={tr("批量移动到文件夹")} value="" disabled={busy} onChange={e=>moving.requestMove(selected,e.target.value==='ungrouped'?'':e.target.value)}><option value="" disabled>{tr("移动到…")}</option><option value="ungrouped">{tr("未分类")}</option>{folders.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select>
       <select aria-label={tr("批量修改阅读状态")} value="" disabled={busy} onChange={e=>apply({status:e.target.value})}><option value="" disabled>{tr("阅读状态…")}</option><option value="unread">{tr("未读")}</option><option value="reading">{tr("阅读中")}</option><option value="done">{tr("已读")}</option></select>
       <input className="bulk-tag" aria-label={tr("批量添加标签")} disabled={busy} value={tag} onChange={e=>setTag(e.target.value)} placeholder={tr("添加标签")}/><button disabled={!tag.trim()||busy} onClick={()=>apply({add_tags:tag.split(/[,，]/).map(t=>t.trim()).filter(Boolean)})}>{tr("添加")}</button>
-      <a href={'/api/export/bibtex?ids='+selected.join(',')}>{tr("导出所选引用")}</a><button disabled={busy} onClick={()=>setSelected([])}>{tr("取消选择")}</button>
+      <DownloadLink href={'/api/export/bibtex?ids='+selected.join(',')} file={{...exportFiles.bib,filename:'references.bib'}}>{tr("导出所选引用")}</DownloadLink><button disabled={busy} onClick={()=>setSelected([])}>{tr("取消选择")}</button>
     </div>}
   </>;
 

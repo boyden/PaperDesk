@@ -44,7 +44,7 @@ COPY_FILES = ('package.json', 'package-lock.json', 'vite.config.js', 'requiremen
 def source_hashes(root):
     paths = [root / p for p in COPY_FILES if (root / p).is_file()]
     for folder in COPY_DIRS:
-        paths.extend(p for p in (root / folder).rglob('*') if p.is_file()
+        paths.extend(p for p in (root / folder).rglob('*') if p.is_file() and p.name != '.DS_Store'
                      and not {'__pycache__', '.pytest_cache', 'node_modules'} & set(p.parts))
     return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
 
@@ -118,7 +118,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='paperdesk-qa-') as temp:
             stage = Path(temp) / 'app'
             stage.mkdir()
-            ignore = shutil.ignore_patterns('__pycache__', '.pytest_cache', 'node_modules', '*.pyc')
+            ignore = shutil.ignore_patterns('__pycache__', '.pytest_cache', 'node_modules', '*.pyc', '.DS_Store')
             for folder in COPY_DIRS:
                 if (ROOT / folder).exists():
                     shutil.copytree(ROOT / folder, stage / folder, ignore=ignore)

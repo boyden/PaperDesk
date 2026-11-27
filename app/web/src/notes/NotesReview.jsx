@@ -1,4 +1,5 @@
-import {noteEditSubmission} from './noteEditSubmission';
+import {NoteContent} from './NoteReading.jsx';
+import {noteEditSubmission,noteRecordAfterWrite} from './noteEditSubmission';
 import {VocabularyEntry} from './VocabularyEntry.jsx';
 import {paperPath} from '../shared/paperRoutes';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
@@ -9,7 +10,7 @@ import {NoteEditor} from './NoteEditor';
 import {createNoteDeleteRunner,deletionReceipt,removeDeletedNote,restoreDeletedNote,undoNoteDeletion} from './noteDeletion';
 import {tr,getLanguage} from '../shared/i18n';
 import {isOldFileAnchor,OLD_FILE_REASON} from './noteAnchorModel.js';
-import {loadReviewPreferences,saveReviewPreferences,noteTags,hasPersonalThought,hasNoteSource,noteCategory,noteCategoryValue,
+import {loadReviewPreferences,saveReviewPreferences,noteTags,hasPersonalThought,hasNoteSource,hasUnlocatableNoteSource,noteCategory,noteCategoryValue,
   filterReviewNotes,reviewPage,groupReviewNotes,createVocabularyReview,vocabularyReviewAction,
   vocabularyReviewCard,vocabularyKeyAction,noteIsLong,REVIEW_PAGE_SIZES} from './noteReviewModel';
 import {paginationParts} from '../shared/pagination.js';
@@ -97,11 +98,11 @@ export function NotesReview({lib,onNotesChanged,onRegisterLeaveGuard}){
   });}
   async function saveExisting(values,record){
     if(!record.id)throw new Error(tr('这条笔记尚未保存。'));
-    await api('/notes/'+encodeURIComponent(record.id),json(noteEditSubmission(record,values),'PATCH'));
-    notesRevision.current++;let updated={...record,...values,updated:Date.now()/1000},refreshed=true;
+    const saved=await api('/notes/'+encodeURIComponent(record.id),json(noteEditSubmission(record,values),'PATCH'));
+    notesRevision.current++;let updated=noteRecordAfterWrite(record,values,saved),refreshed=true;
     try{const rows=await api('/notes?paper_id='+encodeURIComponent(record.paper_id));updated=rows.find(n=>n.id===record.id)||updated;}catch{refreshed=false;}
     notesRef.current=notesRef.current.map(n=>n.id===record.id?updated:n);setNotes(notesRef.current);
-    setHint(!refreshed?tr('笔记已保存，列表暂未刷新；可稍后重新打开。'):filterReviewNotes([updated],{...preferences,q}).length?tr('笔记已保存'):tr('已保存，已移出当前结果'));
+    setHint(!refreshed?tr('笔记已保存，列表暂未刷新；可稍后重新打开。'):filterReviewNotes([updated],{...preferences,q}).length?'':tr('已保存，已移出当前结果'));
     try{if(onNotesChanged)Promise.resolve(onNotesChanged(updated)).catch(()=>{});}catch{}return updated;
   }
   async function loadMetrics(){if(metricsLoading.current)return;metricsLoading.current=true;setMetricsBusy(true);setMetricsError('');try{const tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';setMetrics(await api('/value-metrics?tz='+encodeURIComponent(tz)));}catch(e){setMetricsError(e.message);}finally{metricsLoading.current=false;setMetricsBusy(false);}}
@@ -161,9 +162,9 @@ export function NotesReview({lib,onNotesChanged,onRegisterLeaveGuard}){
         {n.paper_id?<a className="review-note-paper" href={paperHref(n.paper_id,sourcePage(n)||undefined)} target="_blank" rel="noopener noreferrer" title={n.paper_title||tr('来源论文未知')}>{n.paper_title||tr('来源论文未知')}</a>:<span className="review-note-paper" title={n.paper_title||tr('来源论文未知')}>{n.paper_title||tr('来源论文未知')}</span>}<span aria-hidden="true">·</span>
         <SourceButton note={n} paperHref={paperHref}/>
         <span className="review-note-actions"><button type="button" className="icon-btn" aria-label={tr`编辑笔记 ${n.content?.slice(0,24)||n.quote?.slice(0,24)||n.id}`} title={tr('编辑')} onClick={event=>editNote(n,event)}><Pencil size={14}/></button><button type="button" className="icon-btn" aria-label={tr(['highlight','drawing','text'].includes(n.kind)?'删除标注':'删除笔记')} title={tr(['highlight','drawing','text'].includes(n.kind)?'删除标注':'删除笔记')} disabled={deleteBusy} onClick={()=>deleteNote(n)}><Trash2 size={14}/></button></span></div>
-      <NoteSummary note={n}>{n.quote&&<blockquote>{n.quote}</blockquote>}{n.kind==='screenshot'&&n.rects?.[0]&&!isOldFileAnchor(n)&&<img className="note-crop" src={cropURL(n.paper_id,n.page,n.rects[0])} alt={tr('截图笔记')}/>}<Markdown text={n.content}/></NoteSummary>
+      <NoteSummary note={n}>{!n.ai_source&&n.quote&&<blockquote>{n.quote}</blockquote>}{n.kind==='screenshot'&&n.rects?.[0]&&!isOldFileAnchor(n)&&<img className="note-crop" src={cropURL(n.paper_id,n.page,n.rects[0])} alt={tr('截图笔记')}/>}<NoteContent note={n} currentPdfSha={lib?.papers?.find(p=>p.id===n.paper_id)?.sha256}/></NoteSummary>
       {noteTags(n).length>0&&<div className="tag-list">{noteTags(n).map(t=><button className="tag" key={t} onClick={()=>change('tag',t)}>{t}</button>)}</div>}
-      {!hasNoteSource(n)&&<p className="fineprint">{tr('无可定位来源片段')}</p>}
+      {hasUnlocatableNoteSource(n)&&<p className="fineprint">{tr('无可定位来源片段')}</p>}
     </article>)}</div></section>)}
     {!loading&&!error&&<NotePagination paged={paged} onPage={value=>guardContext(()=>setPage(value))} onSize={value=>change('size',value)}/> }
     {!loading&&!error&&!notes.length&&<p className="notes-review-empty" role="status">{tr('在论文里选中文字即可保存笔记')}</p>}

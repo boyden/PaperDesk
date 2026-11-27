@@ -10,7 +10,7 @@ import time
 from urllib.parse import urlparse
 
 
-from backend.shared.errors import InvalidInput, PreconditionFailed
+from backend.shared.errors import Conflict, InvalidInput, PreconditionFailed
 from backend.reading import rules as reading_rules
 from backend.translation import assistant, budget
 from backend.translation import jobs as translation_jobs
@@ -145,10 +145,14 @@ def pending(ctx, token, engine):
 
 
 def require_current_settings(ctx, item, token=None):
+    if 'pdf_sha256' in item and item.get('pdf_sha256') != ctx.paper(item['pid']).get('sha256'):
+        if token:
+            ctx.previews.pop(token, None)
+        raise Conflict('PDF 已替换，请重新核对当前文件的原文和翻译范围。')
     if item.get('settings_fingerprint') and item['settings_fingerprint'] != settings_fingerprint(ctx.get_settings()):
         if token:
             ctx.previews.pop(token, None)
-        raise PreconditionFailed('服务设置已变化，请重新发送问题' if item.get('pdf_sha256') is not None else '服务设置已变化，请重新预览并确认')
+        raise PreconditionFailed('服务设置已变化，请重新发送问题' if item.get('engine') == 'ai' and not str(item.get('mode', '')).startswith('translate') else '服务设置已变化，请重新预览并确认')
 
 
 def model_selection_plan(pid, p, settings, text, number, pages=None, source_fingerprint=None, source_segments=None, source_quote=None):
@@ -163,7 +167,7 @@ def model_selection_plan(pid, p, settings, text, number, pages=None, source_fing
     payload, send_to = model_request(settings, system, text, budget.output_reserve(settings),
                                      extra={'reasoning_effort': 'none'} if settings['provider'] != 'deepseek' else None)
     item = {'engine': 'ai', 'payload': payload, 'pid': pid, 'question': '翻译所选文字', 'mode': 'translate_selection',
-            'context': text, 'pages': pages or [number], 'settings': settings, 'remote': remote, 'expires': time.time() + 900,
+            'context': text, 'pages': pages or [number], 'settings': settings, 'remote': remote, 'expires': time.time() + 900, 'pdf_sha256': p.get('sha256'),
             'settings_fingerprint': source_fingerprint or settings_fingerprint(settings),
             'source_quote': text if source_quote is None else source_quote, 'source_page': number, 'source_segments': source_segments or []}
     review = {'complete': True, 'kind': 'translation', 'service': '本机 Ollama' if not remote and settings['provider']=='ollama' else 'AI 翻译', 'host': endpoint.hostname, 'model': settings['model'],
@@ -193,7 +197,7 @@ def model_document_plan(ctx, pid, p, settings, mode, body, source_fingerprint=No
     remote = endpoint.hostname not in {'127.0.0.1', 'localhost', '::1'}
     item = {'engine': 'ai', 'requests': requests, 'pid': pid, 'mode': mode, 'pages': source_pages,
             'question': '翻译第 %d 页' % source_pages[0] if mode == 'translate_page' else '翻译全文',
-            'settings': settings, 'settings_fingerprint': source_fingerprint or settings_fingerprint(settings), 'remote': remote, 'expires': time.time() + 900,
+            'settings': settings, 'settings_fingerprint': source_fingerprint or settings_fingerprint(settings), 'remote': remote, 'expires': time.time() + 900, 'pdf_sha256': p.get('sha256'),
             'skipped_pages': [n for n in source_pages if not extracted.get(n, '').strip()],
             'source_segments': [{'page': n, 'quote': extracted.get(n, ''), 'rects': []} for n in source_pages]}
     total = len(requests)
@@ -294,6 +298,8 @@ def translation_plan(ctx, body, target=None):
         raise InvalidInput('本次内容超过 20 万字符，请分页面翻译')
     chunks = []
     for page in pages:
+        if not page['text'].strip():
+            continue
         remaining = page['text']
         while remaining:
             cut = min(500 if provider == 'youdao' else 3500, len(remaining))
@@ -305,7 +311,7 @@ def translation_plan(ctx, body, target=None):
             request = build_request(provider, segment, s['translation_target'])
             chunks.append({'page': page['page'], 'request': request, 'original': segment})
     remote = urlparse(s['translation_url']).hostname not in {'127.0.0.1', 'localhost', '::1'}
-    item = {'engine': 'translation', 'chunks': chunks, 'pid': pid, 'settings': s, 'settings_fingerprint': fingerprint, 'remote': remote, 'expires': time.time() + 900,
+    item = {'engine': 'translation', 'chunks': chunks, 'pid': pid, 'settings': s, 'settings_fingerprint': fingerprint, 'remote': remote, 'expires': time.time() + 900, 'pdf_sha256': p.get('sha256'),
             'mode': body['mode'],
             'source_quote': selection, 'source_page': page_number, 'source_segments': selected, 'pages': list(range(1, p['pages'] + 1)) if body.get('mode') == 'translate_full' else [r['page'] for r in pages]}
     if body.get('mode') in {'translate_page', 'translate_full'}:

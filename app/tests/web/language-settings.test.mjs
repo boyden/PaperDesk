@@ -40,5 +40,7 @@ test('settings has the single language control; no top bar keeps one', async () 
   assert.match(html,/通用/);assert.match(html,/界面语言/);assert.match(html,/<option value="en">English<\/option><option value="zh" selected="">简体中文<\/option>/);
   const read=name=>readFileSync(new URL('../../web/src/'+name,import.meta.url),'utf8');
   for(const name of ['main.jsx','app/AppShell.jsx','reader/ReaderPage.jsx','settings/SettingsPanel.jsx'])assert.doesNotMatch(read(name),/language-picker|Interface language"|onChange=\{e=>setLanguage/,name);
-  assert.match(read('settings/SettingsPanel.jsx'),/<GeneralSettings\/>/);
+  // PD-QLT-005 adds a guarded admin-page link to General; its props do not add another language control.
+  assert.match(read('settings/SettingsPanel.jsx'),/<GeneralSettings\b/);
+  assert.match(html,/href="\/feature-tree\?node=ROOT"/);
 });

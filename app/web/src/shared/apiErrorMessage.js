@@ -3,6 +3,13 @@ import {tr} from './i18n';
 // Match only message forms emitted by the current backend and edit validators. Captured values are
 // opaque: field identifiers, filenames and user content must never be translated.
 const templates=[
+  [/^无法连接 (.+)。请检查网络和此翻译服务的地址；请求未送达，可直接重试。$/u,'无法连接 {0}。请检查网络和此翻译服务的地址；请求未送达，可直接重试。',[0]],
+  [/^(.+) 账户余额或额度不足（HTTP ([0-9]{3})）。$/u,'{0} 账户余额或额度不足（HTTP {1}）。',[0]],
+  [/^(.+) 拒绝了凭据（HTTP ([0-9]{3})），请检查此服务的密钥。$/u,'{0} 拒绝了凭据（HTTP {1}），请检查此服务的密钥。',[0]],
+  [/^(.+) 限流（HTTP 429），稍后重新预览缺译段再重试。$/u,'{0} 限流（HTTP 429），稍后重新预览缺译段再重试。',[0]],
+  [/^(.+) 返回错误（HTTP ([0-9]{3})），本段未计为完成。$/u,'{0} 返回错误（HTTP {1}），本段未计为完成。',[0]],
+  [/^(.+) 响应超时，当前段是否已处理未知；不会自动重发。$/u,'{0} 响应超时，当前段是否已处理未知；不会自动重发。',[0]],
+  [/^(.+) 连接中断，当前段是否已处理未知；不会自动重发。$/u,'{0} 连接中断，当前段是否已处理未知；不会自动重发。',[0]],
   [/^恢复提交结果待启动时核对，暂存和恢复点已保留（(.+)）$/u,'恢复提交结果待启动时核对，暂存和恢复点已保留（{0}）'],
   [/^恢复的文件未能写入，回到恢复前状态也失败；暂存、已放置文件和恢复点已保留，启动时重试（(.+)）$/u,'恢复的文件未能写入，回到恢复前状态也失败；暂存、已放置文件和恢复点已保留，启动时重试（{0}）'],
   [/^旧恢复日志缺少可靠事务凭据或结构无效，提交结果未判定；原备份、暂存及恢复点已保留：(.+)$/u,'旧恢复日志缺少可靠事务凭据或结构无效，提交结果未判定；原备份、暂存及恢复点已保留：{0}'],
@@ -37,7 +44,11 @@ const templates=[
 // A service name inside a message: "其他服务（host）" keeps its host; the others are names or exact entries.
 function serviceName(value,translate){
   const other=value.match(/^其他服务（(.+)）$/u);
-  if(!other)return translate(value);
+  if(!other){
+    const located=value.match(/^(.+)（([^（）]+)）$/u);
+    const name=located?translate(located[1]):null;
+    return located&&name!==located[1]?name+' ('+located[2]+')':translate(value);
+  }
   const template=translate('其他服务（{0}）');
   return (typeof template==='string'&&template.trim()?template:'其他服务（{0}）').replace('{0}',other[1]);
 }
@@ -56,6 +67,18 @@ export function apiErrorMessage(detail,translate=tr){
   if(typeof detail!=='string')return detail;
   const exact=translate(detail);
   if(typeof exact==='string'&&exact.trim()&&exact!==detail)return exact;
+  // Task envelopes contain opaque page/count/host data. Project the inner
+  // canonical error through this same translator instead of displaying raw Chinese.
+  const unit=detail.match(/^第 ([0-9]+) 页（请求 ([0-9]+) \/ ([0-9]+)）([\s\S]+)$/u);
+  const addressed=detail.match(/^([\s\S]+)（请求地址：([^（）]+)）$/u);
+  const http=detail.match(/^([\s\S]+)（HTTP ([0-9]{3})）$/u);
+  const envelope=unit?['第 {0} 页（请求 {1} / {2}）{3}',[unit[1],unit[2],unit[3],apiErrorMessage(unit[4],translate)]]:
+    addressed?['{0}（请求地址：{1}）',[apiErrorMessage(addressed[1],translate),addressed[2]]]:
+    http?['{0}（HTTP {1}）',[apiErrorMessage(http[1],translate),http[2]]]:null;
+  if(envelope){
+    const translated=translate(envelope[0]),format=typeof translated==='string'&&translated.trim()?translated:envelope[0];
+    return format.replace(/\{([0-9]+)\}/g,(_,index)=>envelope[1][Number(index)]);
+  }
   for(const [pattern,template,services=[]] of templates){
     const match=detail.match(pattern);if(!match)continue;
     const translated=translate(template),message=typeof translated==='string'&&translated.trim()?translated:template;

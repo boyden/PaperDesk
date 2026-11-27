@@ -95,4 +95,9 @@ def restore_backup(client, content, name='backup.zip'):
     preview = client.post('/api/restore/previews', files={'file': (name, content, 'application/zip')})
     if preview.status_code != 200:
         return preview
+    if preview.json().get('source', {}).get('confirmed') is False:
+        # Test fixtures with v1 bytes make the same explicit source decision as a user.
+        preview = client.post('/api/restore/previews/' + preview.json()['id'] + '/choices', json={'source_library_id': 'new'})
+        if preview.status_code != 200:
+            return preview
     return client.post('/api/restore/previews/' + preview.json()['id'] + '/apply')

@@ -23,12 +23,16 @@ from backend.library import pdf_import as paper_import
 from backend.library import pending_imports
 from backend.library import service as library_service
 from backend.notes import rules as note_rules
+from backend.notes import origins as note_origins
+from backend.notes import ai_results
 from backend.settings import service as settings_service
 from backend.storage import schema as storage_schema
 from backend.storage import schema_upgrades as schema_upgrades
 from backend.translation import jobs as translation_jobs
+from backend.translation import remote_tasks as translation_remote
 from backend.translation import context_memory as translation_context
 from backend.translation import chat_kinds as translation_chat_kinds
+from backend.translation import chat_records
 from backend.analysis import figures, references
 from backend.analysis.jobs import AnalysisService, rules_version
 from backend.translation.transports import ENGINES, LEGACY_MODEL, NEW_INSTALL_MODEL
@@ -54,6 +58,7 @@ class AppContext:
         self.figures = figures.FigureCatalog(self)
         # Live local translation job threads; jobs of another data directory are never seen or stopped here.
         self.translation_jobs = translation_jobs.Workers()
+        self.remote_translation_requests = translation_remote.Requests()
         # Model windows the local Ollama server reported, keyed by (native base, model) with an expiry (translation/budget.py).
         self.model_windows = {}
         # Ordinary AI questions being answered, keyed by the web's run id: phase and cancel (translation/asking.py).
@@ -100,6 +105,10 @@ class AppContext:
             ''')
 
             storage_schema.migrate(c)
+            # Current note origins support restore deduplication; deletion retains no permanent restore list (r4).
+            note_origins.migrate(c)
+            chat_records.migrate(c)
+            ai_results.migrate(c)
             translation_jobs.migrate(c)
             # Saved AI context after a compaction (PD-AI-001 compact 后继续对话): derived, rebuilt on demand.
             translation_context.migrate(c)

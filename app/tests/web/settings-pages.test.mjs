@@ -33,10 +33,10 @@ test('an address carries only the page id, never values', () => {
   assert.equal(settingsPath('model&api_key=x'),'/?view=settings');
 });
 
-test('draft guard on a category switch: stay, go on, or ask when a form holds unsaved edits', () => {
+test('ordinary draft edits do not add a leave confirmation when switching categories', () => {
   assert.equal(categoryChangeDecision({current:'model',target:'model',formDirty:true}),'stay');
   assert.equal(categoryChangeDecision({current:'model',target:'translation',formDirty:false}),'navigate');
-  assert.equal(categoryChangeDecision({current:'model',target:'translation',formDirty:true}),'confirm');
+  assert.equal(categoryChangeDecision({current:'model',target:'translation',formDirty:true}),'navigate');
   assert.equal(categoryChangeDecision({current:'model',target:'bogus',formDirty:true}),'stay');
   const baseline={provider:'ollama',model:'m',has_key:true,settings_revision:'r'},fields=['provider','model'];
   assert.equal(draftDirty(settingsEditSubmission(baseline,{...baseline},fields)),false,'untouched form; empty key does not count');
@@ -154,7 +154,7 @@ test('model page: the address sits in a collapsed, editable "高级"; custom val
   assert.ok(!local.includes('上下文上限'),'HOF-20261121-009: the character limit field is removed');
   assert.ok(!/<summary[^>]*>[\s\S]*<code>/.test(block),'nothing custom to show for the defaults');
   assert.ok(local.indexOf('模型名称')<local.indexOf('<details'),'service, model and next step come first');
-  assert.match(local,/class="settings-next">下一步：确认 Ollama 已运行/);
+  assert.doesNotMatch(local,/class="settings-next">下一步：确认 Ollama 已运行/,"configured Ollama offers an explicit connection test without a standing installation instruction");
   const remote=render({});
   assert.match(advancedBlock(remote),/<summary>高级<span class="settings-advanced-custom"><span>API 地址 <code>https:\/\/x\/v1<\/code><\/span><\/span><\/summary>/);
   assert.equal((remote.match(/type="password"/g)||[]).length,1,'key stays outside "高级"');
@@ -175,4 +175,9 @@ test('translation page: service and next step first; endpoint behind "高级"; c
   assert.match(custom,/placeholder="此引擎已保存凭据；留空保留"/,'credential entry stays visible with keep-on-empty');
   assert.match(render({translation_provider:'libretranslate',translation_url:''}),/<details class="settings-advanced" open="">/);
   assert.deepEqual(translationAdvanced({...settings,translation_engines:engines,translation_provider:'model'}),{attention:false,custom:[]});
+});
+
+test('model-based translation keeps the independent target-language setting and has no ordinary Save button',()=>{
+ const html=renderToStaticMarkup(React.createElement(TranslationSettings,{initial:{...settings,translation_provider:'model'},notify(){}}));
+ assert.match(html,/aria-label="翻译目标语言"/);assert.match(html,/<option value="de">Deutsch<\/option>/);assert.doesNotMatch(html,/>保存<\/button>|type="password"/);
 });

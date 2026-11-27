@@ -1,3 +1,4 @@
+import {noteBody} from './noteEditorModel.js';
 // Local-only note review logic. These helpers neither query nor modify notes.
 export const REVIEW_STORAGE_KEY='paperdesk.notes.review';
 export const REVIEW_COLORS=['yellow','blue','pink','purple','orange'];
@@ -50,7 +51,7 @@ export function localDayKey(seconds){
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
 export function hasPersonalThought(note){
-  const content=comparable(note.content);
+  const content=comparable(noteBody(note));
   return !!content&&content!==comparable(note.quote);
 }
 export function isOrganizedNote(note){
@@ -58,6 +59,10 @@ export function isOrganizedNote(note){
 }
 export function noteBelongsToSection(note,section='notes'){
   return section==='marks'?['highlight','drawing','text'].includes(note.kind):isOrganizedNote(note);
+}
+export function hasUnlocatableNoteSource(note){
+  if(note.ai_source||hasNoteSource(note))return false;
+  return note.source_available===false||!!(string(note.quote).trim()||note.segments?.length||note.rects?.length||note.geometry?.points?.length);
 }
 export function noteMatchesKind(note,kind='all'){
   return kind==='all'||(kind==='excerpt'?['excerpt','screenshot'].includes(note.kind)||(note.kind==='highlight'&&hasPersonalThought(note)):note.kind===kind);
@@ -96,7 +101,7 @@ export function filterReviewNotes(notes,options={}){
     (!prefs.tag||noteTags(note).includes(prefs.tag))&&(!prefs.paper||note.paper_id===prefs.paper)&&
     (prefs.color==='any'||noteColor(note)===prefs.color)&&
     (prefs.source==='any'||hasNoteSource(note)===(prefs.source==='with'))&&
-    (!query||[note.content,note.quote,note.paper_title,...noteTags(note)].join(' ').toLocaleLowerCase().includes(query))
+    (!query||[noteBody(note),note.ai_source?.question,note.quote,note.paper_title,...noteTags(note)].join(' ').toLocaleLowerCase().includes(query))
   ),prefs.order);
 }
 // Page unique notes first. A multi-tag note appears once per group on that page;
@@ -162,6 +167,6 @@ export function vocabularyKeyAction(event){
 // Long means more body text or lines, or a longer quote, than a collapsed card shows. Nothing is cut from the data.
 export const NOTE_SUMMARY_LIMITS={content:240,lines:3,quote:160};
 export function noteIsLong(note,limits=NOTE_SUMMARY_LIMITS){
-  const content=String(note?.content||'').trim(),quote=String(note?.quote||'').trim();
+  const content=noteBody(note).trim(),quote=String(note?.quote||'').trim();
   return content.length>limits.content||content.split(/\r?\n/).length>limits.lines||quote.length>limits.quote;
 }

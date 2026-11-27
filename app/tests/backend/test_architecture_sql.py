@@ -36,7 +36,10 @@ DOMAINS = ('library', 'reading', 'notes', 'translation', 'analysis', 'settings',
 
 # Each adapter's own state tables: idempotency ledgers and task records of that entry, not business data.
 ALLOWED_ADAPTER_TABLES = {
-    'mcp': {'mcp_operations', 'mcp_tasks', 'mcp_artifacts', 'mcp_reader_commands', 'mcp_translation_tasks', 'mcp_translation_units'},
+    # The old task/unit tables and SQLite catalogue are read only for their one-time adapter migration;
+    # domain tasks are authoritative afterwards (test_remote_translation_lifecycle proves the old tables drop).
+    'mcp': {'mcp_operations', 'mcp_tasks', 'mcp_artifacts', 'mcp_reader_commands', 'mcp_translation_bindings',
+            'mcp_translation_tasks', 'mcp_translation_units', 'sqlite_master'},
     # extension_imports_next exists only while the one-time ledger rebuild runs; sqlite_master is SQLite's catalog.
     'extension': {'extension_imports', 'extension_imports_next', 'sqlite_master'},
     # The archived ReadPaper sources and their conversion ledger belong to the library (library.readpaper_sources).
@@ -197,13 +200,13 @@ def test_routes_import_only_the_web_framework_and_their_own_domain():
 # storage's one-time upgrades may write any table (architecture 05 section 1); adapter ledgers are ALLOWED_ADAPTER_TABLES.
 TABLE_OWNERS = {
     'library': {'papers', 'folders', 'folder_order', 'paper_folders', 'paper_short_ids', 'sidebar_order', 'page_text',
-                'readpaper_sources', 'readpaper_migrations', 'paper_sources'},
+                'readpaper_sources', 'readpaper_migrations', 'paper_sources', 'paper_citations'},
     'reading': {'reading_activity'},
-    'notes': {'notes', 'note_history', 'note_creation_receipts', 'attachments', 'translation_task_notes', 'translation_task_note_members'},
+    'notes': {'notes', 'note_history', 'note_creation_receipts', 'attachments', 'translation_task_notes', 'translation_task_note_members', 'note_origins', 'ai_answer_notes', 'ai_note_sources'},
     'translation': {'translations', 'translation_batches', 'translation_jobs', 'translation_job_units', 'translation_history_upgrades', 'chats',
-                    'ai_context_snapshots', 'ai_paper_summaries'},
+                    'ai_context_snapshots', 'ai_paper_summaries', 'ai_turns', 'remote_translation_tasks', 'remote_translation_units'},
     'analysis': {'figure_regions', 'results', 'quarantine'},
-    'storage': {'schema_upgrades'},
+    'storage': {'schema_upgrades', 'library_identity', 'restore_source_bindings'},
     'settings': {'restore_operations'},
     **ALLOWED_ADAPTER_TABLES,
 }

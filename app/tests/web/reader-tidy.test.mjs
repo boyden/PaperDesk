@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {panStep} from '../../web/src/reader/readingControlModel.js';
+import {panStep,validateZoomInput} from '../../web/src/reader/readingControlModel.js';
 import {readReaderAppearance,saveReaderAppearance,readerAppearanceClasses,READER_APPEARANCE_KEY} from '../../web/src/reader/readerAppearance.js';
 import {readerOpeningCollapse,readerPanelLayout} from '../../web/src/reader/readerPanelLayout.js';
 
@@ -20,6 +20,18 @@ async function component(path){
 }
 const render=(C,props)=>renderToStaticMarkup(React.createElement(C,props));
 function memoryStorage(initial={}){const data={...initial};return {data,getItem:k=>k in data?data[k]:null,setItem:(k,v)=>{data[k]=String(v);},removeItem:k=>{delete data[k];}};}
+
+test('PD-RDR-005/008: the default zoom toolbar reaches 25%, disables only the lower edge and retains the 400% upper edge',async()=>{
+  const {ReadingControls}=await component('reader/ReadingControls.jsx');
+  const props={page:45,pages:45,onPage(){},onZoom(){},onPan(){},onFit(){},onPanMode(){}};
+  const button=(html,label)=>html.match(new RegExp('<button[^>]*aria-label="'+label+'"[^>]*>'))?.[0];
+  const atMin=render(ReadingControls,{...props,zoom:25}),aboveMin=render(ReadingControls,{...props,zoom:35}),atMax=render(ReadingControls,{...props,zoom:400});
+  assert.match(button(atMin,'缩小 PDF 页面'),/disabled=""/);
+  assert.doesNotMatch(button(aboveMin,'缩小 PDF 页面'),/disabled=/);
+  assert.doesNotMatch(button(atMin,'放大 PDF 页面'),/disabled=/);
+  assert.match(button(atMax,'放大 PDF 页面'),/disabled=""/);
+  assert.match(button(atMin,'下一页'),/disabled=""/,'the largest-visible final page disables Next independently of zoom');
+});
 
 test('PD-RDR-009: a pan click moves a quarter of the visible width, in the asked direction',async()=>{
   assert.equal(panStep(1,800),200);assert.equal(panStep(-1,800),-200);assert.equal(panStep(1,1001),250);
@@ -106,8 +118,9 @@ test('A30: a narrow window opens with drawer panels collapsed, session-only, end
   const preference={leftOpen:true,rightOpen:true,leftWidth:null,rightWidth:360,lastOpened:'right'};
   assert.deepEqual(readerOpeningCollapse(preference,375),{left:true,right:true});
   assert.deepEqual(readerOpeningCollapse(preference,1440),{left:false,right:false});
-  assert.equal(readerPanelLayout({...preference,width:1100}).right,'drawer');
-  assert.deepEqual(readerOpeningCollapse(preference,1100),{left:false,right:true},'only the side that would cover the PDF');
+  assert.equal(readerPanelLayout({...preference,width:1100}).right,'docked');
+  assert.deepEqual(readerOpeningCollapse(preference,1100),{left:false,right:false},'no fixed PDF reserve forces an otherwise fitting side into a drawer');
+  assert.deepEqual(readerOpeningCollapse(preference,1023),{left:true,right:true},'the existing narrow-window drawer rule remains');
   assert.deepEqual(readerOpeningCollapse({...preference,leftOpen:false,rightOpen:false},375),{left:false,right:false});
   const page=read('reader/ReaderPage.jsx');
   assert.match(page,/useState\(\(\)=>readerOpeningCollapse\(layoutPreference,window\.innerWidth\)\)/);
@@ -119,4 +132,12 @@ test('A30: a narrow window opens with drawer panels collapsed, session-only, end
 test('A18: figure cards use a 140 px thumbnail and an 8 px gap',()=>{
   const css=read('reader/figure-catalog.css');
   assert.match(css,/\.figure-catalog \.catalog-card\{margin-bottom:8px;/);assert.match(css,/\.catalog-card \.figure-preview-button img\{max-height:140px\}/);
+});
+
+
+test('zoom input rejects invalid and out-of-range values instead of silently clamping or rounding them',()=>{
+  for(const value of ['', ' ', 'abc', 'NaN', '24', '401', '144.5', '25%junk']){
+    const result=validateZoomInput(value);assert.equal(result.zoom,null);assert.ok(result.error);
+  }
+  for(const [value,zoom] of [['25',25],['144',144],['400%',400],[' 100% ',100]])assert.deepEqual(validateZoomInput(value),{zoom,error:''});
 });

@@ -54,12 +54,25 @@ export function referenceAtDestination(references,page,x,y,reach=0.03){
   return best||inside;
 }
 
+// The server owns source-link validation. The display layer also refuses active
+// schemes, relative URLs and credentials; derive the visible host from the same
+// URL used for navigation rather than trusting a supplied source/label string.
+export function referenceTarget(value){
+  if(typeof value!=='string'||/[\s\u0000-\u001f\u007f]/u.test(value))return null;
+  try{
+    const target=new URL(value);
+    if(!['http:','https:'].includes(target.protocol)||!target.hostname||target.username||target.password)return null;
+    return {url:value,hostname:target.hostname.replace(/^www\./u,'')};
+  }catch{return null;}
+}
+export const referenceSourceLinks=item=>(item?.links||[]).filter(link=>referenceTarget(link?.url));
+
 // Link state of one reference card (PD-REF-001): 'missing' = entry not recognised,
 // 'unlinked' = recognised but the source gives no definite link and nothing local
 // matches (a search entry is not a link), 'linked' otherwise.
 export function referenceLinkState(item){
   if(!item||item.missing)return 'missing';
-  return (item.links||[]).length||(item.local_matches||[]).length?'linked':'unlinked';
+  return referenceSourceLinks(item).length||(item.local_matches||[]).length?'linked':'unlinked';
 }
 
 // Actions of one row in the reader's reference list (PD-REF-001). One primary action:
@@ -67,8 +80,8 @@ export function referenceLinkState(item){
 // entry — a search, which is labelled as a search and never as a matched link.
 // The remaining actions go into the row's "more" menu.
 export function referenceRowActions(item,{details=true}={}){
-  const state=referenceLinkState(item),match=(item?.local_matches||[])[0],link=(item?.links||[])[0];
-  const primary=state==='missing'?null:match?{kind:'local',match}:link?{kind:'link',url:link.url,source:link.source||''}:item.search_url?{kind:'search',url:item.search_url}:null;
+  const state=referenceLinkState(item),match=(item?.local_matches||[])[0],link=referenceSourceLinks(item)[0];
+  const primary=state==='missing'?null:match?{kind:'local',match}:link?{kind:'link',url:link.url,source:link.source||''}:referenceTarget(item.search_url)?{kind:'search',url:item.search_url}:null;
   const more=[details&&'details',item?.page&&'locate',state!=='missing'&&'copy'].filter(Boolean);
   return {state,primary,more};
 }

@@ -1,3 +1,4 @@
+from export_contract_helpers import markdown_text
 """PD-LIB-016 / PD-DAT-009: authors are one ordered array of names everywhere; old strings convert once."""
 
 from api_contract_helpers import update_paper
@@ -57,12 +58,13 @@ def test_fifty_authors_with_commas_survive_list_search_and_exports(paper):
     assert patch(paper['id'], authors=FIFTY).status_code == 200
     library = next(p for p in client.get('/api/library').json()['papers'] if p['id'] == paper['id'])
     assert library['authors'] == FIFTY
-    bib = client.get(f"/api/papers/{paper['id']}/export/bib").text
-    assert ' and '.join(FIFTY) in bib
-    ris = client.get(f"/api/papers/{paper['id']}/citation", params={'style': 'ris'}).text
-    assert [line[6:] for line in ris.splitlines() if line.startswith('AU  - ')] == FIFTY
+    # Native BibTeX/RIS no longer synthesizes fields from local metadata.
+    assert client.get(f"/api/papers/{paper['id']}/export/bib").status_code == 422
+    assert client.get(f"/api/papers/{paper['id']}/citation", params={'style':'ris'}).status_code == 422
+    plain = client.get(f"/api/papers/{paper['id']}/citation").json()['text']
+    assert ', '.join(FIFTY) in plain
     markdown = client.get(f"/api/papers/{paper['id']}/export/md")
-    assert markdown.status_code == 200 and FIFTY[-1] in markdown.text
+    assert markdown.status_code == 200 and FIFTY[-1] in markdown_text(markdown)
 
 
 def test_metadata_entry_keeps_every_author_and_rejects_text():

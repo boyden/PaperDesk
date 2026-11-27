@@ -58,7 +58,7 @@ test('A09: folder rows are tighter (4 px base, 10 px per level, 14 px toggle, 5 
   assert.match(tree,/<div className="unfiled-caption">\{tr\('未分类文献'\)\}<small>\{unfiled\.length\}<\/small><\/div>\{paperRows\('',0\)\}/);
 });
 
-test('A10: 编辑信息 shows five fields, the rest under 更多字段; importance stars; 取消; no 删除 in the form',async()=>{
+test('A10: 编辑信息 keeps five fields and compact extras; ordinary edits have no Save/Cancel footer',async()=>{
   const {EditPaper}=await component('library/EditPaper.jsx');
   const html=renderToStaticMarkup(React.createElement(EditPaper,{paper:{id:'p',title:'T',authors:['A'],year:'2020',journal:'J',doi:'',tags:['x'],folder_ids:[],status:'unread',importance:3},folders:[],onSave(){},onClose(){}}));
   assert.match(html,/<h2>编辑信息<\/h2>/);
@@ -69,11 +69,12 @@ test('A10: 编辑信息 shows five fields, the rest under 更多字段; importan
   assert.doesNotMatch(html,/<details[^>]* open/);
   assert.equal((html.match(/class="on" aria-pressed="true"/g)||[]).length,3,'three of five stars');
   assert.doesNotMatch(html,/type="number"/);
-  assert.match(html,/<footer><button class="btn" type="button">取消<\/button><button class="btn primary" type="submit"/);
+  assert.doesNotMatch(html,/<footer>|保存修改|保存并离开|放弃修改|继续编辑/);
   assert.doesNotMatch(html,/删除/);
   const src=read('library/EditPaper.jsx');
   assert.match(src,/onInvalidCapture=\{openInvalid\}/,'an invalid field inside 更多字段 opens it');
-  assert.match(src,/onClick=\{requestClose\}>\{tr\("取消"\)\}/,'取消 keeps the unsaved-changes prompt');
+  assert.match(src,/if\(await edit.leave\(\)\)onClose\(\)/,'normal close first retains the latest draft');
+  assert.doesNotMatch(src,/beforeunload|setLeaving/);
   assert.equal(en['重要度（0–5）'],undefined);assert.equal(en['编辑信息'],'Edit details');
 });
 
@@ -187,7 +188,8 @@ test('A34: a discover result names only the fields it has; the confirm button is
 test('A35: data management has no slogan and puts export and restore side by side',()=>{
   const data=read('settings/DataSettings.jsx'),css=read('settings/settings-pages.css');
   assert.doesNotMatch(data,/开放格式/);assert.equal(en['开放格式，随时带走。'],undefined);
-  assert.match(data,/<div className="data-actions"><a href="\/api\/backup" className="btn">[^]*<RestoreBackup notify=\{notify\} reload=\{reload\}\/><\/div>/);
+  assert.match(data,/<div className="data-actions"><DownloadLink href="\/api\/backup"[^]*<\/DownloadLink>\s*<RestoreBackup notify=\{notify\} reload=\{reload\}\/><\/div>/);
+  assert.match(data,/mime:'application\/zip'/,'backup uses the current validated download contract');
   assert.doesNotMatch(data+read('settings/RestoreBackup.jsx'),/full-width/);
   assert.match(css,/\.data-actions>\.restore-backup\{display:contents\}/);assert.match(css,/\.data-actions>\.restore-backup>:not\(button\)\{flex-basis:100%\}/);
 });

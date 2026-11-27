@@ -88,9 +88,10 @@ test('left-rail hints sit below the icon, flip above near the bottom and stay in
   assert.match(read('shared/action-hint.css'),/pointer-events:none/,'the hint never blocks the icon');
 });
 
-test('settings forms save with one word; three forms stay separate',()=>{
+test('ordinary settings save automatically; three forms stay separate',()=>{
   const translation=read('settings/TranslationSettings.jsx'),model=read('settings/ModelSettings.jsx');
-  assert.equal((translation.match(/\{tr\('保存'\)\}<\/button>/g)||[]).length,2);assert.equal((model.match(/\{tr\('保存'\)\}<\/button>/g)||[]).length,1);
+  assert.equal((translation.match(/\{tr\('保存'\)\}<\/button>/g)||[]).length,0);assert.equal((model.match(/\{tr\('保存'\)\}<\/button>/g)||[]).length,0);
+  assert.match(translation,/scope:'settings-translation'/);assert.match(translation,/scope:'settings-dictionary'/);assert.match(model,/scope:'settings-model'/);
   assert.doesNotMatch(translation+model,/保存翻译设置|保存词典设置|保存模型设置/);
   assert.match(translation,/<details className="settings-help"><summary>\{tr\('如何查词'\)\}/,'lookup tutorial on demand');
   assert.match(model,/<details className="settings-card setup-guide settings-help"><summary>\{tr\("第一次使用本地 AI？"\)\}/,'install steps on demand');
@@ -116,7 +117,8 @@ test('insights: unfilled dimensions become one-line rows; counting notes sit beh
 test('discover keeps search, button and the Crossref line; no decorative heading before a search',()=>{
   const src=read('library/Discover.jsx');
   assert.doesNotMatch(src,/discovery-banner|让好问题|下一篇重要的论文|用一个具体的问题/);
-  assert.match(src,/搜索词会发送到 Crossref/);assert.match(src,/\{searched && !rows\.length && !busy && <Empty/);
+  assert.match(src,/搜索词会发送到 Crossref/);assert.match(src,/state\.status==='success-empty'&&/);
+  assert.match(src,/state\.status==='error'&&<section[^]*role="alert"/);
 });
 
 test('all-notes cards summarise long notes; short ones show in full',()=>{

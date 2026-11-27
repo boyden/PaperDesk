@@ -29,7 +29,7 @@ export function ReaderPanelResizer({side,layout,width,min,max,onPreview,onCommit
   if(!['docked','drawer'].includes(layout))return null;
   const name=tr(side==='left'?'调整左目录宽度':'调整右内容栏宽度');
   return <div ref={handle} role="separator" tabIndex={0} aria-orientation="vertical" aria-label={name}
-    aria-controls={side==='left'?'reader-document-navigation':'reader-workspace-side'} aria-valuemin={min} aria-valuemax={max} aria-valuenow={Math.round(width)}
+    aria-controls={side==='left'?'reader-document-navigation':'reader-workspace-side'} aria-valuemin={min} aria-valuemax={max} aria-valuenow={width}
     title={tr('左右拖动调整宽度；双击恢复本侧默认；方向键微调')} data-resizing={dragging?'true':undefined}
     className={'reader-panel-resizer is-'+side+(layout==='drawer'?' is-drawer':'')}
     onPointerDown={event=>{
@@ -38,16 +38,18 @@ export function ReaderPanelResizer({side,layout,width,min,max,onPreview,onCommit
     }}
     onPointerMove={event=>{
       const g=gesture.current;if(!g||g.id!==event.pointerId)return;event.preventDefault();event.stopPropagation();
-      const next=clamp(g.start+(event.clientX-g.x)*(side==='left'?1:-1),g.min,g.max);
+      // Rebase at every pointer move, including an overdrag: reversing at the boundary responds immediately instead
+      // of making the user travel back through all the distance beyond the limit.
+      const next=clamp(g.width+(event.clientX-g.x)*(side==='left'?1:-1),g.min,g.max);g.x=event.clientX;
       if(next===g.width)return;g.width=next;callbacks.current.onPreview?.(next);
     }}
     onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={cancel}
-    onDoubleClick={event=>{event.preventDefault();event.stopPropagation();cancel();callbacks.current.onCommit?.(null);}}
+    onDoubleClick={event=>{event.preventDefault();event.stopPropagation();cancel();callbacks.current.onResizeStart?.();callbacks.current.onCommit?.(null);}}
     onKeyDown={event=>{
       const step=event.shiftKey?32:8,direction=side==='left'?1:-1;
       const next={ArrowLeft:width-step*direction,ArrowRight:width+step*direction,Home:min,End:max}[event.key];
       if(next===undefined)return;event.preventDefault();event.stopPropagation();if(gesture.current)cancel();
-      const value=clamp(next,min,max);if(value!==width)callbacks.current.onCommit?.(value);
+      const value=clamp(next,min,max);if(value!==width){callbacks.current.onResizeStart?.();callbacks.current.onCommit?.(value);}
     }}/>
   ;
 }

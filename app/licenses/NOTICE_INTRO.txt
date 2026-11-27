@@ -1,0 +1,86 @@
+# Third-party notices for PaperDesk
+
+Original PaperDesk code and documentation are licensed under
+**GNU Affero General Public License version 3 only (AGPL-3.0-only)**; see
+[LICENSE](LICENSE). Third-party components, content and marks retain their own
+copyrights and terms. The project license does not relicense them or imply their
+authors endorse PaperDesk. Copyright notices in the linked original license
+files must be retained.
+
+## Scope and regeneration
+
+This notice describes the source repository and its locked dependencies. It
+includes development tools and optional platform packages so their provenance is
+visible; it does not claim each is bundled into the browser application.
+`app/licenses/inventory.json` records the exact lock entries and SHA-256 values
+of the retained notices. Regenerate after installing the exact locked packages:
+
+```sh
+cd app
+.venv/bin/python scripts/build/collect_third_party.py
+```
+
+The repository distributes source and these notices, not `node_modules`, Python
+wheels, native libraries or a desktop installer. If distributing a built bundle,
+wheel collection, container or installer, include the notices for everything
+actually shipped, any native-library subcomponents and the corresponding source
+and installation/build materials required by their licenses. A lock file or
+link to an upstream homepage alone is not a replacement for corresponding
+source when the license requires it. Keep release source and binaries aligned.
+
+## PyMuPDF and MuPDF
+
+PaperDesk directly uses PyMuPDF 1.26.5. Its installed distribution declares a
+choice between GNU AGPLv3 and an Artifex commercial license. This project uses
+the AGPL route; no commercial license is asserted. The installed MuPDF version
+is 1.26.10. See the retained distribution notice in the inventory, the unmodified
+[MuPDF README](app/licenses/MuPDF-README), the [AGPL text](LICENSE),
+[PyMuPDF source](https://github.com/pymupdf/PyMuPDF/tree/1.26.5),
+[MuPDF source](https://github.com/ArtifexSoftware/mupdf/tree/1.26.10), and
+[Artifex licensing information](https://pymupdf.io/licensing).
+
+Native MuPDF builds include additional third-party libraries and fonts; their
+exact build's notices and corresponding source must travel with any binary
+distribution. The source-only inventory below is not certification of a future
+native binary package. Preserve applicable copyright/producer notices in
+document output. User papers and independently authored notes are not relicensed
+merely because PaperDesk processes them.
+
+## Other license choices and embedded assets
+
+- DOMPurify is available under Apache-2.0 or MPL-2.0. PaperDesk uses the
+  Apache-2.0 option; both upstream license files remain preserved.
+- certifi retains MPL-2.0 for its covered files; the full text is retained at
+  [MPL-2.0](app/licenses/dompurify-LICENSE-MPL). This does not relicense unrelated
+  files under MPL.
+- PDF.js has its own bundled font, CMap, WASM/codec and ICC-profile notices,
+  listed separately below; its Apache-2.0 package declaration does not replace
+  those notices. KaTeX's original license is also retained.
+- The PaperDesk book symbol uses the Lucide BookOpen paths under ISC, with the
+  upstream Feather/MIT attribution preserved in
+  [the Lucide notice](app/licenses/lucide-react-LICENSE).
+
+## Online services, content and trademarks
+
+Merriam-Webster's unmodified official logo is included solely to identify its
+dictionary content under the [API brand guidelines](https://www.dictionaryapi.com/info/branding-guidelines).
+See [asset provenance and restrictions](app/licenses/MERRIAM-WEBSTER-NOTICE.md).
+The logo and dictionary definitions/audio are not AGPL-licensed project assets.
+The API has [separate service terms](https://www.dictionaryapi.com/info/terms-of-service),
+including conditions on the free non-commercial offering. Users supply their
+own credentials; no API key is distributed by this repository.
+
+Microsoft/Bing, Youdao and other dictionary, translation, metadata and AI
+services have independent terms. Source availability does not grant permission
+to scrape, redistribute their content or use undocumented endpoints. In
+particular, `app/tests/fixtures/bing-dict/` now contains independently authored
+synthetic HTML, with invented entries, definitions and audio identifiers; it
+does not contain captured dictionary pages. These mocked parser examples do not
+grant permission to use the live service. Older Git revisions contain real-page
+excerpts and must be addressed separately before publishing that history.
+
+ReadPaper is referenced for interoperability/migration and historical product
+research, without affiliation or endorsement. Its reference programs and
+archives under `extensions/` and `archive/references/` are excluded from Git and
+must not be bundled as project source. PaperDesk's license does not grant
+rights in ReadPaper code, marks, content or user-supplied papers.

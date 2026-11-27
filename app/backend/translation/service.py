@@ -20,7 +20,7 @@ from urllib.parse import urlparse
 import httpx
 
 from backend.shared.errors import InvalidInput, NotFound, UpstreamFailed, UpstreamTimeout
-from backend.translation import assistant, chat_kinds, streaming
+from backend.translation import assistant, chat_kinds, chat_records, streaming
 from backend.translation.transports import (CLAUDE_WEB_CONTINUATIONS, ENGINES, LABELS, MODEL_SERVICES, ModelBodyError, ModelOutputExhausted, ModelRefused,
                                            local_ollama, model_answer, model_endpoint, model_headers, model_protocol, parse_response,
                                            responses_answer, responses_web, web_body_error, web_usage, with_credentials, LookupFailed, NOT_FOUND)
@@ -217,9 +217,9 @@ def upgrade_copy(c):
 
 def save_translation(c, pid, page, original, translated, provider, batch, partial=False,
                      target='', source_provider=None, model='', source_quote='', source_page=0, mode='', source_segments=None, source_pages=None, skipped_pages=None,
-                     result_id=None):
+                     result_id=None, anchor_sha=None):
     """One result row plus its batch provenance, inside the caller's connection or transaction c."""
-    c.execute('INSERT INTO translations(id,paper_id,page,original,translated,provider,batch,created) VALUES(?,?,?,?,?,?,?,?)', (result_id or uuid.uuid4().hex, pid, page, original, translated, provider, batch, time.time()))
+    c.execute('INSERT INTO translations(id,paper_id,page,original,translated,provider,batch,created,anchor_sha) VALUES(?,?,?,?,?,?,?,?,?)', (result_id or uuid.uuid4().hex, pid, page, original, translated, provider, batch, time.time(), anchor_sha))
     c.execute('''INSERT OR REPLACE INTO translation_batches(
         batch,paper_id,partial,completed,total,provider,target,model,source_quote,source_page,mode,source_segments,source_pages,completeness_known,classification_basis,skipped_pages)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
@@ -384,7 +384,7 @@ async def send_unit(client, settings, unit):
 def save_result(c, item, settings, batch, unit, translated, truncated=False, result_id=None):
     """Save one unit's result into the paper's translation history with the snapshot's task provenance, inside c."""
     common = dict(mode=item.get('mode', ''), source_segments=item.get('source_segments', []), source_pages=item['pages'],
-                  skipped_pages=item.get('skipped_pages', []), result_id=result_id)
+                  skipped_pages=item.get('skipped_pages', []), result_id=result_id, anchor_sha=item.get('pdf_sha256'))
     if unit['kind'] == 'engine':
         provider = settings['translation_provider']
         automatic = ENGINES[provider].get('automatic_target') or ENGINES[provider].get('dictionary')
@@ -425,28 +425,11 @@ def record_coverage(c, pid, batch, completed, total):
               (int(completed < total), completed, total, batch, pid))
 
 
-def chats(ctx, pid):
-    """The paper's AI reading conversation, oldest first: AI questions and answers, unfinished answers (kind
-    'ai_unfinished') and old rows of unknown kind; lookups and translations are in the translation history (chat_kinds.py)."""
-    with ctx.connect() as c:
-        return [dict(r) for r in c.execute('SELECT * FROM chats WHERE paper_id=? AND ' + chat_kinds.SHOWN + ' ORDER BY created', (pid,))]
-
-
 def translations(ctx, pid):
     """The paper's translation history, oldest task first (`history`)."""
     p = ctx.paper(pid)
     with ctx.connect() as c:
         return history(c, p['id'], p['pages'])
-
-
-def record_chat(c, pid, question, content, kind):
-    """Record one question and its answer as chats rows of `kind` ('ai', 'lookup' or 'translation', chat_kind; or
-    'ai_unfinished' for an answer stopped mid-stream, asking.save_unfinished)."""
-    if kind not in {chat_kinds.AI, chat_kinds.LOOKUP, chat_kinds.TRANSLATION, chat_kinds.UNFINISHED}:
-        raise RuntimeError('unknown chat kind: %r' % kind)
-    now = time.time()
-    c.executemany('INSERT INTO chats(id,paper_id,role,content,created,kind) VALUES(?,?,?,?,?,?)',
-                  [(uuid.uuid4().hex, pid, 'user', question, now, kind), (uuid.uuid4().hex, pid, 'assistant', content, now + .001, kind)])
 
 
 def upstream_detail(response, settings):
@@ -546,6 +529,15 @@ def request_failure(settings, exc, seconds=None):
     if isinstance(exc, httpx.TimeoutException):
         return UpstreamTimeout('%s 响应超时%s；可缩小范围或更换模型，未自动重发。' % (name, '（等待 %d 秒）' % seconds if seconds else ''))
     return UpstreamFailed('%s 在回答完成前断开了连接；无法确认是否已处理，未自动重发。' % name)
+
+
+def engine_failure(exc, settings):
+    """Dictionary-specific provider messages survive shared task classification."""
+    if isinstance(exc, LookupFailed):
+        return UpstreamFailed(exc.message)
+    if isinstance(exc, httpx.HTTPStatusError):
+        return UpstreamFailed('词典暂时无法连接，请稍后重试。（HTTP %d）' % exc.response.status_code)
+    return UpstreamFailed('暂时没有查到释义，请稍后重试。')
 
 
 # PD-NET-003 模型列表 (HOF-20261122-017): "刷新模型列表" asks the provider's documented list-models endpoint, only when
@@ -704,86 +696,51 @@ async def run_model_single(ctx, item, token, retry_too_long=False, run=None):
     # An ordinary question sent with the saved conversation summary carries its details line (answer_note).
     content = answer_content(content, truncated, usage, paused, item.get('answer_footer'), item.get('answer_note', ''))
     with ctx.connect() as c:
-        record_chat(c, item['pid'], item['question'], content, chat_kind(item.get('mode')))
+        answer_id = chat_records.record_chat(c, item['pid'], item['question'], content, chat_kind(item.get('mode')),
+                                             turn_id=item.get('ai_turn_id'), partial=bool(truncated or paused))
     if translating:
         with ctx.connect() as c:
             save_result(c, item, s, token, unit, content, truncated)
     partial = truncated or paused
     return {'content': content, 'partial': partial, 'completed': 0 if partial else 1, 'total': 1,
-            'mode': item.get('mode'), 'batch': token, 'paper_id': item['pid'], 'source_pages': item['pages']}
+            'mode': item.get('mode'), 'batch': token, 'paper_id': item['pid'], 'source_pages': item['pages'],
+            'answer_id': answer_id, 'turn_id': item.get('ai_turn_id')}
 
 
-async def run_model_requests(ctx, item, token):
-    """Send exactly the reviewed requests in order; keep completed pieces when a later one fails (PD-AI-004/006)."""
-    s = item['settings']
-    units = plan_units(item)
-    total, results, error, status = len(units), [], '', 502
-    async with provider_client('model_request') as client:
-        for index, unit in enumerate(units):
-            where = '第 %d 页（请求 %d / %d）' % (unit['page'], index + 1, total)
-            try:
-                content, truncated = await send_unit(client, s, unit)
-            except (httpx.HTTPStatusError, httpx.RequestError) as e:
-                failure = request_failure(s, e, MODEL_TIMEOUT)
-                status, error = failure.status, where + failure.message
-            except ModelRefused as e:
-                error = where + refusal_message(e) + '。'
-            except (ValueError, KeyError, IndexError, TypeError):
-                error = where + '模型返回为空或格式不兼容 OpenAI Chat Completions。'
-            else:
-                if truncated:
-                    error = where + '模型输出达到长度限制，本段未计为完成；可缩小范围或换用输出更长的模型。'
-                else:
-                    with ctx.connect() as c:
-                        save_result(c, item, s, token, unit, content)
-                    results.append(result_section(item, unit, content))
-                    continue
-            break
-    if not results:
-        raise (UpstreamTimeout if status == 504 else UpstreamFailed)(error)
-    content = run_summary(results, total, error)
-    with ctx.connect() as c:
-        record_coverage(c, item['pid'], token, len(results), total)
-        record_chat(c, item['pid'], item['question'], content, chat_kind(item['mode']))
-    return {'content': content, 'partial': bool(error), 'completed': len(results), 'total': total,
-            'mode': item['mode'], 'batch': token, 'paper_id': item['pid'], 'source_pages': item['pages']}
+async def run_model_requests(ctx, item, token, disconnected=None):
+    """One domain executor; inline web requests keep only their foreground lifetime."""
+    from backend.translation import remote_tasks
+    return await remote_tasks.run_inline(ctx, item, token, disconnected)
 
 
-async def run_engine_requests(ctx, item, token):
-    """Send every reviewed engine/dictionary chunk in order; keep completed chunks when a later one fails."""
-    s = item['settings']
-    units = plan_units(item)
-    results, error = [], ''
-    async with provider_client('engine') as client:
-        for unit in units:
-            try:
-                translated, _ = await send_unit(client, s, unit)
-            except LookupFailed as e:
-                error = e.message
-                break
-            except httpx.HTTPStatusError as e:
-                error = '词典暂时无法连接，请稍后重试。' if item['mode']=='dictionary' else '翻译 API 返回 HTTP %d，请检查接口地址、密钥、额度和目标语言。' % e.response.status_code
-                break
-            except (httpx.RequestError, KeyError, IndexError, ValueError, TypeError, AttributeError):
-                error = '暂时没有查到释义，请稍后重试。' if item['mode']=='dictionary' else '翻译服务暂不可用或响应不兼容，请检查接口设置。'
-                break
-            with ctx.connect() as c:
-                save_result(c, item, s, token, unit, translated)
-            results.append(result_section(item, unit, translated))
-    if not results:
-        raise UpstreamFailed(error or '翻译服务未返回内容')
-    content = run_summary(results, len(units), error)
-    with ctx.connect() as c:
-        record_coverage(c, item['pid'], token, len(results), len(units))
-        record_chat(c, item['pid'], chat_question(item, s), content, chat_kind(item['mode']))
-    return {'content': content, 'partial': bool(error), 'completed': len(results), 'total': len(units),
-            'mode': item['mode'], 'batch': token, 'paper_id': item['pid'], 'source_pages': item['pages']}
+async def run_engine_requests(ctx, item, token, disconnected=None):
+    from backend.translation import remote_tasks
+    return await remote_tasks.run_inline(ctx, item, token, disconnected)
 
-
-# The translation part of a backup restore (settings/restore.py), inside the restore's transaction `c`.
 
 # Translation tables whose backup rows are merged after the papers; existing rows win.
-BACKUP_TABLES = ('chats', 'translations', 'translation_batches', 'translation_jobs', 'translation_job_units')
+BACKUP_TABLES = ('ai_turns', 'chats', 'translations', 'translation_batches', 'translation_jobs', 'translation_job_units',
+                 'remote_translation_tasks', 'remote_translation_units')
+
+
+def portable_backup_rows(source, table, cols):
+    """Credential-free remote task projection; exporting never mutates or authorizes the source library."""
+    if table not in {'remote_translation_tasks', 'remote_translation_units', 'translation_jobs', 'translation_job_units'}:
+        raise RuntimeError('not a remote translation backup table: ' + table)
+    for row in source.execute('SELECT ' + ','.join(cols) + ' FROM ' + table):
+        value = dict(zip(cols, row))
+        if table == 'remote_translation_tasks':
+            value['dispatch_hash'] = ''
+            value['generation'] = value.get('generation', 0) + 1
+            if value.get('status') not in {'completed', 'cancelled'}:
+                value['status'] = 'paused'
+        elif table == 'remote_translation_units' and value.get('status') == 'running':
+            value['status'] = 'unknown'
+        elif table == 'translation_jobs' and value.get('status') in {'running', 'pausing'}:
+            value['status'] = 'paused'
+        elif table == 'translation_job_units' and value.get('status') == 'running':
+            value['status'] = 'pending'
+        yield tuple(value[k] for k in cols)
 
 
 def merge_backup_rows(c, table, cols, rows):
@@ -792,8 +749,16 @@ def merge_backup_rows(c, table, cols, rows):
     Chats of a backup from before chats.kind are classified like the library's own old rows (chat_kinds.classify_merged)."""
     if table not in BACKUP_TABLES:
         raise RuntimeError('not a translation backup table: ' + table)
+    if table == 'ai_turns':
+        return chat_records.merge_backup_rows(c, table, cols, rows)
     counts, merged = {'new': 0, 'existing': 0}, []
     for d in rows:
+        if table == 'remote_translation_tasks':
+            d.update(dispatch_hash='', generation=d.get('generation', 0) + 1)
+            if d.get('status') not in {'completed', 'cancelled'}:
+                d['status'] = 'paused'
+        if table == 'remote_translation_units' and d.get('status') == 'running':
+            d['status'] = 'unknown'
         if table == 'translation_jobs' and d.get('status') in {'running', 'pausing'}:
             d['status'] = 'paused'
         if table == 'translation_job_units' and d.get('status') == 'running':

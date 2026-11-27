@@ -6,5 +6,7 @@ checked by tests/backend/test_architecture_sql.py):
 - service, rules.
 - exports: the notes' document and PDF export adapter (PyMuPDF, Markdown): the library's per-paper export dispatch
   hands it the annotated-PDF, Markdown and HTML kinds, and MCP its bilingual export.
+- ai_results: authoritative AI answer-to-note saving and its portable source copy.
+- origins: current-note source mappings; assembly migrates them, deleting a note removes its aliases.
 """
-PUBLIC_MODULES = ('service', 'rules', 'exports')
+PUBLIC_MODULES = ('service', 'rules', 'exports', 'ai_results', 'origins')

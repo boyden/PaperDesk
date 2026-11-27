@@ -1,9 +1,8 @@
-export const READER_MAIN_MIN=600;
 export const READER_DOCK_MIN=1024;
 export const READER_PANEL_GUTTER=8;
 export const READER_SIDE_DEFAULT=360;
-// PD-RDR-003 (HOF-20261121-015): each side has a minimum and no fixed maximum. A docked side may grow until the PDF
-// column keeps 600 CSS px after the other docked side and every visible 8 px gutter; a drawer up to the viewport - 16.
+// Docked sides share the actual workspace, including their independent 8 px gutters. The user may shrink the PDF
+// column to zero; drawers keep the existing viewport - 16 limit (PD-RDR-003, HOF-20261121-015/r3).
 export const READER_PANEL_MIN={left:180,right:280};
 export function readerPanelDefaultWidth(side,width){return side==='left'?(width>1150?228:204):READER_SIDE_DEFAULT;}
 /** The preferred width of a side: the saved preference (never capped) or the default, at least the side's minimum. */
@@ -14,12 +13,12 @@ function usableResizeLayout(value,open,width,sizes){
   if(names.some(name=>!modes.includes(value[name])||(open[name]?value[name]==='closed':value[name]!=='closed')))return false;
   if(names.filter(name=>value[name]==='drawer').length>1||names.some(name=>value[name]==='hidden'&&value[name==='left'?'right':'left']!=='drawer'))return false;
   const docked=names.filter(name=>value[name]==='docked'),used=docked.reduce((total,name)=>total+sizes[name]+READER_PANEL_GUTTER,0);
-  return !docked.length||width>=READER_DOCK_MIN&&width-used>=READER_MAIN_MIN;
+  return !docked.length||width>=READER_DOCK_MIN&&width>=used;
 }
 /**
  * Display geometry from the preference. Sides dock in the order they were opened (the last opened one last): each takes
- * its preferred width, or, when a widened side meets a temporarily narrower window, only the room left beside a 600 px
- * PDF (not below the side's default); otherwise it becomes a drawer. The narrowing is display only: the saved
+ * its preferred width, or, when a widened side meets a temporarily narrower window, only the room left beside the
+ * other side and gutters (not below the side's default); otherwise it becomes a drawer. Narrowing is display only: the saved
  * preference is untouched, so a wider window shows the preferred width again (PD-RDR-003 临时视口限制只夹显示宽度).
  */
 export function readerPanelLayout({width,leftOpen=false,rightOpen=false,leftWidth=null,rightWidth=READER_SIDE_DEFAULT,lastOpened='right',resizeLayout=null}){
@@ -32,7 +31,7 @@ export function readerPanelLayout({width,leftOpen=false,rightOpen=false,leftWidt
   const needed=name=>Math.min(preferred[name],Math.max(READER_PANEL_MIN[name],readerPanelDefaultWidth(name,available)));
   for(const [index,name] of order.entries()){
     if(!open[name])continue;
-    const room=result.main-READER_PANEL_GUTTER-READER_MAIN_MIN,later=order[index+1];
+    const room=result.main-READER_PANEL_GUTTER,later=order[index+1];
     // The first side leaves the later open side what it needs to dock, when both can.
     const reserve=later&&open[later]&&room-needed(later)-READER_PANEL_GUTTER>=needed(name)?needed(later)+READER_PANEL_GUTTER:0;
     if(available>=READER_DOCK_MIN&&room>=needed(name)){result[name]='docked';result[name+'Width']=Math.min(preferred[name],room-reserve);result.main-=result[name+'Width']+READER_PANEL_GUTTER;}
@@ -57,7 +56,7 @@ export function readerPanelResizeBounds({width,side,layout,left,right,leftWidth,
   if(layout==='docked'){
     const other=side==='left'?'right':'left',modes={left,right},sizes={left:leftWidth,right:rightWidth};
     const gutters=READER_PANEL_GUTTER*((left==='docked'?1:0)+(right==='docked'?1:0));
-    maximum=Math.max(0,available-READER_MAIN_MIN-gutters-(modes[other]==='docked'?preferredWidth(other,sizes[other],available):0));
+    maximum=Math.max(0,available-gutters-(modes[other]==='docked'?preferredWidth(other,sizes[other],available):0));
   }
   return {min:Math.min(minimum,maximum),max:maximum};
 }

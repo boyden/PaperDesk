@@ -60,6 +60,8 @@ def read_pdf(raw, name):
         xmp = _xmp(doc)
         venue = library_rules.pdf_venue(xmp, meta.get('subject') or '', _margin_lines(doc[0], lines),
                                         doi.group(0).rstrip('.,;') if doi else '', [_line_text(line) for line in lines])
+        if not venue:
+            venue = library_rules.pdf_running_venue([_running_lines(doc[n]) for n in range(min(3, len(doc)))])
         if not title or title.lower().endswith(('.docx', '.pdf')):
             # The largest span; the whole heading run when it holds that span (a title set over two lines).
             candidates = [(s.get('size', 0), s['text']) for line in lines for s in line['spans'] if len(s['text'].strip()) > 8 and not library_rules.arxiv_stamp(s['text'])]
@@ -89,6 +91,13 @@ def _margin_lines(page, lines):
     """The first page's header and footer lines (top fifth, bottom quarter), where a venue is printed (PD-LIB-003)."""
     height = page.rect.height or 1
     return [_line_text(line) for line in lines if line['bbox'][1] < height * 0.2 or line['bbox'][3] > height * 0.75]
+
+
+def _running_lines(page):
+    """Tight running-head/footer bands only; the cover fallback never inspects body citations."""
+    height = page.rect.height or 1
+    return [_line_text(line) for block in page.get_text('dict')['blocks'] for line in block.get('lines', [])
+            if line['bbox'][1] < height * .1 or line['bbox'][3] > height * .92]
 
 
 def _heading(blocks):

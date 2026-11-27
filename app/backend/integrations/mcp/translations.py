@@ -11,11 +11,10 @@ Send click or open reader page. retry_translation re-runs an ended task with the
 Unit states: pending -> running -> succeeded | failed | unknown, plus reused (succeeded in the retried task, not sent
 again) and not_started (stopped before it ran). A unit whose service may have received the request without PaperDesk
 getting a usable answer (read timeout, dropped connection, interrupted process) is unknown and is never re-sent
-automatically; its task then ends execution_unknown. Each result row is saved in the same transaction as its unit
-state, so a saved result is never reported as unknown and an unknown unit has no saved result.
+automatically; its task then ends execution_unknown. The one task/unit queue and all dispatch/commit business rules live in translation.remote_tasks.
+This adapter keeps only permission checks, request_id/operation ledger and task bindings.
 """
 import asyncio
-import hashlib
 import json
 import re
 import secrets
@@ -24,10 +23,8 @@ import time
 import uuid
 from urllib.parse import urlparse
 
-import httpx
-
 from backend.library import records as library_records
-from backend.translation import plans
+from backend.translation import plans, remote_tasks
 from backend.translation import service as translation_service
 from backend.integrations.mcp.reads import ReadError
 from backend.shared.errors import DomainError
@@ -41,40 +38,51 @@ TARGET = re.compile(r'[A-Za-z-]{2,12}')
 DICTIONARY_CHARS, DICTIONARY_WORDS = 200, 8
 DONE = ('succeeded', 'reused')
 # What a task keeps of its snapshot (no settings or credentials): enough to save results and retry the same request.
-PLAN_KEYS = ('pid', 'engine', 'mode', 'question', 'source_quote', 'source_page', 'source_segments', 'pages', 'skipped_pages', 'remote')
-REASONS = {'AUTH_FAILED': '服务拒绝了凭据。', 'RATE_LIMITED': '服务限流（HTTP 429）。', 'QUOTA_EXHAUSTED': '服务账户余额或额度不足。', 'PROVIDER_ERROR': '服务返回错误。',
-           'PROVIDER_UNREACHABLE': '无法连接服务。', 'TIMEOUT': '服务响应超时，是否已处理未知。', 'CONNECTION_LOST': '连接中断，是否已处理未知。',
-           'INVALID_RESPONSE': '服务返回为空或格式不兼容。', 'TRUNCATED': '模型输出达到长度限制。', 'CANCELLED': '任务已取消。'}
-TASK_TABLE = '''CREATE TABLE IF NOT EXISTS mcp_translation_tasks(operation_id TEXT PRIMARY KEY, connection_id TEXT NOT NULL,
-    paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE, batch TEXT NOT NULL, plan_json TEXT NOT NULL, retry_of TEXT, retried_by TEXT)'''
-UNIT_TABLE = '''CREATE TABLE IF NOT EXISTS mcp_translation_units(operation_id TEXT NOT NULL, seq INTEGER NOT NULL,
-    paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE, kind TEXT NOT NULL, page INTEGER NOT NULL, original TEXT NOT NULL,
-    request_json TEXT NOT NULL, status TEXT NOT NULL, result_id TEXT, error_json TEXT, PRIMARY KEY(operation_id, seq))'''
+PLAN_KEYS = ('pid', 'engine', 'mode', 'question', 'source_quote', 'source_page', 'source_segments', 'pages', 'skipped_pages', 'remote', 'pdf_sha256')
+BINDING_TABLE = '''CREATE TABLE IF NOT EXISTS mcp_translation_bindings(operation_id TEXT PRIMARY KEY,
+    connection_id TEXT NOT NULL, paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+    task_id TEXT NOT NULL, retry_of TEXT, retried_by TEXT, reused_ids TEXT NOT NULL DEFAULT '[]')'''
 
 
 def migrate(c):
-    """New tables only. Unit text of operations whose 30-day record expired is removed."""
-    c.execute(TASK_TABLE)
-    c.execute(UNIT_TABLE)
-    expired = "SELECT operation_id FROM mcp_operations WHERE status='expired' OR expires<=?"
-    now = time.time()
-    c.execute('DELETE FROM mcp_translation_units WHERE operation_id IN (' + expired + ')', (now,))
-    c.execute('DELETE FROM mcp_translation_tasks WHERE operation_id IN (' + expired + ')', (now,))
+    """One current domain queue. Legacy task/unit rows convert once, then disappear."""
+    c.execute(BINDING_TABLE)
+    legacy = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mcp_translation_tasks'").fetchone()
+    if legacy:
+        for row in c.execute('SELECT * FROM mcp_translation_tasks').fetchall():
+            plan = json.loads(row['plan_json'])
+            old_units = c.execute('SELECT * FROM mcp_translation_units WHERE operation_id=? ORDER BY seq', (row['operation_id'],)).fetchall()
+            # Separate legacy operations retain their exact audit projection/result IDs.
+            tid = row['operation_id']
+            remote_tasks.import_legacy(c, tid, plan, old_units, batch=row['batch'])
+            c.execute('INSERT OR IGNORE INTO mcp_translation_bindings VALUES(?,?,?,?,?,?,?)',
+                      (row['operation_id'], row['connection_id'], row['paper_id'], tid, row['retry_of'], row['retried_by'], '[]'))
+        c.execute('DROP TABLE mcp_translation_units')
+        c.execute('DROP TABLE mcp_translation_tasks')
+    c.execute("DELETE FROM mcp_translation_bindings WHERE operation_id IN (SELECT operation_id FROM mcp_operations WHERE status='expired' OR expires<=?)", (time.time(),))
 
 
 def interrupted(c, operation_id, result):
-    """At startup: the unit in flight may have reached its service (unknown); units never started are not_started."""
-    c.execute("UPDATE mcp_translation_units SET status='unknown' WHERE operation_id=? AND status='running'", (operation_id,))
-    c.execute("UPDATE mcp_translation_units SET status='not_started' WHERE operation_id=? AND status='pending'", (operation_id,))
     result['items'] = _items(c, operation_id)
     return any(item['status'] == 'unknown' for item in result['items'])
 
 
 def _items(c, operation_id):
-    rows = c.execute('SELECT seq,page,status,result_id,error_json,length(original) characters FROM mcp_translation_units WHERE operation_id=? ORDER BY seq', (operation_id,))
-    return [{'seq': row['seq'], 'page': row['page'], 'characters': row['characters'], 'status': row['status']}
-            | ({'result_id': row['result_id']} if row['result_id'] else {}) | ({'error': json.loads(row['error_json'])} if row['error_json'] else {})
-            for row in rows]
+    record = c.execute('SELECT task_id,reused_ids FROM mcp_translation_bindings WHERE operation_id=?', (operation_id,)).fetchone()
+    if not record:
+        return []
+    reused = json.loads(record['reused_ids'])
+    states = {'completed': 'succeeded', 'pending': 'not_started', 'error': 'failed'}
+    result = []
+    for row in remote_tasks.units(c, record['task_id']):
+        status = 'reused' if row['id'] in reused and row['status'] == 'completed' else states.get(row['status'], row['status'])
+        item = {'seq': row['seq'] - 1, 'page': row['page'], 'characters': len(row['original']), 'status': status}
+        if row.get('result_id'):
+            item['result_id'] = row['result_id']
+        if row.get('error'):
+            item['error'] = {'code': row.get('error_code') or ('EXECUTION_UNKNOWN' if status == 'unknown' else 'PROVIDER_ERROR'), 'message': row['error'], 'retryable': status == 'failed'}
+        result.append(item)
+    return result
 
 
 def _error(error):
@@ -82,35 +90,6 @@ def _error(error):
     if error.details is not None:
         detail['details'] = error.details
     return detail
-
-
-def classify(exc, settings, kind):
-    """ReadError and whether the service may have received this unit (unknown) for a failed send. `settings` are the
-    task's own and `kind` its unit kind, so an unreachable service is the one this unit was sent to (PD-NET-003)."""
-    if isinstance(exc, httpx.HTTPStatusError):
-        status = exc.response.status_code
-        details = {'http_status': status}
-        if status == 402 or status in (400, 403, 429) and translation_service.QUOTA_WORDS.search(
-                translation_service.upstream_detail(exc.response, settings).lower()):
-            return ReadError('QUOTA_EXHAUSTED', f'The service reports an exhausted balance or quota (HTTP {status}). The user can check the account with the provider.', details=details), False
-        if status in (401, 403):
-            return ReadError('AUTH_FAILED', f'The service rejected the credentials (HTTP {status}). The user can check the key in PaperDesk settings.', details=details), False
-        if status == 429:
-            return ReadError('RATE_LIMITED', 'The service is rate limiting (HTTP 429). Retry later with retry_translation.', retryable=True, details=details), False
-        return ReadError('PROVIDER_ERROR', f'The service returned HTTP {status}.', retryable=status >= 500, details=details), False
-    if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
-        model = kind != 'engine'
-        if model and local_ollama(settings):
-            return ReadError('PROVIDER_UNREACHABLE', 'Local Ollama could not be reached; the request was not delivered. The user can start Ollama with the chosen model.', retryable=True), False
-        host = urlparse(str(settings.get('base_url' if model else 'translation_url') or '')).hostname or 'the configured address'
-        return ReadError('PROVIDER_UNREACHABLE', f'The service at {host} could not be reached; the request was not delivered. The user can check the network and this service\'s settings in PaperDesk.', retryable=True), False
-    if isinstance(exc, (httpx.ReadTimeout, httpx.WriteTimeout)):
-        return ReadError('TIMEOUT', 'The service did not answer in time. It may still have processed the request, so PaperDesk does not re-send it automatically.'), True
-    if isinstance(exc, httpx.RequestError):
-        return ReadError('CONNECTION_LOST', 'The connection ended before a complete answer arrived; whether the service processed the request is unknown, so it is not re-sent automatically.'), True
-    if isinstance(exc, (KeyError, IndexError, ValueError, TypeError, AttributeError)):
-        return ReadError('INVALID_RESPONSE', 'The service answered with an empty or incompatible result; nothing was saved for this unit.', retryable=True), False
-    return ReadError('EXECUTION_UNKNOWN', 'This unit stopped unexpectedly after it may have been sent; it is not re-sent automatically.'), True
 
 
 def identity(engine, s):
@@ -137,10 +116,11 @@ def target_language(item):
 
 
 class TranslationTasks:
-    def __init__(self, tasks, *, plan, settings, current_settings, paper, sources):
+    def __init__(self, tasks, *, context, plan, settings, current_settings, paper, sources):
         """tasks: mcp_tasks.TaskTools (ledger, task rows, worker pool); plan(body, target) and settings(mode, service,
         target): api.translation.translation_plan / effective_settings of this library; current_settings(): stored
         settings; paper(pid): full paper row; sources(c, pid, refs): segments of MCP source refs (mcp_writes)."""
+        self.context = context
         self.tasks, self.plan, self.settings, self.current_settings = tasks, plan, settings, current_settings
         self.paper, self.sources = paper, sources
         self.snapshots = {}
@@ -263,10 +243,12 @@ class TranslationTasks:
                 if item['settings_fingerprint'] != plans.settings_fingerprint(self.current_settings()):
                     raise ReadError('CONFLICT', 'PaperDesk service settings changed after prepare_translation; nothing was sent. Prepare again to see the current service and text.',
                                     details={'reason': 'SERVICE_CHANGED'})
+                if item.get('pdf_sha256') != self.paper(item['pid']).get('sha256'):
+                    raise ReadError('CONFLICT', 'The PDF changed after prepare_translation; nothing was sent. Prepare again.', details={'reason': 'SOURCE_CHANGED'})
                 plan = {key: item.get(key) for key in PLAN_KEYS} | {'service': public_service(item), 'identity': identity(item['engine'], item['settings']),
                                                                    'service_id': snapshot['service_id'], 'target': snapshot['target'], 'target_language': target_language(item)}
                 batch = uuid.uuid4().hex
-                operation = self._create(c, connection, request_id, 'execute_translation', digest, now, plan, snapshot['units'], batch, None)
+                operation, capability = self._create(c, connection, request_id, 'execute_translation', digest, now, plan, snapshot['units'], batch, None, item['settings'])
                 c.commit()
                 snapshot['operation_id'] = operation
             except BaseException:
@@ -274,7 +256,7 @@ class TranslationTasks:
                 raise
             finally:
                 c.close()
-        self._launch(operation, connection['id'], {'settings': item['settings'], 'plan': plan, 'batch': batch})
+        self._launch(operation, connection['id'], {'settings': item['settings'], 'plan': plan, 'batch': batch, 'capability': capability})
         return self.tasks.view(operation, replayed=False)
 
     def _retry(self, a, connection):
@@ -311,13 +293,14 @@ class TranslationTasks:
                 latest = self.tasks.revision(task)
                 if latest != expected:
                     raise ReadError('CONFLICT', 'The operation changed since you read it; read it again with get_operation.', details={'latest_revision': latest})
-                record = c.execute('SELECT * FROM mcp_translation_tasks WHERE operation_id=?', (old,)).fetchone()
+                record = c.execute('SELECT * FROM mcp_translation_bindings WHERE operation_id=?', (old,)).fetchone()
                 if record is None:
                     raise ReadError('NOT_FOUND', 'The paper of this translation was deleted.', details={'object': 'paper'})
-                plan = json.loads(record['plan_json'])
-                units = [dict(row) | {'request': json.loads(row['request_json'])}
-                         for row in c.execute('SELECT * FROM mcp_translation_units WHERE operation_id=? ORDER BY seq', (old,))]
-                unknown = [unit['seq'] for unit in units if unit['status'] == 'unknown']
+                plan = remote_tasks.frozen_plan(c, record['task_id'])
+                units = remote_tasks.units(c, record['task_id'])
+                for unit in units:
+                    unit['status'] = {'completed': 'succeeded', 'error': 'failed', 'pending': 'not_started'}.get(unit['status'], unit['status'])
+                unknown = [unit['seq'] - 1 for unit in units if unit['status'] == 'unknown']
                 if scope == 'failed_units':
                     if record['retried_by']:
                         raise ReadError('CONFLICT', 'This operation was already retried; retry the newer operation instead.',
@@ -330,10 +313,8 @@ class TranslationTasks:
                     for unit in units:
                         unit['status'] = 'reused' if unit['status'] in DONE else 'unknown' if unit['status'] == 'unknown' else 'pending'
                         if unit['status'] == 'pending':
-                            unit['result_id'] = unit['error_json'] = None
-                        else:
-                            unit['error_json'] = None if unit['status'] == 'reused' else unit['error_json']
-                    batch = record['batch']
+                            unit['result_id'] = None
+                    batch = record['task_id']
                 else:
                     if unknown:
                         raise ReadError('CONFIRMATION_REQUIRED', 'Some units of this task may already have been processed (outcome unknown), so translating the whole request again could send them twice. '
@@ -345,8 +326,8 @@ class TranslationTasks:
                 settings = self._settings(plan)
                 if not library_records.exists(c, plan['pid']):
                     raise ReadError('NOT_FOUND', 'The paper of this translation was deleted.', details={'object': 'paper'})
-                operation = self._create(c, connection, request_id, 'retry_translation', digest, now, plan, units, batch, old)
-                c.execute('UPDATE mcp_translation_tasks SET retried_by=? WHERE operation_id=?', (operation, old))
+                operation, capability = self._create(c, connection, request_id, 'retry_translation', digest, now, plan, units, batch, old, settings)
+                c.execute('UPDATE mcp_translation_bindings SET retried_by=? WHERE operation_id=?', (operation, old))
                 self.tasks._update_in(c, old, result=json.loads(task['result_json']) | {'retried_by': operation})
                 c.commit()
             except BaseException:
@@ -354,7 +335,7 @@ class TranslationTasks:
                 raise
             finally:
                 c.close()
-        self._launch(operation, connection['id'], {'settings': settings, 'plan': plan, 'batch': batch})
+        self._launch(operation, connection['id'], {'settings': settings, 'plan': plan, 'batch': batch, 'capability': capability})
         return self.tasks.view(operation, replayed=False)
 
     def _settings(self, plan):
@@ -371,23 +352,25 @@ class TranslationTasks:
             raise ReadError('SERVICE_UNAVAILABLE', 'The service of this translation cannot be used now: ' + state['disabled_reason'] + ' Nothing was sent.', details={'service': plan['service_id']})
         return settings
 
-    def _create(self, c, connection, request_id, tool, digest, now, plan, units, batch, retry_of):
+    def _create(self, c, connection, request_id, tool, digest, now, plan, units, batch, retry_of, settings):
         operation = uuid.uuid4().hex
         c.execute('INSERT INTO mcp_operations VALUES(?,?,?,?,?,?,?,?,?)',
                   (operation, connection['id'], request_id, tool, digest, 'task', 'null', now, now + RETENTION_SECONDS))
-        c.execute('INSERT INTO mcp_translation_tasks VALUES(?,?,?,?,?,?,?)',
-                  (operation, connection['id'], plan['pid'], batch, json.dumps(plan, ensure_ascii=False), retry_of, None))
-        for seq, unit in enumerate(units):
-            c.execute('INSERT INTO mcp_translation_units VALUES(?,?,?,?,?,?,?,?,?,?)',
-                      (operation, seq, plan['pid'], unit['kind'], unit['page'], unit['original'], json.dumps(unit['request'], ensure_ascii=False),
-                       unit.get('status', 'pending'), unit.get('result_id'), unit.get('error_json')))
-        result = {'kind': 'translation', 'mode': plan['mode'], 'paper_id': plan['pid'], 'batch': batch, 'service': plan['service'],
+        reused = [u['id'] for u in units if u.get('status') == 'reused']
+        if retry_of and batch == c.execute('SELECT task_id FROM mcp_translation_bindings WHERE operation_id=?', (retry_of,)).fetchone()['task_id']:
+            capability = remote_tasks.retry_authority(c, batch, plans.settings_fingerprint(self.current_settings()))
+        else:
+            fresh_units = [{k: v for k, v in u.items() if k != 'id'} for u in units]
+            capability = remote_tasks.create(c, plan | {'settings': settings, 'settings_fingerprint': plans.settings_fingerprint(self.current_settings())}, batch, self.paper(plan['pid']).get('sha256'), fresh_units)
+        c.execute('INSERT INTO mcp_translation_bindings VALUES(?,?,?,?,?,?,?)',
+                  (operation, connection['id'], plan['pid'], batch, retry_of, None, json.dumps(reused)))
+        result = {'kind': 'translation', 'mode': plan['mode'], 'paper_id': plan['pid'], 'batch': remote_tasks.result_batch(c, batch), 'service': plan['service'],
                   'target_language': plan['target_language'], 'source_pages': plan['pages'], 'skipped_pages': plan.get('skipped_pages') or [],
                   'retry_of': retry_of, 'retried_by': None}
         c.execute('INSERT INTO mcp_tasks(operation_id,connection_id,kind,status,total,result_json,created,updated) VALUES(?,?,?,?,?,?,?,?)',
                   (operation, connection['id'], 'translation', 'pending', len(units), json.dumps(result, ensure_ascii=False), now, now))
         self._sync(c, operation)
-        return operation
+        return operation, capability
 
     def _sync(self, c, operation_id, **values):
         """Task row from its units: items, done (succeeded or reused) and any other given values."""
@@ -417,100 +400,39 @@ class TranslationTasks:
         self.tasks.pool.submit(self.tasks._guarded, self._run, operation, connection_id, work)
 
     async def _send(self, settings, unit):
-        async with translation_service.provider_client(unit['kind'], self.transport) as client:
-            return await translation_service.send_unit(client, settings, unit)
+        from backend.translation import execution
+        return await execution.send(settings, unit, self.transport)
 
     def _run(self, operation_id, connection_id, work):
+        context = self.context
         if not self.tasks._begin(operation_id):
-            # Cancelled before a worker took it: no unit was sent.
-            def unstarted(c):
-                c.execute("UPDATE mcp_translation_units SET status='not_started' WHERE operation_id=? AND status='pending'", (operation_id,))
-                self._sync(c, operation_id)
-            return self._write(unstarted)
-        sent = []
+            remote_tasks.stop(context, work['batch'], cancel=True)
+            return
+        reason = [None]
+        def stopped():
+            reason[0] = self.tasks._stop_reason(operation_id, connection_id, translation_allowed)
+            return reason[0] is not None
         try:
-            while True:
-                with self.tasks.connect() as c:
-                    unit = c.execute("SELECT * FROM mcp_translation_units WHERE operation_id=? AND status='pending' ORDER BY seq LIMIT 1", (operation_id,)).fetchone()
-                    paper = library_records.exists(c, work['plan']['pid'])
-                if unit is None:
-                    return self._end(operation_id, work, sent)
-                # Narrowed permission, revocation, MCP turned off or a cancel apply to every unit not yet started.
-                stop = self.tasks._stop_reason(operation_id, connection_id, translation_allowed)
-                if stop is None and paper is None:
-                    stop = ReadError('NOT_FOUND', 'The paper was deleted; the remaining units were not sent.')
-                if stop is not None:
-                    return self._end(operation_id, work, sent, stop)
-                unit = dict(unit) | {'request': json.loads(unit['request_json'])}
-                self._write(lambda c: c.execute("UPDATE mcp_translation_units SET status='running' WHERE operation_id=? AND seq=?", (operation_id, unit['seq'])))
-                try:
-                    translated, truncated = asyncio.run(self._send(work['settings'], unit))
-                except Exception as exc:
-                    error, unknown = classify(exc, work['settings'], unit['kind'])
-                    self._unit(operation_id, work, unit, 'unknown' if unknown else 'failed', error=error)
-                    return self._end(operation_id, work, sent)
-                if truncated and unit['kind'] == 'model_request':
-                    # Same rule as the web: a truncated piece of a page/full translation is not saved as done.
-                    self._unit(operation_id, work, unit, 'failed', error=ReadError('TRUNCATED', 'The model output hit its length limit; this piece was not saved. Retry, or the user can choose a model with longer output.', retryable=True))
-                    return self._end(operation_id, work, sent)
-                content = translated + translation_service.TRUNCATED_NOTE if truncated else translated
-                self._unit(operation_id, work, unit, 'failed' if truncated else 'succeeded', content=content, truncated=truncated,
-                           error=ReadError('TRUNCATED', 'The model output hit its length limit; the incomplete result is kept marked partial.', retryable=True) if truncated else None)
-                sent.append(translation_service.result_section(work['plan'], unit, content))
-                if truncated:
-                    return self._end(operation_id, work, sent)
+            result = asyncio.run(remote_tasks.drive(context, work['batch'], work['capability'], stopped=stopped,
+                                                    progress=lambda view: self._write(lambda c: self._sync(c, operation_id)), send=self._send))
+            def finish(c):
+                items = _items(c, operation_id)
+                unknown = next((i for i in items if i['status'] == 'unknown'), None)
+                failure = next((i for i in items if i['status'] == 'failed'), None)
+                if reason[0] or result['status'] == 'cancelled':
+                    status, error = 'cancelled', reason[0] or ReadError('CANCELLED', 'Translation cancelled; completed results are kept.')
+                elif unknown:
+                    status, error = 'execution_unknown', ReadError('EXECUTION_UNKNOWN', 'Some sent units have unknown outcomes and will not be re-sent automatically.', details={'unknown_units': [i['seq'] for i in items if i['status'] == 'unknown'], 'cause': (unknown.get('error') or {}).get('code')})
+                elif failure:
+                    detail = failure['error']
+                    status, error = 'failed', ReadError(detail['code'], detail['message'], retryable=detail.get('retryable', False), details={'unit': failure['seq']})
+                else:
+                    status, error = 'succeeded', None
+                self._sync(c, operation_id, status=status, **({'error': error} if error else {}))
+            self._write(finish)
         except Exception:
-            self._write(lambda c: self._abort(c, operation_id))
-
-    def _unit(self, operation_id, work, unit, status, content=None, truncated=False, error=None):
-        plan, batch = work['plan'], work['batch']
-
-        def change(c):
-            result_id = None
-            if content is not None:
-                result_id = hashlib.sha256(('%s:%d' % (operation_id, unit['seq'])).encode()).hexdigest()[:32]
-                translation_service.save_result(c, plan, work['settings'], batch, unit, content, truncated, result_id=result_id)
-            c.execute('UPDATE mcp_translation_units SET status=?,result_id=?,error_json=? WHERE operation_id=? AND seq=?',
-                      (status, result_id, json.dumps(_error(error), ensure_ascii=False) if error else None, operation_id, unit['seq']))
-            if content is not None:
-                states = [row[0] for row in c.execute('SELECT status FROM mcp_translation_units WHERE operation_id=?', (operation_id,))]
-                translation_service.record_coverage(c, plan['pid'], batch, sum(state in DONE for state in states), len(states))
-            self._sync(c, operation_id)
-        self._write(change)
-
-    def _end(self, operation_id, work, sent, stop=None):
-        plan = work['plan']
-
-        def change(c):
-            c.execute("UPDATE mcp_translation_units SET status='not_started' WHERE operation_id=? AND status='pending'", (operation_id,))
-            items = _items(c, operation_id)
-            unknown = next((item for item in items if item['status'] == 'unknown'), None)
-            failure = next((item for item in items if item['status'] == 'failed'), None)
-            if unknown is not None:
-                status, error = 'execution_unknown', ReadError('EXECUTION_UNKNOWN', 'Unit %d may have reached the service without a confirmed answer; it is not re-sent automatically. Completed results are kept.' % unknown['seq'],
-                                                               details={'unknown_units': [item['seq'] for item in items if item['status'] == 'unknown'],
-                                                                        'cause': (unknown.get('error') or {}).get('code')})
-            elif stop is not None:
-                status, error = 'cancelled', stop
-            elif failure is not None:
-                status = 'failed'
-                error = ReadError(failure['error']['code'], failure['error']['message'], retryable=failure['error']['retryable'],
-                                  details=(failure['error'].get('details') or {}) | {'unit': failure['seq']})
-            else:
-                status, error = 'succeeded', None
-            if sent:
-                # Same chat record as a web run: what this run translated, and why the rest did not finish.
-                unfinished = sum(item['status'] in ('failed', 'unknown', 'not_started') and 'result_id' not in item for item in items)
-                reason = '' if error is None else REASONS.get((error.details or {}).get('cause') or error.code, '未完成。')
-                translation_service.record_chat(c, plan['pid'], translation_service.chat_question(plan, work['settings']), translation_service.run_summary(sent, len(sent) + unfinished, reason),
-                                                translation_service.chat_kind(plan['mode']))
-            self._sync(c, operation_id, status=status, **({'error': error} if error else {}))
-        self._write(change)
-
-    def _abort(self, c, operation_id):
-        """An unexpected local failure: the unit in flight may have been sent (unknown); the rest did not start."""
-        c.execute("UPDATE mcp_translation_units SET status='unknown' WHERE operation_id=? AND status='running'", (operation_id,))
-        c.execute("UPDATE mcp_translation_units SET status='not_started' WHERE operation_id=? AND status='pending'", (operation_id,))
-        unknown = c.execute("SELECT 1 FROM mcp_translation_units WHERE operation_id=? AND status='unknown'", (operation_id,)).fetchone()
-        error = ReadError('EXECUTION_UNKNOWN' if unknown else 'INTERNAL_ERROR', 'The local translation task stopped unexpectedly. Completed results are kept; units in flight are not re-sent automatically.')
-        self._sync(c, operation_id, status='execution_unknown' if unknown else 'failed', error=error)
+            try:
+                remote_tasks.stop(context, work['batch'])
+            except DomainError:
+                pass
+            self._write(lambda c: self._sync(c, operation_id, status='execution_unknown', error=ReadError('EXECUTION_UNKNOWN', 'Translation stopped unexpectedly; completed results are kept and in-flight units are not automatically sent again.')))

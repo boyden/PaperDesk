@@ -54,3 +54,9 @@
 .reader-venue-editor input:focus-visible{outline:2px solid #2563eb;outline-offset:0}
 .reader-venue-actions{display:flex;gap:6px}
 .reader-venue-error{flex-basis:100%;color:#b42318;font-size:12px}
+.reader-citation,.reader-citation-result{min-width:0;max-width:100%}
+.reader-citation-result{position:relative;margin-top:5px;padding:6px;border:1px solid #dce3ec;border-radius:6px;background:#f8fafc;overflow:hidden;font-size:12px;line-height:1.5}
+.reader-citation-result>.reader-citation-copy{position:absolute;top:4px;right:4px;z-index:1;display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:1px 4px;font:inherit}
+.reader-citation-result pre{margin:0;padding-right:56px;max-width:100%;overflow-x:auto;white-space:pre;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;user-select:text}
+.reader-citation-result .citation-text{margin:0;padding-right:56px;font:inherit;overflow-wrap:anywhere}
+.reader-citation-error{font-size:12px;color:#b42318;overflow-wrap:anywhere}

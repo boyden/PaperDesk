@@ -49,6 +49,8 @@
 .ai-scope-actions .btn{min-height:26px;display:inline-flex;align-items:center;gap:4px}
 /* HOF-20261121-014: one model · scope line under an answer; it wraps in a narrow panel instead of being cut. */
 .chat-answer-meta{margin:6px 0 0;font-size:10px;line-height:1.5;color:#7a889c;overflow-wrap:anywhere}
+.chat-result-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:5px}
+.chat-result-actions>.chat-save{display:inline-flex;align-items:center;gap:4px;margin:0}
 /* HOF-20261122-006: a compacted answer's details stay folded under one small 详情 control below the meta line. */
 .chat-answer-details{margin:2px 0 0;font-size:10px;line-height:1.5;color:#7a889c}
 .chat-answer-details>summary{cursor:pointer;width:max-content;list-style-position:inside}

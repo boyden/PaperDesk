@@ -432,7 +432,18 @@ def question_preview(ctx, body, stored):
             # Not even compaction fits (window too small, too many pieces): no token, the reason and the narrowing choices.
             return None, response | {'compaction_error': reason.message}
         response['compaction'] = compaction.summary(plan)
-    item = {'engine': 'ai', 'payload': payload, 'pid': pid, 'question': question, 'mode': mode, 'context': '\n\n'.join(part['text'] for part in context),
+    # Immutable, validated source for the eventual answer. Never reconstruct this from chat neighbours or UI state.
+    source_snapshot = {'status': 'known', 'paper_id': pid, 'paper_title': p.get('title', ''),
+                       'pdf_sha256': p.get('sha256') or '', 'total_pages': total,
+                       'kind': kind, 'pages': requested, 'coverage': coverage,
+                       'segments': (selected if selection and not figure and selected else
+                                    [{'page': requested[0], 'quote': selection, 'rects': []}] if selection and not figure else []),
+                       'provider': s['provider'], 'model': s['model'], 'service_host': endpoint.hostname,
+                       'effort': s.get('reasoning_effort') or '', 'web': web,
+                       'figures': ([{'page': figure_page, 'rect': [float(v) for v in figure_rect],
+                                     'image': 'data:image/png;base64,' + image_b64,
+                                     'label': str(figure.get('label') or '')[:200]}] if figure else [])}
+    item = {'engine': 'ai', 'source_snapshot': source_snapshot, 'payload': payload, 'pid': pid, 'question': question, 'mode': mode, 'context': '\n\n'.join(part['text'] for part in context),
             'pages': requested, 'settings': s, 'remote': remote, 'expires': time.time() + 900,
             'endpoint': send_to, 'transport': transport, 'history_ids': [h['id'] for h in ticked],
             'pdf_sha256': p.get('sha256'),
@@ -483,6 +494,8 @@ def delete_answer(ctx, pid, cid):
         if row['role'] != 'assistant':
             raise InvalidInput('只能删除阅读助手的回答')
         c.execute('DELETE FROM chats WHERE paper_id=? AND id=? AND role=?', (pid, cid, 'assistant'))
+        from backend.translation import chat_records
+        chat_records.mark_deleted(c, pid, cid)
         # A saved conversation summary that covers it is removed with it (HOF-20261122-007); the next question that
         # does not fit compacts the remaining conversation again.
         context_memory.invalidate(c, pid, cid)

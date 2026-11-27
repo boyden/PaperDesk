@@ -6,7 +6,7 @@
 | 说明范围 | 页面职责、功能机制入口、文档格式与证据 |
 | 内容状态 | 当前导航；业务状态在对应页面和原记录 |
 | 内容依据 | [机制补充](../engineering/2026-11-24-001-feature-mechanisms.md)、[格式记录](../engineering/2026-11-24-002-architecture-format.md)、[图表归并](../engineering/2026-11-24-004-figure-table-architecture.md)、[本轮覆盖核对](../engineering/2026-11-24-005-feature-coverage-and-layout.md)；[本轮一致性复核](../engineering/2026-11-24-006-architecture-consistency-review.md) |
-| 最后核对 | 内容核对 2026-11-24；格式核对 2026-11-24（America/New_York） |
+| 最后核对 | 内容核对 2026-11-24；格式核对 2026-11-24；2026-11-26 仅补 Spec Kit 试点导航（America/New_York） |
 | 维护角色 | 架构师 |
 | 验证边界 | 本轮整体复核功能覆盖、调用／状态和图，清理重复、修正源码不一致处；业务/性能/独立 QA 结论沿原证据 |
 
@@ -26,6 +26,7 @@ PaperDesk 是本地优先的模块化单体：React/PDF.js 网页、MCP stdio �
 | 功能内部如何处理、分支和恢复？ | 下表的 3.1–3.15 唯一功能正文 |
 | 当前结构风险与证据缺口？ | [04 · 评估与优化路线](04-review-and-roadmap.md) |
 | 统一协议、一次性转换与 Git 分工？ | [05 · 当前协议统一](05-protocol-and-git.md) |
+| Spec Kit 如何适配现有文档与单任务试点？ | [05 §8 · 架构适配与试点规则](05-protocol-and-git.md#spec-kit-pilot) |
 | 阅读关键路径、分析调度与历史计时？ | [06 · PDF 打开性能](06-pdf-opening-performance.md) |
 | 后端与 app 目录的技术决定？ | [07 · 后端架构 ADR](07-backend-architecture-style.md)、[08 · app 目录 ADR](08-app-layout.md) |
 
@@ -42,7 +43,6 @@ architecture/
   03-features/
     03.01-import-and-files.md        3.1 导入
     ...                             3.2–3.15 按下表
-    figure-recognition-diagrams/    SVG 及生成脚本
   04-review-and-roadmap.md           风险与证据缺口
   05-protocol-and-git.md             当前协议
   06-pdf-opening-performance.md      性能与分析调度
@@ -137,6 +137,7 @@ architecture/
 ### 4. 图与证据的固定约定
 
 - 组件图表达“谁负责/谁依赖”；流程图表达步骤和判断；时序图表达调用者、先后和提交边界；状态图表达转换和触发条件。按问题选图，不要求每项都画四张。
+- 流程图直接内嵌在对应机制的 Mermaid 块中，每个视图只维护一份定义；不再为同一流程另存 SVG 和生成脚本。不同图须回答不同问题，重复视图直接合并。
 - 分支标出条件；状态图说明是源码枚举还是说明用阶段；成功、失败、部分结果和执行未知分别写明。区分内存、主库、文件、缓存及外部服务。
 - 节点写职责或关键符号，图后链接源码路径；不把易漂移行号、阈值、模型清单在多页复制。源码和质量证据的候选身份要明确。
 - 事实状态只用有依据的描述：源码已存在、已部署、已自测、架构已复核、独立 QA 已通过，彼此不替代。历史测量保留原日期与条件。

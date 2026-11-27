@@ -11,5 +11,8 @@ checked by tests/backend/test_architecture_sql.py):
   settings page validates its form against it and MCP reports it.
 - model_choice: the configured, usable models the AI input box may pick for one question; the settings response
   carries them so the reader needs no extra request.
+- chat_records: immutable AI turn identities and sources; notes consume a verified result snapshot.
+- remote_tasks: the shared durable remote unit queue; web and MCP bind to the same domain executor.
+- execution: the shared request dispatch and commit rules used by that executor.
 """
-PUBLIC_MODULES = ('service', 'plans', 'transports', 'model_choice')
+PUBLIC_MODULES = ('service', 'plans', 'transports', 'model_choice', 'chat_records', 'remote_tasks', 'execution')

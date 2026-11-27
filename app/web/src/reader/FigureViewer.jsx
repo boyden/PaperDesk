@@ -1,6 +1,6 @@
 import {tr,localizeLabels} from '../shared/i18n';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { X, ZoomIn, ZoomOut, RotateCcw, Move, Pin, ArrowUpRight, LoaderCircle, Minus, Maximize2, Minimize2, PanelsTopLeft, Sparkles } from 'lucide-react';
+import { X, ZoomIn, ZoomOut, RotateCcw, Move, Pin, ArrowUpRight, LoaderCircle, Minus, Maximize2, Minimize2, PanelsTopLeft, Sparkles, Ellipsis } from 'lucide-react';
 import {initialFigureFrame,clampFigureFrame,moveFigureFrame,resizeFigureFrame} from './figureWindowGeometry';
 import {clampFigureImage,zoomFigureImage,resizeFigureImage,stepFigureScale,figureViewerKeyAction} from './figureImageGeometry';
 import {figureLabel} from './figureEditing';
@@ -18,15 +18,22 @@ export function FigureViewer({ figure, src, onClose, onPin, onLocate, onAsk, ind
   const dialog=useRef(null),stage=useRef(null),image=useRef(null),windowGesture=useRef(null),pointers=useRef(new Map()),gesture=useRef(null),stageSize=useRef(null);
   const imageStart=useRef(null),viewRef=useRef({x:0,y:0,scale:1}),sizeRef=useRef({width:1,height:1});
   const [viewport,setViewport]=useState(viewportSize),[frame,setFrame]=useState(savedFrame),[collapsed,setCollapsed]=useState(false),[maximized,setMaximized]=useState(false);
-  const [previewFrame,setPreviewFrame]=useState(null);
+  const [previewFrame,setPreviewFrame]=useState(null),[menuOpen,setMenuOpen]=useState(false),[menuFocus,setMenuFocus]=useState('first'),[helpOpen,setHelpOpen]=useState(false);
+  const menuRoot=useRef(null),menuTrigger=useRef(null);
+  const sourceIdentity=JSON.stringify([src,figure.id??null,figure.page,figure.rect??null]);
+  const [imageAttempt,setImageAttempt]=useState(0),imageKey=sourceIdentity+':'+imageAttempt,imageIdentity=useRef(imageKey);imageIdentity.current=imageKey;
+  const [imageState,setImageState]=useState({key:imageKey,status:'loading'});
+  const loaded=imageState.key===imageKey&&imageState.status==='loaded',error=imageState.key===imageKey&&imageState.status==='error';
   const [view,setView]=useState({x:0,y:0,scale:1}),[dragging,setDragging]=useState(false);
-  const [size,setSize]=useState({width:1,height:1}),[loaded,setLoaded]=useState(false),[error,setError]=useState(false);
+  const [size,setSize]=useState({width:1,height:1});
   const setImageView=value=>{const next=typeof value==='function'?value(viewRef.current):value;viewRef.current=next;setView(next);};
   const constrain=value=>clampFigureImage(value,stageSize.current,sizeRef.current);
   const resetImage=()=>setImageView({x:0,y:0,scale:1});
   const currentFrame=previewFrame||frame;
   const visibleFrame=maximized?{x:8,y:8,width:Math.max(1,viewport.width-16),height:Math.max(1,viewport.height-16)}:collapsed?
     {...currentFrame,width:Math.min(currentFrame.width,360),height:44}:currentFrame;
+
+  const menuBelow=viewport.height-visibleFrame.y-48,menuAbove=menuBelow<160&&visibleFrame.y>menuBelow;
 
   useEffect(()=>{
     const previous=document.activeElement,element=dialog.current;element.focus({preventScroll:true});
@@ -38,7 +45,25 @@ export function FigureViewer({ figure, src, onClose, onPin, onLocate, onAsk, ind
     window.addEventListener('resize',resize);window.addEventListener('blur',blur);return()=>{window.removeEventListener('resize',resize);window.removeEventListener('blur',blur);};
   },[]);
   useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify(clampFigureFrame(frame,viewport)));}catch{/* Reading works without storage. */}},[frame,viewport]);
-  useEffect(()=>{setLoaded(false);setError(false);resetImage();pointers.current.clear();gesture.current=null;imageStart.current=null;stageSize.current=null;setDragging(false);},[src]);
+  useEffect(()=>{setImageState({key:imageKey,status:'loading'});resetImage();pointers.current.clear();gesture.current=null;imageStart.current=null;stageSize.current=null;setDragging(false);closeMenu();setHelpOpen(false);},[sourceIdentity]);
+  useEffect(()=>{
+    if(!menuOpen)return;
+    const outside=event=>{if(!menuRoot.current?.contains(event.target))closeMenu();};
+    document.addEventListener('pointerdown',outside,true);return()=>document.removeEventListener('pointerdown',outside,true);
+  },[menuOpen]);
+  function closeMenu(restore=false){setMenuOpen(false);if(restore)menuTrigger.current?.focus?.({preventScroll:true});}
+  function menuAction(action){closeMenu(true);action();}
+  function menuKeys(event){
+    if(event.isComposing||event.defaultPrevented)return;
+    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeMenu(true);return;}
+    if(event.key==='Tab'){event.preventDefault();event.stopPropagation();closeMenu(true);return;}
+    if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+    event.preventDefault();event.stopPropagation();const items=[...event.currentTarget.querySelectorAll('[role="menuitem"]')],at=items.indexOf(document.activeElement);
+    const next=event.key==='Home'?0:event.key==='End'?items.length-1:(at+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;items[next]?.focus({preventScroll:true});
+  }
+  function imageResult(key,status){if(imageIdentity.current===key)setImageState({key,status});}
+  function retryImage(){setImageAttempt(attempt=>attempt+1);}
+
   useLayoutEffect(()=>{
     const resize=()=>{
       const s=stage.current,im=image.current;if(!loaded||!s||!im?.naturalWidth||!s.clientWidth||!s.clientHeight)return;
@@ -102,6 +127,10 @@ export function FigureViewer({ figure, src, onClose, onPin, onLocate, onAsk, ind
   function release(e){pointers.current.delete(e.pointerId);setDragging(pointers.current.size>0);if(!pointers.current.size){imageStart.current=null;gesture.current=null;}else beginGesture();}
   const stepImage=direction=>setImageView(v=>zoomFigureImage(v,stepFigureScale(v.scale,direction),{x:0,y:0},stageSize.current,sizeRef.current));
   function key(e){
+    if(e.key==='Escape'&&!e.isComposing&&!e.defaultPrevented&&e.keyCode!==229&&dialog.current?.contains(document.activeElement)&&(menuOpen||helpOpen)){
+      e.preventDefault();e.stopPropagation();if(menuOpen)closeMenu(true);else{setHelpOpen(false);menuTrigger.current?.focus?.({preventScroll:true});}return;
+    }
+    if(menuOpen)return;
     const action=figureViewerKeyAction(e,{focused:dialog.current?.contains(document.activeElement),gestureActive:Boolean(windowGesture.current||imageStart.current)});if(!action)return;
     e.preventDefault();e.stopPropagation();
     if(action==='cancel')cancelGestures();else if(action==='close')onClose();else if(action==='fit')resetImage();else stepImage(action==='in'?1:-1);
@@ -111,11 +140,18 @@ export function FigureViewer({ figure, src, onClose, onPin, onLocate, onAsk, ind
     <section className={'figure-viewer figure-floating-window'+(collapsed?' is-collapsed':'')+(visibleFrame.width<620?' is-compact':'')} role="dialog" aria-modal="false" aria-label={tr("图表查看器")} ref={dialog} tabIndex={-1} onKeyDown={key} style={{left:visibleFrame.x,top:visibleFrame.y,width:visibleFrame.width,height:visibleFrame.height}}>
       <header className="figure-viewer-header" tabIndex={0} aria-label={tr("拖动图表窗口")} title={tr("拖动移动窗口；双击最大化或还原；方向键微调位置")} onKeyDown={e=>{if(e.target===e.currentTarget)windowKey(e);}}
         onDoubleClick={e=>{if(!e.target.closest('button'))toggleMaximize();}} onPointerDown={e=>beginWindow(e)} onPointerMove={moveWindow} onPointerUp={finishWindow} onPointerCancel={event=>finishWindow(event,true)} onLostPointerCapture={event=>finishWindow(event,true)}>
-        <div className="figure-window-title"><Move size={16}/><strong>{figureLabel(figure)||tr("图表")} · {tr("第 ")}{figure.page}{tr(" 页")}</strong><span>{tr("拖边缘调整大小")}</span></div>
+        <div className="figure-window-title"><Move size={16}/><strong>{figureLabel(figure)||tr("图表")} · {tr("第 ")}{figure.page}{tr(" 页")}</strong></div>
         <div className="figure-window-actions">
-          {!collapsed&&<button className="icon-btn" aria-label={tr("紧凑图表窗口")} title={tr("紧凑窗口")} onClick={compactWindow}><PanelsTopLeft size={16}/></button>}
-          <button className="icon-btn" aria-label={collapsed?tr("展开图表窗口"):tr("收起图表窗口")} title={collapsed?tr("展开窗口"):tr("收起为标题栏")} onClick={()=>{if(collapsed)expandWindow();else{setMaximized(false);setCollapsed(true);}}}>{collapsed?<PanelsTopLeft size={16}/>:<Minus size={17}/>}</button>
-          <button className="icon-btn" aria-label={maximized?tr("还原图表窗口"):tr("最大化图表窗口")} title={maximized?tr("还原窗口"):tr("最大化窗口")} onClick={toggleMaximize}>{maximized?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>
+          {collapsed&&<button type="button" className="icon-btn" aria-label={tr("展开图表窗口")} title={tr("展开窗口")} onClick={expandWindow}><PanelsTopLeft size={16}/></button>}
+          <div className="figure-window-menu-anchor" ref={menuRoot}>
+            <button type="button" className="icon-btn" ref={menuTrigger} aria-label={tr("图表窗口操作")} title={tr("更多")} aria-haspopup="menu" aria-expanded={menuOpen} onClick={()=>{setMenuFocus('first');setMenuOpen(open=>!open);}} onKeyDown={event=>{if(!event.isComposing&&['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();event.stopPropagation();setMenuFocus(event.key==='ArrowUp'?'last':'first');setMenuOpen(true);}}}><Ellipsis size={17}/></button>
+            {menuOpen&&<div className="figure-window-menu" style={{top:menuAbove?'auto':32,bottom:menuAbove?32:'auto',maxHeight:Math.max(0,menuAbove?visibleFrame.y-4:menuBelow)}} role="menu" aria-label={tr("图表窗口操作")} onPointerDown={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()} onKeyDown={menuKeys}>
+              <button type="button" role="menuitem" autoFocus={menuFocus==='first'} onClick={()=>menuAction(compactWindow)}><PanelsTopLeft size={16}/>{tr("紧凑图表窗口")}</button>
+              <button type="button" role="menuitem" onClick={()=>menuAction(()=>{if(collapsed)expandWindow();else{setMaximized(false);setCollapsed(true);}})}>{collapsed?<PanelsTopLeft size={16}/>:<Minus size={17}/>} {collapsed?tr("展开图表窗口"):tr("收起图表窗口")}</button>
+              <button type="button" role="menuitem" onClick={()=>menuAction(toggleMaximize)}>{maximized?<Minimize2 size={16}/>:<Maximize2 size={16}/>} {maximized?tr("还原图表窗口"):tr("最大化图表窗口")}</button>
+              <button type="button" role="menuitem" autoFocus={menuFocus==='last'} onClick={()=>menuAction(()=>{setCollapsed(false);setHelpOpen(true);})}>{tr("图表操作帮助")}</button>
+            </div>}
+          </div>
           <button className="icon-btn" aria-label={tr("关闭图表")} title={tr("关闭图表")} onClick={onClose}><X size={19}/></button>
         </div>
       </header>
@@ -128,14 +164,15 @@ export function FigureViewer({ figure, src, onClose, onPin, onLocate, onAsk, ind
           <button className="btn small" aria-label={tr("固定到侧栏")} title={tr("固定到侧栏")} onClick={()=>{onPin(figure);onClose();}}><Pin size={13}/><span className="figure-action-label">{tr("固定到侧栏")}</span></button>
           <button className="btn small" aria-label={tr("定位原文")} title={tr("定位原文")} onClick={()=>{onLocate(figure);onClose();}}><ArrowUpRight size={13}/><span className="figure-action-label">{tr("定位原文")}</span></button></div>
       </div>
+      {helpOpen&&<div className="figure-window-help" role="region" aria-label={tr("图表操作帮助")}><div><p>{tr("拖标题移动 · 拖边缘缩放窗口 · 滚轮缩放图片")}</p><p>{tr("图窗内：+ / − 缩放，0 适应，Esc 关闭；标题与边缘方向键微调，Shift 加速。")}</p></div><button type="button" className="icon-btn" autoFocus aria-label={tr("关闭图表帮助")} onClick={()=>{setHelpOpen(false);menuTrigger.current?.focus?.({preventScroll:true});}}><X size={16}/></button></div>}
       <div className={'figure-stage '+(dragging?'is-dragging':'')} ref={stage} aria-label={tr("可拖动缩放的图表")} onDoubleClick={()=>setImageView(v=>constrain({x:0,y:0,scale:v.scale>1?1:2}))}
         onPointerDown={e=>{if(e.button!==0||!loaded||windowGesture.current||pointers.current.size>=2)return;e.preventDefault();dialog.current.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);if(!pointers.current.size)imageStart.current={...viewRef.current};pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});setDragging(true);beginGesture();}}
         onPointerMove={moveImage} onPointerUp={release} onPointerCancel={cancelGestures} onLostPointerCapture={event=>{if(pointers.current.has(event.pointerId))cancelGestures();}}>
         {!loaded&&!error&&<div className="figure-loading"><LoaderCircle className="spin" size={22}/>{tr("正在加载图表")}</div>}
-        {error&&<div className="figure-loading">{tr("图表加载失败，请关闭后重试")}</div>}
-        <img ref={image} src={src} alt={tr`第 ${figure.page} 页图表放大图`} draggable={false} onLoad={()=>{setLoaded(true);setError(false);}} onError={()=>{setError(true);setLoaded(false);}} style={{width:size.width,height:size.height,visibility:loaded?'visible':'hidden',transform:`translate(calc(-50% + ${view.x}px),calc(-50% + ${view.y}px)) scale(${view.scale})`}}/>
+        {error&&<div className="figure-loading" role="alert">{tr("图表加载失败")}<button type="button" className="btn small" onClick={retryImage}>{tr("重试")}</button></div>}
+        <img key={imageKey} ref={image} src={src} alt={tr`第 ${figure.page} 页图表放大图`} draggable={false} onLoad={()=>imageResult(imageKey,'loaded')} onError={()=>imageResult(imageKey,'error')} style={{width:size.width,height:size.height,visibility:loaded?'visible':'hidden',transform:`translate(calc(-50% + ${view.x}px),calc(-50% + ${view.y}px)) scale(${view.scale})`}}/>
       </div>
-      <footer><span>{tr("拖标题移动 · 拖边缘缩放窗口 · 滚轮缩放图片")}</span>{figure.caption&&<p>{figure.caption}</p>}</footer>
+      {figure.caption&&<footer><p>{figure.caption}</p></footer>}
       {!collapsed&&!maximized&&Object.entries(edges).map(([edge,label])=><div key={edge} className={'figure-window-resize resize-'+edge} role="button" tabIndex={0} aria-label={tr("调整图表窗口大小：")+label} title={tr("拖动")+label+tr("调整窗口大小")} onKeyDown={e=>windowKey(e,edge)} onPointerDown={e=>beginWindow(e,edge)} onPointerMove={moveWindow} onPointerUp={finishWindow} onPointerCancel={event=>finishWindow(event,true)} onLostPointerCapture={event=>finishWindow(event,true)}/>)}
     </section>
   </div>;

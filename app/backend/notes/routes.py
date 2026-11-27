@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, Response
 
 from backend.notes import exports as note_exports
 from backend.notes import service as notes
+from backend.notes import ai_results
 
 
 def download(export):
@@ -31,6 +32,14 @@ def router(ctx):
     @api.post('/api/notes')
     def create_note(body: dict):
         return notes.create_note(ctx, body)
+
+    @api.get('/api/ai/answers/{answer_id}/note')
+    def ai_note_state(answer_id: str):
+        return ai_results.note_state(ctx, answer_id)
+
+    @api.post('/api/ai/answers/{answer_id}/note')
+    def save_ai_note(answer_id: str, body: dict):
+        return ai_results.save_answer(ctx, answer_id, body)
 
     @api.patch('/api/notes/{nid}')
     def update_note(nid: str, body: dict):

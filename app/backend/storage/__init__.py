@@ -1,6 +1,8 @@
 """Shared database schema upgrades.
 
-Public modules (ADR-07 D11; PUBLIC_MODULES below, checked by tests/backend/test_architecture_sql.py): none. The startup
-schema and the one-time upgrades are run only by the application assembly (context.py).
+Public modules (ADR-07 D11; PUBLIC_MODULES below, checked by tests/backend/test_architecture_sql.py):
+library_identity exposes stable local library identity and explicit source bindings. portable_database creates
+a clean database from an explicit caller-provided projection, without importing business domains. The startup schema and
+one-time upgrades are run only by the application assembly (context.py).
 """
-PUBLIC_MODULES = ()
+PUBLIC_MODULES = ('library_identity', 'portable_database')

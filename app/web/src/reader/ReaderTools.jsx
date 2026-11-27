@@ -6,17 +6,18 @@ import {ReaderFolderRow} from './ReaderFolderRow';
 import {ReaderVenueRow} from './ReaderVenueRow';
 import {ImportanceStars} from '../library/PaperTable.jsx';
 import './reader-info.css';
-import {paperEditSnapshot,paperEditForm,paperEditPatch,planPaperEdit,resolvePaperEdit,paperEditSubmission,PAPER_EDIT_LABELS} from '../shared/paperEditModel';
+import {PAPER_EDIT_LABELS} from '../shared/paperEditModel';
+import {usePaperAutosave} from '../shared/paperAutosave';
 import {PaperConflictChoices} from '../shared/PaperConflictChoices';
-import {keywordsSavedForm} from '../shared/doiKeywordsModel.js';
 import {TakeawayField} from '../shared/TakeawayField';
 import {AttachmentManager} from '../notes/AttachmentManager';
 import {FolderMemberships} from '../library/FolderTree';
 import {tr} from '../shared/i18n';
+import {CitationPanel} from './CitationPanel';
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
-import {Pencil,Copy,FileUp,ListChecks} from 'lucide-react';
+import {Pencil,FileUp,ListChecks,X} from 'lucide-react';
 import {canReplacePdf} from '../library/replacePdf.js';
-import {api,json,statusNames} from '../shared/ui';
+import {api,statusNames} from '../shared/ui';
 // PD-RDR-002: the publication venue is "发表载体"; "来源" is where the current PDF came from. Reading status stays in the library.
 const SUMMARY_LABELS={...PAPER_EDIT_LABELS,source:'来源'};
 const external={target:'_blank',rel:'noopener noreferrer'};
@@ -30,52 +31,24 @@ export function ReaderImportance({value,saving,onSet}){
   return <span className="reader-importance" aria-busy={saving||undefined}><ImportanceStars value={value} onChange={onSet}/><span className="reader-importance-state" aria-live="polite">{value?tr`重要度 ${value} 星`:tr('未评级')}</span></span>;
 }
 export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard,onReplacePdf,replacingPdf=false}){
-  const [viewPaper,setViewPaper]=useState(p),[form,setForm]=useState(()=>paperEditForm(p)),[editing,setEditing]=useState(false),[error,setError]=useState(''),[leaving,setLeaving]=useState(false),[conflictState,setConflictState]=useState(null),[choices,setChoices]=useState({});
-  const [loadedFolders,setLoadedFolders]=useState([]),[citation,setCitation]=useState(''),[busy,setBusy]=useState(false),[importanceShown,setImportanceShown]=useState(null),[importanceBusy,setImportanceBusy]=useState(false);
-  const importanceSaving=useRef(false);
-  const attachmentGuard=useRef(null),baseline=useRef(paperEditSnapshot(p)),formRef=useRef(form),editingRef=useRef(editing),saving=useRef(false),pendingLeave=useRef(null),formElement=useRef(null),guard=useRef(null);
-  formRef.current=form;editingRef.current=editing;
-  const dirty=editing&&Object.keys(paperEditPatch(baseline.current,form)).length>0;
+  const [viewPaper,setViewPaper]=useState(p),[editing,setEditing]=useState(false);
+  const [loadedFolders,setLoadedFolders]=useState([]),[importanceShown,setImportanceShown]=useState(null),[importanceBusy,setImportanceBusy]=useState(false);
+  const importanceSaving=useRef(false),attachmentGuard=useRef(null),editingRef=useRef(editing),guard=useRef(null);
+  editingRef.current=editing;
+  const edit=usePaperAutosave({paper:viewPaper,enabled:editing,load:()=>api(`/papers/${p.id}`),save:onUpdate,onSaved:saved=>setViewPaper(current=>({...current,...saved}))});
+  const {form,error,conflict:conflictState,choices}=edit;
+  const updateForm=edit.update,keywordsSaved=edit.keywordsSaved;
+  const busy=!edit.ready;
   useEffect(()=>{api('/library').then(r=>setLoadedFolders(r.folders||[])).catch(e=>notify(e.message));},[p.id]);
-  useEffect(()=>{setViewPaper(p);if(!editingRef.current){baseline.current=paperEditSnapshot(p);const next=paperEditForm(p);formRef.current=next;setForm(next);}},[p]);
-  useEffect(()=>{if(!dirty)return;const beforeUnload=e=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',beforeUnload);return()=>window.removeEventListener('beforeunload',beforeUnload);},[dirty]);
-  function updateForm(next){formRef.current=next;setForm(next);setError('');}
-  function beginEdit(){baseline.current=paperEditSnapshot(viewPaper);updateForm(paperEditForm(viewPaper));setConflictState(null);setChoices({});setLeaving(false);pendingLeave.current=null;setEditing(true);}
-  function finishEdit(saved){baseline.current=paperEditSnapshot(saved);updateForm(paperEditForm(saved));setViewPaper(saved);setConflictState(null);setChoices({});setEditing(false);setLeaving(false);}
-  // 按 DOI 查找关键词 saved keywords at once: the shown paper and the form's keywords baseline follow (doiKeywordsModel).
-  function keywordsSaved(latest,stored,added){
-    const next=keywordsSavedForm(baseline.current,formRef.current,stored,added);
-    baseline.current=next.baseline;updateForm(next.form);setViewPaper(current=>({...current,...latest,keywords:stored}));
+  useEffect(()=>{setViewPaper(p);},[p]);
+  function beginEdit(){setEditing(true);}
+  async function requestMetadataLeave(action){
+    if(editingRef.current&&!await edit.leave())return false;
+    setEditing(false);action?.();return true;
   }
   function requestLeave(action){return attachmentGuard.current?attachmentGuard.current.requestLeave(()=>requestMetadataLeave(action)):requestMetadataLeave(action);}
-  function requestMetadataLeave(action){
-    if(saving.current||busy)return false;
-    if(!dirty){action?.();return true;}
-    pendingLeave.current=action||(()=>setEditing(false));setLeaving(true);return false;
-  }
-  guard.current={dirty,busy,requestLeave};
-  useEffect(()=>{onRegisterLeaveGuard?.(guard.current);return()=>onRegisterLeaveGuard?.(null);},[onRegisterLeaveGuard,dirty,busy]);
-  async function save({base=baseline.current,draft=formRef.current,afterSave=pendingLeave.current}={}){
-    if(saving.current||!formElement.current?.reportValidity())return false;
-    saving.current=true;setBusy(true);setError('');
-    try{
-      const latest=await api(`/papers/${p.id}`);setViewPaper(latest);
-      const plan=planPaperEdit(base,draft,latest);
-      if(plan.conflicts.length){setConflictState({base:paperEditSnapshot(base),draft:paperEditForm(draft),latest,conflicts:plan.conflicts});setChoices({});return false;}
-      const saved=Object.keys(plan.patch).length?await onUpdate(paperEditSubmission(plan.patch,latest)):latest;
-      if(!saved?.id)throw new Error(tr('保存结果暂未确认，请保留草稿后重试。'));
-      pendingLeave.current=null;finishEdit(saved);notify(tr('文献资料已保存'));afterSave?.();return true;
-    }catch(e){setError(apiErrorMessage(e.message)||tr('保存失败，请重试'));return false;}
-    finally{saving.current=false;setBusy(false);}
-  }
-  async function resolveConflicts(){
-    if(!conflictState)return;
-    try{
-      const next=resolvePaperEdit(conflictState.base,conflictState.draft,conflictState.latest,choices);
-      baseline.current=next.baseline;updateForm(next.form);setConflictState(null);setChoices({});
-      await save({base:next.baseline,draft:next.form});
-    }catch(e){setError(apiErrorMessage(e.message));}
-  }
+  guard.current={dirty:editing&&edit.pending,busy:editing&&busy,requestLeave};
+  useEffect(()=>{onRegisterLeaveGuard?.(guard.current);return()=>onRegisterLeaveGuard?.(null);},[onRegisterLeaveGuard,editing,edit.pending,busy]);
   // Saves importance alone; repeated clicks wait for the pending save, and a failure restores the confirmed value.
   async function setImportance(next){
     if(importanceSaving.current||editingRef.current)return;
@@ -86,25 +59,23 @@ export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard
     notify(result.error?.message||tr('保存失败，请重试'));
     api(`/papers/${p.id}`).then(latest=>setViewPaper(current=>({...current,...latest}))).catch(()=>{});
   }
-  function discard(){const action=pendingLeave.current;pendingLeave.current=null;finishEdit(viewPaper);action?.();}
   const field=(key,label,props={})=><label className="field">{label}<input value={form[key]??''} onChange={e=>updateForm({...form,[key]:e.target.value})} {...props}/></label>;
   const availableFolders=folders?.length?folders:loadedFolders;
   const readable={title:viewPaper.title,authors:(viewPaper.authors||[]).join('; '),year:viewPaper.year,journal:viewPaper.journal,doi:viewPaper.doi,source:readerSource(viewPaper.source),keywords:(viewPaper.keywords||[]).join('; '),affiliations:(viewPaper.affiliations||[]).join('\n'),takeaway:viewPaper.takeaway,remarks:viewPaper.remarks,tags:(viewPaper.tags||[]).join('、'),folder_ids:viewPaper.folder_ids||[],importance:importanceShown??readerImportance(viewPaper.importance),impact_factor:viewPaper.impact_factor,quartile:viewPaper.quartile,metric_year:viewPaper.metric_year};
   return <div className="reader-info" onKeyDown={e=>{if(editing&&e.key==='Escape'&&!e.isComposing){e.preventDefault();e.stopPropagation();requestLeave(()=>setEditing(false));}}}>
     {!editing?<div className="reader-info-summary"><button type="button" className="icon-btn reader-info-edit" aria-label={tr('编辑信息')} title={tr('编辑信息')} onClick={beginEdit}><Pencil size={16}/></button><dl className="reader-paper-details">{presentReaderDetails(readable).map(([key,value])=><div key={key} className={key==='importance'?'reader-importance-row':key==='folder_ids'?'reader-folder-row':key==='journal'?'reader-venue-row':undefined}><dt>{tr(SUMMARY_LABELS[key]||key)}</dt><dd>{key==='doi'?<DoiValue value={value}/>:key==='source'?<SourceValue source={value}/>:key==='journal'?<ReaderVenueRow paper={viewPaper} onUpdate={onUpdate} notify={notify} onLatest={latest=>setViewPaper(current=>({...current,...latest}))}/>:key==='folder_ids'?<ReaderFolderRow paper={viewPaper} folders={availableFolders} onUpdate={onUpdate} notify={notify} onLatest={latest=>setViewPaper(current=>({...current,folder_ids:latest.folder_ids||[]}))}/>:key==='importance'?<ReaderImportance value={value} saving={importanceBusy} onSet={setImportance}/>:value}</dd></div>)}</dl>
       {onReplacePdf&&canReplacePdf(viewPaper)&&<div className="reader-info-file"><button type="button" className="btn small" disabled={replacingPdf} aria-busy={replacingPdf||undefined} title={tr('选择新的 PDF 替换当前文件；题录、笔记和附件保留，旧文件不再保留')} onClick={onReplacePdf}><FileUp size={13}/>{tr(replacingPdf?'正在替换 PDF…':'替换 PDF')}</button></div>}</div>:<>
-      <form ref={formElement} onSubmit={e=>{e.preventDefault();save();}}><fieldset disabled={busy||!!conflictState} style={{border:0,padding:0,margin:0}}>
-        {field('title',tr('标题'),{required:true})}<AuthorFormField value={form.authors} onChange={authors=>updateForm({...formRef.current,authors})}/><div className="form-row">{field('year',tr('年份'))}{field('journal',tr('发表载体'))}</div>{field('doi','DOI')}<TermListFields value={form} onChange={values=>updateForm({...formRef.current,...values})} paper={viewPaper} onKeywordsSaved={keywordsSaved}/><TakeawayField value={form.takeaway||''} onChange={takeaway=>updateForm({...form,takeaway})}/>{field('tags',tr('标签（逗号分隔）'))}
+      <button type="button" className="icon-btn reader-info-edit" aria-label={tr('关闭资料编辑')} title={tr('关闭资料编辑')} onClick={()=>requestLeave()}><X size={16}/></button>
+      <form onSubmit={e=>{e.preventDefault();edit.retry();}} onCompositionStart={()=>edit.composition(true)} onCompositionEnd={()=>edit.composition(false)}><fieldset disabled={busy||!!conflictState} style={{border:0,padding:0,margin:0}}>
+        {field('title',tr('标题'),{required:true})}<AuthorFormField value={form.authors} onChange={authors=>updateForm({...form,authors})}/><div className="form-row">{field('year',tr('年份'))}{field('journal',tr('发表载体'))}</div>{field('doi','DOI')}<TermListFields value={form} onChange={values=>updateForm({...form,...values})} paper={viewPaper} onKeywordsSaved={keywordsSaved}/><TakeawayField value={form.takeaway||''} onChange={takeaway=>updateForm({...form,takeaway})}/>{field('tags',tr('标签（逗号分隔）'))}
         <label className="field">{tr('备注')}<textarea value={form.remarks||''} onChange={e=>updateForm({...form,remarks:e.target.value})} rows={3}/></label><div className="form-row"><label className="field">{tr('阅读状态')}<select value={form.status} onChange={e=>updateForm({...form,status:e.target.value})}>{Object.entries(statusNames).map(([key,v])=><option key={key} value={key}>{v}</option>)}</select></label><label className="field">{tr('重要度')}<select value={form.importance||0} onChange={e=>updateForm({...form,importance:Number(e.target.value)})}>{[0,1,2,3,4,5].map(n=><option key={n} value={n}>{n?'★'.repeat(n):tr('未评级')}</option>)}</select></label></div>
         <FolderMemberships folders={availableFolders} value={form} onChange={folder_ids=>updateForm({...form,folder_ids})}/><details><summary>{tr('期刊指标（手工记录）')}</summary>{field('impact_factor',tr('影响因子'))}{field('quartile',tr('分区'))}{field('metric_year',tr('指标年份'))}<p className="fineprint">{tr('按你核实的资料填写，不自动更新。')}</p></details>
-      </fieldset>{error&&<p role="alert">{error}</p>}
-        <PaperConflictChoices conflicts={conflictState?.conflicts} choices={choices} onChoose={(key,value)=>setChoices(old=>({...old,[key]:value}))} onResolve={resolveConflicts} onCancel={()=>{setConflictState(null);setChoices({});}} busy={busy}/>
-        <div className="translation-actions"><button className="btn primary" disabled={busy||!!conflictState} type="submit">{tr(busy?'保存中…':'保存资料')}</button><button className="btn" disabled={busy} type="button" onClick={()=>requestLeave(()=>setEditing(false))}>{tr('取消编辑')}</button></div>
+      </fieldset>{error&&<p role="alert">{apiErrorMessage(error)} <button type="button" className="btn small" onClick={edit.retry}>{tr("重试")}</button></p>}
+        <PaperConflictChoices conflicts={conflictState?.conflicts} choices={choices} onChoose={edit.choose} onResolve={edit.resolve} onCancel={edit.clearConflict} busy={edit.saving}/>
       </form>
-      {leaving&&<section role="alertdialog" aria-label={tr('资料有未保存的修改')}><p>{tr('有未保存的修改，离开前如何处理？')}</p><div className="translation-actions"><button className="btn primary" disabled={busy||!!conflictState} onClick={()=>save()}>{tr(busy?'保存中…':'保存并离开')}</button><button className="btn" disabled={busy} onClick={discard}>{tr('放弃修改')}</button><button className="btn" disabled={busy} onClick={()=>{pendingLeave.current=null;setLeaving(false);}}>{tr('继续编辑')}</button></div></section>}
     </>}
   <AttachmentManager paperId={p.id} notify={notify} leaveGuardRef={attachmentGuard}/>
-<section><h3>{tr("引用")}</h3><div className="translation-actions"><button className="btn small" onClick={async()=>{try{const r=await api(`/papers/${p.id}/citation`);setCitation(r.text);}catch(e){notify(e.message);}}}>{tr("生成简式引用")}</button><a className="btn small" href={`/api/papers/${p.id}/export/bib`}>BibTeX</a><a className="btn small" href={`/api/papers/${p.id}/citation?style=ris`}>RIS</a></div>{citation&&<><p className="citation-text">{citation}</p><button className="btn small" onClick={()=>navigator.clipboard.writeText(citation).then(()=>notify(tr("引用已复制"))).catch(()=>notify(tr("复制失败，可手动选中引用")))}><Copy size={13}/>{tr("复制")}</button></>}</section>
+<CitationPanel key={`${viewPaper.id}:${viewPaper.doi||''}:${viewPaper.sha256||''}:${viewPaper.updated||''}`} paperId={viewPaper.id} notify={notify}/>
 
   </div>;
 }

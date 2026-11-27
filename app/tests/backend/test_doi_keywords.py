@@ -114,8 +114,12 @@ def test_author_keywords_are_previewed_sent_only_after_send_and_appended_after_t
         assert stored(p['id'])['keywords'] == ['Deep Learning', 'My own term', 'depression', 'treatment']
         # One-shot: the reviewed token cannot be applied twice.
         assert client.post('/api/doi-keywords/apply', json={'token': preview['token'], 'ids': ids}).status_code == 400
-        ris = client.get(f"/api/papers/{p['id']}/citation?style=ris").text
-        assert 'KW  - My own term' in ris and 'KW  - treatment' in ris
+        # Citation API text is kept as supplied; local keyword edits cannot be
+        # silently injected into a publisher's native record.
+        native = 'TY  - JOUR\nTI  - Native reference\nDO  - '+FRAI_DOI+'\nKW  - depression\nER  - \n'
+        with patch('backend.library.citations.fetch', return_value=(native, 'https://doi.org/'+FRAI_DOI)):
+            ris = client.get(f"/api/papers/{p['id']}/citation?style=ris").text
+        assert 'KW  - depression' in ris and 'My own term' not in ris
     finally:
         client.delete('/api/papers/' + p['id'])
 

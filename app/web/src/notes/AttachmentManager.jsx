@@ -3,12 +3,20 @@ import {createPortal} from 'react-dom';
 import {Download,File,FileArchive,FileImage,FileSpreadsheet,FileText,MoreHorizontal,Pencil,Plus,RotateCcw,Trash2,X} from 'lucide-react';
 import {api,json,Modal} from '../shared/ui';
 import {tr,useLanguage} from '../shared/i18n';
+import {DownloadStatus,useControlledDownload} from '../shared/DownloadLink';
+import {exportFiles} from '../shared/controlledDownload.js';
 import {attachmentName,attachmentFileError,attachmentDraftDirty,attachmentKind,attachmentSize,createAttachmentRenameSaver,droppedFiles,splitAttachmentName,sortAttachments,upsertAttachment} from './attachmentModel';
 
 const KIND_ICONS={image:FileImage,text:FileText,table:FileSpreadsheet,archive:FileArchive,file:File};
 import './attachment-manager.css';
 
 export function AttachmentManager({paperId,notify=()=>{},leaveGuardRef}){
+  const download=useControlledDownload(paperId);
+  function downloadAttachment(event,item,fromMenu=false){
+    if(event.type==='auxclick'&&event.button!==1)return;
+    event.preventDefault();if(fromMenu)closeMenu(true);
+    download.run('/api/attachments/'+item.id,{...exportFiles.attachment,filename:item.name});
+  }
   const language=useLanguage(),id=useId();
   const [items,setItems]=useState([]),[loading,setLoading]=useState(false),[readError,setReadError]=useState(null),[uploadError,setUploadError]=useState('');
   const [edit,setEdit]=useState(null),[deleting,setDeleting]=useState(null),[operation,setOperation]=useState(''),[leaving,setLeaving]=useState(false);
@@ -142,11 +150,12 @@ export function AttachmentManager({paperId,notify=()=>{},leaveGuardRef}){
       {entry.status==='failed'&&<span className="attachment-queue-actions">{!entry.final&&<button type="button" className="btn small" onClick={()=>retry(entry.key)}><RotateCcw size={12}/>{tr('重试')}</button>}<button type="button" className="icon-btn" aria-label={tr('移除这条记录')+' · '+entry.name} onClick={()=>dismiss(entry.key)}><X size={13}/></button></span>}
     </li>)}</ul>}
     <div className="attachment-items">{items.map(item=>{const Icon=KIND_ICONS[attachmentKind(item.name)],{base,ext}=splitAttachmentName(item.name);return <div className="attachment-item" key={item.id}>
-      <a className="attachment-download" href={'/api/attachments/'+item.id} download={item.name} title={item.name}><Icon size={14} aria-hidden="true"/><span className="attachment-display-name"><span className="attachment-name-base">{base}</span>{ext&&<span className="attachment-name-ext">{ext}</span>}</span></a>
+      <a className="attachment-download" href={'/api/attachments/'+item.id} download={item.name} title={item.name} onClick={event=>downloadAttachment(event,item)} onAuxClick={event=>downloadAttachment(event,item)}><Icon size={14} aria-hidden="true"/><span className="attachment-display-name"><span className="attachment-name-base">{base}</span>{ext&&<span className="attachment-name-ext">{ext}</span>}</span></a>
       <span className="attachment-size">{attachmentSize(item.size)}</span>
       <button ref={node=>{if(node)triggers.current.set(item.id,node);else triggers.current.delete(item.id);}} type="button" className="icon-btn attachment-more" disabled={busy} aria-label={tr('附件操作')+' · '+item.name} aria-haspopup="menu" aria-expanded={menu?.id===item.id} aria-controls={menu?.id===item.id?id+'-menu':undefined} onClick={()=>openMenu(item)} onKeyDown={event=>{if(!event.isComposing&&['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();event.stopPropagation();openMenu(item,event.key==='ArrowUp'?'last':'first');}}}><MoreHorizontal size={16}/></button>
     </div>;})}</div>
-    {menu&&createPortal(<div ref={popup} id={id+'-menu'} role="menu" aria-label={tr('附件操作')} className="attachment-actions-menu" data-attachment-menu-open="true" onKeyDown={menuKeys} style={menuPosition?{...menuPosition,visibility:'visible'}:{left:0,top:0,visibility:'hidden'}}><p className="attachment-menu-detail">{attachmentSize(menu.size)} · {tr('添加于')} <time dateTime={Number.isFinite(menu.created)?new Date(menu.created*1000).toISOString():undefined}>{when(menu)}</time></p><button type="button" role="menuitem" onClick={()=>beginRename(menu)}><Pencil size={14}/>{tr('重命名')}</button><a role="menuitem" href={'/api/attachments/'+menu.id} download={menu.name} onClick={()=>closeMenu(false)}><Download size={14}/>{tr('下载')}</a><button type="button" role="menuitem" onClick={()=>{const item=menu;closeMenu(false);setDeleting(item);}}><Trash2 size={14}/>{tr('删除附件')}</button></div>,document.body)}
+    {menu&&createPortal(<div ref={popup} id={id+'-menu'} role="menu" aria-label={tr('附件操作')} className="attachment-actions-menu" data-attachment-menu-open="true" onKeyDown={menuKeys} style={menuPosition?{...menuPosition,visibility:'visible'}:{left:0,top:0,visibility:'hidden'}}><p className="attachment-menu-detail">{attachmentSize(menu.size)} · {tr('添加于')} <time dateTime={Number.isFinite(menu.created)?new Date(menu.created*1000).toISOString():undefined}>{when(menu)}</time></p><button type="button" role="menuitem" onClick={()=>beginRename(menu)}><Pencil size={14}/>{tr('重命名')}</button><a role="menuitem" href={'/api/attachments/'+menu.id} download={menu.name} onClick={event=>downloadAttachment(event,menu,true)} onAuxClick={event=>downloadAttachment(event,menu,true)}><Download size={14}/>{tr('下载')}</a><button type="button" role="menuitem" onClick={()=>{const item=menu;closeMenu(false);setDeleting(item);}}><Trash2 size={14}/>{tr('删除附件')}</button></div>,document.body)}
+    <DownloadStatus {...download}/>
     {edit&&<Modal title={tr('重命名附件')} onClose={closeEdit}><form onSubmit={event=>{event.preventDefault();return saveRename();}}><label className="field" htmlFor={id+'-name'}>{tr('附件名称')}<input id={id+'-name'} value={edit.draft} disabled={busy} aria-invalid={Boolean(edit.error)} aria-describedby={edit.error?id+'-name-error':undefined} onChange={event=>changeEdit({...editRef.current,draft:event.target.value,error:''})}/></label>
       {edit.error&&<p id={id+'-name-error'} role="alert" className="attachment-error">{tr(edit.error)}</p>}
       {edit.missing&&<p className="attachment-error" role="alert">{tr('附件已不存在；草稿已保留，可复制名称后取消。')}</p>}

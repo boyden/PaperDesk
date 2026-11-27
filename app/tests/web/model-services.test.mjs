@@ -12,10 +12,10 @@ import {settingsEditSubmission} from '../../web/src/shared/settingsEditModel.js'
 const require=createRequire(new URL('../../package.json',import.meta.url));
 const store={};
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=String(v);}}});
-const entry=`export {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,modelWindowPreset,detectedWindow,modelOptions,modelOptionLabel,MODEL_FIELDS,aiSettingsSubmission,aiSaveResult} from './settings/ModelSettings.jsx';`;
+const entry=`export {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,modelWindowPreset,detectedWindow,modelOptions,modelOptionLabel,MODEL_FIELDS,aiSettingsSubmission} from './settings/ModelSettings.jsx';`;
 const built=await build({stdin:{contents:entry,resolveDir:fileURLToPath(new URL('../../web/src/',import.meta.url)),loader:'js'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty','.jsx':'jsx'},jsx:'transform',logLevel:'silent'});
 const mod={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(require,mod,mod.exports);
-const {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,modelWindowPreset,detectedWindow,modelOptions,modelOptionLabel,MODEL_FIELDS,aiSettingsSubmission,aiSaveResult}=mod.exports;
+const {ModelSettings,modelAdvanced,modelServiceDraft,modelKeyShown,modelNextStep,modelWindowPreset,detectedWindow,modelOptions,modelOptionLabel,MODEL_FIELDS,aiSettingsSubmission}=mod.exports;
 
 // The shape of the backend's MODEL_SERVICES (translation/transports.py), in its order.
 const model_services={
@@ -89,15 +89,15 @@ test('configured and not-configured states; the key state is shown once; clearin
   const missing=render({provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-chat',has_key:false});
   assert.ok(!missing.includes('settings-key-state')&&!missing.includes('API 密钥</span>'));
   assert.ok(!missing.includes('> 清除</label>'));
-  assert.equal((missing.match(/API 密钥后保存/g)||[]).length,1);
+  assert.equal((missing.match(/下一步：填写 API 密钥。/g)||[]).length,1);
   assert.match(missing,/placeholder="粘贴 API 密钥"/);
   const configured=render({provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-chat',has_key:true});
   assert.match(configured,/<p class="settings-key-state" data-configured="true"><span>已保存 API 密钥<\/span><label class="checkbox"><input type="checkbox"\/> 清除<\/label><\/p>/);
   assert.equal((configured.match(/已保存/g)||[]).length,1,'said once: no second line or placeholder repeating it');
   assert.match(configured,/placeholder="输入新密钥以替换"/);
   const base={provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-chat',model_services,has_key:true};
-  assert.equal(modelNextStep({...base,clear_key:true}),'保存后将清除此服务已保存的密钥。');
-  assert.equal(modelNextStep({...base,api_key:'new'}),'保存后将替换此服务已保存的密钥。');
+  assert.equal(modelNextStep({...base,clear_key:true}),'');
+  assert.equal(modelNextStep({...base,api_key:'new'}),'');
   assert.equal(modelNextStep(base),'');
   const clearing=render({...base,clear_key:true});
   assert.match(clearing,/<input type="password" autoComplete="off" disabled=""/,'a key cannot be typed while clearing');
@@ -149,16 +149,12 @@ test('the server part of the one Save carries the custom instructions as stored 
   assert.deepEqual(aiSettingsSubmission(base,{...base,ai_instructions:' Short. ',model:'m2'}),{model:'m2',ai_instructions:'Short.',expected_fields:{model:'m',ai_instructions:'Be brief.'}});
 });
 
-test('the Save result says exactly what was and was not saved',()=>{
-  assert.deepEqual(aiSaveResult({server:'saved',history:'saved',historyActual:false}),{ok:true,text:'AI 设置已保存'});
-  assert.deepEqual(aiSaveResult({server:'unchanged',history:'saved',historyActual:true}),{ok:true,text:'AI 设置已保存'});
-  assert.deepEqual(aiSaveResult({server:'failed',history:'unchanged',error:'设置版本已变化',historyActual:true}),{ok:false,text:'未保存：设置版本已变化'});
-  // A server failure stops before the browser preference is written: both stay unsaved, the real one is named.
-  assert.deepEqual(aiSaveResult({server:'failed',history:'skipped',error:'boom',historyActual:false}),{ok:false,text:'未保存：boom。对话上下文偏好也未保存，当前仍为：不附带对话。'});
+test('automatic model settings do not expose the retired Save result or send services while applying edits',()=>{
   const source=readFileSync(new URL('../../web/src/settings/ModelSettings.jsx',import.meta.url),'utf8');
-  assert.match(source,/if\(historyChanged&&server==='failed'\)historyState='skipped';\s*else if\(historyChanged\)\{\s*const stored=saveIncludeHistory/,'the browser is written only after the server part succeeded');
-  assert.equal(aiSaveResult({server:'saved',history:'failed',historyActual:true}).text,'模型设置已保存；对话上下文偏好未保存（浏览器不允许保存），当前仍为：附带最近对话。');
-  assert.equal(aiSaveResult({server:'unchanged',history:'failed',historyActual:false}).text,'对话上下文偏好未保存（浏览器不允许保存），当前仍为：不附带对话。');
+  assert.match(source,/useSettingsAutosave\(\{scope:'settings-model'/);
+  assert.doesNotMatch(source,/aiSaveResult|historyChanged|server==='failed'/);
+  assert.match(source,/function changeHistory\(next\)/);
+  assert.match(source,/onClick=\{readWindow\}/,'model window discovery is an explicit action');
 });
 
 // HOF-20261121-009 r1 (PD-AI-001, PD-NET-004): no character limit; a model window in tokens only where no trusted preset exists.
@@ -173,8 +169,8 @@ test('no character limit field; DeepSeek models show their preset window; other 
   assert.equal(modelWindowPreset({provider:'deepseek',model:'deepseek-unlisted',model_services}),null);
   const local=render({provider:'ollama',base_url:'http://127.0.0.1:11434/v1',model:'qwen3-vl:4b',has_key:false,context_window:0});
   assert.match(local,/模型窗口（token）<input type="number" min="2048"/);
-  assert.match(local,/下一步：在“高级”中填写此模型的模型窗口（token）后保存。/);
-  assert.equal(modelNextStep({...saved,context_window:1000}),'下一步：在“高级”中填写此模型的模型窗口（token）后保存。','out of range counts as missing');
+  assert.match(local,/下一步：在“高级”中填写此模型的模型窗口（token）。/);
+  assert.equal(modelNextStep({...saved,context_window:1000}),'下一步：在“高级”中填写此模型的模型窗口（token）。','out of range counts as missing');
   assert.equal(modelNextStep(saved),'');
   const patch=settingsEditSubmission(saved,{...saved,context_window:65536},MODEL_FIELDS);
   assert.deepEqual(patch,{context_window:65536,expected_fields:{context_window:32768}});
@@ -195,9 +191,9 @@ test('the window reported by local Ollama is shown with its source; no manual en
   assert.match(html,/模型窗口：262,144 token（本机 Ollama 报告（\/api\/show））/);
   assert.match(html,/模型窗口（token，可选覆盖）<input[^>]*placeholder="留空使用检测到的窗口"/);
   assert.ok(!html.includes('下一步：填写此模型的模型窗口'),'no manual entry needed');
-  assert.match(html,/下一步：确认 Ollama 已运行/);
+  assert.doesNotMatch(html,/下一步：确认 Ollama 已运行/,'a configured local model has no standing install instruction; testing is explicit');
   assert.equal(detectedWindow({...ollama,model:'other'},status),null,'a draft of another model does not reuse it');
-  assert.equal(modelNextStep(ollama,null),'下一步：在“高级”中填写此模型的模型窗口（token）后保存。','unreachable or nothing reported: enter it');
+  assert.equal(modelNextStep(ollama,null),'下一步：在“高级”中填写此模型的模型窗口（token）。','unreachable or nothing reported: enter it');
   const flash=render({provider:'deepseek',base_url:'https://api.deepseek.com',model:'deepseek-flash',has_key:true});
   assert.match(flash,/模型窗口：1,048,576 token/);
   const source=readFileSync(new URL('../../web/src/settings/ModelSettings.jsx',import.meta.url),'utf8');
@@ -217,7 +213,7 @@ test('OpenAI and Claude: preset official address, a model select with short name
     assert.match(html,/<input required="" readOnly=""/);
     assert.match(html,new RegExp('模型 ID <code>'+model+'</code></p>'));
     assert.ok(!html.includes('仅接入文本能力'));
-    assert.match(html,/下一步：填写 API 密钥后保存。/);
+    assert.match(html,/下一步：填写 API 密钥。/);
   }
   assert.deepEqual(modelOptions(model_services.openai,'gpt-legacy'),['gpt-legacy','gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna'],'a saved model outside the list stays selectable');
   assert.equal(modelOptionLabel(model_services.openai,'gpt-legacy'),'gpt-legacy');

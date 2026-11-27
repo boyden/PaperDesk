@@ -44,10 +44,10 @@ test('menu geometry stays inside narrow, short and offset visual viewports',()=>
 });
 
 function harness(){
-  let cursor=0,dirty=false,node,popupNode;const slots=[],pending=[],props={paperId:'abcdef'};
+  let cursor=0,dirty=false,node,popupNode;const slots=[],pending=[],portals=[],props={paperId:'abcdef'};
   function state(value){const i=cursor++;if(!slots[i])slots[i]={value:typeof value==='function'?value():value};return [slots[i].value,value=>{const next=typeof value==='function'?value(slots[i].value):value;if(!Object.is(next,slots[i].value)){slots[i].value=next;dirty=true;}}];}
   function effect(fn,deps){const i=cursor++,prior=slots[i];if(!prior||deps.some((value,at)=>!Object.is(value,prior.deps[at]))){const next={deps,cleanup:prior?.cleanup};slots[i]=next;pending.push(()=>{next.cleanup?.();next.cleanup=fn();});}}
-  const Component=load({...React,useState:state,useRef(value){const i=cursor++;return slots[i]??(slots[i]={current:value});},useId(){cursor++;return 'synthetic-export-menu';},useEffect:effect,useLayoutEffect:effect},value=>value).ReaderExportMenu;
+  const Component=load({...React,useState:state,useRef(value){const i=cursor++;return slots[i]??(slots[i]={current:value});},useId(){cursor++;return 'synthetic-export-menu';},useEffect:effect,useLayoutEffect:effect},(value,host)=>{portals.push(host);return value;}).ReaderExportMenu;
   const items=Array.from({length:5},(_,index)=>({index,focus(){documentStub.activeElement=this;},scrollIntoView(){}}));
   const trigger={focus(){documentStub.activeElement=this;},getBoundingClientRect:()=>({top:20,bottom:48,right:300})},root={contains:target=>target===trigger},popup={contains:target=>target===popup||items.includes(target),getBoundingClientRect:()=>({height:180}),querySelectorAll:()=>items};
   function render(){
@@ -60,7 +60,7 @@ function harness(){
   function call(target,handler,values={}){const e=event(values);target.props[handler](e);render();return e;}
   function dispatch(map,type,values={}){const e=event(values);for(const fn of [...(map.get(type)||[])])fn(e);render();return e;}
   function destroy(){for(const slot of slots)slot?.cleanup?.();}
-  documentStub.activeElement=pdfFocus;render();return {render,props,items,trigger,destroy,call,dispatch,get node(){return node;},get button(){return React.Children.toArray(node.props.children)[0].props.children;},get popup(){return popupNode;}};
+  documentStub.activeElement=pdfFocus;render();return {render,props,items,trigger,destroy,call,dispatch,get portalHost(){return portals.at(-1);},get node(){return node;},get button(){return React.Children.toArray(node.props.children)[0].props.children;},get popup(){return popupNode;}};
 }
 test('pointer opening preserves PDF selection and focus, exposes four native links, the reviewed annotated PDF item and both markers',t=>{
   const h=harness();t.after(h.destroy);const down=h.call(h.button,'onPointerDown');assert.equal(down.defaultPrevented,true);
@@ -98,9 +98,17 @@ test('IME keys are never consumed, and inside pointer events do not count as out
 test('outside click closes and restores trigger without requesting or downloading',t=>{
   const h=harness();t.after(h.destroy);h.call(h.button,'onClick');h.dispatch(documentListeners,'pointerdown',{target:pdfFocus});assert.equal(h.popup,undefined);assert.equal(documentStub.activeElement,h.trigger);assert.deepEqual(network,[]);
 });
-test('native link activation closes the menu and does not prevent the original download action',t=>{
-  const h=harness();t.after(h.destroy);h.call(h.button,'onClick');let link=React.Children.toArray(h.popup.props.children)[0];const e=h.call(link,'onClick');assert.equal(e.defaultPrevented,false);assert.equal(h.popup,undefined);
-  h.call(h.button,'onClick');link=React.Children.toArray(h.popup.props.children)[1];h.call(link,'onAuxClick',{button:2});assert.ok(h.popup);h.call(link,'onAuxClick',{button:1});assert.equal(h.popup,undefined);assert.deepEqual(network,[]);
+test('activation prevents navigation; HTTP errors stay outside the closed menu and middle activation also uses controlled fetch',async t=>{
+  const priorFetch=globalThis.fetch,priorLocation=Object.getOwnPropertyDescriptor(globalThis,'location'),requests=[];
+  Object.defineProperty(globalThis,'location',{configurable:true,value:{origin:'http://127.0.0.1:8421'}});
+  Object.defineProperty(globalThis,'fetch',{configurable:true,value:async(url,options)=>{requests.push({url,options});return new Response('{"detail":"同源校验拒绝"}',{status:403,headers:{'content-type':'application/json'}});}});
+  t.after(()=>{Object.defineProperty(globalThis,'fetch',{configurable:true,value:priorFetch});if(priorLocation)Object.defineProperty(globalThis,'location',priorLocation);else delete globalThis.location;});
+  const h=harness();t.after(h.destroy);h.call(h.button,'onClick');let link=React.Children.toArray(h.popup.props.children)[0];const e=h.call(link,'onClick');assert.equal(e.defaultPrevented,true);assert.equal(h.popup,undefined);
+  await new Promise(resolve=>setImmediate(resolve));h.render();
+  const feedback=React.Children.toArray(h.node.props.children).find(child=>child.props.state?.status==='error');assert.ok(feedback);assert.equal(feedback.props.state.message,'同源校验拒绝');
+  assert.equal(selection.text,'Synthetic PDF selected text');assert.equal(documentStub.activeElement,h.trigger);
+  h.call(h.button,'onClick');link=React.Children.toArray(h.popup.props.children)[1];h.call(link,'onAuxClick',{button:2});assert.ok(h.popup);assert.equal(h.call(link,'onAuxClick',{button:1}).defaultPrevented,true);assert.equal(h.popup,undefined);
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(requests.length,2);assert.ok(requests.every(r=>r.options.credentials==='same-origin'&&r.options.redirect==='error'));assert.deepEqual(network,[]);
 });
 test('a different paper resets the menu closed and changes only later native link identity',t=>{
   const h=harness();t.after(h.destroy);h.call(h.button,'onClick');h.props.paperId='ghijkl';h.render();assert.equal(h.popup,undefined);h.call(h.button,'onClick');
@@ -113,4 +121,13 @@ test('annotated PDF item closes the menu and opens the export list instead of do
   review.props.onClose();h.render();assert.equal(React.Children.toArray(h.node.props.children).find(child=>child.props?.onClose),undefined);
   h.call(h.button,'onClick');React.Children.toArray(h.popup.props.children)[3].props.onClick();h.render();h.props.paperId='ghijkl';h.render();
   assert.equal(React.Children.toArray(h.node.props.children).find(child=>child.props?.onClose),undefined,'a different paper drops the previous paper list');assert.deepEqual(network,[]);
+});
+
+
+test('the same export popup targets the native fullscreen root and returns to body after leaving fullscreen',t=>{
+  const root={id:'synthetic-fullscreen-reader'};documentStub.fullscreenElement=root;
+  const h=harness();t.after(()=>{h.destroy();delete documentStub.fullscreenElement;});
+  h.call(h.button,'onClick');assert.equal(h.portalHost,root);assert.equal(h.popup.props.style.visibility,'visible');
+  h.call(h.button,'onClick');delete documentStub.fullscreenElement;h.call(h.button,'onClick');assert.equal(h.portalHost,documentStub.body);
+  assert.deepEqual(network,[],'switching host does not request or download');
 });

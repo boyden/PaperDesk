@@ -270,14 +270,32 @@ def test_an_ordinary_question_runs_only_on_its_ask_action_once(settings_file, pa
 
 
 def test_an_over_budget_question_has_no_token_and_a_narrowed_scope_runs(settings_file, paper):
-    write(settings_file, provider='compatible', base_url='https://model.example/v1', model='tiny', api_key='k', context_window=8400)
-    over = ask(paper).json()
-    assert over['token'] is None and over['direct'] is True and over['budget']['fits'] is False
-    assert over['total_pages'] == 6 and [c['title'] for c in over['chapters']] == ['Introduction', 'Methods', 'Results']
-    narrowed = ask(paper, scope={'kind': 'pages', 'from': 1, 'to': 1}).json()
-    if narrowed['token'] is None:
-        pytest.skip('synthetic page still too large for the tiny window')
-    assert narrowed['coverage']['note'] == '已发送 1/6 页' and narrowed['direct'] is True
+    # 90% of 9400 leaves room for the 8192-token answer and page 1, but not the six-page fixture.
+    # 8400 could not even fit the answer reservation, so reducing the page range could never help.
+    write(settings_file, provider='compatible', base_url='https://model.example/v1', model='tiny', api_key='k', context_window=9400)
+    with patch.object(httpx, 'AsyncClient') as transport:
+        prepared = ask(paper)
+        assert prepared.status_code == 200, prepared.text
+        over = prepared.json()
+        assert over['token'] is None and over['direct'] is True and over['budget']['fits'] is False
+        assert over['total_pages'] == 6 and [c['title'] for c in over['chapters']] == ['Introduction', 'Methods', 'Results']
+        prepared = ask(paper, scope={'kind': 'pages', 'from': 1, 'to': 1})
+        assert prepared.status_code == 200, prepared.text
+        narrowed = prepared.json()
+        assert narrowed['token'] and narrowed['budget']['fits'] is True
+        assert narrowed['coverage']['note'] == '已发送 1/6 页' and narrowed['direct'] is True
+        assert narrowed['pages'] == [1]
+        transport.assert_not_called()
+    response = httpx.Response(200, request=httpx.Request('POST', 'https://model.example/v1/chat/completions'),
+                              json={'choices': [{'message': {'content': 'Scoped answer [第 1 页]'}, 'finish_reason': 'stop'}]})
+    result, session, _ = run(narrowed['token'], [response])
+    assert result.status_code == 200, result.text
+    assert session.post.call_count == 1
+    payload = session.post.call_args.kwargs['json']
+    assert payload == narrowed['payload']
+    sent = '\n'.join(message['content'] for message in payload['messages'])
+    assert 'Budget page 1 ' in sent
+    assert all('Budget page %d ' % page not in sent for page in range(2, 7))
 
 
 def test_a_figure_question_uses_the_same_single_ask_action(settings_file, paper):

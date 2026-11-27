@@ -15,6 +15,8 @@ import uuid
 from backend.shared.errors import Conflict, InvalidInput, NotFound
 from backend.library.records import unpack
 from backend.notes import rules
+from backend.notes import origins as note_origins
+from backend.storage import library_identity
 from backend.notes.rules import COLORS, KINDS, note_content, tags
 from backend.reading import rules as reading_rules
 from backend.reading.rules import rects, segments
@@ -86,6 +88,8 @@ def completed_translation_chain(c, p, values, tokens):
 
 
 def record(c, pid, before, after):
+    for note in after:
+        note_origins.ensure(c, note)
     c.execute('DELETE FROM note_history WHERE paper_id=? AND undone=1', (pid,))
     seq = c.execute('INSERT INTO note_history(paper_id,before_json,after_json) VALUES(?,?,?)', (pid, json.dumps(before), json.dumps(after))).lastrowid
     c.execute('DELETE FROM note_history WHERE paper_id=? AND seq NOT IN (SELECT seq FROM note_history WHERE paper_id=? ORDER BY seq DESC LIMIT 60)', (pid, pid))
@@ -93,7 +97,8 @@ def record(c, pid, before, after):
 
 
 def snapshot(c, ids):
-    return [dict(r) for nid in ids for r in c.execute('SELECT * FROM notes WHERE id=?', (nid,))]
+    return [dict(r) | {'_origins': note_origins.ensure(c, dict(r))}
+            for nid in ids for r in c.execute('SELECT * FROM notes WHERE id=?', (nid,))]
 
 
 def history_note_source(c, p, body):
@@ -313,7 +318,8 @@ def update_note(ctx, nid, body, c=None):
         if requested != n['page']:
             if n['page'] == 0:
                 raise InvalidInput('来源页码未知的笔记不能补配 PDF 页码')
-            if n['quote'] or json.loads(n['rects']) or json.loads(n['segments']) or json.loads(n['geometry']):
+            if (n['quote'] or json.loads(n['rects']) or json.loads(n['segments']) or json.loads(n['geometry']) or
+                    c.execute('SELECT 1 FROM ai_note_sources WHERE note_id=? AND paper_id=?', (nid, n['paper_id'])).fetchone()):
                 raise InvalidInput('锚定原文的笔记不能移动到其他页')
             values['page'] = requested
             # An explicitly chosen page belongs to the current PDF, also for a note from a replaced one.
@@ -349,10 +355,15 @@ def replay_history(c, pid, action, expected_seq=None):
         raise Conflict('之后已有其他笔记操作，不能撤销另一项修改')
     before, after = json.loads(h['before_json']), json.loads(h['after_json'])
     affected = sorted({n['id'] for n in before + after})
+    current_origins = {nid: note_origins.for_note(c, nid) for nid in affected}
     for nid in affected:
         c.execute('DELETE FROM notes WHERE id=? AND paper_id=?', (nid, pid))
-    for n in before if action == 'undo' else after:
+    for snapshot in before if action == 'undo' else after:
+        n = {k: v for k, v in snapshot.items() if k != '_origins'}
         c.execute('INSERT INTO notes(' + ','.join(n) + ') VALUES(' + ','.join('?' for _ in n) + ')', list(n.values()))
+        for origin in snapshot.get('_origins') or current_origins.get(n['id'], []):
+            note_origins.bind(c, origin, n['id'], pid)
+        note_origins.ensure(c, n)
     c.execute('UPDATE note_history SET undone=? WHERE seq=?', (int(action == 'undo'), h['seq']))
     return affected
 
@@ -399,7 +410,7 @@ def reorder(ctx, pid, body):
                     anchored = moving['quote'] or any(json.loads(moving.get(field) or empty) for field, empty in [('rects', '[]'), ('segments', '[]'), ('geometry', '{}')])
                 except (ValueError, TypeError):
                     raise InvalidInput('笔记来源无法确认，原记录未修改')
-                if anchored:
+                if anchored or c.execute('SELECT 1 FROM ai_note_sources WHERE note_id=? AND paper_id=?', (moving_id, pid)).fetchone():
                     raise InvalidInput('锚定笔记不能跨页移动，请保留原文来源')
                 c.execute('UPDATE notes SET page=?,anchor_sha=NULL WHERE id=?', (target, moving_id))
         elif len({n['page'] for n in before}) != 1:
@@ -494,10 +505,17 @@ def paper_notes(ctx, paper_id=''):
     """NOTE_VIEW rows of one paper (or of every paper when paper_id is empty), newest first, unpacked.
     A paper that does not exist raises NotFound; an existing paper without notes answers [] (PD-NTE-004)."""
     with ctx.connect() as c:
+        c.execute('BEGIN')  # Body and its reliable source association share one read snapshot.
         if paper_id and not c.execute('SELECT 1 FROM papers WHERE id=?', (paper_id,)).fetchone():
             raise NotFound('文献不存在')
         rows = c.execute(NOTE_VIEW + (' WHERE n.paper_id=?' if paper_id else '') + ' ORDER BY n.created DESC', (paper_id,) if paper_id else ()).fetchall()
-    return [unpack(r) | {'old_file_anchor': bool(r['old_file_anchor'])} for r in rows]
+        sources = {row['note_id']: row for row in c.execute('''SELECT a.* FROM ai_note_sources a
+            JOIN notes n ON n.id=a.note_id AND n.paper_id=a.paper_id''' +
+            (' WHERE n.paper_id=?' if paper_id else ''), (paper_id,) if paper_id else ())}
+    # Local import avoids the save-use-case's dependency on this note service.
+    from backend.notes import ai_results
+    notes = [unpack(r) | {'old_file_anchor': bool(r['old_file_anchor'])} for r in rows]
+    return [ai_results.reading_projection(note, sources[note['id']]) if note['id'] in sources else note for note in notes]
 
 
 def note_views(c, nid=None):
@@ -576,7 +594,15 @@ def mark_old_file_anchors(c, pid, sha):
 # The notes part of a backup restore (settings/restore.py), inside the restore's transaction `c`.
 
 # Notes tables whose backup rows are merged after the papers; existing rows win.
-BACKUP_TABLES = ('notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'attachments')
+BACKUP_TABLES = ('notes', 'note_creation_receipts', 'translation_task_notes', 'translation_task_note_members', 'attachments',
+                 'ai_answer_notes', 'ai_note_sources')
+
+
+def portable_backup_rows(c, table, cols):
+    if table != 'ai_note_sources':
+        raise RuntimeError('not a notes portable projection')
+    return c.execute('SELECT ' + ','.join('s.' + col for col in cols) +
+                     ' FROM ai_note_sources s WHERE EXISTS(SELECT 1 FROM notes n WHERE n.id=s.note_id)')
 # Tag of a conflict copy: the backup's version of a note or attachment whose id exists here with other content (PD-DAT-004/005).
 CONFLICT_TAG = 'restore-conflict'
 # What a note says: two versions of one note id differ when any of these differ (created/updated/sort order do not count).
@@ -588,47 +614,47 @@ def _conflict_id(source_id, digest):
     return hashlib.sha256(('restore-conflict\0' + source_id + '\0' + digest).encode()).hexdigest()[:32]
 
 
-def _deleted_here(c, pid, cache):
-    """Note ids of paper `pid` that a not-undone step of its local history deleted (PD-DAT-004: not brought back)."""
-    if pid not in cache:
-        deleted = set()
-        for h in c.execute('SELECT before_json,after_json FROM note_history WHERE paper_id=? AND undone=0', (pid,)):
-            try:
-                before, after = json.loads(h['before_json'] or '[]'), json.loads(h['after_json'] or '[]')
-                deleted |= {n['id'] for n in before} - {n['id'] for n in after}
-            except (ValueError, TypeError, KeyError):
-                continue
-        cache[pid] = deleted
-    return cache[pid]
-
 
 def _insert(c, table, cols, d):
     return c.execute('INSERT OR IGNORE INTO ' + table + '(' + ','.join(cols) + ') VALUES(' + ','.join('?' for _ in cols) + ')', [d[k] for k in cols]).rowcount
 
 
-def _merge_notes(c, cols, rows):
-    """Notes by source identity (PD-DAT-004): a note id missing here is added; the same id with the same content is
-    already here; the same id with other content keeps the local note and adds the backup's version as a conflict
-    copy (CONFLICT_TAG); a note this library deleted (its history says so) is listed and not restored."""
-    result = {'new': 0, 'existing': 0, 'conflicts': [], 'deleted': [], 'added': [], 'papers': set()}
+def _merge_notes(c, cols, rows, source=None):
+    """Merge current content by portable origin; missing notes are restored normally."""
+    source = source or {'library_id': library_identity.read(c), 'origins': {}}
+    source.setdefault('note_ids', {})
+    result = {'new': 0, 'existing': 0, 'conflicts': [], 'added': [], 'papers': set()}
     compared = [k for k in NOTE_CONTENT if k in cols]
-    deleted_cache = {}
     for d in rows:
-        local = c.execute('SELECT * FROM notes WHERE id=?', (d['id'],)).fetchone()
+        origins = source.get('origins', {}).get(d['id']) or [{
+            'source_library_id': source['library_id'], 'source_note_id': d['id'], 'variant': '', 'provenance': 'backup'}]
+        canonical = origins[0]
+        local_id = next((note_origins.local(c, o) for o in origins if note_origins.local(c, o)), None)
+        source['note_ids'][d['id']] = local_id or d['id']
+        local = c.execute('SELECT * FROM notes WHERE id=?', (local_id,)).fetchone() if local_id else None
         if local is None:
-            if d['id'] in _deleted_here(c, d['paper_id'], deleted_cache):
-                result['deleted'].append({'note_id': d['id'], 'paper_id': d['paper_id'], 'page': d.get('page')})
-                continue
-            _insert(c, 'notes', cols, d)
+            nid = local_id or d['id']
+            if c.execute('SELECT 1 FROM notes WHERE id=?', (nid,)).fetchone():
+                nid = _conflict_id(canonical['source_library_id'] + ':' + canonical['source_note_id'], canonical.get('variant', ''))
+            copy = {**d, 'id': nid}
+            source['note_ids'][d['id']] = nid
+            _insert(c, 'notes', cols, copy)
+            for origin in origins:
+                note_origins.bind(c, origin, nid, d['paper_id'])
             result['new'] += 1
             result['added'].append(d['id'])
             result['papers'].add(d['paper_id'])
             continue
         if all(local[k] == d[k] for k in compared):
+            for origin in origins:
+                note_origins.bind(c, origin, local['id'], d['paper_id'])
             result['existing'] += 1
             continue
         digest = hashlib.sha256(json.dumps([d[k] for k in compared], ensure_ascii=False, default=str).encode()).hexdigest()
-        copy = {**d, 'id': _conflict_id(d['id'], digest)}
+        origin = {**canonical, 'variant': digest}
+        nid = note_origins.local(c, origin) or _conflict_id(canonical['source_library_id'] + ':' + canonical['source_note_id'], digest)
+        copy = {**d, 'id': nid}
+        source['note_ids'][d['id']] = nid
         if 'tags' in cols:
             try:
                 previous = json.loads(d['tags'] or '[]')
@@ -636,12 +662,26 @@ def _merge_notes(c, cols, rows):
                 previous = []
             copy['tags'] = json.dumps(list(previous) + ([CONFLICT_TAG] if CONFLICT_TAG not in previous else []), ensure_ascii=False)
         if _insert(c, 'notes', cols, copy):
+            note_origins.bind(c, origin, nid, d['paper_id'])
             result['added'].append(copy['id'])
             result['papers'].add(d['paper_id'])
             result['conflicts'].append({'note_id': d['id'], 'copy_id': copy['id'], 'paper_id': d['paper_id'], 'page': d.get('page')})
         else:
-            result['existing'] += 1  # this version's copy was kept by an earlier restore
+            result['existing'] += 1
     return result
+
+
+def backup_provenance(old, tables, library_id):
+    origins = {}
+    if 'note_origins' in tables:
+        for row in old.execute('SELECT o.* FROM note_origins o JOIN notes n ON n.id=o.local_note_id ORDER BY o.source_library_id,o.source_note_id,o.variant'):
+            d = dict(row)
+            if (not re.fullmatch(r'[a-f0-9]{32}', str(d['source_library_id']))
+                    or not re.fullmatch(r'[a-f0-9]{32}', str(d['source_note_id']))
+                    or d['variant'] and not re.fullmatch(r'[a-f0-9]{64}', str(d['variant']))):
+                raise InvalidInput('笔记来源身份或副本版本无效')
+            origins.setdefault(d['local_note_id'], []).append(d)
+    return {'library_id': library_id, 'origins': origins}
 
 
 def _merge_attachments(c, cols, rows):
@@ -667,17 +707,20 @@ def _merge_attachments(c, cols, rows):
     return result
 
 
-def merge_backup_rows(c, table, cols, rows):
+def merge_backup_rows(c, table, cols, rows, source=None):
     """Merge the backup rows (dicts) of one notes table, columns `cols`, in order; nothing here is overwritten.
 
-    Returns {'new', 'existing'} counts; notes add 'conflicts', 'deleted', 'added' (note ids written) and 'papers'
+    Returns {'new', 'existing'} counts; notes add 'conflicts', 'added' (note ids written) and 'papers'
     (paper ids whose notes changed), attachments add 'conflicts'. Receipts and task-note links are kept by key."""
     if table not in BACKUP_TABLES:
         raise RuntimeError('not a notes backup table: ' + table)
     if table == 'notes':
-        return _merge_notes(c, cols, rows)
+        return _merge_notes(c, cols, rows, source)
     if table == 'attachments':
         return _merge_attachments(c, cols, rows)
+    if table in {'ai_answer_notes', 'ai_note_sources'}:
+        from backend.notes import ai_results
+        return ai_results.merge_backup_rows(c, table, cols, rows, (source or {}).get('note_ids'))
     counts = {'new': 0, 'existing': 0}
     for d in rows:
         counts['new' if _insert(c, table, cols, d) else 'existing'] += 1

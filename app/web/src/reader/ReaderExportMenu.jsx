@@ -1,9 +1,12 @@
+import {readerPortalHost} from '../shared/readerPortal';
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Download} from 'lucide-react';
 import {tr} from '../shared/i18n';
 import {ActionHint} from '../shared/ActionHint';
 import {AnnotatedPdfExport} from './AnnotatedPdfExport';
+import {DownloadStatus,useControlledDownload} from '../shared/DownloadLink';
+import {exportFiles} from '../shared/controlledDownload.js';
 import './reader-export-menu.css';
 
 const formats=[['original','原始 PDF'],['md','Markdown 笔记'],['html','分享笔记 HTML'],['pdf','带标注的 PDF'],['bib','BibTeX 引用']];
@@ -15,6 +18,8 @@ export function readerExportMenuPosition(anchor,bounds,size){
 }
 
 export function ReaderExportMenu({paperId}){
+  const portalHost=readerPortalHost();
+  const download=useControlledDownload(paperId);
   const [open,setOpen]=useState(false),[position,setPosition]=useState(null),[annotatedReview,setAnnotatedReview]=useState(false);
   const root=useRef(null),trigger=useRef(null),popup=useRef(null),pendingFocus=useRef(null),menuId=useId();
   function close(restore=true){setOpen(false);setPosition(null);pendingFocus.current=null;if(restore)trigger.current?.focus({preventScroll:true});}
@@ -59,8 +64,9 @@ export function ReaderExportMenu({paperId}){
       {formats.map(([key,label])=>key==='pdf'
         // The annotated copy first lists simplified/unwritten notes (PD-EXP-001), then offers the download.
         ?<button key={key} type="button" role="menuitem" tabIndex={-1} onClick={()=>{close();setAnnotatedReview(true);}}>{tr(label)}…</button>
-        :<a key={key} role="menuitem" tabIndex={-1} href={`/api/papers/${paperId}/export/${key}`} onClick={()=>close()} onAuxClick={event=>{if(event.button===1)close();}}>{tr(label)}</a>)}
-    </div>,document.body)}
+        :<a key={key} role="menuitem" tabIndex={-1} href={`/api/papers/${paperId}/export/${key}`} onClick={event=>{event.preventDefault();close();download.run(`/api/papers/${paperId}/export/${key}`,exportFiles[key]);}} onAuxClick={event=>{if(event.button===1){event.preventDefault();close();download.run(`/api/papers/${paperId}/export/${key}`,exportFiles[key]);}}}>{tr(label)}</a>)}
+    </div>,portalHost)}
     {annotatedReview&&<AnnotatedPdfExport paperId={paperId} onClose={()=>setAnnotatedReview(false)}/>}
+    <DownloadStatus {...download}/>
   </div>;
 }

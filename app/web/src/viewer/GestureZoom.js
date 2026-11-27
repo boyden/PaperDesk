@@ -2,7 +2,7 @@
 // `wheel` events with ctrlKey=true; Ctrl+mouse wheel arrives the same way.
 // Both change zoom in 10-point steps (PD-RDR-008): small pinch deltas are
 // accumulated and only a crossed threshold moves one step.
-export const GESTURE_MIN_ZOOM = 40, GESTURE_MAX_ZOOM = 400, WHEEL_STEP = 10;
+export const GESTURE_MIN_ZOOM = 25, GESTURE_MAX_ZOOM = 400, WHEEL_STEP = 10;
 // Accumulated pinch |deltaY| needed for one 10-point step. Chrome sends roughly
 // -100 * ln(scale) per pinch event, so 20 is about a 20% physical pinch per step.
 // NEEDS TUNING on real trackpads (PD-RDR-008 acceptance).

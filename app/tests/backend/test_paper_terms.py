@@ -62,11 +62,10 @@ def test_edit_cleans_lists_and_uses_compare_and_swap(paper):
 
 def test_exports_and_backup_round_trip_keep_the_lists(paper):
     patch(paper['id'], keywords=['MRI', 'Segmentation'], affiliations=['Univ X', 'Hospital Y'])
-    bib = client.get(f"/api/papers/{paper['id']}/export/bib").text
-    assert 'keywords = {MRI, Segmentation}' in bib and 'affiliation = {Univ X; Hospital Y}' in bib
-    ris = client.get(f"/api/papers/{paper['id']}/citation", params={'style': 'ris'}).text.splitlines()
-    assert [l[6:] for l in ris if l.startswith('KW  - ')] == ['MRI', 'Segmentation']
-    assert [l[6:] for l in ris if l.startswith('AD  - ')] == ['Univ X', 'Hospital Y']
+    # Local list edits remain in the library/backup; unavailable native references
+    # must not be manufactured with an assumed publication type.
+    assert client.get(f"/api/papers/{paper['id']}/export/bib").status_code == 422
+    assert client.get(f"/api/papers/{paper['id']}/citation", params={'style':'ris'}).status_code == 422
     backup = client.get('/api/backup').content
     client.delete('/api/papers/' + paper['id'])
     assert restore_backup(client, backup, 'backup.zip').status_code == 200
@@ -80,7 +79,11 @@ def test_old_backup_without_the_columns_restores_with_empty_lists(paper):
     source, target = io.BytesIO(backup), io.BytesIO()
     with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, 'w') as new:
         for item in old.infolist():
+            if item.filename == 'settings.json':
+                continue
             data = old.read(item.filename)
+            if item.filename == 'manifest.json':
+                data = json.dumps({'app': 'PaperDesk', 'version': 1, 'created': 1}).encode()
             if item.filename == 'library.sqlite3':
                 with tempfile.TemporaryDirectory() as temp:
                     path = pathlib.Path(temp) / 'db.sqlite3'

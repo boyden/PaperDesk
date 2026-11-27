@@ -3,6 +3,7 @@ import {PDFViewer, EventBus, PDFLinkService, PDFFindController, DownloadManager,
 import {pageContentBounds, pageNumberToIndex, pageIndexToNumber, normalizeViewRotation, storedPointToView, viewPointToStored, viewFractionForJump} from './CoordinateAdapter.js';
 import {adaptDocumentTextLayers} from './TextLayerAdapter.js';
 import {wheelZoomKind, gestureZoomStep, anchoredScroll, roundZoom} from './GestureZoom.js';
+import {largestVisiblePage} from './visiblePage.js';
 
 // Wheel zoom over these controls keeps the browser default.
 const GESTURE_IGNORE = 'input,textarea,select,[role="dialog"],[role="menu"],[contenteditable="true"]';
@@ -11,7 +12,7 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, Number(value) || 
 
 /** Owns one official PDF.js viewer. All business-facing page numbers are 1-based. */
 export class PdfViewerController {
-  constructor({container, viewerElement, zoom = 100, rotation = 0, onPage, onReady, onError, onProgress, onReadingActivity, onZoom, loadTimeout = 60000, dependencies = {}}) {
+  constructor({container, viewerElement, zoom = 100, zoomMode = zoom === 100 ? 'fit' : 'manual', rotation = 0, onPage, onReady, onError, onProgress, onReadingActivity, onZoom, loadTimeout = 60000, dependencies = {}}) {
     const api = {PDFViewer, EventBus, PDFLinkService, PDFFindController, DownloadManager, getDocument, ...dependencies};
     this.container = container;
     this.viewerElement = viewerElement;
@@ -23,9 +24,12 @@ export class PdfViewerController {
     this.onZoom = onZoom;
     this.loadTimeout = loadTimeout;
     this.zoom = roundZoom(clamp(zoom, 25, 400));
+    this.zoomMode = zoomMode === 'fit' ? 'fit' : 'manual';
+    this.manualBaseScale = null;
     // Temporary whole-view rotation (PD-RDR-004): memory only, never written to the PDF or reading progress.
     this.rotation = normalizeViewRotation(rotation);
     this.rotationAnchor = null;
+    this.resizeAnchor = null;
     container.dataset.viewRotation = String(this.rotation);
     this.ready = false;
     this.gesture = null;
@@ -61,10 +65,12 @@ export class PdfViewerController {
     this.lastWidth = container.clientWidth;
     this.resizeObserver = new ResizeObserver(() => {
       const width = container.clientWidth;
-      if (!width || width === this.lastWidth) return;
+      if (width === this.lastWidth) return;
+      this.preserveResizePosition();
       this.lastWidth = width;
       cancelAnimationFrame(this.resizeFrame);
-      this.resizeFrame = requestAnimationFrame(() => { if (this.ready) this.setZoom(this.zoom); });
+      if (!width) return;
+      this.resizeFrame = requestAnimationFrame(() => { if (this.ready) this.setZoom(this.zoom, {resize:true}); });
     });
     this.resizeObserver.observe(container);
     this.on('updatefindcontrolstate',event=>{
@@ -91,6 +97,8 @@ export class PdfViewerController {
     const loadAbort = this.loadAbort = new AbortController();
     const cancelled = new Promise(resolve => loadAbort.signal.addEventListener('abort', () => resolve(null), {once: true}));
     this.ready = false;
+    this.resizeAnchor = null;
+    this.manualBaseScale = null;
     this.gesture = null;
     this.gestureSteps = null;
     this.pendingPosition = {page, fraction};
@@ -135,7 +143,7 @@ export class PdfViewerController {
       await wait(this.ensurePage(target.page));
       if (!this.isCurrent(generation)) return;
       this.viewer.currentPageNumber = clamp(Math.round(target.page) || 1, 1, doc.numPages);
-      this.applyZoom();
+      this.applyZoom(undefined, {rebase: true});
       this.scrollToPosition(target);
       await wait(new Promise(resolve => requestAnimationFrame(resolve)));
       if (!this.isCurrent(generation)) return;
@@ -179,28 +187,47 @@ export class PdfViewerController {
     return number;
   }
 
-  applyZoom(page = this.viewer.currentPageNumber) {
+  applyZoom(page = this.viewer.currentPageNumber, {rebase = false} = {}) {
     if (!this.pdfDocument || !this.viewer.pagesCount || !this.container.clientWidth) return;
-    // PDFViewer fits the current page. Explicit navigation and a toolbar zoom
-    // must set that page first, including mixed portrait/landscape/CropBox PDFs.
+    // Fit mode follows the current page and viewport. Manual mode stores its fit-width
+    // reference at the explicit zoom, so opening or resizing sidebars only changes the viewport.
     this.viewer.currentPageNumber = clamp(Math.round(page) || 1, 1, this.viewer.pagesCount);
-    this.viewer.currentScaleValue = 'page-width';
-    if (this.zoom !== 100) this.viewer.currentScale = this.viewer.currentScale * this.zoom / 100;
+    if (this.zoomMode === 'fit') {
+      this.viewer.currentScaleValue = 'page-width';
+    } else {
+      if (rebase || !(this.manualBaseScale > 0)) {
+        this.viewer.currentScaleValue = 'page-width';
+        this.manualBaseScale = this.viewer.currentScale;
+      }
+      // A numeric scale also takes PDF.js itself out of automatic page-width following.
+      this.viewer.currentScale = this.manualBaseScale * this.zoom / 100;
+    }
   }
 
-  setZoom(zoom) {
-    const next = roundZoom(clamp(zoom, 25, 400));
+  // Keep the reading point before a side-panel resize. At very small widths the document can become shorter than
+  // the viewport and the browser clamps scrollTop; that temporary clamped point must not become the next anchor.
+  preserveResizePosition() {
+    if (!this.resizeAnchor) this.resizeAnchor = this.position();
+  }
+
+  setZoom(zoom, {resize = false, mode = resize ? this.zoomMode : 'manual'} = {}) {
+    const previousMode = this.zoomMode;
+    const next = mode === 'fit' ? 100 : roundZoom(clamp(zoom, 25, 400));
     // Manual input, buttons and fit width start the next gesture from a clean step count.
     if (next !== this.zoom) this.gestureSteps = null;
     this.zoom = next;
+    this.zoomMode = mode === 'fit' ? 'fit' : 'manual';
     if (!this.ready) return;
-    const anchor = this.position();
+    const anchor = this.resizeAnchor || this.position();
+    if (!resize) this.resizeAnchor = null;
     this.ready = false;
-    this.applyZoom(anchor?.page);
+    this.applyZoom(anchor?.page, {rebase: !resize && previousMode === 'fit'});
     if (anchor) this.scrollToPosition(anchor);
     this.ready = true;
     this.schedulePosition();
   }
+
+  fitWidth() { this.setZoom(100, {mode: 'fit'}); }
 
   // One reader-wide turn on top of each page's own /Rotate. Fit width refits to the turned page, the zoom
   // percentage stays, and the current page keeps the same content point at the view centre. Turning again
@@ -209,6 +236,7 @@ export class PdfViewerController {
   setRotation(rotation) {
     const next = normalizeViewRotation(rotation);
     if (next === this.rotation) return;
+    this.resizeAnchor = null;
     const kept = this.rotationAnchor, scrolled = !kept || kept.top !== this.container.scrollTop || kept.left !== this.container.scrollLeft;
     const anchor = this.ready ? (scrolled ? this.centerAnchor() : kept.anchor) : null;
     this.rotation = next;
@@ -217,7 +245,7 @@ export class PdfViewerController {
     if (!this.ready) return;
     this.ready = false;
     this.viewer.pagesRotation = next;
-    this.applyZoom(anchor?.page);
+    this.applyZoom(anchor?.page, {rebase: true});
     if (anchor) this.centerOn(anchor);
     this.viewer.update();
     this.ready = true;
@@ -270,12 +298,15 @@ export class PdfViewerController {
 
   // Same scale path as setZoom, but the pointer's content point stays put. Not reading activity.
   zoomAt(zoom, clientX, clientY) {
+    this.resizeAnchor = null;
     const box = this.container.getBoundingClientRect();
     const x = Number.isFinite(clientX) ? clientX - box.left : box.width / 2, y = Number.isFinite(clientY) ? clientY - box.top : box.height / 2;
     const oldScale = this.viewer.currentScale, left = this.container.scrollLeft, top = this.container.scrollTop;
+    const previousMode = this.zoomMode;
     this.zoom = roundZoom(clamp(zoom, 25, 400));
+    this.zoomMode = 'manual';
     this.ready = false;
-    this.applyZoom();
+    this.applyZoom(undefined, {rebase: previousMode === 'fit'});
     const ratio = this.viewer.currentScale / oldScale;
     this.container.scrollLeft = anchoredScroll(left, x, ratio, this.container.scrollWidth - this.container.clientWidth);
     this.container.scrollTop = anchoredScroll(top, y, ratio, this.container.scrollHeight - this.container.clientHeight);
@@ -299,6 +330,7 @@ export class PdfViewerController {
 
   async jumpTo(page, fraction = 0, x) {
     if (!this.ready) { this.pendingPosition = {page, fraction, x}; return; }
+    this.resizeAnchor = null;
     const generation = this.generation;
     const number = await this.ensurePage(page);
     if (!this.isCurrent(generation)) return;
@@ -311,6 +343,7 @@ export class PdfViewerController {
 
   position() {
     if (!this.ready || this.disposed || !this.viewer.pagesCount) return null;
+    if (this.resizeAnchor) return this.resizeAnchor;
     const root = this.container.getBoundingClientRect();
     const y = root.top + 24;
     let low = 0, high = this.viewer.pagesCount - 1;
@@ -329,11 +362,36 @@ export class PdfViewerController {
     return {page: pageIndexToNumber(low), fraction: clamp(stored, 0, .999), x: clamp(x, 0, 1)};
   }
 
+  visiblePage() {
+    if (!this.ready || this.disposed || !this.viewer.pagesCount) return null;
+    const root = this.container.getBoundingClientRect();
+    const viewport = {left: root.left + (this.container.clientLeft || 0), top: root.top + (this.container.clientTop || 0),
+      width: this.container.clientWidth ?? root.width, height: this.container.clientHeight ?? root.height};
+    // PDF.js lays page placeholders out vertically even before their canvas renders. Skip pages above the view
+    // with binary search, then measure only intersecting page surfaces (mixed sizes and rotations included).
+    let low = 0, high = this.viewer.pagesCount;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2), rect = this.viewer.getPageView(mid).div.getBoundingClientRect();
+      if (rect.top + rect.height <= viewport.top) low = mid + 1;
+      else high = mid;
+    }
+    const candidates = [];
+    for (let index = low; index < this.viewer.pagesCount; index++) {
+      const div = this.viewer.getPageView(index).div;
+      if (div.getBoundingClientRect().top >= viewport.top + viewport.height) break;
+      candidates.push({page: pageIndexToNumber(index), bounds: pageContentBounds(div)});
+    }
+    const scrollHeight = this.container.scrollHeight, scrollTop = this.container.scrollTop;
+    const atBottom = Number.isFinite(scrollHeight) && Number.isFinite(scrollTop) && scrollHeight - viewport.height - scrollTop <= 1;
+    return largestVisiblePage(viewport, candidates, {lastPage: this.viewer.pagesCount, atBottom});
+  }
+
   // This method is deliberately absent from scroll/render/zoom/restore paths.
   // Native intent arrives before the default scroll; consumers sample position
   // after it settles rather than persisting this pre-movement snapshot.
   readingActivity(type) {
     if (!['scroll', 'navigate', 'selection', 'annotation', 'resume'].includes(type)) return false;
+    this.resizeAnchor = null;
     const position = this.position();
     if (!position) return false;
     this.onReadingActivity?.({type, ...position});
@@ -345,7 +403,8 @@ export class PdfViewerController {
     this.scrollFrame = requestAnimationFrame(() => {
       const position = this.position();
       if (!position) return;
-      this.onPage?.(position.page);
+      const visiblePage = this.resizeAnchor?.page ?? this.visiblePage();
+      if (visiblePage !== null) this.onPage?.(visiblePage);
       this.eventBus.dispatch('paperdeskposition', {source: this, ...position});
     });
   }

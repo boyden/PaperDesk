@@ -8,6 +8,8 @@ import React,{useEffect,useState} from 'react';
 import {Download} from 'lucide-react';
 import {getLanguage,tr} from '../shared/i18n';
 import {api,Modal} from '../shared/ui';
+import {DownloadLink} from '../shared/DownloadLink';
+import {exportFiles} from '../shared/controlledDownload.js';
 import {apiErrorMessage} from '../shared/apiErrorMessage.js';
 import {removePaperFromFolder} from './folderMoves.js';
 import {deleteChoices,deleteFolderScope,deleteImpactText,removalLeavesUnfiled} from './paperDeleteModel.js';
@@ -46,7 +48,7 @@ export function PaperDeleteConfirm({paper,folder,lists,busy,error,cleanup=false,
     <p className="paper-delete-name" tabIndex={0} title={paper.title}>{paper.title}</p>
     {folder&&<p className="paper-delete-line"><strong>{tr('从此文件夹移除')}</strong>{tr('：')}{removalLeavesUnfiled(paper,folder.id)?tr`仅移出“${folder.name}”，文献将进入未分类。`:tr`仅移出“${folder.name}”，其他文件夹和资料保留。`}</p>}
     <p className="paper-delete-line" aria-live="polite">{folder&&<><strong>{tr('从文献库删除')}</strong>{tr('：')}</>}{impactSentence(paper,lists)}</p>
-    <p className="paper-delete-backup"><a href="/api/backup" download><Download size={13}/>{tr('先导出完整备份')}</a></p>
+    <p className="paper-delete-backup"><DownloadLink href="/api/backup" download file={exportFiles.backup}><Download size={13}/>{tr('先导出完整备份')}</DownloadLink></p>
     {error&&<p role="alert" className="paper-delete-error">{error}</p>}
     <footer>
       <button type="button" className="btn" disabled={busy} onClick={onCancel}>{tr('取消')}</button>

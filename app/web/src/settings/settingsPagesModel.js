@@ -30,10 +30,10 @@ export function readSettingsLocation(location){
   return {category:IDS.includes(section)?section:'general'};
 }
 
-/** What switching sub-pages does: nothing, go on, or ask first because a form holds unsaved edits. */
-export function categoryChangeDecision({current,target,formDirty}){
+/** Ordinary edits preserve themselves; changing sub-pages never asks a save/discard question. */
+export function categoryChangeDecision({current,target}){
   if(target===current||!IDS.includes(target))return 'stay';
-  return formDirty?'confirm':'navigate';
+  return 'navigate';
 }
 
 /** A form is dirty when saving it would send something (a changed field, or a typed/cleared key). */

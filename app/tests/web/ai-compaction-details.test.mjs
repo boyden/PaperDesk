@@ -14,10 +14,10 @@ import {renderToStaticMarkup} from 'react-dom/server';
 const require=createRequire(new URL('../../package.json',import.meta.url));
 const store={};
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=String(v);}}});
-const entry=`export {AiChatMessage} from './reader/AiChatMessage.jsx';export * from './reader/aiAnswerFooter.js';export {setLanguage} from './shared/i18n.js';`;
+const entry=`export {AiChatMessage} from './reader/AiChatMessage.jsx';export * from './shared/aiAnswerFooter.js';export {setLanguage} from './shared/i18n.js';`;
 const built=await build({stdin:{contents:entry,resolveDir:fileURLToPath(new URL('../../web/src/',import.meta.url)),loader:'js'},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty','.jsx':'jsx'},jsx:'transform',logLevel:'silent'});
 const mod={exports:{}};Function('require','module','exports',built.outputFiles[0].text)(require,mod,mod.exports);
-const {AiChatMessage,answerFooter,answerNoteContent,setLanguage}=mod.exports;
+const {AiChatMessage,answerFooter,setLanguage}=mod.exports;
 const read=path=>readFileSync(new URL('../../web/src/'+path,import.meta.url),'utf8');
 const en=JSON.parse(read('shared/locales/en.json'));
 
@@ -61,26 +61,26 @@ test('history-only and reused-snapshot answers keep the paper scope and say the 
   assert.equal(answerFooter('引用 [第 9 页]\n\n> 回答依据：m · 全文 6/6 页').body,'引用 [第 9 页]','no marks without a compaction note');
 });
 
-test('the 详情 disclosure is folded, reachable by keyboard, and absent for uncompacted answers',()=>{
+test('technical process details stay folded and absent for uncompacted unknown-source answers',()=>{
   setLanguage('zh');
   const shown=answerFooter(NEW_PAPER,[]);
   const html=renderToStaticMarkup(React.createElement(AiChatMessage,{message:{id:'a',role:'assistant',content:NEW_PAPER},meta:shown.meta,details:shown.details,onSave(){}},React.createElement('div',{className:'markdown'},'x')));
-  assert.match(html,/<p class="chat-answer-meta">small-model · 摘要覆盖 6\/6 页<\/p><details class="chat-answer-details"><summary>详情<\/summary><p>论文正文分 3 段/);
+  assert.match(html,/<details class="chat-answer-details chat-source-technical"><summary>技术信息<\/summary><p>论文正文分 3 段/);
   assert.doesNotMatch(html,/<details[^>]* open/,'closed until asked');
   assert.equal((html.match(/论文正文分 3 段/g)||[]).length,1,'shown once');
   const plain=renderToStaticMarkup(React.createElement(AiChatMessage,{message:{id:'b',role:'assistant',content:'x'},meta:'m · 全文 1/1 页',onSave(){}}));
   assert.doesNotMatch(plain,/chat-answer-details/);
   setLanguage('en');
-  assert.match(renderToStaticMarkup(React.createElement(AiChatMessage,{message:{id:'a',role:'assistant',content:''},meta:'m',details:'d',onSave(){}})),/<summary>Details<\/summary>/);
+  assert.match(renderToStaticMarkup(React.createElement(AiChatMessage,{message:{id:'a',role:'assistant',content:''},meta:'m',details:'d',onSave(){}})),/<summary>Technical information<\/summary>/);
   assert.equal(en['不可验证'],'unverifiable');
   setLanguage('zh');
   assert.match(read('reader/ReaderPage.jsx'),/details=\{shown\.details\}/);
   assert.match(read('reader/ai-chat.css'),/\.chat-answer-details>p\{[^}]*overflow-wrap:anywhere/);
 });
 
-test('a saved note keeps the provenance line, the incomplete warning, the unverifiable marks and web sources',()=>{
+test('the rendered body keeps incomplete and unverifiable marks and web sources',()=>{
   setLanguage('zh');
-  assert.equal(answerNoteContent(OLD_PAPER),'旧回答 [第 1 页] [第 40 页]（不可验证）\n\n> small-model · 摘要覆盖 6/6 页 · 摘要可能不完整');
+  assert.equal(answerFooter(OLD_PAPER).body,'旧回答 [第 1 页] [第 40 页]（不可验证）');
   const web='答 [第 9 页]\n\n### 来源\n\n1. [DOI](https://doi.org/10.1000/x)\n\n> 压缩详情：x。回答中的第 9 页不在摘要的页码标记中，无法核验。\n\n> 回答依据：m · 摘要覆盖 6/6 页 · 联网搜索 1 次';
-  assert.equal(answerNoteContent(web),'答 [第 9 页]（不可验证）\n\n### 来源\n\n1. [DOI](https://doi.org/10.1000/x)\n\n> m · 摘要覆盖 6/6 页 · 联网搜索 1 次');
+  assert.equal(answerFooter(web).body,'答 [第 9 页]（不可验证）\n\n### 来源\n\n1. [DOI](https://doi.org/10.1000/x)');
 });

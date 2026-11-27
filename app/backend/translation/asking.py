@@ -35,7 +35,7 @@ import time
 import httpx
 
 from backend.shared.errors import Conflict, DomainError, InvalidInput, UpstreamFailed
-from backend.translation import assistant, chat_kinds, compaction, context_memory, service
+from backend.translation import assistant, chat_kinds, chat_records, compaction, context_memory, service
 from backend.translation.assistant import model_call
 
 
@@ -55,8 +55,9 @@ class Run:
     """The state a run reports to the web (no question or paper text; the answer text received so far), and the sink
     of a streamed answer (streaming.py: on_text, on_thinking, on_search)."""
 
-    def __init__(self, paper_id, plan, question=''):
+    def __init__(self, paper_id, plan, question='', *, turn_id=None):
         self.paper_id, self.question, self.phase, self.done = paper_id, question, 'compact' if plan else 'answer', 0
+        self.turn_id = turn_id  # Existing immutable ai_turns identity, not a copy of the request payload.
         self.total = (plan['requests'] - 1) if plan else 0
         self.final_sent, self.retried, self.task, self.started = False, False, None, time.time()
         # Requests this run sent to the service (summaries, finals, the one retry), for the answer's note.
@@ -94,8 +95,12 @@ def progress(ctx, run_id, start=0):
 
 def paper_runs(ctx, pid):
     """The paper's questions still being answered (a reader reopened mid-run shows and follows them)."""
-    return [{'run_id': rid, 'question': run.question, **run.view()} for rid, run in list(ctx.ai_runs.items())
-            if run.paper_id == pid and run.task and not run.task.done()]
+    active = [(rid, run) for rid, run in list(ctx.ai_runs.items())
+              if run.paper_id == pid and run.task and not run.task.done()]
+    sources = chat_records.turn_sources(ctx, pid, [run.turn_id for _, run in active if run.turn_id])
+    return [{'run_id': rid, 'question': sources.get(run.turn_id, {}).get('question', run.question),
+             'provenance': sources.get(run.turn_id, {'status': 'unknown', 'state': 'unknown'}), **run.view()}
+            for rid, run in active]
 
 
 def cancel(ctx, run_id):
@@ -109,11 +114,16 @@ def cancel(ctx, run_id):
 
 async def run_question(ctx, item, token, run_id=None):
     """Run a prepared question, including one with an image (with `run_id`: reported and cancellable) and return the saved answer."""
-    run = Run(item['pid'], item.get('compaction'), item.get('question', ''))
-    if not run_id:
-        return await answer_question(ctx, item, token, run, stream=False)
-    if run_id in ctx.ai_runs:
+    if run_id and run_id in ctx.ai_runs:
         raise InvalidInput('这个问题已在发送中')
+    turn_id = chat_records.begin_turn(ctx, item)
+    run = Run(item['pid'], item.get('compaction'), item.get('question', ''), turn_id=turn_id)
+    if not run_id:
+        try:
+            return await answer_question(ctx, item, token, run, stream=False)
+        except (DomainError, asyncio.CancelledError):
+            chat_records.finish_without_answer(ctx, item, 'failed')
+            raise
     run.task = asyncio.ensure_future(watched_answer(ctx, item, token, run))
     ctx.ai_runs[run_id] = run
     try:
@@ -146,9 +156,13 @@ async def watched_answer(ctx, item, token, run):
         return await answer_question(ctx, item, token, run, stream=True)
     except asyncio.CancelledError:
         run.saved_unfinished = save_unfinished(ctx, item, run, service.STOPPED)
+        if not run.saved_unfinished:
+            chat_records.finish_without_answer(ctx, item, 'cancelled')
         raise
     except DomainError as e:
         run.saved_unfinished = save_unfinished(ctx, item, run, e.message)
+        if not run.saved_unfinished:
+            chat_records.finish_without_answer(ctx, item, 'failed')
         raise
 
 
@@ -158,7 +172,8 @@ def save_unfinished(ctx, item, run, reason):
     if not run.text.strip() or run.unfinished is None:
         return False
     with ctx.connect() as c:
-        service.record_chat(c, item['pid'], item['question'], run.unfinished(run.text, reason), chat_kinds.UNFINISHED)
+        chat_records.record_chat(c, item['pid'], item['question'], run.unfinished(run.text, reason),
+                                 chat_kinds.UNFINISHED, item.get('ai_turn_id'), partial=True)
     return True
 
 
@@ -267,8 +282,9 @@ async def run_plan(ctx, item, plan, run, stream=False):
     content = service.answer_content(content, cut, usage, paused, footer, details)
     with ctx.connect() as c:
         save_context(c, item, plan, history_summaries, segment_summaries, truncated, model)
-        service.record_chat(c, item['pid'], item['question'], content, service.chat_kind(item.get('mode')))
-    return {'content': content, 'partial': bool(cut or paused), 'completed': 0 if cut or paused else 1, 'total': 1,
+        answer_id = chat_records.record_chat(c, item['pid'], item['question'], content, service.chat_kind(item.get('mode')),
+                                              item.get('ai_turn_id'), partial=bool(cut or paused))
+    return {'answer_id': answer_id, 'turn_id': item.get('ai_turn_id'), 'content': content, 'partial': bool(cut or paused), 'completed': 0 if cut or paused else 1, 'total': 1,
             'mode': item.get('mode'), 'batch': None, 'paper_id': item['pid'], 'source_pages': item['pages'],
             'compaction': {'kind': plan['kind'], 'requests': requests, 'retried': run.retried, 'unverifiable_pages': unverifiable}}
 

@@ -11,6 +11,11 @@ export function validatePageInput(value,pages){
   return !!text&&Number.isSafeInteger(page)&&page>=1&&page<=pages?{page,error:''}:{page:null,error:'请输入文档范围内的整数页码'};
 }
 
+export function validateZoomInput(value,min=25,max=400){
+  const text=String(value).trim().replace(/%$/u,'').trim(),zoom=Number(text);
+  return text&&Number.isSafeInteger(zoom)&&zoom>=min&&zoom<=max?{zoom,error:''}:{zoom:null,error:'请输入 25–400 的整数缩放百分比'};
+}
+
 // PD-RDR-009: one pan-button click moves a quarter of the visible document width (at least 1 px), left or right.
 export function panStep(direction,clientWidth){
   const width=Number(clientWidth)>0?Number(clientWidth):0,sign=Math.sign(Number(direction)||0);

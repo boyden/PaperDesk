@@ -16,6 +16,7 @@ from backend.shared.errors import Conflict, InvalidInput, NotFound, OperationFai
 from backend.library import folders as library_folders
 from backend.library import rules as library_rules
 from backend.library import sidebar_order
+from backend.translation import remote_tasks
 
 
 def unpack(row):
@@ -320,6 +321,8 @@ def delete_paper(ctx, pid):
     full success: {'ok': False, 'deleted': True, 'cleanup_failed': 'replaced_pdfs', 'detail'}; the folder can then be
     removed with `retry_replaced_cleanup`."""
     p = ctx.paper(pid)
+    # Revoke remote generations and wait outside the write lock; a provider that cannot settle blocks deletion.
+    remote_tasks.cancel_paper(ctx, p['id'])
     with ctx.lock:
         with ctx.connect() as c:
             c.execute('DELETE FROM papers WHERE id=?', (p['id'],))

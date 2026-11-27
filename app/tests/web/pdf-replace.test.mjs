@@ -60,7 +60,9 @@ test('reading-position saves name the PDF the reader opened',async()=>{
   assert.match(page,/const pdfSha=initial\.sha256\|\|'';/);
   assert.match(page,/createReadingProgressSession\(\{position:\(\)=>documentRef\.current\?\.position\(\),pdfSha,/);
   // Every anchored note the reader creates names the PDF too (highlight, editor, selection card, drawing).
-  assert.equal((page.match(/api\('\/notes', ?json\(\{ ?paper_id:p\.id,pdf_sha256:pdfSha,/g)||[]).length,4);
+  assert.equal((page.match(/api\('\/notes', ?json\(\{ ?paper_id:p\.id,pdf_sha256:pdfSha,/g)||[]).length,3);
+  assert.match(page,/pdf_sha256:record\.pdf_sha256\|\|pdfSha/, 'a reopened pending edit keeps the PDF its source belongs to');
+  assert.match(page,/paper_id:n\?\.paper_id\|\|p\.id,pdf_sha256:pdfSha,kind:/);
   assert.match(read('reader/FigureCatalog.jsx'),/json\(pdfSha\?\{\.\.\.payload,pdf_sha256:pdfSha\}:payload\)/);
 });
 

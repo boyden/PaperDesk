@@ -34,7 +34,7 @@ export function restoreSummaryLines(summary){
   if(!summary)return [];
   const {papers,notes,attachments,translations,chats,folders,pdfs}=summary,lines=[];
   lines.push(tr`文献：新增 ${papers.new}，已有 ${papers.existing}，信息不同（保留本机）${papers.conflicts}，无法合并 ${papers.unresolved}`);
-  lines.push(tr`笔记：新增 ${notes.new}，已有 ${notes.existing}，冲突（另存副本）${notes.conflicts}，本机已删除（不恢复）${notes.deleted}`);
+  lines.push(tr`笔记：新增 ${notes.new}，已有 ${notes.existing}，冲突（另存副本）${notes.conflicts}`);
   if(attachments.new||attachments.existing||attachments.conflicts)lines.push(tr`附件：新增 ${attachments.new}，已有 ${attachments.existing}，冲突（另存副本）${attachments.conflicts}`);
   if(translations.new||chats.new||folders.new)lines.push(tr`译文新增 ${translations.new}，对话新增 ${chats.new}，文件夹新增 ${folders.new}`);
   if(pdfs.new)lines.push(tr`PDF 新增 ${pdfs.new} 个，约 ${formatBytes(pdfs.bytes)}`);
@@ -59,9 +59,9 @@ export const paperReason=code=>tr(REASONS[code]||code);
 
 /** Papers the restore does something to (or cannot), each with its reason and note counts; unchanged papers are left out. */
 export function restoreItems(preview){
-  return (preview?.items||[]).filter(i=>i.status!=='existing'||i.fields.length||i.notes.new||i.notes.conflicts||i.notes.deleted).map(i=>{
+  return (preview?.items||[]).filter(i=>i.status!=='existing'||i.fields.length||i.notes.new||i.notes.conflicts).map(i=>{
     const parts=[paperReason(i.reason)];
-    if(i.notes.new||i.notes.conflicts||i.notes.deleted)parts.push(tr`笔记新增 ${i.notes.new}，冲突 ${i.notes.conflicts}，已删除不恢复 ${i.notes.deleted}`);
+    if(i.notes.new||i.notes.conflicts)parts.push(tr`笔记新增 ${i.notes.new}，冲突 ${i.notes.conflicts}`);
     if(i.status==='unresolved'&&i.notes.skipped)parts.push(tr`${i.notes.skipped} 条笔记未合并`);
     if(i.fields.length)parts.push(tr`信息不同，保留本机：${i.fields.map(f=>tr(FIELDS[f]||f)).join('、')}`);
     return {id:i.backup_id,title:i.title,status:i.status,detail:parts.join(' · ')};

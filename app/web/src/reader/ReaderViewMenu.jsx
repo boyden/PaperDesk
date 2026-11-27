@@ -1,3 +1,4 @@
+import {readerPortalHost} from '../shared/readerPortal';
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Check,SlidersHorizontal} from 'lucide-react';
@@ -12,6 +13,7 @@ export const APPEARANCE_LABELS=[['gray','灰白背景'],['sepia','米色背景']
  * keyboard-shortcut help. Opening it keeps the text selection; Esc/Tab/outside click close it and restore focus.
  */
 export function ReaderViewMenu({appearance,onAppearance,fullscreen=false,onFullscreen,onShortcuts}){
+  const portalHost=readerPortalHost();
   const [open,setOpen]=useState(false),[position,setPosition]=useState(null);
   const root=useRef(null),trigger=useRef(null),popup=useRef(null),pendingFocus=useRef(null),menuId=useId();
   const items=()=>[...(popup.current?.querySelectorAll('[role^="menuitem"]')||[])];
@@ -59,6 +61,6 @@ export function ReaderViewMenu({appearance,onAppearance,fullscreen=false,onFulls
       <div role="separator" className="reader-view-separator"/>
       <button type="button" role="menuitem" tabIndex={-1} onClick={()=>run(onFullscreen)}><span className="reader-view-check" aria-hidden="true"/>{fullscreen?tr('退出全屏'):tr('全屏')}</button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={()=>run(onShortcuts)}><span className="reader-view-check" aria-hidden="true"/>{tr('快捷键帮助')}</button>
-    </div>,document.body)}
+    </div>,portalHost)}
   </div>;
 }

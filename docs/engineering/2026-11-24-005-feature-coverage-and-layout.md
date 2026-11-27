@@ -23,11 +23,11 @@
 | 源码与机制覆盖核对 | 15 个功能页，新增 30 个内部机制／流程图；本记录只引用正文，不复制流程 | [功能导航](../architecture/README.md#按功能看工作机制)、[新增机制清单](../../archive/architecture/feature-coverage-20261124/added-mechanisms.json) |
 | 文档结构及迁移检查 | 24 页固定信息头、68 个六段式机制、图片路径与重定位锚点通过 | [检查脚本](../../archive/architecture/feature-coverage-20261124/check_docs.py)、[结果](../../archive/architecture/feature-coverage-20261124/documentation-checks.json) |
 | Mermaid 解析 | 递归检查根目录与功能子页，共 69 个块通过；原 39 个块全部保留 | [语法结果](../../archive/architecture/feature-coverage-20261124/mermaid-checks.json) |
-| SVG 生成脚本 | 在新位置运行 make.py；6 张生成后与本轮前字节一致，XML 通过 | [图资源与生成器](../architecture/03-features/figure-recognition-diagrams/) |
+| SVG 生成脚本（当时验证，后续已退役） | 在新位置运行 make.py；6 张生成后与本轮前字节一致，XML 通过 | [当前图定义](../architecture/03-features/03.04-figure-table-parsing.md#图资源维护)；历史资源按 ENG-004 追加记录追溯 |
 | 历史与固定规则保留 | 架构页原 archive 目标全部保留；用户元数据来源规则除本地链接重定向外保持原文 | 同上文档检查结果、[重定位映射](../../archive/architecture/feature-coverage-20261124/relocations.json) |
 | 源码与差异核对 | 309 个业务源码／配置文件指纹未变；只按本人前快照记账；差异空白检查通过 | [前指纹](../../archive/architecture/feature-coverage-20261124/source-before.json)、[后指纹](../../archive/architecture/feature-coverage-20261124/source-after.json)、[本人差异](../../archive/architecture/feature-coverage-20261124/task.diff) |
 
-执行命令：本机 Python 运行上述 check_docs.py；node /tmp/paperdesk-mermaid-check/feature-coverage.mjs；python3 docs/architecture/03-features/figure-recognition-diagrams/make.py；本人涉及文件的 git diff --check。未运行产品测试、真实模型／API、浏览器呈现或独立 QA；图检查是语法／XML与既有 SVG 一致性，不声称新增 Mermaid 已逐图浏览器验收。
+当时执行命令（SVG 生成链路现已按 ENG-004 追加记录退役）：本机 Python 运行上述 check_docs.py；node /tmp/paperdesk-mermaid-check/feature-coverage.mjs；python3 docs/architecture/03-features/figure-recognition-diagrams/make.py；本人涉及文件的 git diff --check。未运行产品测试、真实模型／API、浏览器呈现或独立 QA；图检查是语法／XML与既有 SVG 一致性，不声称新增 Mermaid 已逐图浏览器验收。
 
 全部扫描发现原有 34 条失效源码／本机证据链接，属于旧档案，本轮没有新增；具体基线见 [原有链接缺口](../../archive/architecture/feature-coverage-20261124/preexisting-link-gaps.json)。架构正文及指向架构的迁移引用无新增失效。不把现有其他聊天的工程／QA 改动算作本人交付。
 

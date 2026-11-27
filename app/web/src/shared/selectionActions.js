@@ -1,3 +1,5 @@
+import {sameSelectionSegment,selectionRangeKey,uncoveredSelectionParts} from './selectionRanges.js';
+
 export function isLongSelection(text=''){
   const value=String(text).trim();
   if(!value)return false;
@@ -5,11 +7,15 @@ export function isLongSelection(text=''){
 }
 
 export function mergeSelection(previous,segments,append=false){
-  const all=append&&previous?[...previous.segments,...segments]:segments;
-  const unique=all.filter((value,index,array)=>array.findIndex(item=>JSON.stringify(item)===JSON.stringify(value))===index);
+  const unique=append&&previous?[...previous.segments]:[];
+  for(const segment of segments){
+    for(const part of uncoveredSelectionParts(segment,unique)){
+      if(!unique.some(item=>sameSelectionSegment(item,part)))unique.push(part);
+    }
+  }
   if(!unique.length)return null;
-  const key=JSON.stringify(unique);
-  if(previous?.key===key)return previous;
+  const key=JSON.stringify(unique.map(segment=>[segment,selectionRangeKey(segment)]));
+  if(previous?.key===key&&previous.segments.length===unique.length&&unique.every((segment,index)=>sameSelectionSegment(segment,previous.segments[index])))return previous;
   return {...unique[0],segments:unique,quote:unique.map(value=>value.quote).join('\n\n'),key};
 }
 

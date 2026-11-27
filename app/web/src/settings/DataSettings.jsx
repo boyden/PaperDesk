@@ -6,6 +6,7 @@ import {Download} from 'lucide-react';
 import {tr} from '../shared/i18n';
 import {api} from '../shared/ui';
 import {RestoreBackup} from './RestoreBackup';
+import {DownloadLink} from '../shared/DownloadLink';
 
 export function DataSettings({notify,reload,onRegisterLeaveGuard,MigrationReport}){
   const [dataDir,setDataDir]=useState('');
@@ -14,9 +15,9 @@ export function DataSettings({notify,reload,onRegisterLeaveGuard,MigrationReport
     <p className="fineprint">{tr("文献、笔记和 PDF 只保存在本机的数据目录中。")}</p>
     <label className="field">{tr("数据目录")}<code className="data-path">{dataDir}</code></label>
     {/* QA A35: export and restore side by side; the restore preview and its results take the full width below. */}
-    <div className="data-actions"><a href="/api/backup" className="btn"><Download size={16}/>{tr(" 导出完整备份")}</a>
+    <div className="data-actions"><DownloadLink href="/api/backup" file={{filename:'paperdesk-backup.zip',mime:'application/zip'}} className="btn"><Download size={16}/>{tr(" 导出完整备份")}</DownloadLink>
     <RestoreBackup notify={notify} reload={reload}/></div>
-    <p className="fineprint">{tr("包含原始 PDF、文献信息、笔记和对话；模型密钥不包含在备份内。恢复先预览，应用前自动生成恢复点，不覆盖现有内容。")}</p>
+    <p className="fineprint">{tr("包含当前文献信息、笔记、对话、译文、PDF、附件和非敏感设置；不包含撤销旧正文、临时批准或服务密钥。内部恢复点独立保留完整回退资料。")}</p>
     <MigrationReport notify={notify} onRegisterLeaveGuard={onRegisterLeaveGuard}/>
   </section>;
 }

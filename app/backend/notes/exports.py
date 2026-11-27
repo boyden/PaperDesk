@@ -2,17 +2,22 @@
 reflowing bilingual PDF and offline note formatting, each returned as a shared.export.Export. The data directory is
 passed in explicitly (`ctx`); the library's per-paper export dispatch calls the note kinds here."""
 import base64
+import hashlib
 import html
+import io
 import re
+import zipfile
 
 import pymupdf as fitz
 from markdown_it import MarkdownIt
+from markdown_it.rules_inline import image as parse_image
 from latex2mathml.converter import convert as mathml
 from backend.shared.errors import Unprocessable
 from backend.shared.export import Export
 from backend.library import rules as library_rules
 from backend.notes.rules import COLORS, organized_note
 from backend.notes.service import paper_notes
+from backend.notes import ai_results
 from backend.reading.pdf import crop_png, display_matrix, extracted_rect
 from backend.translation import service as translation_service
 
@@ -331,8 +336,128 @@ def annotated_pdf(ctx, pid):
                                'skipped': report['skipped'], 'complete': not report['skipped']})
 
 
+def markdown_resources(source):
+    """Collect actual Markdown images, preserving all other source (including code/TeX).
+
+    Only self-contained raster bytes are accepted. Reference images are resolved by
+    CommonMark, never by opening a user-controlled path or making a network request.
+    """
+    resources, edits, captures = {}, [], []
+    parser = MarkdownIt('commonmark', {'html': False}).enable('table').enable('strikethrough')
+    # Parsing is for validation/packaging only. Recognize even unsafe destinations
+    # so they are rejected explicitly instead of masquerading as complete notes.
+    parser.validateLink = lambda destination: True
+
+    def image_rule(state, silent):
+        start = state.pos
+        result = parse_image(state, silent)
+        if result and not silent:
+            token = state.tokens[-1]
+            captures.append((start, state.pos, token))
+        return result
+
+    parser.inline.ruler.at('image', image_rule)
+    def math_source(state, silent):
+        start = state.pos
+        if state.src[start:start+1] != '$':
+            return False
+        marker = '$$' if state.src[start:start+2] == '$$' else '$'
+        end = state.src.find(marker, start+len(marker))
+        if end <= start+len(marker) or (marker == '$' and '\n' in state.src[start+1:end]):
+            return False
+        if not silent:
+            state.push('paper_math', '', 0).content = state.src[start:end+len(marker)]
+        state.pos = end+len(marker)
+        return True
+    parser.inline.ruler.before('text', 'paper_math', math_source)
+    env = {}
+    tokens = parser.parse(source, env)
+    lines = source.splitlines(keepends=True)
+    offsets, total = [], 0
+    for line in lines:
+        offsets.append(total)
+        total += len(line)
+    offsets.append(total)
+
+    def resource(src):
+        match = re.fullmatch(r'data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)', src)
+        if not match:
+            raise Unprocessable('笔记图片缺少可打包的本地内容；请先保存图片后再导出。')
+        try:
+            data = base64.b64decode(match[2], validate=True)
+            signature = ('png' if data.startswith(b'\x89PNG\r\n\x1a\n') else
+                         'jpeg' if data.startswith(b'\xff\xd8\xff') else
+                         'webp' if data[:4] == b'RIFF' and data[8:12] == b'WEBP' else '')
+            if signature != match[1]:
+                raise ValueError('Image MIME mismatch')
+            # Decode the image too: a valid prefix on truncated bytes is not an image.
+            fitz.Pixmap(data)
+        except Exception as exc:
+            raise Unprocessable('笔记图片内容损坏，未生成不完整的资源包。') from exc
+        name = 'images/' + hashlib.sha256(data).hexdigest() + '.' + ('jpg' if signature == 'jpeg' else signature)
+        resources[name] = data
+        return name
+
+    # Re-parse inline content to obtain parser-confirmed source spans. Block maps
+    # keep identical text in code fences from being mistaken for an actual image.
+    bounds, cursor = [0, len(lines)], 0
+    for token in tokens:
+        if token.map:
+            bounds = token.map
+        if token.type != 'inline':
+            continue
+        captures.clear()
+        parser.inline.parse(token.content, parser, env, [])
+        if not captures:
+            continue
+        positions, row = [], bounds[0]
+        for part in token.content.splitlines(keepends=True):
+            needle = part.rstrip('\r\n')
+            while row < bounds[1]:
+                start = max(0, cursor-offsets[row])
+                col = lines[row].find(needle, start)
+                if col >= 0:
+                    positions.extend(offsets[row]+col+i for i in range(len(needle)))
+                    positions.extend(offsets[row]+len(lines[row])-len(part[len(needle):])+i for i in range(len(part[len(needle):])))
+                    cursor = offsets[row]+col+len(needle)
+                    row += 1
+                    break
+                row += 1
+            else:
+                raise Unprocessable('无法定位笔记图片的 Markdown 来源，未生成资源包。')
+        for start, end, image in captures:
+            name = resource(image.attrGet('src') or '')
+            alt = image.content  # CommonMark preserves the original escaped alt source.
+            title = image.attrGet('title')
+            suffix = ' "' + title.replace('\\', '\\\\').replace('"', '\\"') + '"' if title else ''
+            edits.append((positions[start], positions[end-1]+1, '!['+alt+']('+name+suffix+')'))
+    # References can also be links; retain the definition and its label, but make
+    # the stored image local there as well, rather than leaving a second data URL.
+    for reference in env.get('references', {}).values():
+        if not reference['href'].startswith('data:image/'):
+            continue
+        name = resource(reference['href'])
+        begin, end = reference['map']
+        original = ''.join(lines[begin:end])
+        label = re.match(r' {0,3}(\[(?:\\.|[^\]])+\]):', original)
+        if not label:
+            raise Unprocessable('无法定位图片引用定义，未生成资源包。')
+        title = reference.get('title', '')
+        suffix = ' "' + title.replace('\\', '\\\\').replace('"', '\\"') + '"' if title else ''
+        edits.append((offsets[begin], offsets[end], label[1]+': '+name+suffix+'\n'))
+    for start, end, replacement in sorted(edits, reverse=True):
+        source = source[:start] + replacement + source[end:]
+    return source, resources
+
+
 def notes_document(ctx, p, kind):
-    """The organized reading notes of paper row p as one Markdown (kind 'md') or HTML ('html') file (PD-EXP-002)."""
+    """Snapshot and serialize once; no resource can change halfway through export."""
+    with ctx.lock:
+        return _notes_document(ctx, ctx.paper(p['id']), kind)
+
+
+def _notes_document(ctx, p, kind):
+    """Organized notes as a Markdown resource ZIP or safe self-contained HTML."""
     pid = p['id']
     notes = paper_notes(ctx, pid)
     byline = library_rules.joined_authors(library_rules.author_names(p['authors'])) + ' · ' + p['year']
@@ -342,6 +467,7 @@ def notes_document(ctx, p, kind):
         text += '## 阅读要点\n\n' + p['takeaway'] + '\n\n'
         html_parts.append('<section><h2>阅读要点</h2><p>' + html.escape(p['takeaway']).replace('\n', '<br>') + '</p></section>')
     included = 0
+    missing_images = 0
     for n in sorted(notes, key=lambda n: (n['page'], n['sort_order'], n['created'])):
         if not organized_note(n['kind'], n['content'], n['quote']):
             continue
@@ -364,6 +490,7 @@ def notes_document(ctx, p, kind):
             text += '> ' + quoted.replace('\n', '\n> ') + '\n\n'
             html_parts.append('<blockquote>' + html.escape(quoted) + '</blockquote>')
         if n['kind'] == 'screenshot' and n['rects'] and n.get('old_file_anchor'):
+            missing_images += 1
             # The region belongs to the replaced PDF; cropping the current file would show something else.
             text += '（截图区域属于替换前的旧 PDF，当前文件中无法显示）\n\n'
             html_parts.append('<p class="note-tags">截图区域属于替换前的旧 PDF，当前文件中无法显示</p>')
@@ -373,13 +500,32 @@ def notes_document(ctx, p, kind):
             data_url = 'data:image/png;base64,' + base64.b64encode(png).decode()
             text += '![截图](' + data_url + ')\n\n'
             html_parts.append('<img alt="截图" src="' + data_url + '">')
-        text += n['content'] + '\n\n'
-        safe_content = markdown_html(n['content'])
+        content = ai_results.export_content(n)
+        text += content + '\n\n'
+        safe_content = markdown_html(content)
         html_parts.append('<div class="note-text">' + safe_content + '</div></section>')
     # Highlights without a personal thought and drawings stay out of organized notes (PD-EXP-002).
-    details = {'notes': included, 'excluded_unorganized': len(notes) - included, 'empty': not included, 'complete': True,
+    details = {'notes': included, 'excluded_unorganized': len(notes) - included, 'empty': not included, 'complete': not missing_images,
+               'missing_images': missing_images,
                'images': 'embedded_data_urls', 'packaging': 'single_file'}
     if kind == 'html':
+        try:
+            markdown_resources(text)
+        except Unprocessable:
+            details.update(complete=False, resource_warning='部分图片缺少可导出的本地内容')
+            html_parts.append('<p class="image-placeholder">部分图片缺少可导出的本地内容；占位文字不代表图片已保存。</p>')
         content = note_document(p['title'], ''.join(html_parts))
         return Export('reading-notes.html', 'text/html', content.encode('utf-8'), details=details)
-    return Export('notes.md', 'text/markdown', text.encode('utf-8'), details=details)
+    if missing_images:
+        raise Unprocessable('截图属于替换前的 PDF，缺少原图片，未生成不完整的资源包。')
+    text, resources = markdown_resources(text)
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED) as bundle:
+        # Fixed member metadata makes identical snapshots byte-identical for HTTP/MCP.
+        for name, content in [('notes.md', text.encode('utf-8')), *sorted(resources.items())]:
+            member = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            member.compress_type = zipfile.ZIP_DEFLATED
+            member.external_attr = 0o600 << 16
+            bundle.writestr(member, content)
+    details.update(images='relative_resources', packaging='zip', image_count=len(resources), entrypoint='notes.md')
+    return Export('reading-notes.zip', 'application/zip', output.getvalue(), details=details)

@@ -1,5 +1,6 @@
 import {clientRectToNormalized, pageContentBounds, viewRectToStored, viewRotationOf} from './CoordinateAdapter.js';
 import {referenceLinkAtTextOffset} from './ReaderBridge.js';
+import {rememberSelectionRange} from '../shared/selectionRanges.js';
 
 const textLayerFor = node => (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.('.textLayer');
 const pageFor = node => (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.('.page[data-page-number]');
@@ -83,7 +84,35 @@ export function textItemRect(rect, node) {
   return {left, top, right, bottom, width:Math.max(0, right-left), height:Math.max(0, bottom-top)};
 }
 
-export function selectionSegments(container, selection = container.ownerDocument.getSelection()) {
+// Capture geometry for exactly the requested character interval. Re-slicing a
+// newly appended range therefore cannot highlight the already-selected prefix.
+function segmentAtRange(model, page, bounds, rotation, source, first, last) {
+  const raw = model.text.slice(first, last);
+  const leading = raw.match(/^[\s\u0000]*/u)[0].length, trailing = raw.match(/[\s\u0000]*$/u)[0].length;
+  const start = first + leading, end = last - trailing;
+  if (end <= start) return null;
+  const quote = model.text.slice(start, end).replace(/\u0000/g, '');
+  const rects = [];
+  for (const entry of model.entries) {
+    const from = Math.max(start, entry.start), to = Math.min(end, entry.end);
+    if (to <= from) continue;
+    const piece = entry.node.ownerDocument.createRange();
+    piece.setStart(entry.node, from - entry.start); piece.setEnd(entry.node, to - entry.start);
+    for (const rect of piece.getClientRects()) {
+      const visible = clientRectToNormalized(textItemRect(rect, entry.node), bounds);
+      const normalized = visible && (rotation ? viewRectToStored(visible, rotation) : visible);
+      if (normalized && !rects.some(old => old.every((n, i) => Math.abs(n-normalized[i]) < 0.000001))) rects.push(normalized);
+    }
+  }
+  // A delayed selection callback may outlive a recycled PDF.js text layer.
+  // Unknown geometry must retain the captured segment rather than drop text.
+  if (!rects.length) return undefined;
+  const segment = {page, quote, rects};
+  return rememberSelectionRange(segment, {source, page, text:model.text, start, end,
+    slice:(from, to) => segmentAtRange(model, page, bounds, rotation, source, from, to)});
+}
+
+export function selectionSegments(container, selection = container.ownerDocument.getSelection(), source = container) {
   if (!selection?.rangeCount || selection.isCollapsed) return [];
   if (!container.contains(selection.anchorNode) || !container.contains(selection.focusNode)) return [];
   if (!textLayerFor(selection.anchorNode) || !textLayerFor(selection.focusNode)) return [];
@@ -96,7 +125,6 @@ export function selectionSegments(container, selection = container.ownerDocument
     if (!Array.from({length:selection.rangeCount}, (_, index) => selection.getRangeAt(index)).some(range => range.intersectsNode(layer))) continue;
     // Segment rects are stored coordinates: undo the reader's temporary view rotation (PD-RDR-004).
     const bounds = pageContentBounds(page), model = textModel(layer), rotation = viewRotationOf(page);
-    const rects = [], quotes = [];
     for (let index = 0; index < selection.rangeCount; index++) {
       const range = selection.getRangeAt(index);
       let first = null, last = null;
@@ -107,18 +135,12 @@ export function selectionSegments(container, selection = container.ownerDocument
         const end = entry.start + (piece.endContainer === entry.node ? piece.endOffset : entry.node.length);
         first = first === null ? start : Math.min(first, start);
         last = last === null ? end : Math.max(last, end);
-        for (const rect of piece.getClientRects()) {
-          const visible = clientRectToNormalized(textItemRect(rect, entry.node), bounds);
-          const normalized = visible && (rotation ? viewRectToStored(visible, rotation) : visible);
-          if (normalized && !rects.some(old => old.every((n, i) => Math.abs(n-normalized[i]) < 0.000001))) rects.push(normalized);
-        }
       }
       if (first !== null) {
-        const quote = model.text.slice(first, last).replace(/\u0000/g, '').trim();
-        if (quote) quotes.push(quote);
+        const segment = segmentAtRange(model, Number(page.dataset.pageNumber), bounds, rotation, source, first, last);
+        if (segment) segments.push(segment);
       }
     }
-    if (quotes.length && rects.length) segments.push({page:Number(page.dataset.pageNumber), quote:quotes.join('\n'), rects});
   }
   return segments;
 }
@@ -169,7 +191,7 @@ export class SelectionAdapter {
   }
   capture(event = {}) {
     if (this.options.disabled) return [];
-    const segments = selectionSegments(this.container);
+    const segments = selectionSegments(this.container, undefined, this.options.source?.() || this);
     if (segments.length) this.options.onSelection?.(segments, !!(event.ctrlKey || event.metaKey));
     return segments;
   }

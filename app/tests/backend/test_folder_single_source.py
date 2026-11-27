@@ -68,7 +68,11 @@ def test_old_backup_with_single_folder_and_text_authors_converts_on_restore(pape
     source = io.BytesIO(backup); target = io.BytesIO()
     with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, 'w') as new:
         for item in old.infolist():
+            if item.filename == 'settings.json':
+                continue  # v1 did not contain portable settings or a current resource manifest.
             data = old.read(item.filename)
+            if item.filename == 'manifest.json':
+                data = json.dumps({'app': 'PaperDesk', 'version': 1, 'created': 1}).encode()
             if item.filename == 'library.sqlite3':
                 import tempfile, pathlib
                 with tempfile.TemporaryDirectory() as temp:

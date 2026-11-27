@@ -96,24 +96,23 @@ def test_papers_settings_jobs_and_mcp_ledger_stay_in_their_instance_and_closing_
 
             # Local translation jobs: A's live worker is invisible to B, which may start its own meanwhile.
             demo_a, demo_b = first.post('/api/demo').json()['paper'], second.post('/api/demo').json()['paper']
-            job_a = first.post('/api/papers/%s/translation-jobs/preview' % demo_a['id'], json={'scope': 'page', 'page': 1}).json()
-            job_b = second.post('/api/papers/%s/translation-jobs/preview' % demo_b['id'], json={'scope': 'page', 'page': 1}).json()
-            assert second.get('/api/translation-jobs/' + job_a['id']).status_code == 404
-
             def translate(job, unit):
-                if job['id'] == job_a['id']:
+                if job['model'] == 'model-a':
                     started.set()
                     assert release.wait(5)
                 return 'translated ' + job['model']
-            # run_job picks its translator when it starts, so both workers keep the stub after the patch ends.
+            # One explicit POST starts each data directory's own worker; neither sees the other registry.
             with patch.object(jobs, 'translate_unit', translate):
-                assert first.post('/api/translation-jobs/%s/resume' % job_a['id'], json={}).json()['status'] == 'running'
+                response_a = first.post('/api/papers/%s/translation-jobs' % demo_a['id'], json={'scope': 'page', 'page': 1, 'expected_revision': first.get('/api/settings').json()['settings_revision']})
+                assert response_a.status_code == 200, response_a.text
+                job_a = response_a.json()
                 assert started.wait(5)
                 worker_a = a.translation_jobs.threads[job_a['id']]
                 assert b.translation_jobs.threads == {}
-                # Before stage E one process-wide registry made this a 409 "another job is running".
-                resumed = second.post('/api/translation-jobs/%s/resume' % job_b['id'], json={})
-                assert resumed.status_code == 200 and resumed.json()['status'] == 'running', resumed.text
+                assert second.get('/api/translation-jobs/' + job_a['id']).status_code == 404
+                response_b = second.post('/api/papers/%s/translation-jobs' % demo_b['id'], json={'scope': 'page', 'page': 1, 'expected_revision': second.get('/api/settings').json()['settings_revision']})
+                assert response_b.status_code == 200, response_b.text
+                job_b = response_b.json()
                 worker_b = b.translation_jobs.threads.get(job_b['id'])
                 if worker_b:
                     worker_b.join(5)

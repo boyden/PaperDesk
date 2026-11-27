@@ -1,3 +1,4 @@
+import {readerPortalHost} from '../shared/readerPortal';
 import React,{useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Check,ChevronDown} from 'lucide-react';
@@ -9,6 +10,7 @@ import './dictionary-menu.css';
 // Compact source menu (PD-STC-002/006): readable names, the current tick and unavailable reasons; whether a dictionary
 // is local or online is shown in the service settings, not on each row.
 export function DictionaryMenu({engines,selected,onSelect,disabled=false,disabledReason='',label='选择词典'}){
+  const portalHost=readerPortalHost();
   const choices=useMemo(()=>dictionaryChoices(engines),[engines]),current=choices.find(item=>item.id===selected);
   const [open,setOpen]=useState(false),[position,setPosition]=useState(null),[focused,setFocused]=useState(null);
   const root=useRef(null),trigger=useRef(null),popup=useRef(null),items=useRef(new Map()),initialFocus=useRef('current');
@@ -72,7 +74,7 @@ export function DictionaryMenu({engines,selected,onSelect,disabled=false,disable
     {choices.length?choices.map(item=><button ref={node=>{if(node)items.current.set(item.id,node);else items.current.delete(item.id);}} type="button" role="menuitemradio" key={item.id} aria-checked={selected===item.id} aria-disabled={!item.available} tabIndex={focused===item.id?0:-1} onFocus={()=>setFocused(item.id)} onClick={()=>choose(item.id)} className="dictionary-menu-option" title={item.disabled_reason?tr(item.disabled_reason):undefined}>
       <span className="dictionary-menu-check" aria-hidden="true">{selected===item.id&&<Check size={14}/>}</span><span className="dictionary-menu-copy"><span className="dictionary-menu-name">{tr(item.name)}</span>{!item.available&&<small>{tr(item.disabled_reason)}</small>}</span>
     </button>):<p className="dictionary-menu-empty">{tr('暂无可用词典')}</p>}
-  </div>,document.body);
+  </div>,portalHost);
   return <span ref={root} className="dictionary-menu dictionary-menu-source" data-dictionary-menu-open={open?'true':undefined} onPointerDown={stopPointer} onMouseDown={keepSelection} onClick={stopPointer}>
     <ActionHint label={sourceName} disabled={menuBlocked} reason={blockReason}><button ref={trigger} type="button" className="dictionary-menu-source-button" disabled={menuBlocked} aria-label={sourceLabel} aria-haspopup="menu" aria-expanded={open} aria-controls={open?menuId:undefined} onClick={toggle} onKeyDown={triggerKey}><span>{sourceName}</span><ChevronDown size={13} aria-hidden="true"/></button></ActionHint>
     {menu}

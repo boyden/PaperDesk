@@ -14,7 +14,7 @@ const AUDIO_SOURCE={merriam_webster:'单击后从韦氏词典获取原声',youda
 const voiceAccent=label=>label==='韦氏'?'美':label;
 // One playback at a time across cards and history, whether dictionary audio or local speech.
 let speech,audio,lastPlayback;
-export function DictionaryResult({text='',word='',active=true}){
+export function DictionaryResult({text='',word='',provider='',active=true}){
   const sections=dictionarySections(text),[voices,setVoices]=useState([]),[playing,setPlaying]=useState(''),[failed,setFailed]=useState(''),[error,setError]=useState('');
   const playback=useRef(null);
   useEffect(()=>{
@@ -61,5 +61,9 @@ export function DictionaryResult({text='',word='',active=true}){
     {failed&&<p className="dictionary-speech-notice" role="alert">{tr('词典原声无法播放')}{fallback&&<ActionHint label={tr('改用本机朗读')} reason={tr('本机语音合成，非词典原声')}><button type="button" className="dictionary-speech-choice" aria-pressed={playing===fallbackKey} onClick={()=>playLocal(fallbackKey,voiceAccent(fallback.label))}>{playing===fallbackKey?tr('停止朗读'):tr('改用本机朗读')}</button></ActionHint>}</p>}
     {error&&<p className="dictionary-speech-notice" role="alert">{tr(error)}</p>}
     <Markdown text={[...sections.meanings,...(sections.wordForms.length?['词形变化：\n'+sections.wordForms.join('\n')]:[])].join('\n\n')}/>
+    {provider==='merriam_webster'&&text.trim()&&<a className="dictionary-attribution" href="https://www.merriam-webster.com/" target="_blank" rel="noopener noreferrer">
+      <span className="dictionary-attribution-mark"><img src="/third-party/merriam-webster-logo.png" width="50" height="50" alt="Merriam-Webster Inc."/><span aria-hidden="true">®</span></span>
+      <span>Merriam-Webster's Collegiate<sup>®</sup> Dictionary</span>
+    </a>}
   </div>;
 }

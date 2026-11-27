@@ -1,3 +1,4 @@
+from export_contract_helpers import markdown_text
 from api_contract_helpers import update_paper
 import hashlib
 import io
@@ -61,8 +62,10 @@ def test_complete_reading_and_backup_workflow():
     assert note.status_code == 200, note.text
     nid = note.json()['id']
     assert client.get('/api/notes', params={'paper_id': pid}).json()[0]['content'].startswith('**Verified**')
-    assert 'Verified' in client.get(f'/api/papers/{pid}/export/md').text
-    assert '@article' in client.get('/api/export/bibtex').text
+    assert 'Verified' in markdown_text(client.get(f'/api/papers/{pid}/export/md'))
+    # A local demo has no native citation. Export must not invent an @article.
+    unavailable = client.get('/api/export/bibtex?ids='+pid)
+    assert unavailable.status_code == 422 and '未取得可靠引用' in unavailable.text
     annotated = client.get(f'/api/papers/{pid}/export/pdf')
     with pymupdf.open(stream=annotated.content, filetype='pdf') as doc:
         assert list(doc[0].annots())[0].info['content'] == '**Verified** note $x^2$'
@@ -90,7 +93,12 @@ def test_complete_reading_and_backup_workflow():
     backup = client.get('/api/backup')
     assert backup.status_code == 200
     with zipfile.ZipFile(io.BytesIO(backup.content)) as z:
-        assert 'settings.json' not in z.namelist()
+        from backend.settings import portable
+        saved_settings = json.loads(z.read('settings.json'))
+        assert set(saved_settings) <= set(portable.FIELDS) | {'model_profiles'}
+        assert {'translation_target', 'selection_action', 'ai_instructions'} <= set(saved_settings)
+        assert not {'api_key', 'translation_key', 'dictionary_key', 'translation_keys', 'settings_revision'} & set(saved_settings)
+        assert all('key' not in profile for profile in saved_settings.get('model_profiles', {}).values())
         assert hashlib.sha256(z.read('pdfs/' + pid + '.pdf')).hexdigest() == hashlib.sha256(raw).hexdigest()
     same_restore = restore_backup(client, backup.content, 'backup.zip')
     assert same_restore.json()['summary']['papers'] == {'new': 0, 'existing': 1, 'conflicts': 0, 'unresolved': 0}, same_restore.text
@@ -115,6 +123,41 @@ def test_request_origin_guards():
     assert client.get('/api/library', headers={'host': 'attacker.example'}).status_code == 403
     assert client.post('/api/demo', headers={'origin': 'https://attacker.example'}).status_code == 403
     assert client.get('/api/library', headers={'sec-fetch-site': 'cross-site'}).status_code == 403
+
+
+@pytest.mark.parametrize('method,path', [
+    ('GET', '/'), ('HEAD', '/'), ('GET', '/feature-tree'),
+    ('GET', '/papers/abcdef'), ('HEAD', '/papers/abcdef'),
+    ('GET', '/papers/' + 'a' * 32 + '/'), ('HEAD', '/papers/' + 'a' * 32 + '/'),
+])
+def test_cross_site_document_navigation_opens_only_app_pages(method, path):
+    response = client.request(method, path, headers={
+        'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document',
+    })
+    assert response.status_code == 200
+    assert response.headers['content-type'].startswith('text/html')
+    assert response.headers['x-frame-options'] == 'DENY'
+
+
+@pytest.mark.parametrize('method,path,extra', [
+    ('GET', '/api/library', {}),
+    ('GET', '/api/settings', {}),
+    ('GET', '/api/papers/abcdef/pdf', {}),
+    ('POST', '/api/demo', {}),
+    ('POST', '/', {}),
+    ('GET', '/', {'Sec-Fetch-Mode': 'cors'}),
+    ('GET', '/', {'Sec-Fetch-Dest': 'iframe'}),
+    ('GET', '/', {'Sec-Fetch-Dest': 'empty'}),
+    ('GET', '/', {'Origin': 'https://attacker.example'}),
+    ('GET', '/', {'Host': 'attacker.example'}),
+    ('GET', '/assets/private.json', {}),
+    ('GET', '/papers/not-a-paper', {}),
+])
+def test_document_navigation_does_not_bypass_data_origin_or_embedding_guards(method, path, extra):
+    response = client.request(method, path, headers={
+        'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document', **extra,
+    })
+    assert response.status_code == 403
 
 
 def test_remote_ai_question_runs_on_its_explicit_send_and_key_is_never_returned():
@@ -192,7 +235,7 @@ def test_figure_request_and_screenshot_exports():
     response = create_note(client, {'paper_id': pid, 'page': 2, 'kind': 'screenshot', 'rects': [figure['rect']], 'content': 'Image note', 'tags': ['figure']})
     assert response.status_code == 200
     assert 'data:image/png;base64,' in client.get(f'/api/papers/{pid}/export/html').text
-    assert 'data:image/png;base64,' in client.get(f'/api/papers/{pid}/export/md').text
+    assert '](images/' in markdown_text(client.get(f'/api/papers/{pid}/export/md'))
     note_id = response.json()['id']
     update_note(client, note_id, {'content': 'Updated', 'tags': ['new-tag']})
     assert next(n for n in client.get('/api/notes').json() if n['id'] == note_id)['tags'] == ['new-tag']

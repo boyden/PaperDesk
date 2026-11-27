@@ -2,11 +2,11 @@
 
 Glue only: previews are planned in translation/plans.py and runs are sent and recorded in translation/service.py; this
 module keeps the web entry's own checks (preview token, settings fingerprint, explicit action or Send approval)."""
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
-from backend.translation import asking, assistant, budget
+from backend.translation import asking, assistant, budget, connection_test
 from backend.translation import jobs as translation_jobs
-from backend.translation import plans
+from backend.translation import plans, remote_tasks, chat_records
 from backend.translation import service as translation
 
 
@@ -15,7 +15,7 @@ def router(ctx):
 
     @api.get('/api/papers/{pid}/chats')
     def chats(pid: str):
-        return translation.chats(ctx, pid)
+        return chat_records.chats(ctx, pid)
 
     @api.delete('/api/papers/{pid}/chats/{cid}')
     def delete_answer(pid: str, cid: str):
@@ -32,6 +32,11 @@ def router(ctx):
         # local server (/api/show, model name only), never a remote service (translation/budget.py).
         return budget.window_status(ctx)
 
+    @api.post('/api/ai/connection-test')
+    async def model_connection_test(body: dict):
+        # One click tests a fixed message only; saving/changing settings never invokes this action.
+        return await connection_test.test_connection(ctx, body)
+
     @api.post('/api/ai/models/refresh')
     async def model_list_refresh(body: dict):
         # "刷新模型列表" (HOF-20261122-017): one list-models request with that service's saved key, only on this click.
@@ -42,7 +47,7 @@ def router(ctx):
         return plans.assistant_preview(ctx, body)
 
     @api.post('/api/ai/run')
-    async def ai_run(body: dict):
+    async def ai_run(body: dict, request: Request):
         item = plans.pending(ctx, body.get('token', ''), 'ai')
         if item is None:
             raise HTTPException(400, '请求预览已过期，请重新生成')
@@ -51,10 +56,12 @@ def router(ctx):
         if item['remote'] and not selected_action and body.get('approval') not in {'Send', 'I approve submission'}:
             raise HTTPException(403, '请查看完整内容后点击 Send，才能发送到远程服务')
         ctx.previews.pop(body['token'], None)
+        if item.get('retry_task') or item.get('remote') and item.get('mode') in {'translate_page', 'translate_full'}:
+            return remote_tasks.start(ctx, item, body['token'])
         if not str(item.get('mode', '')).startswith('translate'):
             assistant.require_question_current(ctx, item)
         if 'requests' in item:
-            return await translation.run_model_requests(ctx, item, body['token'])
+            return await translation.run_model_requests(ctx, item, body['token'], request.is_disconnected)
         if not str(item.get('mode', '')).startswith('translate'):
             # Every question uses the same progress, streaming and stop path, with or without an image.
             return await asking.run_question(ctx, item, body['token'], asking.run_id(body.get('run_id')))
@@ -87,7 +94,7 @@ def router(ctx):
         return response | {'token': plans.remember(ctx, item)}
 
     @api.post('/api/translation/run')
-    async def translation_run(body: dict):
+    async def translation_run(body: dict, request: Request):
         item = plans.pending(ctx, body.get('token', ''), 'translation')
         if item is None:
             raise HTTPException(400, '翻译请求预览已过期，请重新生成')
@@ -96,12 +103,38 @@ def router(ctx):
         if item['remote'] and not selected_action and body.get('approval') not in {'Send', 'I approve submission'}:
             raise HTTPException(403, '请核对待翻译的完整文本后点击 Send')
         ctx.previews.pop(body['token'], None)
-        return await translation.run_engine_requests(ctx, item, body['token'])
+        if item.get('retry_task') or item.get('remote') and item.get('mode') in {'translate_page', 'translate_full'}:
+            return remote_tasks.start(ctx, item, body['token'])
+        return await translation.run_engine_requests(ctx, item, body['token'], request.is_disconnected)
+
+    @api.get('/api/papers/{pid}/remote-translations')
+    def remote_list(pid: str):
+        return remote_tasks.paper_tasks(ctx, pid)
+
+    @api.get('/api/remote-translations/{tid}')
+    def remote_status(tid: str):
+        return remote_tasks.view(ctx, tid)
+
+    @api.post('/api/remote-translations/{tid}/next')
+    async def remote_next(tid: str, body: dict, request: Request):
+        return await remote_tasks.step(ctx, tid, body.get('dispatch_token'), request.is_disconnected)
+
+    @api.post('/api/remote-translations/{tid}/cancel')
+    def remote_cancel(tid: str):
+        return remote_tasks.stop(ctx, tid, cancel=True)
+
+    @api.post('/api/remote-translations/{tid}/pause')
+    def remote_pause(tid: str, body: dict):
+        return remote_tasks.stop(ctx, tid, expected_generation=body.get('generation'))
+
+    @api.post('/api/remote-translations/{tid}/retry-preview')
+    def remote_retry_preview(tid: str):
+        return remote_tasks.retry_preview(ctx, tid)
 
     # Page-by-page local Ollama jobs (translation/jobs.py).
-    @api.post('/api/papers/{pid}/translation-jobs/preview')
-    def preview(pid: str, body: dict):
-        return translation_jobs.create_job(ctx, pid, body)
+    @api.post('/api/papers/{pid}/translation-jobs')
+    def start_local(pid: str, body: dict):
+        return translation_jobs.start_job(ctx, pid, body)
 
     @api.get('/api/papers/{pid}/translation-jobs')
     def jobs(pid: str):

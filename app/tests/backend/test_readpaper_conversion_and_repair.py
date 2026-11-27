@@ -1,3 +1,4 @@
+from export_contract_helpers import markdown_text
 from api_contract_helpers import update_paper
 import json
 import uuid
@@ -43,7 +44,7 @@ def test_convert_geometry_status_fallback_and_idempotence():
         assert [s['page'] for s in highlight['segments']]==[1,2]
         assert highlight['rects'][0]==pytest.approx([.1,.075,.2,.025])
         assert highlight['quote']=='Cross-page quote' and highlight['content']=='My thought'
-        assert 'My thought' in client.get(f"/api/papers/{p['id']}/export/md").text
+        assert 'My thought' in markdown_text(client.get(f"/api/papers/{p['id']}/export/md"))
         assert next(x for x in client.get('/api/library').json()['papers'] if x['id']==p['id'])['note_count']==4
         assert any(n['kind']=='vocabulary' and n['content']=='证据' and n['page']==2 for n in notes)
         assert any('迁移待校对' in n['tags'] and not n['rects'] for n in notes)

@@ -69,7 +69,11 @@ def test_manual_readpaper_and_restore_store_the_same_values_as_before(tmp_path):
         source, target = io.BytesIO(backup), io.BytesIO()
         with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, 'w') as new:
             for item in old.infolist():
+                if item.filename == 'settings.json':
+                    continue  # Construct v1 at the import boundary; do not forge a current hash manifest.
                 data = old.read(item.filename)
+                if item.filename == 'manifest.json':
+                    data = json.dumps({'app': 'PaperDesk', 'version': 1, 'created': 1}).encode()
                 if item.filename == 'library.sqlite3':
                     path = tmp_path / 'old.sqlite3'
                     path.write_bytes(data)

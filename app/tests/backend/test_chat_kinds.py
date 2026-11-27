@@ -14,7 +14,7 @@ import pytest
 from test_core_api import client, connect
 from test_ai_full_text_budget import answer, ask, deepseek_with_key, paper, send, settings_file  # noqa: F401 (fixtures)
 from test_reader_details import clean_added_records  # noqa: F401 (autouse fixture)
-from backend.translation import chat_kinds, service
+from backend.translation import chat_kinds, chat_records, service
 
 
 def engine_run(paper, mode, selection, response_json):
@@ -64,7 +64,7 @@ def test_chat_kind_follows_the_task_mode_and_record_chat_refuses_an_unknown_kind
     assert {service.chat_kind(m) for m in ('translate_selection', 'translate_page', 'translate_full')} == {'translation'}
     assert service.chat_kind('chat') == service.chat_kind(None) == 'ai'
     with pytest.raises(RuntimeError):
-        service.record_chat(None, 'p', 'q', 'a', None)
+        chat_records.record_chat(None, 'p', 'q', 'a', None)
 
 
 LOOKUP_ANSWER = '### 第 2 页\n\n**原文**\n\nentropy\n\n**释义**\n\nn. 熵'

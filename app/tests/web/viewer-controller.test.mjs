@@ -44,6 +44,35 @@ function fixture() {
   return {controller,container,tasks,errors,ready,pages,activities,frames,frame,doc,cleanup};
 }
 
+test('displayed page is the largest visible surface, while restoration events retain their original top anchor',async()=>{
+  const f=fixture();try{
+    const loading=f.controller.load('forty-five-pages',{page:45});f.tasks[0].resolve(f.doc({numPages:45}));await ticks();await f.frame();await loading;
+    f.container.clientHeight=1422;f.container.scrollTop=43*820+24+701;
+    const before=f.controller.position(),scrollTop=f.container.scrollTop,anchors=[];
+    assert.equal(before.page,44);assert.equal(f.controller.visiblePage(),45);
+    f.controller.eventBus.on('paperdeskposition',value=>anchors.push(value));
+    f.controller.schedulePosition();await f.frame();
+    assert.equal(f.pages.at(-1),45);assert.equal(f.container.scrollTop,scrollTop,'display correction never scrolls the viewport');
+    assert.deepEqual(f.controller.position(),before);assert.equal(anchors.at(-1).page,44);assert.equal(anchors.at(-1).fraction,before.fraction);
+    await f.controller.jumpTo(7,.35);assert.equal(f.controller.position().page,7);assert.ok(Math.abs(f.controller.position().fraction-.35)<1e-9);
+  }finally{await f.cleanup();}
+});
+
+test('at 25% the stable scroll bottom selects fully visible page 45 over the tied page 44 without changing the saved anchor',async()=>{
+  const f=fixture();try{
+    const loading=f.controller.load('small-forty-five-pages');f.tasks[0].resolve(f.doc({numPages:45}));await ticks();await f.frame();await loading;
+    f.controller.setZoom(25);Object.assign(f.container,{clientHeight:585,scrollHeight:9920,scrollTop:9330});
+    assert.equal(f.controller.visiblePage(),44,'five pixels before the end keeps the ordinary upper-page tie');
+    f.container.scrollTop=9335;
+    const anchor=f.controller.position(),scrollTop=f.container.scrollTop,anchors=[];
+    assert.equal(anchor.page,43);assert.equal(f.controller.visiblePage(),45);
+    f.controller.eventBus.on('paperdeskposition',value=>anchors.push(value));
+    for(let i=0;i<3;i++){f.controller.schedulePosition();await f.frame();assert.equal(f.pages.at(-1),45);}
+    assert.equal(f.container.scrollTop,scrollTop);assert.deepEqual(f.controller.position(),anchor);
+    assert.equal(anchors.at(-1).page,anchor.page);assert.equal(anchors.at(-1).fraction,anchor.fraction);
+  }finally{await f.cleanup();}
+});
+
 test('ctrl+wheel zooms through the shared scale path once per frame; plain wheel is untouched and no reading activity',async()=>{
   const f=fixture();try{
     const loading=f.controller.load('paper',{page:2,fraction:.3});f.tasks[0].resolve(f.doc());await ticks();await f.frame();await loading;
@@ -71,11 +100,44 @@ test('saved normalized offset cannot be observed until every page size and resto
   }finally{await f.cleanup();}
 });
 
-test('100% is fit width, repeated zoom keeps normalized page anchor and resize refits once',async()=>{
+test('explicit fit width follows resize; manual input including 100% keeps its own reference',async()=>{
   const f=fixture();try{
     const loading=f.controller.load('paper',{page:4,fraction:.62});f.tasks[0].resolve(f.doc());await ticks();await f.frame();await loading;
-    for(const zoom of [150,400,75,100,125,100]){f.controller.setZoom(zoom);const p=f.controller.position();assert.equal(p.page,4);assert.ok(Math.abs(p.fraction-.62)<1e-9);assert.equal(f.controller.viewer.currentScale,zoom/100);}
-    f.container.clientWidth=900;f.controller.resizeObserver.callback();await f.frame();assert.equal(f.controller.viewer.currentScale,1.5);assert.equal(f.controller.position().page,4);
+    for(const zoom of [25,35,150,400,75,100,125,100]){f.controller.setZoom(zoom);const p=f.controller.position();assert.equal(p.page,4);assert.ok(Math.abs(p.fraction-.62)<1e-9);assert.equal(f.controller.viewer.currentScale,zoom/100);}
+    assert.equal(f.controller.zoomMode,'manual');
+    f.container.clientWidth=900;f.controller.resizeObserver.callback();await f.frame();assert.equal(f.controller.viewer.currentScale,1);assert.equal(f.controller.position().page,4);
+    f.controller.fitWidth();assert.equal(f.controller.zoomMode,'fit');assert.equal(f.controller.viewer.currentScale,1.5);
+    f.container.clientWidth=300;f.controller.resizeObserver.callback();await f.frame();assert.equal(f.controller.viewer.currentScale,.5);
+  }finally{await f.cleanup();}
+});
+
+test('a manual side resize through zero width preserves the original paper scale and page point',async()=>{
+  const f=fixture();try{
+    const loading=f.controller.load('paper',{page:3,fraction:.37});f.tasks[0].resolve(f.doc());await ticks();await f.frame();await loading;
+    f.controller.setZoom(110);
+    // Model a real browser: shrinking page heights can make the document shorter than its viewport and clamp scrollTop.
+    let top=f.container.scrollTop,scale=f.controller.viewer.currentScale;
+    const maxTop=()=>Math.max(0,5*(800*scale+20)+24-500);
+    Object.defineProperty(f.container,'scrollTop',{configurable:true,get:()=>top,set:value=>{top=Math.min(maxTop(),Math.max(0,value));}});
+    Object.defineProperty(f.controller.viewer,'currentScale',{configurable:true,get:()=>scale,set:value=>{scale=value;top=Math.min(top,maxTop());}});
+    const target={...f.controller.position()};assert.equal(target.page,3);
+    f.controller.preserveResizePosition();
+    for(const width of [100,4,0]){
+      f.container.clientWidth=width;f.controller.resizeObserver.callback();await f.frame();await f.frame();
+      assert.deepEqual(f.controller.position(),target);assert.equal(f.pages.at(-1),3);assert.equal(f.controller.zoom,110);
+    }
+    assert.ok(top>0,'manual paper dimensions stay fixed even when the viewport becomes narrow');
+    assert.equal(scale,1.1);
+    f.container.clientWidth=600;f.controller.resizeObserver.callback();await f.frame();await f.frame();
+    const bounds=f.controller.getPageView(target.page).div.getBoundingClientRect();
+    assert.ok(Math.abs(bounds.top+target.fraction*bounds.height-24)<1e-8,'the actual PDF point returns to the reading line');
+    assert.equal(scale,1.1);assert.deepEqual(f.controller.position(),target);assert.deepEqual(f.activities,[]);
+    await f.controller.jumpTo(4,.2);const next={...f.controller.position()};assert.equal(next.page,4);
+    f.controller.preserveResizePosition();f.container.clientWidth=0;f.controller.resizeObserver.callback();await f.frame();
+    f.container.clientWidth=600;f.controller.resizeObserver.callback();await f.frame();await f.frame();
+    assert.deepEqual(f.controller.position(),next,'explicit navigation replaces the earlier resize anchor');
+    f.controller.readingActivity('scroll');f.container.scrollTop=0;f.controller.schedulePosition();await f.frame();
+    assert.equal(f.controller.position().page,1,'actual reading movement is not pinned to the resize anchor');
   }finally{await f.cleanup();}
 });
 
@@ -123,20 +185,20 @@ test('search sends one official find command and snapshots the same match arrays
 });
 
 
-test('explicit navigation fits mixed page widths and toolbar zoom uses normalized anchor page',async()=>{
+test('fit mode follows mixed page widths; manual scale and its reference stay fixed across navigation',async()=>{
   const f=fixture();try{
     const loading=f.controller.load('mixed',{page:3,fraction:.37});
     f.tasks[0].resolve(f.doc({widths:[600,600,900,600,600]}));await ticks();await f.frame();await loading;
     assert.equal(f.controller.viewer.currentScale,2/3);
-    for(const [page,fraction,zoom,expected] of [[1,.2,100,1],[3,.37,100,2/3],[1,.11,150,1.5],[3,.4,150,1]]){
-      await f.controller.jumpTo(page,fraction);f.controller.setZoom(zoom);
-      assert.equal(f.controller.viewer.currentScale,expected);
-      assert.equal(f.controller.position().page,page);assert.ok(Math.abs(f.controller.position().fraction-fraction)<1e-9);
-    }
-    // The viewer may choose a more-visible neighbor while the persisted top
-    // anchor remains on this page. Zoom follows that normalized anchor.
-    f.controller.viewer.currentPageNumber=1;f.controller.setZoom(100);
-    assert.equal(f.controller.viewer.currentScale,2/3);assert.equal(f.controller.position().page,3);
+    await f.controller.jumpTo(1,.2);assert.equal(f.controller.viewer.currentScale,1);
+    await f.controller.jumpTo(3,.4);assert.equal(f.controller.viewer.currentScale,2/3);
+    f.controller.setZoom(150);assert.equal(f.controller.zoomMode,'manual');assert.equal(f.controller.viewer.currentScale,1);
+    await f.controller.jumpTo(1,.11);assert.equal(f.controller.viewer.currentScale,1,'manual mode never refits just because a page is wider or narrower');
+    f.controller.setZoom(100);assert.ok(Math.abs(f.controller.viewer.currentScale-2/3)<1e-12,'manual percent keeps the same reference');
+    f.controller.fitWidth();assert.equal(f.controller.viewer.currentScale,1);
+    await f.controller.jumpTo(3,.4);assert.equal(f.controller.viewer.currentScale,2/3);
+    f.controller.viewer.currentPageNumber=1;f.controller.setZoom(150);
+    assert.equal(f.controller.viewer.currentScale,1);assert.equal(f.controller.position().page,3);
     assert.ok(Math.abs(f.controller.position().fraction-.4)<1e-9);
   }finally{await f.cleanup();}
 });
@@ -292,5 +354,37 @@ test('a rotation chosen before the document is ready is applied when it loads; s
     const loading=f.controller.load('paper',{page:1,fraction:0});f.tasks[0].resolve(f.doc());await ticks();await f.frame();await loading;
     assert.equal(f.controller.viewer.pagesRotation,90);
     f.controller.viewer.pagesRotation='untouched';f.controller.setRotation(450);assert.equal(f.controller.viewer.pagesRotation,'untouched');
+  }finally{await f.cleanup();}
+});
+
+
+test('fit/manual changes are explicit, and reopening manual mode recalculates the fit reference for that window',async()=>{
+  const f=fixture();try{
+    const loading=f.controller.load('manual-origin',{page:3,fraction:.37});f.tasks[0].resolve(f.doc());await ticks();await f.frame();await loading;
+    f.controller.setZoom(144);const target={...f.controller.position()};assert.equal(f.controller.viewer.currentScale,1.44);
+    for(const width of [900,250,0,800]){f.container.clientWidth=width;f.controller.resizeObserver.callback();await f.frame();assert.equal(f.controller.viewer.currentScale,1.44);assert.deepEqual(f.controller.position(),target);}
+    f.controller.setZoom(154);assert.equal(f.controller.viewer.currentScale,1.54,'next manual step keeps the original base after a sidebar resize');
+    f.controller.fitWidth();assert.equal(f.controller.zoom,100);assert.equal(f.controller.zoomMode,'fit');assert.equal(f.controller.viewer.currentScale,800/600);
+    f.container.clientWidth=300;f.controller.resizeObserver.callback();await f.frame();assert.equal(f.controller.viewer.currentScale,.5);
+    f.controller.setZoom(100);assert.equal(f.controller.zoomMode,'manual');
+    f.container.clientWidth=900;f.controller.resizeObserver.callback();await f.frame();assert.equal(f.controller.viewer.currentScale,.5,'manual 100% is distinct from fit');
+    const again=f.controller.load('manual-reopen',{page:2,fraction:.25});await ticks();f.tasks[1].resolve(f.doc());await ticks();await f.frame();await again;
+    assert.equal(f.controller.zoomMode,'manual');assert.equal(f.controller.viewer.currentScale,1.5,'new document/window reference is measured at reopen');
+    assert.deepEqual(f.activities,[]);
+  }finally{await f.cleanup();}
+});
+
+test('fit mode still restores its real reading anchor when narrow paper sizes clamp the browser scroll range',async()=>{
+  const f=fixture();try{
+    const loading=f.controller.load('fit-origin',{page:3,fraction:.37});f.tasks[0].resolve(f.doc());await ticks();await f.frame();await loading;
+    let top=f.container.scrollTop,scale=f.controller.viewer.currentScale;
+    const maxTop=()=>Math.max(0,5*(800*scale+20)+24-500);
+    Object.defineProperty(f.container,'scrollTop',{configurable:true,get:()=>top,set:value=>{top=Math.min(maxTop(),Math.max(0,value));}});
+    Object.defineProperty(f.controller.viewer,'currentScale',{configurable:true,get:()=>scale,set:value=>{scale=value;top=Math.min(top,maxTop());}});
+    const target={...f.controller.position()};f.controller.preserveResizePosition();
+    for(const width of [100,4,0]){f.container.clientWidth=width;f.controller.resizeObserver.callback();await f.frame();await f.frame();assert.deepEqual(f.controller.position(),target);}
+    assert.equal(top,0);
+    f.container.clientWidth=600;f.controller.resizeObserver.callback();await f.frame();await f.frame();
+    const bounds=f.controller.getPageView(target.page).div.getBoundingClientRect();assert.ok(Math.abs(bounds.top+target.fraction*bounds.height-24)<1e-8);assert.equal(scale,1);
   }finally{await f.cleanup();}
 });

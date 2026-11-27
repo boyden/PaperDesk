@@ -119,7 +119,8 @@ test('Settings → AI 模型 reads and writes the same per-browser history prefe
   assert.doesNotMatch(html,/<h3>对话上下文<\/h3>/,'no separate card');
   assert.match(html,/<div class="settings-ai-context"><label class="checkbox"><input type="checkbox" checked=""\/> 提问时附带本篇最近的对话（最多 6 条）<\/label><p class="fineprint">只保存在当前浏览器；关闭后只发送论文内容和本次问题。<\/p><\/div>/);
   assert.doesNotMatch(html,/立即生效|每段多 1 次请求/,'saved with the form; the compaction paragraph is not in the basic area');
-  assert.ok(html.indexOf('settings-ai-context')<html.indexOf('<button class="btn primary"'),'inside the form, before its Save');
+  assert.ok(html.indexOf('settings-ai-context')>html.indexOf('<form'),'inside the model form');
+  assert.doesNotMatch(html,/>保存<\/button>/,'ordinary settings save automatically');
   store[INCLUDE_HISTORY_KEY]='0';
   html=render(ModelSettings,{initial:settings,storage,notify(){}});
   assert.match(html,/<input type="checkbox"\/> 提问时附带/,'an existing "off" stays off');
@@ -127,7 +128,7 @@ test('Settings → AI 模型 reads and writes the same per-browser history prefe
   assert.equal(readIncludeHistory({getItem(){throw new Error('blocked');}}),true);
   assert.equal(saveIncludeHistory({setItem(){throw new Error('blocked');}},false),false,'a blocked browser is reported, not hidden');
   const source=read('settings/ModelSettings.jsx');
-  assert.match(source,/const stored=saveIncludeHistory\(storage,history\);\s*historyActual=readIncludeHistory\(storage\);/,'written by Save and read back');
+  assert.match(source,/function changeHistory\(next\).*saveIncludeHistory\(storage,next\)/,'the preference writes only on the user checkbox change');
   assert.doesNotMatch(source,/AiContextSettings/);
   assert.match(page,/import \{readIncludeHistory\} from '\.\.\/shared\/aiHistoryPreference\.js';/);
 });

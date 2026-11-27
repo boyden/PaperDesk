@@ -24,7 +24,7 @@ test('the AI page lists exactly the conversation the chats endpoint returns, wit
   assert.doesNotMatch(reader,/查询所选内容|翻译所选文字|messages\.filter/);
   // The kind is read only to mark an unfinished answer (HOF-20261122-024), never to hide a row.
   assert.deepEqual(reader.match(/m\.kind[^ }]*/g),["m.kind==='ai_unfinished'"]);
-  const backend=read('backend/translation/service.py');
+  const backend=read('backend/translation/chat_records.py');
   assert.match(backend,/FROM chats WHERE paper_id=\? AND ' \+ chat_kinds\.SHOWN/);
   const kinds=read('backend/translation/chat_kinds.py');
   assert.match(kinds,/CONVERSATION = "\(kind IS NULL OR kind='ai'\)"/);

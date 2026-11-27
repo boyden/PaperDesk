@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canMoveNotePage,noteEditorDraft,noteEditorDirty,noteEditorValues,parseNoteTags,suggestedNoteTags,createNoteEditorSaver} from '../../web/src/notes/noteEditorModel.js';
+import {canMoveNotePage,noteEditorDraft,noteEditorDirty,noteEditorValues,parseNoteTags,suggestedNoteTags} from '../../web/src/notes/noteEditorModel.js';
 import {filterReviewNotes,reviewPreferences,reviewPage} from '../../web/src/notes/noteReviewModel.js';
 
 const anchored={id:'original-note',paper_id:'same-paper',page:3,kind:'highlight',content:'My observation #方法',quote:'Original quotation',tags:['方法'],color:'yellow',rects:[[.1,.2,.3,.04]],segments:[{page:3,quote:'Original quotation',rects:[[.1,.2,.3,.04]]}],geometry:{},created:100};
@@ -53,19 +53,6 @@ test('source-only highlights may keep empty explanations but empty free notes ca
   assert.throws(()=>noteEditorValues({page:1},noteEditorDraft({page:1}),3),/填写笔记/);
   assert.deepEqual(parseNoteTags('Research, research, #方法, 方法'),['Research','方法']);
   assert.throws(()=>noteEditorValues(anchored,{...draft,tags:'x'.repeat(61)},20),/60/);
-});
-
-test('a double save writes the same original ID once and failed writes retain a retry path',async()=>{
-  const saver=createNoteEditorSaver();let calls=0,release;
-  const values={content:'Saved'},record=structuredClone(anchored);
-  const write=async(body,source)=>{calls++;assert.equal(source.id,anchored.id);assert.deepEqual(body,{content:'Saved'});await new Promise(resolve=>{release=resolve;});return {id:source.id};};
-  const first=saver.save(values,record,write),second=saver.save(values,record,write);
-  values.content='Mutation after click';record.id='Different ID';
-  await Promise.resolve();release();
-  assert.deepEqual(await first,{id:anchored.id});assert.deepEqual(await second,{id:anchored.id});assert.equal(calls,1);
-  const failed=createNoteEditorSaver();let attempts=0;
-  await assert.rejects(failed.save({content:'draft'},anchored,async()=>{attempts++;throw Error('disk full');}),/disk full/);
-  assert.equal(await failed.save({content:'draft'},anchored,async()=>{attempts++;return 'saved';}),'saved');assert.equal(attempts,2);
 });
 
 test('saving out of a tag or color filter changes membership without changing the remaining context',()=>{
