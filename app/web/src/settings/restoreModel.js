@@ -1,7 +1,8 @@
 // Two-step backup restore on the Data management page (PD-DAT-002/004/005/006): choose a ZIP, the server checks it
 // and returns a preview without changing anything, then apply or cancel. Pure state and wording; RestoreBackup.jsx
 // renders it. Counts come from the server's preview/report; nothing here guesses them.
-import {tr} from '../shared/i18n';
+import {tr,getLanguage} from '../shared/i18n';
+import {effortLabel} from '../shared/modelEffort.js';
 
 export const RESTORE_IDLE=Object.freeze({phase:'idle',name:'',preview:null,report:null,error:''});
 
@@ -21,6 +22,31 @@ export function restoreReducer(state,action){
 }
 
 export const restoreBusy=state=>state.phase==='checking'||state.phase==='applying';
+
+const SETTING_SERVICES={deepseek:'DeepSeek',openai:'OpenAI',claude:'Claude',ollama:'本机 Ollama',compatible:'其他服务',
+  microsoft:'微软翻译',youdao_dict:'有道词典',youdao:'有道句子翻译',tencent:'腾讯翻译',google_web:'Google 网页翻译',
+  caiyun:'彩云小译',model:'当前 AI 服务',libretranslate:'LibreTranslate API',deepl:'DeepL 官方 API',
+  free_dictionary:'Free Dictionary',merriam_webster:'韦氏词典',bing_dict:'必应词典',google:'Google Cloud 官方 API'};
+const PROFILE_LABELS={base_url:'模型地址',model:'模型',context_window:'上下文窗口',reasoning_effort:'推理强度'};
+const canonical=value=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):Array.isArray(value)?value.map(canonical):value;
+export const restoreSettingsDiffer=row=>JSON.stringify(canonical(row.current))!==JSON.stringify(canonical(row.incoming));
+
+/** Human-readable settings comparisons; original values stay in the server preview/choices. */
+export function restoreSettingValue(field,value){
+  if(value===null||value===undefined||value===''||value&&typeof value==='object'&&!Object.keys(value).length)return tr('未设置');
+  if(['provider','translation_provider','dictionary_provider'].includes(field))return tr(SETTING_SERVICES[value]||value);
+  if(field==='translation_target'){
+    try{return new Intl.DisplayNames([getLanguage()==='en'?'en':'zh'],{type:'language'}).of(value)||value;}catch{return String(value);}
+  }
+  if(field==='selection_action')return tr({translate:'打开翻译卡片',toolbar:'仅显示工具栏'}[value]||value);
+  if(field==='reasoning_effort')return effortLabel(value);
+  if(field==='context_window'&&value===0)return tr('服务默认');
+  if(field==='model_profiles')return Object.entries(value).map(([provider,profile])=>[
+    tr(SETTING_SERVICES[provider]||provider),
+    ...Object.entries(profile).map(([key,item])=>tr(PROFILE_LABELS[key]||key)+'：'+restoreSettingValue(key,item)),
+  ].join('\n')).join('\n\n');
+  return typeof value==='boolean'?tr(value?'是':'否'):String(value);
+}
 
 export function formatBytes(bytes){
   const n=Number(bytes)||0;

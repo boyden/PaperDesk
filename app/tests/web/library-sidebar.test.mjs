@@ -89,7 +89,7 @@ const {FolderTree}=await component('library/FolderTree.jsx',{...React,
 });
 const walk=node=>!node||typeof node!=='object'?[]:[node,...React.Children.toArray(node.props?.children).flatMap(walk)];
 test('switching workspace props preserves expanded nodes and direct multi-membership counts',()=>{
-  expanded=new Set();const folders=[{id:'f1',name:'One'},{id:'f2',name:'Two'}],papers=[{id:'abcdef',title:'Shared',folder_ids:['f1','f2']}],props={folders,papers,selected:[],onNavigate(){},onEdit(){},reload(){},notify(){}};
+  expanded=new Set();const folders=[{id:'f1',name:'One'},{id:'f2',name:'Two'}],papers=[{id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',title:'Shared',folder_ids:['f1','f2']}],props={folders,papers,selected:[],onNavigate(){},onEdit(){},reload(){},notify(){}};
   let tree=FolderTree({...props,view:'recent'}),nodes=walk(tree);
   const counts=nodes.filter(node=>node.type==='small').map(node=>node.props.children);assert.deepEqual(counts,[1,1]);
   nodes.find(node=>node.props?.className==='folder-toggle'&&node.type==='button').props.onClick();
@@ -98,10 +98,10 @@ test('switching workspace props preserves expanded nodes and direct multi-member
   }
 });
 test('folder activation keeps the guarded navigate callback and paper links stay native new-tab links',()=>{
-  expanded=new Set(['f1']);const navigations=[],opened=[],paper={id:'abcdef',title:'Synthetic',folder_ids:['f1']};
+  expanded=new Set(['f1']);const navigations=[],opened=[],paper={id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',title:'Synthetic',folder_ids:['f1']};
   const nodes=walk(FolderTree({folders:[{id:'f1',name:'One'}],papers:[paper],view:'notes',selected:[],onNavigate:value=>navigations.push(value),onPaperOpen:value=>opened.push(value.id),onEdit(){}}));
   nodes.find(node=>node.props?.className==='folder-link').props.onClick();assert.deepEqual(navigations,['folder:f1']);
-  const link=nodes.find(node=>node.type==='a');assert.equal(link.props.href,'/papers/abcdef');assert.equal(link.props.target,'_blank');assert.equal(link.props.rel,'noopener noreferrer');
+  const link=nodes.find(node=>node.type==='a');assert.equal(link.props.href,'/papers/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');assert.equal(link.props.target,'_blank');assert.equal(link.props.rel,'noopener noreferrer');
   link.props.onClick({defaultPrevented:false});link.props.onAuxClick({button:1,defaultPrevented:false});link.props.onAuxClick({button:2,defaultPrevented:false});link.props.onClick({defaultPrevented:true});
-  assert.deepEqual(opened,['abcdef','abcdef']);assert.deepEqual(navigations,['folder:f1']);
+  assert.deepEqual(opened,['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa']);assert.deepEqual(navigations,['folder:f1']);
 });

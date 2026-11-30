@@ -73,6 +73,87 @@ def test_mathml_conversion_and_ris_plain_semantics():
     assert 'XX  - retained custom field' in ris
 
 
+def latex_ast(text):
+    parsed = subprocess.run(['pandoc', '--sandbox', '-f', 'latex', '-t', 'json'],
+                            input=text, text=True, capture_output=True, check=True)
+    return json.loads(parsed.stdout)
+
+
+def ast_nodes(value, kind):
+    if isinstance(value, dict):
+        return ([value] if value.get('t') == kind else []) + [node for child in value.values() for node in ast_nodes(child, kind)]
+    return [node for child in value for node in ast_nodes(child, kind)] if isinstance(value, list) else []
+
+
+@pytest.mark.parametrize('old_cache', [False, True])
+@pytest.mark.parametrize('title', [
+    r'$x^2$ &amp; y',  # QA-20261126-001/A11 minimal reproduction.
+    r'Mass \(E=mc^2\) and <scp>DNA</scp>',
+    r'Ratio $\frac{x_1^2}{y}$ &amp; charge',
+    r'Energy $$E=mc^2$$ and <scp>DNA</scp>',
+    r'Energy \[E=mc^2\] and <scp>DNA</scp>',
+])
+def test_a11_mixed_markup_keeps_native_math_ast_across_cache_and_all_bibtex_exits(library, monkeypatch, title, old_cache):
+    ctx, client, paper = library
+    raw = BIB.replace('中文 {Nested, braces} and \\{literal\\} \\& text', title).replace(
+        'year={2026}', 'year={2026}, url={https://example.invalid/A?x=1&y=2}, x_literal={A<B and C>D}')
+    calls = []
+    monkeypatch.setattr(citations, 'fetch', lambda *args: (calls.append(args) or raw, 'https://example.invalid/qa-provider'))
+    if old_cache:
+        with ctx.connect() as c:
+            c.execute('INSERT INTO paper_citations VALUES(?,?,?,?,?,?,?)', (paper['id'], 'bib', paper['doi'], paper.get('sha256') or '', raw, 'https://example.invalid/qa-provider', 1))
+    before = ctx.paper(paper['id'])
+    fresh = client.get('/api/papers/'+paper['id']+'/citation?style=bib')
+    assert fresh.status_code == 200, fresh.text
+    cached = client.get('/api/papers/'+paper['id']+'/citation?style=bib')
+    assert cached.json() == fresh.json()
+    shown = fresh.json()['text']
+    assert client.get('/api/papers/'+paper['id']+'/export/bib').text == shown
+    assert service.papers_bibtex(ctx, [paper['id']]).data().decode() == shown
+    original, actual = entries(raw)[0], entries(shown)[0]
+    assert {k:v for k,v in actual.items() if k!='title'} == {k:v for k,v in original.items() if k!='title'}
+    source_math = [node['c'] for node in ast_nodes(latex_ast(original['title']), 'Math')]
+    assert source_math, 'the native source must independently parse as math'
+    assert [node['c'] for node in ast_nodes(latex_ast(actual['title']), 'Math')] == source_math
+    assert actual['x_literal'] == 'A<B and C>D' and actual['url'] == original['url']
+    assert len(calls) == (0 if old_cache else 1)
+    assert ctx.paper(paper['id']) == before
+    with ctx.connect() as c:
+        assert c.execute('SELECT content,source_url FROM paper_citations').fetchone()[:] == (raw,'https://example.invalid/qa-provider')
+
+
+def test_mixed_markup_preserves_tex_escapes_and_comment_semantics_in_independent_ast():
+    title = 'Before \\% visible % hidden <scp>comment</scp>\nAfter \\emph{important_word} \\{literal\\} &amp; <scp>DNA</scp>'
+    raw = BIB.replace('中文 {Nested, braces} and \\{literal\\} \\& text', title)
+    cleaned = entries(citations.format_bib(raw))[0]['title']
+    assert '% hidden <scp>comment</scp>\n' in cleaned and r'\% visible' in cleaned
+    ast = latex_ast(cleaned)
+    words = ' '.join(node['c'] for node in ast_nodes(ast, 'Str'))
+    assert 'hidden' not in words and 'comment' not in words
+    assert '{literal}' in words and 'visible' in words and 'DNA' in words
+    assert ast_nodes(ast,'Emph') == [{'t':'Emph','c':[{'t':'Str','c':'important_word'}]}]
+
+
+@pytest.mark.parametrize('old_cache', [False, True])
+def test_ris_native_math_with_entity_has_plain_semantics_and_retains_raw(library, monkeypatch, old_cache):
+    ctx, client, paper = library
+    raw = RIS.replace('中文 {braces} & complete', '$x^2$ &amp; y')
+    monkeypatch.setattr(citations, 'fetch', lambda *_: (raw,'https://example.invalid/qa-provider'))
+    if old_cache:
+        with ctx.connect() as c:
+            c.execute('INSERT INTO paper_citations VALUES(?,?,?,?,?,?,?)', (paper['id'], 'ris', paper['doi'], paper.get('sha256') or '', raw, 'https://example.invalid/qa-provider', 1))
+    first = client.get('/api/papers/'+paper['id']+'/citation?style=ris')
+    assert first.status_code == 200, first.text
+    assert client.get('/api/papers/'+paper['id']+'/citation?style=ris').text == first.text
+    fields = citations._ris_fields(first.text)
+    assert fields['TI'] == ['x² & y'] and fields['AU'] == ['Ada Smith','Wei Chen']
+    assert fields['XX'] == ['retained custom field']
+    parsed = subprocess.run(['pandoc','--sandbox','-f','ris','-t','csljson'],input=first.text,text=True,capture_output=True,check=True)
+    assert json.loads(parsed.stdout)[0]['title'] == 'x² & y'
+    with ctx.connect() as c:
+        assert c.execute('SELECT content FROM paper_citations').fetchone()[0] == raw
+
+
 @pytest.mark.parametrize('markup', ['<img src="https://example.invalid/a">', '<unsupported>text</unsupported>'])
 def test_unsupported_conversion_retains_native_response_and_never_fakes_success(library, monkeypatch, markup):
     ctx, client, paper = library
@@ -91,6 +172,88 @@ def test_converter_unavailable_is_explicit_and_keeps_raw(library, monkeypatch):
     monkeypatch.setattr(citations.shutil, 'which', lambda _: None)
     response = client.get('/api/papers/'+paper['id']+'/citation?style=bib')
     assert response.status_code == 422 and 'Pandoc' in response.json()['detail']
+    with ctx.connect() as c:
+        assert c.execute('SELECT content FROM paper_citations').fetchone()[0] == raw
+
+
+@pytest.mark.parametrize('old_cache', [False, True])
+def test_inline_literal_spacing_and_custom_fields_survive_every_bibtex_exit(library, monkeypatch, old_cache):
+    ctx, client, paper = library
+    title = '中文 title\n    with  deliberate spacing'
+    literal = r'Keep \verb|a  b|, \Verb*+c  d+ and \{braces\}'
+    custom = '  opaque  value\n    keeps its indentation  '
+    raw = BIB.replace('中文 {Nested, braces} and \\{literal\\} \\& text', title).replace(
+        'keep {everything, including commas}', custom).replace('year={2026}', 'note={'+literal+'}, year={2026}')
+    calls = []
+    monkeypatch.setattr(citations, 'fetch', lambda *args: (calls.append(args) or raw, 'https://doi.org/10.1000/native'))
+    if old_cache:
+        with ctx.connect() as c:
+            c.execute('INSERT INTO paper_citations VALUES(?,?,?,?,?,?,?)', (paper['id'], 'bib', paper['doi'], paper.get('sha256') or '', raw, 'https://doi.org/10.1000/native', 1))
+    before = ctx.paper(paper['id'])
+    shown = client.get('/api/papers/'+paper['id']+'/citation?style=bib')
+    assert shown.status_code == 200, shown.text
+    entry = entries(shown.json()['text'])[0]
+    source = entries(raw)[0]
+    assert entry['title'] == '中文 title with  deliberate spacing'
+    assert entry['note'] == source['note'] == literal
+    assert entry['x_custom'] == source['x_custom']
+    assert 'opaque  value' in entry['x_custom'] and entry['x_custom'].endswith('indentation  ')
+    assert entry['author'] == source['author'] and entry['ENTRYTYPE'] == source['ENTRYTYPE']
+    assert set(entry) == set(source)
+    assert client.get('/api/papers/'+paper['id']+'/export/bib').text == shown.json()['text']
+    assert service.papers_bibtex(ctx, [paper['id']]).data().decode() == shown.json()['text']
+    assert ctx.paper(paper['id']) == before
+    with ctx.connect() as c:
+        assert c.execute('SELECT content FROM paper_citations').fetchone()[0] == raw
+    assert len(calls) == (0 if old_cache else 1)
+
+
+def test_ris_prose_wrap_is_cleaned_but_literal_spacing_and_custom_continuations_survive():
+    raw = RIS.replace('中文 {braces} & complete', '中文  title\n    continues with  spacing').replace(
+        'XX  - retained custom field', 'XX  - opaque  value\n    kept continuation')
+    result = citations.format_ris(raw)
+    fields = citations._ris_fields(result)
+    assert fields['TI'] == ['中文  title continues with  spacing']
+    assert fields['XX'] == ['opaque  value\n    kept continuation']
+    assert fields['AU'] == ['Ada Smith', 'Wei Chen'] and fields['TY'] == ['CPAPER']
+
+
+def test_publisher_markup_cleanup_keeps_tex_literal_bodies_and_comment_newlines():
+    literal = r'\verb|a  <scp>b</scp>  c|'
+    title = '<scp>CLDN18</scp> '+literal+' &amp; text'
+    raw = BIB.replace('中文 {Nested, braces} and \\{literal\\} \\& text', title)
+    cleaned = entries(citations.format_bib(raw))[0]['title']
+    assert r'\textsc{CLDN18}' in cleaned and r'\&' in cleaned
+    assert literal in cleaned
+    comment = 'Before % TeX comment\nAfter  literal spacing'
+    raw = BIB.replace('中文 {Nested, braces} and \\{literal\\} \\& text', comment)
+    assert entries(citations.format_bib(raw))[0]['title'] == entries(raw)[0]['title']
+
+
+@pytest.mark.parametrize('old_cache', [False, True])
+def test_multiline_tex_literal_block_is_explicitly_unsupported_without_losing_raw(library, monkeypatch, old_cache):
+    ctx, client, paper = library
+    block = '\\begin{verbatim}\na  b\n  <scp>literal</scp>\n\\end{verbatim}'
+    raw = BIB.replace('中文 {Nested, braces} and \\{literal\\} \\& text', block)
+    monkeypatch.setattr(citations, 'fetch', lambda *_: (raw, 'https://doi.org/10.1000/native'))
+    if old_cache:
+        with ctx.connect() as c:
+            c.execute('INSERT INTO paper_citations VALUES(?,?,?,?,?,?,?)', (paper['id'], 'bib', paper['doi'], paper.get('sha256') or '', raw, 'https://doi.org/10.1000/native', 1))
+    before = ctx.paper(paper['id'])
+    response = client.get('/api/papers/'+paper['id']+'/citation?style=bib')
+    assert response.status_code == 422 and 'TeX 字面块' in response.json()['detail']
+    assert ctx.paper(paper['id']) == before
+    with ctx.connect() as c:
+        assert c.execute('SELECT content FROM paper_citations').fetchone()[0] == raw
+
+
+def test_opaque_field_keeps_existing_multiline_tex_literal_guard(library, monkeypatch):
+    ctx, client, paper = library
+    block = '\\begin{verbatim}\na  b\n  literal indentation\n\\end{verbatim}'
+    raw = BIB.replace('keep {everything, including commas}', block)
+    monkeypatch.setattr(citations, 'fetch', lambda *_: (raw,'https://example.invalid/qa-provider'))
+    response = client.get('/api/papers/'+paper['id']+'/citation?style=bib')
+    assert response.status_code == 422 and 'TeX 字面块' in response.json()['detail']
     with ctx.connect() as c:
         assert c.execute('SELECT content FROM paper_citations').fetchone()[0] == raw
 

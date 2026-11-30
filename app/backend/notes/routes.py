@@ -33,6 +33,10 @@ def router(ctx):
     def create_note(body: dict):
         return notes.create_note(ctx, body)
 
+    @api.patch('/api/notes/{nid}/translation-tasks')
+    def link_translation_tasks(nid: str, body: dict):
+        return notes.link_translation_tasks(ctx, nid, body)
+
     @api.get('/api/ai/answers/{answer_id}/note')
     def ai_note_state(answer_id: str):
         return ai_results.note_state(ctx, answer_id)

@@ -38,7 +38,7 @@ def inspect_source(c, source, files, details=False):
     report = parsed(ledger_raw, {})
     issues = report.get('issues', []) if isinstance(report.get('issues', []), list) else []
     counts = dict(retained=0, viewable=0, anchored=0, pending=0, unsupported=0, absent_native=0)
-    result = {k: source[k] for k in ('source_id','paper_id','title','short_id')}
+    result = {k: source[k] for k in ('source_id','paper_id','title')}
     result.update(source_records=0, raw_counts=dict(marks=0,words=0,summaries=0,annotations=0),
         migration_state='recorded' if ledger_raw is not None else 'not_recorded',
         converted_entries=report.get('entries') if type(report.get('entries')) is int else None,

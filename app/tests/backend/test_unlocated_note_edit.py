@@ -102,7 +102,8 @@ def test_known_dictionary_without_reliable_page_can_save_marked_summary(paper,ra
     actual=note(paper,result.json()['id'])
     assert actual['kind']=='summary' and actual['page']==0
     assert actual['quote']=='intensity' and actual['rects']==[] and actual['segments']==[]
-    assert '来源页码未知' in actual['content'] and 'my definition' in actual['content']
+    assert actual['content']=='my definition'
+    assert actual['translation_source']['completeness_known'] is known
     assert actual['source_provider']=='microsoft' and actual['translation_target']=='zh'
     row=next(r for r in client.get(f"/api/papers/{paper['id']}/translations").json() if r['id']==rid)
     assert row['mode']=='dictionary' and row['page'] is None and row['raw_page']==raw_page

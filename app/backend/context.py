@@ -18,14 +18,17 @@ from backend.integrations.extension import access as extension_access
 from backend.library import rules as library_rules
 from backend.library import folders as library_folders
 from backend.integrations.mcp import writes as mcp_writes
+from backend.integrations.mcp import retention as mcp_retention
 from backend.library import records as library_records
 from backend.library import pdf_import as paper_import
 from backend.library import pending_imports
+from backend.library import metadata_repair
 from backend.library import service as library_service
 from backend.notes import rules as note_rules
 from backend.notes import origins as note_origins
 from backend.notes import ai_results
 from backend.settings import service as settings_service
+from backend.storage import retention
 from backend.storage import schema as storage_schema
 from backend.storage import schema_upgrades as schema_upgrades
 from backend.translation import jobs as translation_jobs
@@ -115,9 +118,10 @@ class AppContext:
             # What each chat row is (HOF-20261122-019 r1): chats.kind added, old rows classified once by evidence only.
             translation_chat_kinds.migrate(c)
             figures.migrate(c)
-            library_records.migrate_short_ids(c)
             # Keywords/affiliations (PD-LIB-017): additive nullable columns, no row rewritten.
             library_records.migrate_term_columns(c)
+            library_records.migrate_number_reservations(c)
+            library_records.migrate_upload_receipts(c)
             # Venue provenance (PD-LIB-003, PD-REF-003): additive columns; existing venues read as protected.
             library_records.migrate_venue_columns(c)
             library_folders.migrate(c)
@@ -128,16 +132,21 @@ class AppContext:
             # Single-paper opening counts only that paper's notes (architecture 06, D2).
             c.execute('CREATE INDEX IF NOT EXISTS notes_paper ON notes(paper_id)')
         # One-time upgrades run after the schema exists, outside any open transaction.
+        schema_upgrades.stable_addresses(self.db, self.data)
         schema_upgrades.remove_starred(self.db, self.data)
         schema_upgrades.authors_list(self.db, self.data, library_rules)
         schema_upgrades.folder_single_source(self.db, self.data)
         # A PDF replacement interrupted by a crash: put the old file back or finish removing it (PD-REF-003).
         paper_import.recover_replacements(self)
         # Uploads waiting for the user's decision, local and extension (PD-LIB-001 批量与恢复, PD-EXT-001 后台及并发):
-        # keep complete ones, remove settled, broken or expired staging.
-        pending_imports.recover(self)
+        # Keep complete undecided inputs; only a receipt proves settlement.
+        self.migrate_retention()
+        pending_imports.recover(self,self.completed_imports())
         # A backup restore interrupted mid-apply is finished or discarded, stale previews removed (PD-DAT-006).
         settings_service.recover_restores(self)
+        from backend.settings import edit_drafts
+        self.draft_migration = edit_drafts.migrate(self)
+        self.retention = retention.Worker(self)
 
     def get_settings(self):
         stored = json.loads(self.settings_path.read_text()) if self.settings_path.exists() else None
@@ -182,3 +191,48 @@ class AppContext:
 
     def pdf(self, pid):
         return fitz.open(self.pdf_path(self.paper(pid)))
+
+
+    def migrate_retention(self):
+        from backend.shared import request_identity
+        from backend.analysis import service as analysis_service
+        analysis_service.migrate_retention(self)
+        retention.migrate(self)
+        with self.connect() as c:
+            mcp_retention.migrate(c)
+            extension_access.migrate_request_keys(c)
+        pending_imports.migrate_request_keys(self, request_identity.upgrade,self.completed_imports())
+        settings_service.register_retention(self)
+        from backend.settings import client_state
+        client_state.recover(self)
+
+    def completed_imports(self):
+        with self.connect() as c:
+            return extension_access.completed_imports(c) | {(pending_imports.LOCAL,k) for k in library_records.completed_uploads(c)}
+
+    def sweep_retention(self, now):
+        if getattr(self, 'restore_pending', ''):
+            return {'operations': 0, 'artifacts': 0, 'files': 0}
+        with self.lock, self.connect() as c:
+            from backend.analysis import service as analysis_service
+            analysis_service.sweep_retention(self, c)
+            result = mcp_retention.sweep(c, self, now)
+            extension_access.expire_imports(c, now)
+            library_records.expire_number_reservations(c, now)
+            library_records.expire_uploads(c, now)
+            return {**result, 'files': retention.sweep_files(c, self, now) + settings_service.cleanup_retention(self, now)}
+
+    def delete_paper_copies(self, c, pid):
+        """Queue durable copy cleanup inside the paper deletion transaction."""
+        from backend.settings import edit_drafts
+        from backend.analysis import service as analysis_service
+        analysis_service.delete_cache(c, library_records.stored(c,pid)['sha256'])
+        mcp_retention.delete_paper(self, c, pid)
+        edit_drafts.delete_paper(self, c, pid)
+
+    def forget_deleted_paper(self, pid):
+        """Drop request memory only after the delete commits, while holding self.lock."""
+        metadata_repair.forget_paper(self, pid)
+        for key, value in list(self.previews.items()):
+            if mcp_retention.without_paper(value, pid) != value:
+                del self.previews[key]

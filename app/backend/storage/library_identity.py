@@ -1,12 +1,15 @@
 """Stable library identity. Artifact hashes identify files, never libraries."""
 import uuid
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def migrate(c):
     c.execute('CREATE TABLE IF NOT EXISTS library_identity(id TEXT PRIMARY KEY, schema_version INTEGER NOT NULL)')
-    if not c.execute('SELECT 1 FROM library_identity').fetchone():
+    stored = c.execute('SELECT schema_version FROM library_identity').fetchone()
+    if stored and stored[0] > SCHEMA_VERSION:
+        raise RuntimeError('资料格式高于当前版本，请升级PaperDesk；原资料未修改')
+    if not stored:
         c.execute('INSERT INTO library_identity VALUES(?,?)', (uuid.uuid4().hex, SCHEMA_VERSION))
     c.execute('UPDATE library_identity SET schema_version=?', (SCHEMA_VERSION,))
     c.execute('''CREATE TABLE IF NOT EXISTS restore_source_bindings(

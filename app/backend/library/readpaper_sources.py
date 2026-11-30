@@ -6,7 +6,7 @@ are the identity rules that tie each source entry to the native note converted f
 import json
 import uuid
 
-REPORT = '''SELECT s.source_id,s.paper_id,s.source_json,p.title,p.short_id,p.filename,p.pages,m.report_json
+REPORT = '''SELECT s.source_id,s.paper_id,s.source_json,p.title,p.filename,p.pages,m.report_json
     FROM readpaper_sources s JOIN papers p ON p.id=s.paper_id
     LEFT JOIN readpaper_migrations m ON m.source_id=s.source_id AND m.paper_id=s.paper_id'''
 

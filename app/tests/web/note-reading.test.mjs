@@ -141,3 +141,14 @@ test('confirmed body write followed by unavailable list refresh keeps the new pr
  const tagsOnly=noteRecordAfterWrite(original,{tags:['tag']},{ok:true});
  assert.equal(tagsOnly.content,'old generated wrapper');assert.equal(tagsOnly.personal_content,'Old answer');
 });
+
+
+test('translation notes show save-time incompleteness in Chinese and English without altering body or source',()=>{
+  const note={kind:'excerpt',content:'Kept edited partial',task_token:'task',source_provider:'Provider',translation_target:'de',translation_model:'original-model',translation_source:{partial:true,completeness_known:true}};
+  const before=structuredClone(note);
+  setLanguage('zh');assert.match(render(NoteContent,{note}),/保存时未完成/);
+  setLanguage('en');assert.match(render(NoteContent,{note}),/Incomplete when saved/);
+  assert.match(render(NoteContent,{note}),/Kept edited partial/);assert.deepEqual(note,before);
+  const old={...note,translation_source:{}};assert.match(render(NoteContent,{note:old}),/Completeness at save time unknown/);
+  setLanguage('zh');
+});

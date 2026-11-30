@@ -32,13 +32,13 @@ test('translation header retains a readable long source and no duplicate source 
   assert.doesNotMatch(html,/>复制<|>加入摘录笔记<|>译文</);
 });
 test('saved header exposes editing the saved note; saving and incomplete states keep meaningful disabled reasons',()=>{
-  const saved=render(SelectionCardHeader,{...base,saved:true,saveState:'saved'});assert.match(saved,/aria-label="已保存，可编辑笔记"/);assert.match(saved,/lucide-check/);
+  const saved=render(SelectionCardHeader,{...base,saved:true,saveState:'saved'});assert.match(saved,/aria-label="查看笔记"/);assert.match(saved,/lucide-check/);
   const saving=render(SelectionCardHeader,{...base,saveState:'saving'});assert.match(saving,/lucide-loader-circle/);assert.match(saving,/正在保存…/);
-  const partial=render(SelectionCardHeader,{...base,partial:true});assert.match(partial,/译文不完整，请重新翻译后保存/);
+  const partial=render(SelectionCardHeader,{...base,partial:true});assert.match(partial,/保存已有部分/);assert.doesNotMatch(partial,/重新翻译后保存/);
   const empty=render(SelectionCardHeader,{...base,text:'  '});assert.match(empty,/还没有可复制的结果/);assert.match(empty,/还没有可保存的结果/);
 });
 test('save reasons cover idle, loading, incomplete and ready results without declaring a false saved state',()=>{
-  assert.equal(selectionSaveReason({text:'result'}),'');assert.equal(selectionSaveReason({text:'result',partial:true}),'译文不完整，请重新翻译后保存');
+  assert.equal(selectionSaveReason({text:'result'}),'');assert.equal(selectionSaveReason({text:'result',partial:true}),'');
   assert.equal(selectionSaveReason({text:'',working:true}),'请等待查询完成后保存');assert.equal(selectionSaveReason({text:'result',saving:true}),'正在保存…');
 });
 test('English compact header keeps source text, names each icon and omits always-visible category/locality',()=>{

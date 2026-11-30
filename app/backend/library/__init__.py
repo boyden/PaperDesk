@@ -3,7 +3,7 @@
 Public modules (ADR-07 D11), the only ones other domains and the entry adapters import (PUBLIC_MODULES below,
 checked by tests/backend/test_architecture_sql.py):
 - service: library use cases and queries: the library view, page texts, paper sources, exports, restore merges.
-- rules: pure library rules: the author-list and keyword/affiliation codecs (PD-LIB-016/017) and the short-ID format;
+- rules: pure library rules: the author-list and keyword/affiliation codecs (PD-LIB-016/017);
   note exports print a paper's byline with it.
 - records: paper rows read and written inside the caller's transaction, including the one new-paper write; the batch
   API importers, the backup restore and the MCP/extension entries call. Kept apart from service.py by size (D12).

@@ -181,18 +181,19 @@ def test_cpu_bound_analysis_does_not_slow_api_requests(imported, tmp_path, servi
     assert max(durations) < .25, durations
 
 
-def test_damaged_cache_entry_is_quarantined_and_recomputed(service, tmp_path):
+def test_damaged_cache_entry_is_removed_and_recomputed(service, tmp_path):
     path, sha = pdf_file(tmp_path)
     assert wait(service, 'pages', sha, path)['status'] == 'complete'
     with sqlite3.connect(service.cache.path) as c:
         c.execute('UPDATE results SET checksum=?', ('0' * 64,))
     assert service.request('pages', sha, path)['status'] == 'queued'
     with sqlite3.connect(service.cache.path) as c:
-        assert c.execute('SELECT count(*) FROM quarantine').fetchone()[0] == 1
+        assert c.execute('SELECT count(*) FROM results WHERE checksum=?', ('0'*64,)).fetchone()[0] == 0
+        assert not c.execute("SELECT 1 FROM sqlite_master WHERE name='quarantine'").fetchone()
     assert wait(service, 'pages', sha, path)['status'] == 'complete'
 
 
-def test_unreadable_cache_file_is_moved_aside_and_rebuilt(tmp_path):
+def test_unreadable_cache_file_is_removed_and_rebuilt(tmp_path):
     path = tmp_path / 'analysis-cache.sqlite3'
     path.write_bytes(b'not a database' * 100)
     cache = AnalysisCache(path)
@@ -200,7 +201,7 @@ def test_unreadable_cache_file_is_moved_aside_and_rebuilt(tmp_path):
     assert cache.get(key) is None
     cache.put(key, [{'page': 1}])
     assert cache.get(key) == [{'page': 1}]
-    assert list(tmp_path.glob('analysis-cache.sqlite3.corrupt-*'))
+    assert not list(tmp_path.glob('analysis-cache.sqlite3.corrupt-*'))
 
 
 def test_cache_evicts_least_recently_read_results_over_the_budget(tmp_path):

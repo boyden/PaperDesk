@@ -206,7 +206,7 @@ def test_fresh_projection_excludes_old_text_and_temporary_secret_but_keeps_curre
             assert {'note_origins', 'library_identity'} <= tables
             assert not {'note_deletion_decisions', 'notes_ledger_upgrades'} & tables
             manifest = json.loads(z.read('manifest.json'))
-            assert manifest['format_version'] == 2 and manifest['database_schema_version'] == 2
+            assert manifest['format_version'] == 3 and manifest['database_schema_version'] == 3
             assert {m['path'] for m in manifest['members']} == set(z.namelist()) - {'manifest.json'}
         body = preview(client, raw).json()
         assert client.post('/api/restore/previews/' + body['id'] + '/apply').status_code == 200

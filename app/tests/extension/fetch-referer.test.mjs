@@ -140,10 +140,13 @@ test('401 asks for sign-in, 403 is a refusal (not "signed out"), other statuses 
   assert.match(login, /401/);
   assert.match(forbidden, /403/);
   assert.notEqual(login, forbidden);
-  assert.match(forbidden, /from this page|无法从此页面获取 PDF/);
-  assert.match(forbidden, /n’t necessarily mean|不一定是未登录/);
+  assert.ok([
+    '网站拒绝下载PDF（403）。请在浏览器中确认PDF可打开后重试。',
+    'The site blocked the PDF download (403). Check that it opens in your browser, then retry.',
+  ].includes(forbidden), 'the exact concise current-language refusal keeps the real status and next step');
+  assert.doesNotMatch(forbidden, /signed out|未登录|退出登录/);
   assert.doesNotMatch(forbidden, /Sign in and retry|请在浏览器中登录后重试/);
-  assert.match(text('forbidden', '403', {redirectHost: 'cdn.assets.example'}), /cdn\.assets\.example/);
+  assert.equal(text('forbidden', '403', {redirectHost: 'cdn.assets.example'}), forbidden, 'the real failure stays; no extra Referer mechanism paragraph');
   assert.match(text('timeout', '60'), /60/);
 });
 

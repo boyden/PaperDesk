@@ -1,13 +1,13 @@
-.folder-editor footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:18px}.folder-editor footer .text-danger{margin-right:auto}.folder-editor fieldset{border:0;padding:0;margin:0;min-width:0}.folder-delete-confirm{margin-top:16px;padding:12px;border:1px solid #fed7aa;border-radius:7px;background:#fff7ed}.folder-delete-confirm p{font-size:12px;line-height:1.7;margin:7px 0}.folder-delete-counts{display:flex;gap:16px;flex-wrap:wrap;font-size:12px}.folder-delete-counts div{display:flex;gap:5px}.folder-delete-counts dt,.folder-delete-counts dd{margin:0}.folder-action-error{font-size:12px;line-height:1.6;color:#a13232!important;white-space:pre-wrap}.folder-delete-counts strong{font-variant-numeric:tabular-nums}
+.folder-editor footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:18px}.folder-editor footer .text-danger{margin-right:auto}.folder-editor fieldset{border:0;padding:0;margin:0;min-width:0}.folder-delete-confirm{margin-top:16px;padding:12px;border:1px solid #fed7aa;border-radius:7px;background:#fff7ed}.folder-delete-confirm p{font-size:var(--ui-font-dense,13px);line-height:1.7;margin:7px 0}.folder-delete-counts{display:flex;gap:16px;flex-wrap:wrap;font-size:var(--ui-font-dense,13px)}.folder-delete-counts div{display:flex;gap:5px}.folder-delete-counts dt,.folder-delete-counts dd{margin:0}.folder-action-error{font-size:var(--ui-font-dense,13px);line-height:1.6;color:#a13232;white-space:pre-wrap}.folder-delete-counts strong{font-variant-numeric:tabular-nums}
 
 /* Drag feedback (PD-FLD-003/005): the drop target differs from the current-folder highlight. */
-.drag-badge{position:fixed;top:-1000px;left:-1000px;padding:5px 10px;border-radius:999px;background:#1d4ed8;color:#fff;font:600 12px/1.4 system-ui,sans-serif;white-space:nowrap;box-shadow:0 4px 12px rgba(29,78,216,.35)}
+.drag-badge{position:fixed;top:-1000px;left:-1000px;padding:5px 10px;border-radius:999px;background:#1d4ed8;color:#fff;font:600 var(--ui-font-small,12px)/1.4 system-ui,sans-serif;white-space:nowrap;box-shadow:0 4px 12px rgba(29,78,216,.35)}
 .folder-tree-row{position:relative}
 .folder-tree-row.drop-target,.folder-drop-zone.drop-target{outline:2px solid #2563eb;outline-offset:-2px;background:#eff6ff}
 .folder-tree-row.drop-invalid,.folder-drop-zone.drop-invalid{outline:2px dashed #dc2626;outline-offset:-2px;background:#fef2f2;cursor:no-drop}
-.drop-hint{position:absolute;left:8px;right:4px;top:100%;z-index:6;display:flex;align-items:center;gap:4px;margin-top:2px;padding:3px 8px;border-radius:6px;background:#1e3a8a;color:#fff;font-size:11px;line-height:1.4;pointer-events:none;overflow-wrap:anywhere}
+.drop-hint{position:absolute;left:8px;right:4px;top:100%;z-index:6;display:flex;align-items:center;gap:4px;margin-top:2px;padding:3px 8px;border-radius:6px;background:#1e3a8a;color:#fff;font-size:var(--ui-font-small,12px);line-height:1.4;pointer-events:none;overflow-wrap:anywhere}
 .drop-hint.invalid{background:#991b1b}
-.folder-drop-zone{position:relative;display:flex;align-items:center;gap:6px;margin:4px 4px;padding:8px 10px;border:1px dashed #94a3b8;border-radius:8px;color:#475569;font-size:12px;background:#f8fafc}
+.folder-drop-zone{position:relative;display:flex;align-items:center;gap:6px;margin:4px 4px;padding:8px 10px;border:1px dashed #94a3b8;border-radius:8px;color:#475569;font-size:var(--ui-font-dense,13px);background:#f8fafc}
 .folder-tree.dragging .folder-drop-zone.root{position:sticky;top:0;z-index:7}
 
 /* PD-FLD-007: one green insertion line with a small plus at its end. Drawn with pseudo-elements over the row edge,
@@ -27,7 +27,7 @@
 /* Zero-height zones before the first and after the last paper; their hit area overlaps the neighbouring row edge. */
 .folder-paper-zone{position:relative;height:0}.folder-paper-zone .zone-hit{position:absolute;left:0;right:0;top:-6px;height:12px}
 .folder-paper-zone.empty{height:auto}.folder-paper-zone.empty .zone-hit{top:0;bottom:0;height:auto}
-.folder-paper-empty{display:block;margin:2px 8px 2px 25px;padding:6px 8px;border:1px dashed #94a3b8;border-radius:6px;color:#64748b;font-size:11px}
+.folder-paper-empty{display:block;margin:2px 8px 2px 25px;padding:6px 8px;border:1px dashed #94a3b8;border-radius:6px;color:#64748b;font-size:var(--ui-font-small,12px)}
 .folder-paper-zone.empty.insert-here::before{top:0}.folder-paper-zone.empty.insert-here::after{top:-7px}
-.folder-paper-row.editing{gap:7px;padding-right:6px;min-height:34px}.folder-paper-row.editing .inline-edit{flex:1;min-width:0}.folder-paper-row.editing .inline-edit-input{width:100%;font-size:12px}
+.folder-paper-row.editing{gap:7px;padding-right:6px;min-height:34px}.folder-paper-row.editing .inline-edit{flex:1;min-width:0}.folder-paper-row.editing .inline-edit-input{width:100%;font-size:var(--ui-font-dense,13px)}
 .folder-slot-status{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}

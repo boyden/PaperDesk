@@ -1,3 +1,4 @@
+import {requestKey} from './requestKey.mjs';
 // Explicit integration runner (not part of npm test) for an already-running, isolated synthetic library whose
 // translation services point at a loopback stand-in (STANDIN_URL: an OpenAI-compatible local model at /v1 and a
 // LibreTranslate-compatible service at /translate, with /stats and /control), and an "organize" pairing that the user
@@ -51,7 +52,7 @@ try {
   const readers = (await call('list_readers')).data.total;
   const prepared = (await call('prepare_translation', {paper_id: paperId, mode: 'translate_selection', service: 'model', source_refs: [{ref: page.ref, start, end: start + 29}]})).data;
   expect(prepared.executed === false && prepared.service.remote === false && await stats() === sent0, 'PREPARE_SENT_SOMETHING');
-  const args = {request_id: 'e2e-selection-' + run, snapshot_token: prepared.snapshot_token};
+  const args = {request_id: requestKey('e2e-selection-' + run), snapshot_token: prepared.snapshot_token};
   const started = await call('execute_translation', args);
   const selection = await settle(started.operation_id);
   expect(selection.status === 'succeeded' && await stats() === sent0 + 1, 'SELECTION_NOT_RUN_ONCE');
@@ -65,12 +66,12 @@ try {
   // 2. Full paper through the LibreTranslate-compatible service: unit 2 fails, failed_units retries only the rest.
   await control(['ok', 'fail500']);
   const full = (await call('prepare_translation', {paper_id: paperId, mode: 'translate_full'})).data;
-  const fullRun = await call('execute_translation', {request_id: 'e2e-full-' + run, snapshot_token: full.snapshot_token});
+  const fullRun = await call('execute_translation', {request_id: requestKey('e2e-full-' + run), snapshot_token: full.snapshot_token});
   // A task that already ended as failed answers ok=false; its operation_id is then in error.details.
   const fullId = fullRun.operation_id ?? fullRun.error?.details?.operation_id;
   const failedTask = await settle(fullId);
   expect(failedTask.status === 'failed' && JSON.stringify(statuses(failedTask)) === '["succeeded","failed","not_started"]', 'PARTIAL_FAILURE ' + statuses(failedTask));
-  const retry = await call('retry_translation', {request_id: 'e2e-retry-' + run, operation_id: fullId, expected_revision: failedTask.revision, scope: 'failed_units'});
+  const retry = await call('retry_translation', {request_id: requestKey('e2e-retry-' + run), operation_id: fullId, expected_revision: failedTask.revision, scope: 'failed_units'});
   const retried = await settle(retry.operation_id);
   expect(retried.status === 'succeeded' && retried.result.retry_of === fullId && retried.result.batch === failedTask.result.batch
     && JSON.stringify(statuses(retried)) === '["reused","succeeded","succeeded"]', 'RETRY ' + statuses(retried));
@@ -80,7 +81,7 @@ try {
   // 3. Cancel while the first model request is in flight: it finishes and is kept; the rest never start.
   await control(['delay:3']);
   const slow = (await call('prepare_translation', {paper_id: paperId, mode: 'translate_full', service: 'model'})).data;
-  const slowRun = await call('execute_translation', {request_id: 'e2e-cancel-' + run, snapshot_token: slow.snapshot_token});
+  const slowRun = await call('execute_translation', {request_id: requestKey('e2e-cancel-' + run), snapshot_token: slow.snapshot_token});
   expect(slowRun.status === 'running', 'NOT_RUNNING ' + slowRun.status);
   const cancel = (await call('cancel_operation', {operation_id: slowRun.operation_id})).data;
   expect(cancel.operation_status === 'cancelling', 'CANCEL ' + cancel.operation_status);

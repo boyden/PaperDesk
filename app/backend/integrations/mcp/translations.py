@@ -59,7 +59,6 @@ def migrate(c):
                       (row['operation_id'], row['connection_id'], row['paper_id'], tid, row['retry_of'], row['retried_by'], '[]'))
         c.execute('DROP TABLE mcp_translation_units')
         c.execute('DROP TABLE mcp_translation_tasks')
-    c.execute("DELETE FROM mcp_translation_bindings WHERE operation_id IN (SELECT operation_id FROM mcp_operations WHERE status='expired' OR expires<=?)", (time.time(),))
 
 
 def interrupted(c, operation_id, result):
@@ -200,7 +199,7 @@ class TranslationTasks:
             self.snapshots[token] = {'connection_id': connection['id'], 'item': item, 'units': units, 'service_id': body['translation_provider'],
                                      'target': target, 'operation_id': None}
         ai = item['engine'] == 'ai'
-        data = {'paper_id': paper['id'], 'short_id': paper.get('short_id') or None, 'title': paper['title'], 'mode': mode,
+        data = {'paper_id': paper['id'], 'title': paper['title'], 'mode': mode,
                 'snapshot_token': token, 'expires_at': item['expires'], 'executed': False,
                 'service': public_service(item), 'target_language': target_language(item),
                 'source_pages': item['pages'], 'skipped_pages': item.get('skipped_pages', []), 'characters': response['characters'],

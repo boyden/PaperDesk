@@ -156,9 +156,9 @@ def _number(value):
 
 def _paper(row):
     item = {field: row[field] for field in PAPER_FIELDS if field in row}
-    item.update(paper_id=row['id'], short_id=row.get('short_id') or None, has_pdf=bool(row.get('filename')))
+    item.update(paper_id=row['id'], has_pdf=bool(row.get('filename')))
     item['folder_ids'] = list(row.get('folder_ids', []))
-    item['reader_url'] = '/papers/' + quote(row.get('short_id') or row['id'], safe='')
+    item['reader_url'] = '/papers/' + quote(row['id'], safe='')
     item['folders_revision'] = folders_revision(row['id'], item['folder_ids'])
     return item
 
@@ -263,7 +263,7 @@ class ReadTools:
                 delivered = READ_TOOLS + READER_TOOLS + OPERATION_TOOLS + WRITE_TOOLS + TASK_TOOLS
                 public_tools = ['paperdesk_' + tool for tool in delivered if tool in runtime_info.get('tools', [])]
                 organize = 'organize' in connection['scopes']
-                data = dict(connection_id=connection.get('id'), scope_revision=connection.get('scope_revision'), tools=public_tools, installation_id=runtime_info.get('installation_id'), server_version=runtime_info.get('server_version'), limitations={'permission': 'organize' if organize else 'read', 'read_only': not organize, 'implemented_tools': public_tools, 'default_limit': 20, 'maximum_limit': 100, 'paper_sorts': list(PAPER_SORTS), 'note_sort': 'created_desc', 'translation_sort': 'created_desc', 'page_text': {'source': 'stored_extracted_text', 'maximum_pages': PAGE_RANGE_MAXIMUM, 'default_chars': PAGE_TEXT_DEFAULT, 'maximum_chars': PAGE_TEXT_MAXIMUM, 'offsets': 'unicode_code_points', 'geometry': 'not_returned', 'ocr': 'not_performed'}, 'resource_templates': [uri for uri, tool in RESOURCE_TEMPLATES if tool in allowed], 'source_refs': 'stored_note_provenance_and_page_text_snapshots', 'reader_control': {'scope': 'reader pages of this PaperDesk origin that are open and polling', 'claim_seconds': 30, 'wait_user_seconds': 600, 'apply_seconds': 60, 'success': 'only after the reader page receipt; poll get_operation', 'reading_statistics': 'not changed by MCP navigation'}, 'writes': {'request_id': '8-128 characters, never reused for another payload', 'operation_retention_days': 30, 'ui_refresh': 'not_pushed; open pages show the change after their next reload'} if organize else None, 'exports': {'kinds': [kind for kind in EXPORT_KINDS if kind not in UNSUPPORTED_KINDS], 'unsupported_kinds': list(UNSUPPORTED_KINDS), 'artifact_hours': ARTIFACT_SECONDS // 3600, 'resource_part_bytes': PART_BYTES, 'location': 'PaperDesk export directory; no caller-chosen path'}, 'import': {'import_roots': connection.get('import_roots') or [], 'maximum_paths': PATHS_MAXIMUM, 'available': 'paperdesk_import_pdf' in public_tools, 'how_to_enable': 'the user chooses import directories for this connection in PaperDesk settings'} if organize else None, 'tasks': {'statuses': ['pending', 'running', 'cancelling', 'succeeded', 'failed', 'cancelled', 'execution_unknown'], 'poll': 'get_operation', 'cancel': 'cancel_operation stops before the next unit; finished units are kept'}, 'translation': {'available': 'paperdesk_execute_translation' in public_tools, 'allow_translation': connection.get('allow_translation') is True, 'how_to_enable': 'the user ticks "allow translation tasks" for this organize connection in PaperDesk settings', 'modes': ['dictionary', 'translate_selection', 'translate_page', 'translate_full'], 'snapshot_minutes': 15, 'execution': 'only when the user asked for this translation: prepare_translation, then execute_translation with its snapshot_token; local and remote services run directly, without a PaperDesk preview, Send click or open reader page', 'outbound': 'a remote service receives the complete text that prepare_translation returns', 'retry_scopes': ['failed_units', 'whole_request'], 'results': 'saved in the paper translation history; read them with list_translations/get_translation, which never translate'} if organize else None, 'unimplemented': ['figure_images', 'approval_changes', 'activity_view', 'ris_export']})
+                data = dict(connection_id=connection.get('id'), scope_revision=connection.get('scope_revision'), tools=public_tools, installation_id=runtime_info.get('installation_id'), server_version=runtime_info.get('server_version'), limitations={'permission': 'organize' if organize else 'read', 'read_only': not organize, 'implemented_tools': public_tools, 'default_limit': 20, 'maximum_limit': 100, 'paper_sorts': list(PAPER_SORTS), 'note_sort': 'created_desc', 'translation_sort': 'created_desc', 'page_text': {'source': 'stored_extracted_text', 'maximum_pages': PAGE_RANGE_MAXIMUM, 'default_chars': PAGE_TEXT_DEFAULT, 'maximum_chars': PAGE_TEXT_MAXIMUM, 'offsets': 'unicode_code_points', 'geometry': 'not_returned', 'ocr': 'not_performed'}, 'resource_templates': [uri for uri, tool in RESOURCE_TEMPLATES if tool in allowed], 'source_refs': 'stored_note_provenance_and_page_text_snapshots', 'reader_control': {'scope': 'reader pages of this PaperDesk origin that are open and polling', 'claim_seconds': 30, 'wait_user_seconds': 600, 'apply_seconds': 60, 'success': 'only after the reader page receipt; poll get_operation', 'reading_statistics': 'not changed by MCP navigation'}, 'writes': {'request_id': 'r1.<13-digit Unix milliseconds>.<32 lowercase random hex>; generate once per intended action and reuse only for the same payload; unknown keys dated in the future or at least 30 days ago cannot start new execution', 'operation_retention_days': 30, 'ui_refresh': 'not_pushed; open pages show the change after their next reload'} if organize else None, 'exports': {'kinds': [kind for kind in EXPORT_KINDS if kind not in UNSUPPORTED_KINDS], 'unsupported_kinds': list(UNSUPPORTED_KINDS), 'artifact_hours': ARTIFACT_SECONDS // 3600, 'resource_part_bytes': PART_BYTES, 'location': 'PaperDesk export directory; no caller-chosen path'}, 'import': {'import_roots': connection.get('import_roots') or [], 'maximum_paths': PATHS_MAXIMUM, 'available': 'paperdesk_import_pdf' in public_tools, 'how_to_enable': 'the user chooses import directories for this connection in PaperDesk settings'} if organize else None, 'tasks': {'statuses': ['pending', 'running', 'cancelling', 'succeeded', 'failed', 'cancelled', 'execution_unknown'], 'poll': 'get_operation', 'cancel': 'cancel_operation stops before the next unit; finished units are kept'}, 'translation': {'available': 'paperdesk_execute_translation' in public_tools, 'allow_translation': connection.get('allow_translation') is True, 'how_to_enable': 'the user ticks "allow translation tasks" for this organize connection in PaperDesk settings', 'modes': ['dictionary', 'translate_selection', 'translate_page', 'translate_full'], 'snapshot_minutes': 15, 'execution': 'only when the user asked for this translation: prepare_translation, then execute_translation with its snapshot_token; local and remote services run directly, without a PaperDesk preview, Send click or open reader page', 'outbound': 'a remote service receives the complete text that prepare_translation returns', 'retry_scopes': ['failed_units', 'whole_request'], 'results': 'saved in the paper translation history; read them with list_translations/get_translation, which never translate'} if organize else None, 'unimplemented': ['figure_images', 'approval_changes', 'activity_view', 'ris_export']})
             else:
                 with self.connect() as c:
                     if not c.in_transaction:
@@ -273,7 +273,7 @@ class ReadTools:
                         return {'ok': True, 'status': 'succeeded', 'data': data, 'error': None}
                     if name in ('read_pages', 'search_text'):
                         papers = self.memberships(c, self.library_rows(c, args['paper_id']))
-                        paper = next((row for row in papers if args['paper_id'] in (row['id'], row.get('short_id'))), None)
+                        paper = next((row for row in papers if args['paper_id'] == row['id']), None)
                         if paper is None:
                             raise ReadError('NOT_FOUND', 'Paper not found.', details={'object': 'paper'})
                         texts = {row['page']: row['text'] or '' for row in library_service.page_texts(c, paper['id'])}
@@ -307,7 +307,7 @@ class ReadTools:
 
     def _read(self, name, args, connection, runtime, papers, notes, history, folders):
         def find_paper(identifier):
-            row = next((paper for paper in papers if identifier in (paper['id'], paper.get('short_id'))), None)
+            row = next((paper for paper in papers if identifier == paper['id']), None)
             if row is None:
                 raise ReadError('NOT_FOUND', 'Paper not found.', details={'object': 'paper'})
             return row
@@ -342,7 +342,7 @@ class ReadTools:
             for row in rows:
                 paper = _paper(row)
                 rev = revision(paper)
-                items.append({key: value for key, value in paper.items() if key in PAPER_LIST_FIELDS or key in {'paper_id', 'short_id', 'has_pdf', 'reader_url', 'folders_revision'}} | {'revision': rev, 'ref': 'paperdesk://papers/' + quote(paper['paper_id'], safe='') + '/metadata?revision=' + rev})
+                items.append({key: value for key, value in paper.items() if key in PAPER_LIST_FIELDS or key in {'paper_id', 'has_pdf', 'reader_url', 'folders_revision'}} | {'revision': rev, 'ref': 'paperdesk://papers/' + quote(paper['paper_id'], safe='') + '/metadata?revision=' + rev})
         else:
             if 'paper_id' in filters:
                 filters['paper_id'] = find_paper(filters['paper_id'])['id']
@@ -400,10 +400,10 @@ class ReadTools:
             items.sort(key=lambda item: (str(item['name']).casefold(), item['folder_id']))
             return self._paginate(name, args, connection, items, filters, 'name_asc', {'folders': items, 'installation_id': runtime.get('installation_id')})
         papers = self.memberships(c, self.library_rows(c, args['paper_id']))
-        row = next((paper for paper in papers if args['paper_id'] in (paper['id'], paper.get('short_id'))), None)
+        row = next((paper for paper in papers if args['paper_id'] == paper['id']), None)
         if row is None:
             raise ReadError('NOT_FOUND', 'Paper not found.', details={'object': 'paper'})
-        pid, identity = row['id'], dict(paper_id=row['id'], short_id=row.get('short_id') or None, title=row.get('title', ''))
+        pid, identity = row['id'], dict(paper_id=row['id'], title=row.get('title', ''))
         if name == 'list_attachments':
             items = [dict(attachment_id=r['id'], name=r['name'], size=r['size'], created=r['created'])
                      for r in notes_service.attachment_rows(c, pid)]
@@ -477,7 +477,7 @@ class ReadTools:
                 raise ReadError('VALIDATION_ERROR', f'{field} is beyond the last page.', details={'field': field, 'maximum': page_count})
         numbers = range(start, end + 1)
         snapshot = revision({'paper_id': pid, 'pages': [[number, page_ref(pid, number, texts.get(number, ''))] for number in numbers], 'installation_id': runtime.get('installation_id')})
-        identity = dict(paper_id=pid, short_id=paper['short_id'], title=paper.get('title', ''), reader_url=paper['reader_url'], page_count=page_count)
+        identity = dict(paper_id=pid, title=paper.get('title', ''), reader_url=paper['reader_url'], page_count=page_count)
         if name == 'read_pages':
             binding = revision({'tool': name, 'paper_id': pid, 'start_page': start, 'end_page': end, 'max_chars': args['max_chars'], 'connection_id': connection.get('id'), 'scope_revision': connection.get('scope_revision')})
             position = self._cursor(args.get('cursor'), binding, snapshot)

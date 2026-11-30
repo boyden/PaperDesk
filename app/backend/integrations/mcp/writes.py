@@ -11,6 +11,7 @@ import time
 import uuid
 from urllib.parse import unquote
 
+from backend.shared import request_identity as identities
 from backend.library import service as library_service
 from backend.library import records as library_records
 from backend.notes import service as notes
@@ -57,25 +58,29 @@ def migrate(c):
 def request_identity(name, args):
     """request_id and payload digest of one write/command/task call (PD-MCP-002)."""
     request_id = args['request_id']
-    if not isinstance(request_id, str) or not 8 <= len(request_id) <= 128 or any(ord(char) < 33 or ord(char) == 127 for char in request_id):
-        raise _invalid('request_id', 'request_id must be 8 to 128 visible characters, unique per intended write.')
+    try:
+        identities.issued_at(request_id)
+    except ValueError as error:
+        raise _invalid('request_id', str(error))
     payload = {key: value for key, value in args.items() if key != 'request_id'}
     return request_id, payload, revision({'tool': name, 'arguments': payload})
 
 
 def prior_operation(c, connection_id, request_id, name, digest, now):
-    """The stored operation of this request_id inside the caller's write transaction, or None.
-
-    Expired operations are reduced to tombstones first; a reused key with another payload is rejected and an
-    expired key is never executed again."""
-    c.execute("UPDATE mcp_operations SET status='expired',result_json=NULL WHERE expires<=? AND status!='expired'", (now,))
+    """Return the same bounded receipt, or check the immutable key before any new execution."""
+    c.execute("DELETE FROM mcp_operations WHERE expires<=? AND status='succeeded'", (now,))
     prior = c.execute('SELECT * FROM mcp_operations WHERE connection_id=? AND request_id=?', (connection_id, request_id)).fetchone()
     if prior is None:
+        try:
+            identities.require_executable(request_id, now)
+        except ValueError as error:
+            raise ReadError('OPERATION_EXPIRED', str(error))
         return None
     if prior['tool'] != name or prior['payload_hash'] != digest:
         raise ReadError('CONFLICT', 'This request_id was already used for a different call. Use a new request_id for a new write.',
                         details={'reason': 'REQUEST_ID_REUSED', 'operation_id': prior['operation_id']})
-    if prior['status'] == 'expired':
+    from backend.integrations.mcp.retention import operation_expired
+    if operation_expired(c, prior, now):
         raise ReadError('OPERATION_EXPIRED', 'The operation for this request_id has expired. It is not executed again; use a new request_id after re-reading.',
                         details={'operation_id': prior['operation_id']})
     return prior
@@ -198,10 +203,12 @@ class WriteTools:
             raise _invalid('refresh', 'refresh must be a boolean.')
         with self.connect() as c:
             row = c.execute('SELECT * FROM mcp_operations WHERE operation_id=? AND connection_id=?', (args['operation_id'], connection['id'])).fetchone()
+            from backend.integrations.mcp.retention import operation_expired
+            expired = row is not None and operation_expired(c, row, time.time())
         if row is None:
             raise ReadError('NOT_FOUND', 'No operation with this ID belongs to this connection.', details={'object': 'operation'})
         identity = dict(operation_id=row['operation_id'], tool='paperdesk_' + row['tool'], request_id=row['request_id'], created=row['created'], expires_at=row['expires'])
-        if row['status'] == 'expired' or row['expires'] <= time.time():
+        if expired:
             raise ReadError('OPERATION_EXPIRED', 'This operation record has expired; its result is no longer kept.', details=identity)
         if row['status'] == 'task':
             # Imports and exports run in the background; the task row holds their live progress and result.
@@ -218,7 +225,7 @@ class WriteTools:
     # ------------------------------------------------------------------ shared reads inside the write transaction
     def _paper_row(self, c, identifier):
         rows = self.memberships(c, self.library_rows(c, identifier))
-        row = next((row for row in rows if identifier in (row['id'], row.get('short_id'))), None)
+        row = next((row for row in rows if identifier == row['id']), None)
         if row is None:
             raise ReadError('NOT_FOUND', 'Paper not found.', details={'object': 'paper', 'paper_id': identifier})
         return row

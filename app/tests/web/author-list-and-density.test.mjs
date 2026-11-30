@@ -132,13 +132,22 @@ test('capturing a figure region pauses the text selection like the crop shortcut
   assert.match(body,/setCropMode\(true\)/);assert.doesNotMatch(body,/setSelection\(/);
 });
 
-test('reading status is its own column after importance; the title cell no longer holds it (r12)', async () => {
+test('reading-first columns put status and date after venue, keep an independent state column and align row values (PD-LIB-006)', async () => {
   const {OPTIONAL_COLUMNS}=inline;
-  assert.deepEqual(OPTIONAL_COLUMNS.map(([id])=>id),['tags','authors','year','journal','quartile','impact','importance','status','date']);
+  assert.deepEqual(OPTIONAL_COLUMNS.map(([id])=>id),['authors','year','journal','status','date','tags','quartile','impact','importance']);
   const table=readFileSync(new URL('../../web/src/library/PaperTable.jsx',import.meta.url),'utf8');
-  assert.match(table,/<PlainHeader className="pt-state" label=\{tr\('阅读状态'\)\}/,'header is a plain label: clicking it never sorts');
+  assert.match(table,/<PlainHeader className="pt-state" label=\{tr\('状态'\)\}/,'header is a plain label: clicking it never sorts');
   assert.doesNotMatch(table,/pt-title-cell"><ReadingStatusMenu/);
   assert.equal(inline.visibleColumns({},{quartileHasData:true,impactHasData:true}).status,true,'old preferences without the column show it');
+  const {PaperTable}=await load('library/PaperTable.jsx');
+  const paper={id:'a'.repeat(32),title:'Same paper',authors:['Author'],year:'2024',journal:'Venue',status:'reading',pages:2,filename:'p.pdf',tags:[],importance:0};
+  const html=renderToStaticMarkup(React.createElement(PaperTable,{rows:[paper],selected:[],setSelected(){},sort:'title',dir:'asc',onSort(){},notify(){}}));
+  const cells=(section,tag)=>[...html.match(new RegExp('<'+section+'>[^]*?</'+section+'>'))[0].matchAll(new RegExp('<'+tag+' class="(pt-[^ "]+)','g'))].map(match=>match[1]);
+  assert.deepEqual(cells('thead','th'),cells('tbody','td'),'every header stays over its own values');
+  assert.ok(cells('thead','th').indexOf('pt-journal')<cells('thead','th').indexOf('pt-state'));
+  assert.ok(cells('thead','th').indexOf('pt-state')<cells('thead','th').indexOf('pt-date'));
+  assert.ok(cells('thead','th').indexOf('pt-date')<cells('thead','th').indexOf('pt-tags'));
+
 });
 
 test('the left bar has one interface-language entry with the two languages as radio items', async () => {
@@ -165,8 +174,8 @@ test('reading takeaway is edited from the list: pencil beside the preview, add e
 
 test('list rows never show a note icon or count; 0, 1 and many notes render the same title cell (r13)', async () => {
   const {PaperTable}=await load('library/PaperTable.jsx');
-  const row=(note_count,extra={})=>({id:String(note_count).padStart(32,'a'),short_id:'abcde'+'xyzw'[Math.min(note_count,3)],title:'Same title',authors:['A'],journal:'J',year:'2024',pages:3,filename:'p.pdf',status:'unread',importance:0,tags:[],folder_ids:[],takeaway:'',note_count,...extra});
-  const titleCell=paper=>{const html=renderToStaticMarkup(React.createElement(PaperTable,{rows:[paper],selected:[],setSelected(){},sort:'title',dir:'asc',onSort(){},onEdit(){},notify(){}}));return html.match(/<td class="pt-title[^"]*">[\s\S]*?<\/td>/)[0].replaceAll(paper.id,'ID').replaceAll(paper.short_id,'SID');};
+  const row=(note_count,extra={})=>({id:String(note_count).padStart(32,'a'),title:'Same title',authors:['A'],journal:'J',year:'2024',pages:3,filename:'p.pdf',status:'unread',importance:0,tags:[],folder_ids:[],takeaway:'',note_count,...extra});
+  const titleCell=paper=>{const html=renderToStaticMarkup(React.createElement(PaperTable,{rows:[paper],selected:[],setSelected(){},sort:'title',dir:'asc',onSort(){},onEdit(){},notify(){}}));return html.match(/<td class="pt-title[^"]*">[\s\S]*?<\/td>/)[0].replaceAll(paper.id,'ID').replaceAll(paper.id,'SID');};
   const none=titleCell(row(0)),one=titleCell(row(1)),many=titleCell(row(27));
   assert.equal(one,none);assert.equal(many,none);
   assert.doesNotMatch(many,/pt-meta|lucide-notebook-pen|>27</);
@@ -212,7 +221,7 @@ test('author summary: 0/1/2/5/6 authors, and a measured width shows fewer names 
 
 test('read-only table cells use the same five-name summary (r31)', async () => {
   const {PaperTable}=await load('library/PaperTable.jsx');
-  const paper={id:'p'.repeat(32),short_id:'abcdef',title:'T',authors:['A','B','C','D','E','F','G'],tags:[],folder_ids:[],status:'unread',importance:0,filename:'p.pdf'};
+  const paper={id:'a'.repeat(32),title:'T',authors:['A','B','C','D','E','F','G'],tags:[],folder_ids:[],status:'unread',importance:0,filename:'p.pdf'};
   const html=renderToStaticMarkup(React.createElement(PaperTable,{rows:[paper],selected:[],setSelected(){},sort:'title',dir:'asc',onSort(){},onEdit(){},notify(){}}));
   const cell=html.match(/<td class="pt-authors">[\s\S]*?<\/td>/)[0];
   assert.match(cell,/title="A; B; C; D; E; F; G"/);assert.match(cell,/>A; B; C; D; E</);assert.match(cell,/>\+2</);
@@ -223,11 +232,11 @@ test('read-only table cells use the same five-name summary (r31)', async () => {
 // This test fails if the title pencil or its in-place editor is removed, or if the menu rename/new-tab link goes away.
 test('list title: hover/focus pencil edits the title in place; the title still opens a new tab; menu 重命名 stays (r30/r32)', async () => {
   const {PaperTable}=await load('library/PaperTable.jsx');
-  const paper={id:'p'.repeat(32),short_id:'abcdef',title:'Synthetic title',authors:['A'],tags:[],folder_ids:[],status:'unread',importance:0,filename:'p.pdf'};
+  const paper={id:'a'.repeat(32),title:'Synthetic title',authors:['A'],tags:[],folder_ids:[],status:'unread',importance:0,filename:'p.pdf'};
   const props={rows:[paper],selected:[],setSelected(){},sort:'title',dir:'asc',onSort(){},onEdit(){},notify(){},onSaveFields:async()=>({}),paperMenu:{isRenaming:()=>false,isOpen:()=>false}};
   const titleCell=html=>html.match(/<td class="pt-title[^"]*">[\s\S]*?<\/td>/)[0];
   const idle=titleCell(renderToStaticMarkup(React.createElement(PaperTable,props)));
-  assert.match(idle,/<span class="inline-edit reveal-cell ">\s*<a href="\/papers\/abcdef" target="_blank" rel="noopener noreferrer" data-paper-menu-title="p{32}" aria-haspopup="menu" title="Synthetic title">Synthetic title<\/a>/,'the title stays a new-tab link inside the in-place editor');
+  assert.match(idle,/<span class="inline-edit reveal-cell ">\s*<a href="\/papers\/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" target="_blank" rel="noopener noreferrer" data-paper-menu-title="a{32}" aria-haspopup="menu" title="Synthetic title">Synthetic title<\/a>/,'the title stays a new-tab link inside the in-place editor');
   assert.match(idle,/<button type="button" data-inline-edit-trigger="" data-inline-edit-simple="" class="inline-edit-pencil" aria-label="修改标题" title="修改标题">/,'a pencil sits beside the title');
   forceFirstFalse=true;seen=0;
   const editing=titleCell(renderToStaticMarkup(React.createElement(PaperTable,props)));
@@ -235,7 +244,7 @@ test('list title: hover/focus pencil edits the title in place; the title still o
   assert.match(editing,/<textarea[^>]*class="inline-edit-input" aria-label="修改标题"[^>]*><\/textarea>/,'the pencil opens a textarea in the same cell');
   assert.doesNotMatch(editing,/<a href=/,'while editing, only the input is shown');
   const readOnly=titleCell(renderToStaticMarkup(React.createElement(PaperTable,{...props,onSaveFields:undefined})));
-  assert.doesNotMatch(readOnly,/inline-edit-pencil/,'no save handler, no pencil');assert.match(readOnly,/<a href="\/papers\/abcdef" target="_blank"/);
+  assert.doesNotMatch(readOnly,/inline-edit-pencil/,'no save handler, no pencil');assert.match(readOnly,/<a href="\/papers\/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" target="_blank"/);
   const src=readFileSync(new URL('../../web/src/library/PaperTable.jsx',import.meta.url),'utf8');
   assert.match(src,/cell\(p,'title','修改标题',\{reveal:'cell',multiline:true,display:<a href=\{paperPath\(p\)\} target="_blank"/);
   assert.match(src,/const save=\(p,values,options\)=>onSaveFields\(p,values,options\);/,'title saves go through the same CAS save as the other inline fields and the menu rename');
@@ -250,7 +259,7 @@ test('list title: hover/focus pencil edits the title in place; the title still o
 test('Tags filter button is compact: 28 px tall, 8 px side padding, icon and label kept, clear stays 24 px (r29)', () => {
   const css=readFileSync(new URL('../../web/src/library/inline-edit.css',import.meta.url),'utf8');
   const rule=css.match(/\.tag-filter-button\{[^}]*\}/)[0];
-  assert.match(rule,/min-height:28px/);assert.match(rule,/padding:0 8px/);assert.match(rule,/gap:4px/);assert.match(rule,/font-size:12px/);
+  assert.match(rule,/min-height:28px/);assert.match(rule,/padding:0 8px/);assert.match(rule,/gap:4px/);assert.match(rule,/font-size:(?:12px|var\(--ui-font-small,12px\))/);
   assert.doesNotMatch(css,/min-height:34px;padding:0 10px/);
   assert.match(css,/\.tag-filter-clear\{[^}]*width:24px;height:24px/);
   const src=readFileSync(new URL('../../web/src/library/TagFilterButton.jsx',import.meta.url),'utf8');

@@ -30,13 +30,10 @@ test('invalid IDs and unrelated paths cannot open another document',()=>{
   for(const id of ['../settings','https://example.com','',first+'/pdf']) assert.throws(()=>paperPath(id));
 });
 
-test('six lowercase letters are used for links and both old and short links resolve the same paper',()=>{
-  const paper={id:first,short_id:'kqmtva'},papers=[paper,{id:second,short_id:'abcdef'}];
-  assert.equal(paperPath(paper),'/papers/kqmtva');
-  assert.equal(paperPath(paper,3),'/papers/kqmtva?page=3');
-  assert.equal(resolvePaperRoute(papers,route('/papers/kqmtva')),paper);
-  assert.equal(resolvePaperRoute(papers,route('/papers/'+first)),paper);
-  assert.equal(resolvePaperRoute(papers,route('/papers/zzzzzz')),null);
-  assert.equal(canonicalPaperPath(paper,route('/papers/'+first+'?page=2'),'#example'),'/papers/kqmtva?page=2#example');
-  for(const id of ['abc12d','ABCDEF','abcde','abcdefg']) assert.throws(()=>paperPath(id));
+test('only stable IDs are current addresses; retired short links cannot select a paper',()=>{
+ const paper={id:first};assert.equal(paperPath(paper),'/papers/'+first);
+ assert.equal(resolvePaperRoute([paper],route('/papers/kqmtva')),null);
+ assert.equal(resolvePaperRoute([paper],route('/papers/'+first)),paper);
+ assert.equal(canonicalPaperPath(paper,route('/papers/'+first+'?page=2'),'#example'),'/papers/'+first+'?page=2#example');
+ for(const id of ['abcdef','abc12d','ABCDEF','abcde','abcdefg'])assert.throws(()=>paperPath(id));
 });

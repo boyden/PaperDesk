@@ -1,3 +1,4 @@
+from request_key_helpers import request_key
 """Two assembled apps on two data directories in one process stay fully apart (HOF-20261120-005 r2, criterion 6).
 
 Every dependency comes from the instance's `AppContext`: notes and their 60-step history, papers, settings, local
@@ -87,7 +88,7 @@ def test_papers_settings_jobs_and_mcp_ledger_stay_in_their_instance_and_closing_
             first.access, second.access = a.mcp_access, b.mcp_access
             assert a.mcp_access is not b.mcp_access
             _, auth = pair(first, 'organize')
-            folder = first.post('/api/mcp/tools/create_folder', headers=auth, json={'request_id': 'isolation-folder-1', 'name': 'MCP in A'}).json()
+            folder = first.post('/api/mcp/tools/create_folder', headers=auth, json={'request_id': request_key('isolation-folder-1'), 'name': 'MCP in A'}).json()
             assert folder['ok'] is True, folder
             assert (count(a, 'mcp_operations'), count(b, 'mcp_operations')) == (1, 0)
             assert not b.mcp_access.path.exists()

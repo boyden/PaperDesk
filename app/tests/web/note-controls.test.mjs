@@ -46,7 +46,7 @@ test('compact closed header has category count and two icon actions, no standing
   setLanguage('zh');
 });
 
-test('only active conditions produce a badge and readable hover/focus summary; category is excluded',()=>{
+test('only active conditions produce a badge and readable hover summary and accessible description; category is excluded',()=>{
   const html=render(NoteControls,{category:'excerpt',count:0,onCategory(){},conditions:[{key:'tag',label:'#method'},{key:'color',label:'蓝色'}]});
   assert.match(html,/note-filter-badge">2<\/small>/);
   assert.match(html,/aria-label="筛选 · #method · 蓝色"/);
@@ -170,6 +170,8 @@ test('notes panel empty state: clear only for extra filters, switch category whe
   assert.deepEqual(notesPanelEmptyState([summary],{category:'drawing'}),{kind:'category',target:'all'});
   const empty=render(NotesPanel,{pid:'paper',notes:[],page:1,filter:'all',setFilter(){},compose(){},onLocate(){},onFigure(){},notify(){},reload(){}});
   assert.doesNotMatch(empty,/清除筛选/);assert.match(empty,/新建笔记/);assert.doesNotMatch(empty,/双击此处新建笔记<\/div>/);
+  const createButtons=[...empty.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].filter(([,attrs,body])=>attrs.includes('aria-label="新建笔记"')||body.replace(/<[^>]+>/g,'').trim()==='新建笔记');
+  assert.equal(createButtons.length,1,'a truly empty paper has only its existing header create action');
   const other=render(NotesPanel,{pid:'paper',notes:[highlight],page:1,filter:'all',setFilter(){},compose(){},onLocate(){},onFigure(){},notify(){},reload(){}});
   assert.doesNotMatch(other,/清除筛选/);assert.match(other,/查看全部标注/);
   const filtered=render(NotesPanel,{pid:'paper',notes:[summary],page:1,filter:'all',conditions:{tag:'missing',color:'any',source:'any'},setConditions(){},setFilter(){},compose(){},onLocate(){},onFigure(){},notify(){},reload(){}});

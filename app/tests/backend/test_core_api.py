@@ -127,7 +127,7 @@ def test_request_origin_guards():
 
 @pytest.mark.parametrize('method,path', [
     ('GET', '/'), ('HEAD', '/'), ('GET', '/feature-tree'),
-    ('GET', '/papers/abcdef'), ('HEAD', '/papers/abcdef'),
+    ('GET', '/papers/'+'a'*32), ('HEAD', '/papers/'+'a'*32),
     ('GET', '/papers/' + 'a' * 32 + '/'), ('HEAD', '/papers/' + 'a' * 32 + '/'),
 ])
 def test_cross_site_document_navigation_opens_only_app_pages(method, path):

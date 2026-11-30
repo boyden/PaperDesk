@@ -10,6 +10,42 @@ export function snapshotSelection(selection){
   const segments=copy.segments?.length?copy.segments:[{page,quote,rects:copy.rects||[]}];
   return {key:String(copy.key||JSON.stringify({quote,page,segments})),quote,page,rects:copy.rects||segments[0]?.rects||[],segments};
 }
+function sameSourceRect(a,b){
+  if(!Array.isArray(a)||!Array.isArray(b)||a.length!==4||b.length!==4||!a.every(Number.isFinite)||!b.every(Number.isFinite)||a[2]<=0||a[3]<=0||b[2]<=0||b[3]<=0)return false;
+  if(a.every((value,index)=>Math.abs(value-b[index])<0.000001))return true;
+  // PDF.js remeasures text when scaled: the same selected line can acquire a
+  // slightly different extent. Its start must stay within a tenth of the thin
+  // edge, and 95% of the combined text area must coincide. An adjacent word or
+  // line does not become the same source just because its text is identical.
+  const thickness=Math.min(a[2],a[3],b[2],b[3]);
+  if(Math.abs(a[0]-b[0])>thickness*.1||Math.abs(a[1]-b[1])>thickness*.1)return false;
+  const width=Math.max(0,Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0]));
+  const height=Math.max(0,Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1]));
+  const overlap=width*height,union=a[2]*a[3]+b[2]*b[3]-overlap;
+  return overlap>=union*.95;
+}
+// Reopening a selection reads the existing history, not a new preview or an
+// unopened editing draft. Geometry distinguishes identical text on the page.
+export function selectionHistoryResult(rows,selection,{paperId,pdfSha}={}){
+  const snapshot=snapshotSelection(selection);
+  const sameRects=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length>0&&a.length===b.length&&a.every((rect,index)=>sameSourceRect(rect,b[index]));
+  const sameAnchor=parts=>parts.length===snapshot.segments.length&&parts.every((part,index)=>part&&part.page===snapshot.segments[index].page&&String(part.quote||'').trim()===String(snapshot.segments[index].quote||'').trim()&&sameRects(part.rects,snapshot.segments[index].rects));
+  const batches=new Map();
+  for(const row of Array.isArray(rows)?rows:[]){
+    if(!row.batch||row.mode!=='translate_selection'||row.old_file||!pdfSha||row.anchor_sha!==pdfSha||(row.paper_id&&row.paper_id!==paperId))continue;
+    if(!Array.isArray(row.source_segments)||!row.source_segments.length||!sameAnchor(row.source_segments))continue;
+    const batch=batches.get(row.batch)||[];batch.push(row);batches.set(row.batch,batch);
+  }
+  const candidates=[...batches.values()].filter(batch=>batch.some(row=>String(row.translated||'').trim()));
+  candidates.sort((a,b)=>Math.max(...b.map(row=>Number(row.created)||0))-Math.max(...a.map(row=>Number(row.created)||0)));
+  const saved=candidates[0];if(!saved)return null;
+  saved.sort((a,b)=>(a.created||0)-(b.created||0));
+  const first=saved[0],partial=saved.some(row=>row.partial),content=saved.map(row=>String(row.translated||'').trim()).filter(Boolean).join('\n\n');
+  return {status:partial?'partial':'success',token:first.batch,taskTokens:[first.batch],rows:saved,content,partial,
+    sourceSelection:snapshotSelection({...snapshot,page:first.source_segments[0].page,segments:first.source_segments,rects:first.source_segments[0].rects}),
+    completed:first.completed,total:first.total,pending:[],provider:first.provider_label||first.source_provider||first.provider,
+    logicalEngine:first.model?'model':first.source_provider||first.provider};
+}
 function check(signal){if(signal?.aborted){const error=new Error('Aborted');error.name='AbortError';throw error;}}
 export function selectionRequestIdentity(preview){
   return JSON.stringify([preview.engine,preview.review?.service,preview.review?.host,preview.review?.target,preview.payload?.model||'']);
@@ -100,7 +136,6 @@ export function selectionAttemptState(previous,next,selection){
 }
 
 export function selectionNote(selection,result,content=result?.content){
-  if(result?.partial)throw new Error('译文尚未完整返回，请重试完成后再加入笔记。');
   if(!String(content||'').trim())throw new Error('译文不能为空。');
   const snapshot=snapshotSelection(selection);
   return {page:snapshot.page,kind:'excerpt',quote:snapshot.quote,segments:snapshot.segments,rects:snapshot.rects,content:String(content).trim()};

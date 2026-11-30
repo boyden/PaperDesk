@@ -12,5 +12,5 @@ export function paperMatchesLibrary(paper,{view='library',status='all',tag='',qu
   const folders=paper.folder_ids||[];
   if(view.startsWith('folder:')&&!folders.includes(view.slice(7))||view==='unfiled'&&folders.length||view==='imported'&&!importedIds.includes(paper.id)||view==='recent'&&(!paper.filename||!(Number(paper.last_read_at)>0)))return false;
   if(status!=='all'&&paper.status!==status||tag&&!(paper.tags||[]).includes(tag))return false;
-  return !query||[paper.title,...(Array.isArray(paper.authors)?paper.authors:[]),paper.year,paper.doi,paper.remarks,paper.takeaway,paper.short_id,...paper.tags||[]].join(' ').toLowerCase().includes(query.toLowerCase())||fullMatches.includes(paper.id);
+  return !query||[paper.title,...(Array.isArray(paper.authors)?paper.authors:[]),paper.year,paper.doi,paper.remarks,paper.takeaway,paper.id,...paper.tags||[]].join(' ').toLowerCase().includes(query.toLowerCase())||fullMatches.includes(paper.id);
 }

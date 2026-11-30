@@ -1,3 +1,4 @@
+import {safeSourceUrl} from './paperdesk.js';
 // PDF candidate detection (PD-EXT-001). Pure functions: no chrome.* access, unit-tested in app/tests.
 // A candidate is only a URL worth fetching; it becomes a PDF only after its bytes carry the %PDF- signature.
 
@@ -73,6 +74,18 @@ export function isOwnUrl(url, own) {
   }
 }
 
+/** A proven launching document: ordinary page, reader, root page and PDF are all valid. */
+export function knownPageUrl(value,own){
+  const page=safeSourceUrl(value);
+  return page&&!isOwnUrl(page,own)?page:'';
+}
+
+/** The browser may truncate a referrer to its Origin; that alone cannot prove a root-page launch. */
+export function downloadReferrer(item,own){
+  const page=knownPageUrl(item?.referrer,own);
+  return page&&new URL(page).pathname!=='/'?page:'';
+}
+
 /** Browser pages where an extension cannot read or fetch content. */
 export function isRestrictedUrl(url) {
   const text = String(url || '');
@@ -98,7 +111,7 @@ export function displayFilename(...names) {
  * page itself (main_frame) has that PDF page as `pageUrl`, the page the user is on (PD-EXT-001 来源记录); for a PDF
  * embedded in a page the worker reads the tab's address instead.
  */
-export function candidateFromResponse(details, own) {
+export function candidateFromResponse(details, own,launchPage) {
   if (!details || !FRAME_TYPES.has(details.type) || !(details.tabId >= 0) || details.statusCode !== 200) return null;
   if (!isWebUrl(details.url) || isOwnUrl(details.url, own) || (details.initiator && isOwnUrl(details.initiator, own))) return null;
   const type = mimeType(header(details.responseHeaders, 'content-type'));
@@ -106,11 +119,12 @@ export function candidateFromResponse(details, own) {
   if (!PDF_MIME.has(type) && !(GENERIC_BINARY.has(type) && hasPdfName(name))) return null;
   const url = normalizeUrl(details.url);
   return {url, source: 'response', filename: displayFilename(name, urlFilename(details.url)), tabId: details.tabId,
-          pageUrl: details.type === 'main_frame' ? url : ''};
+          ...(details.requestId?{browserRequestId:details.requestId}:{}),
+          pageUrl: launchPage===undefined?(details.type === 'main_frame' ? knownPageUrl(url,own) : ''):knownPageUrl(launchPage,own)};
 }
 
 /** A user-started download that looks like a PDF (downloads.onCreated item), or null. Bytes are checked later. */
-export function candidateFromDownload(item, own) {
+export function candidateFromDownload(item, own,launchPage) {
   if (!item) return null;
   const url = item.finalUrl || item.url || '';
   const type = mimeType(item.mime);
@@ -121,7 +135,10 @@ export function candidateFromDownload(item, own) {
     // Page-generated (blob:/data:) downloads cannot be fetched again by the extension.
     return /^(blob|data):/i.test(url) ? {url: 'download:' + item.id, source: 'download', filename: displayFilename(name), blocked: 'generated'} : null;
   }
-  return {url: normalizeUrl(url), source: 'download', filename: displayFilename(name, urlFilename(url))};
+  // DownloadItem.referrer belongs to this exact download. Do not inspect an
+  // unrelated current tab or turn an origin-only referrer into an article page.
+  const pageUrl=launchPage===undefined?downloadReferrer(item,own):knownPageUrl(launchPage,own);
+  return {url: normalizeUrl(url), source: 'download', filename: displayFilename(name, urlFilename(url)), ...(pageUrl?{pageUrl}:{})};
 }
 
 /** Registrable site of a host name without a public-suffix list: the last two labels, three under ccTLD second levels (co.uk, ac.jp, com.cn). */
@@ -201,7 +218,7 @@ export function candidatesFromPage(page, own, limit = 3) {
     try { url = normalizeUrl(new URL(String(raw).trim(), page.url).href); } catch { continue; }
     if (!url || !isWebUrl(url) || isOwnUrl(url, own) || seen.has(url)) continue;
     seen.add(url);
-    found.push({url, source: 'page', filename: displayFilename(urlFilename(url)), title, venue, authors, pageUrl: normalizeUrl(page.url)});
+    found.push({url, source: 'page', filename: displayFilename(urlFilename(url)), title, venue, authors, pageUrl: knownPageUrl(page.url,own)});
     if (found.length >= limit) break;
   }
   return found;

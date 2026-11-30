@@ -1,3 +1,4 @@
+from request_key_helpers import request_key
 """Extension import by the paper's actual title (PD-EXT-001 同标题冲突/冲突交互/后台及并发, HOF-20261119-001 r15).
 
 Covers: identical bytes wait for Replace / Keep on the paper owning them (`same_file`: no title step, no import;
@@ -41,6 +42,7 @@ def titled_pdf(title, body='body', meta_title=None, heading=True):
 
 
 def submit(client, secret, raw, request_id, name='paper.pdf', page_title=None, page_url=None):
+    request_id = request_key(request_id)
     data = {'request_id': request_id}
     if page_title is not None:
         data['page_title'] = page_title
@@ -52,12 +54,14 @@ def submit(client, secret, raw, request_id, name='paper.pdf', page_title=None, p
 
 
 def resolve(client, secret, request_id, action, status=200, **extra):
+    request_id = request_key(request_id)
     response = client.post('/api/extension/v1/imports/resolve', json={'request_id': request_id, 'action': action, **extra}, headers=ext(secret))
     assert response.status_code == status, response.text
     return response.json()
 
 
 def lookup(client, secret, request_id):
+    request_id = request_key(request_id)
     return client.post('/api/extension/v1/imports/lookup', json={'request_id': request_id}, headers=ext(secret)).json()
 
 
@@ -115,7 +119,7 @@ def test_identical_bytes_wait_for_replace_or_keep_on_the_paper_owning_them(serve
     with server.ctx.connect() as c:
         assert library_service.paper_source(c, pid) == {'kind': 'web', 'url': 'https://mirror.example/a'}
         assert tuple(c.execute("SELECT content, page FROM notes WHERE id='n-same'").fetchone()) == ('anchored', 1)
-        assert c.execute("SELECT status FROM extension_imports WHERE request_id='req-same-0002'").fetchone()[0] == 'replaced'
+        assert c.execute("SELECT status FROM extension_imports WHERE request_id=?", (request_key('req-same-0002'),)).fetchone()[0] == 'replaced'
     # A second click or a retry replays the recorded outcome.
     assert resolve(server, secret, 'req-same-0002', 'replace', paper_id=pid, revision='x')['replayed'] is True
     assert submit(server, secret, raw, 'req-same-0002')['status'] == 'replaced'
@@ -255,9 +259,9 @@ def test_replace_keeps_paper_id_authors_folders_notes_and_marks_old_anchors(serv
         c.execute('INSERT INTO paper_folders VALUES(?,?)', (pid, folder['id']))
         c.execute("INSERT INTO notes(id,paper_id,page,quote,content,created,updated) VALUES('n1',?,1,'old quote','my note',1,1)", (pid,))
     new = titled_pdf('Replaceable Paper Title', 'new text')
-    held = submit(server, secret, new, 'req-repl-0002', page_url='https://journal.example/replaceable')
+    held = submit(server, secret, new, request_key('req-repl-0002'), page_url='https://journal.example/replaceable')
     [candidate] = held['pending']['papers']
-    done = resolve(server, secret, 'req-repl-0002', 'replace', paper_id=pid, revision=candidate['revision'])
+    done = resolve(server, secret, request_key('req-repl-0002'), 'replace', paper_id=pid, revision=candidate['revision'])
     assert done['status'] == 'replaced' and done['paper']['id'] == pid and done['replayed'] is False
     row = paper_row(server, pid)
     assert row['sha256'] == hashlib.sha256(new).hexdigest() and json.loads(row['authors']) == ['Grace Hopper'] and row['year'] == '2020'
@@ -271,11 +275,11 @@ def test_replace_keeps_paper_id_authors_folders_notes_and_marks_old_anchors(serv
         assert library_service.paper_source(c, pid) == {'kind': 'web', 'url': 'https://journal.example/replaceable'}
     assert staged(server) == [] and not [p for p in server.ctx.files.iterdir() if p.name.startswith('.')]
     # A second click or a lost response replays the recorded outcome and replaces nothing again.
-    again = resolve(server, secret, 'req-repl-0002', 'replace', paper_id=pid, revision=candidate['revision'])
+    again = resolve(server, secret, request_key('req-repl-0002'), 'replace', paper_id=pid, revision=candidate['revision'])
     assert again['status'] == 'replaced' and again['replayed'] is True and paper_row(server, pid)['sha256'] == row['sha256']
-    assert lookup(server, secret, 'req-repl-0002')['status'] == 'replaced'
+    assert lookup(server, secret, request_key('req-repl-0002'))['status'] == 'replaced'
     # The folder entry of the extension works for the replaced paper.
-    assert server.post('/api/extension/v1/imports/membership', json={'request_id': 'req-repl-0002'}, headers=ext(secret)).json()['folder_ids'] == [folder['id']]
+    assert server.post('/api/extension/v1/imports/membership', json={'request_id': request_key('req-repl-0002')}, headers=ext(secret)).json()['folder_ids'] == [folder['id']]
 
 
 def test_keep_existing_writes_nothing_and_removes_the_staged_file(server):
@@ -283,15 +287,15 @@ def test_keep_existing_writes_nothing_and_removes_the_staged_file(server):
     pid = submit(server, secret, titled_pdf('Keep This Paper', 'old'), 'req-keep-0001')['paper']['id']
     before = paper_row(server, pid)
     folder = server.post('/api/folders', json={'name': 'F'}).json()
-    held = submit(server, secret, titled_pdf('Keep This Paper', 'new'), 'req-keep-0002')
+    held = submit(server, secret, titled_pdf('Keep This Paper', 'new'), request_key('req-keep-0002'))
     assert held['status'] == 'pending' and staged(server)
-    kept = resolve(server, secret, 'req-keep-0002', 'keep')
-    assert kept == {'request_id': 'req-keep-0002', 'status': 'discarded', 'replayed': False}
+    kept = resolve(server, secret, request_key('req-keep-0002'), 'keep')
+    assert kept == {'request_id': request_key('req-keep-0002'), 'status': 'discarded', 'replayed': False}
     assert staged(server) == [] and count(server) == 1 and paper_row(server, pid) == before and folder_ids(server, pid) == []
-    assert count(server, 'extension_imports') == 1 and folder
-    # Repeating keep is harmless; the request is unknown afterwards.
-    assert resolve(server, secret, 'req-keep-0002', 'keep')['status'] == 'discarded'
-    assert lookup(server, secret, 'req-keep-0002')['status'] == 'unknown'
+    assert count(server, 'extension_imports') == 2 and folder
+    # Repeating keep returns the same bounded cancellation receipt.
+    assert resolve(server, secret, request_key('req-keep-0002'), 'keep')['status'] == 'discarded'
+    assert lookup(server, secret, request_key('req-keep-0002'))['status'] == 'discarded'
 
 
 def test_target_without_pdf_takes_add_pdf_only(server):
@@ -362,8 +366,8 @@ def test_pending_uploads_survive_a_restart_and_broken_or_settled_staging_is_remo
     # A settled request whose staged files outlived a crash after the commit.
     with server.ctx.connect() as c:
         connection_id = c.execute('SELECT connection_id FROM extension_imports').fetchone()[0]
-    leftover = pending_imports._path(server.ctx, connection_id, 'req-boot-0001')
-    leftover.write_text(json.dumps({'owner': connection_id, 'key': 'req-boot-0001', 'size': 3, 'created': 10 ** 10,
+    leftover = pending_imports._path(server.ctx, connection_id, request_key('req-boot-0001'))
+    leftover.write_text(json.dumps({'owner': connection_id, 'key': request_key('req-boot-0001'), 'size': 3, 'created': 10 ** 10,
                                     'sha256': paper_row(server, pid)['sha256']}))
     leftover.with_suffix('.pdf').write_bytes(b'abc')
     ctx = AppContext(APP, server.ctx.data)
@@ -376,31 +380,31 @@ def test_pending_uploads_survive_a_restart_and_broken_or_settled_staging_is_remo
     assert list(folder.iterdir()) == []
 
 
-def test_expired_staging_is_removed_at_start(server, monkeypatch):
+def test_unsaved_pending_input_survives_30_day_boundary_at_start(server, monkeypatch):
     secret = pair(server)['secret']
     submit(server, secret, titled_pdf('Old Pending Paper', 'a'), 'req-old-00001')
     submit(server, secret, titled_pdf('Old Pending Paper', 'b'), 'req-old-00002')
     real = pending_imports.time.time
-    monkeypatch.setattr(pending_imports.time, 'time', lambda: real() + pending_imports.STAGING_SECONDS + 60)
-    assert pending_imports.recover(server.ctx) == {'kept': 0, 'removed': 2}
+    monkeypatch.setattr(pending_imports.time, 'time', lambda: real() + 30 * 86400 + 60)
+    assert pending_imports.recover(server.ctx) == {'kept': 1, 'removed': 0}
     monkeypatch.undo()
-    assert lookup(server, secret, 'req-old-00002')['status'] == 'unknown'
+    assert lookup(server, secret, 'req-old-00002')['status'] == 'pending'
 
 
 def test_resolve_needs_the_paired_extension_and_valid_parameters(server):
     secret = pair(server)['secret']
-    body = {'request_id': 'req-auth-0001', 'action': 'keep'}
+    body = {'request_id': request_key('req-auth-0001'), 'action': 'keep'}
     assert server.post('/api/extension/v1/imports/resolve', json=body, headers={'Origin': EXT}).status_code == 401
     assert server.post('/api/extension/v1/imports/resolve', json=body | {'action': 'merge'}, headers=ext(secret)).status_code == 400
     assert server.post('/api/extension/v1/imports/resolve', json=body | {'extra': 1}, headers=ext(secret)).status_code == 400
-    assert resolve(server, secret, 'req-auth-0001', 'replace', paper_id='p', revision='r')['status'] == 'unknown'
+    assert resolve(server, secret, request_key('req-auth-0001'), 'replace', paper_id='p', revision='r')['status'] == 'unknown'
 
 
 def test_pending_uploads_are_limited_per_connection(server, monkeypatch):
     secret = pair(server)['secret']
     monkeypatch.setattr(pending_imports, 'MAX_PENDING', 1)
     submit(server, secret, titled_pdf('', heading=False, body=''), 'req-limit-001')
-    response = server.post('/api/extension/v1/imports', data={'request_id': 'req-limit-002'},
+    response = server.post('/api/extension/v1/imports', data={'request_id': request_key('req-limit-002')},
                            files={'file': ('b.pdf', titled_pdf('', heading=False, body=' '), 'application/pdf')}, headers=ext(secret))
     assert response.status_code == 409 and response.json()['detail'] == pending_imports.TOO_MANY_PENDING
     assert count(server) == 0

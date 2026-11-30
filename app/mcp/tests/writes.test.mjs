@@ -1,3 +1,4 @@
+import {requestKey} from './requestKey.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
@@ -18,7 +19,7 @@ async function connect(t, tools) {
   return {client, backend};
 }
 
-const args = {request_id: 'write-request-0001', paper_id: 'paper-a', kind: 'excerpt', content: 'Mine', source_refs: [{ref: 'page-text:paper-a:1:synthetic', start: 3, end: 8}]};
+const args = {request_id: requestKey('write-request-0001'), paper_id: 'paper-a', kind: 'excerpt', content: 'Mine', source_refs: [{ref: 'page-text:paper-a:1:synthetic', start: 3, end: 8}]};
 
 test('a read-only connection neither discovers nor reaches write tools', async t => {
   const {client, backend} = await connect(t, INITIAL_TOOLS);

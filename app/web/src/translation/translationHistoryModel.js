@@ -32,15 +32,11 @@ export function historyCompleteness(row){
   if(row.partial)return 'partial';
   return row.completeness_known===true||row.completeness_known===1?'complete':'unknown';
 }
-export function historyNoteKinds(row){
-  const located=historyPages(row).length>0,complete=historyCompleteness(row)==='complete';
-  return {vocabulary:located,excerpt:located&&complete,summary:true};
-}
 export function historyDefaultNoteKind(row){
-  if(historyMode(row)==='unknown')return '';
+  if(historyMode(row)==='unknown')return 'summary';
   if(!historyResultPages(row).length)return 'summary';
   if(historyMode(row)==='dictionary')return 'vocabulary';
-  return historyCompleteness(row)==='complete'?'excerpt':'summary';
+  return 'excerpt';
 }
 
 // Note content made from a history result (PD-STC-008). History keeps a dictionary result's audio address as its

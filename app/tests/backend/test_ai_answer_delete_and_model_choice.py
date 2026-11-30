@@ -181,10 +181,10 @@ def test_delete_removes_exactly_one_answer_and_keeps_questions_other_answers_oth
         assert c.execute('SELECT COUNT(*) FROM notes').fetchone()[0] == notes_before
         assert c.execute('SELECT COUNT(*) FROM translations').fetchone()[0] == translations_before
     assert client.delete('/api/papers/%s/chats/%s' % (paper['id'], a1)).status_code == 404
-    assert client.delete('/api/papers/%s/chats/%s' % (paper['id'], q1)).status_code == 400, 'a question is not an answer'
+    assert client.delete('/api/papers/%s/chats/%s' % (paper['id'], q1)).status_code == 200, 'the selected user question can also be deleted'
     assert client.delete('/api/papers/missing-paper/chats/%s' % a2).status_code == 404
     assert client.delete('/api/papers/%s/chats/%s' % (other_id, a2)).status_code == 404, 'only this paper\'s answer'
-    assert chat_ids(paper['id']) == [q1, q2, a2]
+    assert chat_ids(paper['id']) == [q2, a2]
 
 
 def test_later_history_excludes_the_deleted_answer_and_a_prepared_preview_with_it_is_invalid(settings_file, paper):

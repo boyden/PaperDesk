@@ -11,8 +11,10 @@ import {fetchPdf, FetchError} from './lib/fetch-pdf.js';
 import {createRefererRules, refererFor} from './lib/referer.js';
 import {createClient, normalizeServer, PaperDeskError} from './lib/paperdesk.js';
 import {OFF_KEY, offSet, siteTurnedOff} from './lib/sites.js';
+import {createSourceContext} from './lib/source-context.js';
 
 const RETRY_ALARM = 'paperdesk-retry';
+const RETENTION_ALARM = 'paperdesk-retention';
 const OFFLINE_DELAY = 60 * 1000;
 const NO_RECEIPT_DELAY = 15 * 1000;
 
@@ -20,7 +22,9 @@ let state = null; // {connection, tasks}; connection = {server, connectionId, na
 let loading = null;
 let chain = Promise.resolve();
 let pumping = false;
+let savingSource=Promise.resolve();
 const controllers = new Map(); // task id -> AbortController for an in-flight fetch in this worker
+const receiptRetries = new Set(); // This worker's explicit Retry clicks; never persisted or treated as a new request.
 // One temporary Referer rule per PDF fetch (HOF-20261121-006 r2); creating it removes rules a stopped worker left.
 const referers = createRefererRules({dnr: chrome.declarativeNetRequest, extensionId: chrome.runtime.id});
 
@@ -31,22 +35,51 @@ function serial(fn) {
 }
 
 function load() {
+  // A persisted state may exist while source-session restoration is still awaiting Chrome.
+  // Every public action must join that same initialization, rather than using the partial cache.
+  if (loading) return loading;
   if (state) return Promise.resolve(state);
   loading ||= (async () => {
-    const stored = await chrome.storage.local.get(['connection', 'tasks']);
+    const stored = await chrome.storage.local.get(['connection', 'tasks', 'retentionVersion', 'retentionRecovery']);
+    let tasks=Array.isArray(stored.tasks)?stored.tasks:[];
+    if(stored.retentionVersion!==3){
+      let recovery=stored.retentionRecovery;
+      if(!recovery&&(stored.connection||tasks.length)){recovery={created:Date.now(),verified:null,connection:stored.connection||null,tasks:structuredClone(tasks)};await chrome.storage.local.set({retentionRecovery:recovery});}
+      if(recovery){
+        const readback=(await chrome.storage.local.get(['retentionRecovery'])).retentionRecovery;
+        if(JSON.stringify(readback)!==JSON.stringify(recovery))throw new Error('Extension recovery copy verification failed');
+      }
+      tasks=await T.upgradeTaskKeys(tasks);
+      await chrome.storage.local.set({tasks});
+      const readback=(await chrome.storage.local.get(['tasks'])).tasks;
+      if(JSON.stringify(readback)!==JSON.stringify(tasks))throw new Error('Extension task migration verification failed');
+      await chrome.storage.local.set({retentionVersion:3,...(recovery?{retentionRecovery:{...recovery,verified:recovery.verified??Date.now()}}:{})});
+    }
     // The retired auto-import switch (r18) is dropped from a stored connection; its tasks stay as they are.
     const {autoImport, ...connection} = stored.connection || {};
     // A fresh worker has nothing in flight: anything left mid-way is requeued (and reconciled if it was uploading).
-    state = {connection: stored.connection ? connection : null, tasks: T.recover(Array.isArray(stored.tasks) ? stored.tasks : [])};
-    await persist();
+    const loaded = {connection: stored.connection ? connection : null, tasks: T.pruneHistory(T.recover(tasks))};
+    // Do not publish a usable worker state before its recovered tasks are durably stored.
+    await persist(loaded);
+    state = loaded;
+    if(chrome.storage.session){
+      const saved=await chrome.storage.session.get(['sourceContext']).catch(()=>({}));
+      sourceContext.restore(saved.sourceContext);
+    }
+    await persistSource().catch(()=>{});
     return state;
-  })();
+  })().catch(error => { state = null; throw error; }).finally(() => { loading = null; });
   return loading;
 }
 
-async function persist() {
-  await chrome.storage.local.set({connection: state.connection, tasks: state.tasks});
-  await showMark(T.badge(state.tasks));
+async function persist(current = state) {
+  current.tasks=T.pruneHistory(current.tasks.filter(task=>task.status!=='deleted'));
+  const stored=await chrome.storage.local.get(['retentionRecovery']);
+  if(Number.isFinite(stored.retentionRecovery?.verified)&&stored.retentionRecovery.verified+T.HISTORY_MS<=Date.now())await chrome.storage.local.remove('retentionRecovery');
+  await chrome.storage.local.set({connection: current.connection, tasks: current.tasks});
+  // Loading persists a private candidate first; its source context is restored only after publication.
+  if(current === state)await persistSource().catch(()=>{});
+  await showMark(T.badge(current.tasks));
 }
 
 // Status is drawn inside the icon's bottom-right corner; Chrome's own badge sits outside the square and cannot move.
@@ -92,6 +125,17 @@ function mutate(fn) {
 const own = () => ownOrigins(state?.connection?.server || '');
 const findTask = id => state.tasks.find(task => task.id === id);
 const client = () => createClient({server: state.connection.server, secret: state.connection.secret});
+const sourceContext=createSourceContext({own});
+function persistSource(){
+  if(!chrome.storage.session)return Promise.resolve();
+  const result=savingSource.then(async()=>{
+    const value=sourceContext.snapshot();
+    if(value.launches.length||value.requests.length||value.documents.length||value.openers.length)await chrome.storage.session.set({sourceContext:value});
+    else await chrome.storage.session.remove('sourceContext');
+  });
+  savingSource=result.catch(()=>{});return result;
+}
+async function sourceEvent(action){await load();action();await persistSource().catch(()=>{});}
 
 function publicConnection(connection) {
   if (!connection) return null;
@@ -107,6 +151,11 @@ function publicConnection(connection) {
 async function siteOff() {
   const stored = await chrome.storage.local.get([OFF_KEY]).catch(() => ({}));
   return offSet(stored[OFF_KEY]);
+}
+async function sourceAllowed(sender){
+  const url=sender?.url||sender?.tab?.url;
+  if(!(sender?.tab?.id>=0)||!isWebUrl(url)||isOwnUrl(url,own())||siteTurnedOff(url,await siteOff()))return false;
+  return chrome.permissions.contains({origins:[sitePattern(url)]}).catch(()=>false);
 }
 
 async function addCandidates(candidates, {activeTab = false} = {}) {
@@ -126,7 +175,7 @@ async function addCandidates(candidates, {activeTab = false} = {}) {
     for (const candidate of candidates) {
       // Opened or downloaded again after a confirmed deletion: a new candidate (new request) waiting to be saved.
       // A page check only lists it; the deleted row then offers an explicit import.
-      const {tasks, added} = T.addCandidate(current.tasks, candidate, {id: crypto.randomUUID(), replaceDeleted: !activeTab});
+      const {tasks, added} = T.addCandidate(current.tasks, candidate, {id: `r1.${Date.now()}.${crypto.randomUUID().replaceAll('-', '')}`, replaceDeleted: !activeTab, activeTab});
       current.tasks = tasks;
       if (!added) {
         const listed = activeTab && current.tasks.find(task => task.url === candidate.url && T.canReimport(task));
@@ -142,24 +191,50 @@ async function addCandidates(candidates, {activeTab = false} = {}) {
   return added;
 }
 
-/** The page the user is on for a PDF embedded in it (sub_frame/object): the tab's address, when it is a web page. */
-async function tabPage(tabId) {
-  const tab = tabId >= 0 ? await chrome.tabs.get(tabId).catch(() => null) : null;
-  return tab?.url && isWebUrl(tab.url) && !isOwnUrl(tab.url, own()) ? normalizeUrl(tab.url) : '';
+async function bindCapturedSources(){
+  await mutate(current=>{
+    current.tasks=current.tasks.map(task=>{
+      if(task.status!=='discovered'||task.attempts||task.reconcile||task.update||!task.browserRequestId)return task;
+      const pageUrl=sourceContext.source(task.browserRequestId);
+      return pageUrl===null||pageUrl===task.pageUrl?task:{...task,pageUrl,host:T.hostOf(pageUrl||task.url)};
+    });
+  });
 }
+
+// Capture starts before redirects or a PDF viewer can replace the launching document.
+chrome.webRequest.onBeforeRequest?.addListener(details=>sourceEvent(()=>sourceContext.before(details)),{urls:['http://*/*','https://*/*'],types:['main_frame','sub_frame','object','other']});
+chrome.webRequest.onBeforeRedirect?.addListener(details=>sourceEvent(()=>sourceContext.redirect(details)),{urls:['http://*/*','https://*/*'],types:['main_frame','sub_frame','object','other']});
+chrome.webRequest.onCompleted?.addListener(details=>sourceEvent(()=>sourceContext.ended(details)),{urls:['http://*/*','https://*/*']});
+chrome.webRequest.onErrorOccurred?.addListener(details=>sourceEvent(()=>sourceContext.ended(details,true)),{urls:['http://*/*','https://*/*']});
+chrome.tabs.onCreated?.addListener(tab=>sourceEvent(()=>sourceContext.opened(tab)).then(bindCapturedSources).catch(()=>{}));
+chrome.tabs.onRemoved?.addListener(id=>sourceEvent(()=>sourceContext.closed(id)));
+chrome.tabs.onUpdated?.addListener((id,change)=>{if(typeof change.url==='string')return sourceEvent(()=>sourceContext.navigated(id,change.url));});
 
 chrome.webRequest.onHeadersReceived.addListener(details => {
   load().then(async () => {
-    const candidate = candidateFromResponse(details, own());
+    if(!candidateFromResponse(details,own(),''))return;
+    let pageUrl=sourceContext.response(details);
+    // Pin the initiating parent document. Never re-read the tab's later URL.
+    if(!pageUrl&&details.type!=='main_frame'&&details.parentDocumentId){
+      const result=await chrome.scripting.executeScript({target:{tabId:details.tabId,documentIds:[details.parentDocumentId]},func:()=>location.href}).catch(()=>[]);
+      const parent=result.find(frame=>frame.documentId===details.parentDocumentId);
+      if(parent)pageUrl=sourceContext.documentSource(details,parent.result);
+    }
+    const candidate = candidateFromResponse(details, own(),pageUrl);
     if (!candidate) return;
-    addCandidates([candidate.pageUrl ? candidate : {...candidate, pageUrl: await tabPage(candidate.tabId)}]);
+    await addCandidates([candidate]);
+    await persistSource().catch(()=>{});
   });
 }, {urls: ['http://*/*', 'https://*/*'], types: ['main_frame', 'sub_frame', 'object']}, ['responseHeaders']);
 
 chrome.downloads.onCreated.addListener(item => {
-  load().then(() => {
-    const candidate = candidateFromDownload(item, own());
-    if (candidate) addCandidates([candidate]);
+  load().then(async() => {
+    const candidate = candidateFromDownload(item, own(),sourceContext.download(item));
+    if (candidate) {
+      const browserRequestId=sourceContext.downloadRequest(item);
+      await addCandidates([{...candidate,...(browserRequestId?{browserRequestId}:{})}]);
+    }
+    await persistSource().catch(()=>{});
   });
 });
 
@@ -167,6 +242,25 @@ async function readPage(tabId) {
   const [frame] = await chrome.scripting.executeScript({target: {tabId}, func: readDeclaredPdfLinks});
   return frame?.result || null;
 }
+
+// Passive hooks use only host grants the user already gave Chrome. Grant changes
+// update the hooks; registration neither discovers PDFs nor sends any request.
+async function syncSourceCapture(){
+  if(!chrome.permissions.getAll||!chrome.scripting.getRegisteredContentScripts)return;
+  const {origins=[]}=await chrome.permissions.getAll();
+  const matches=state?.connection?.secret?origins.filter(pattern=>/^https?:\/\//.test(pattern)&&!isOwnUrl(pattern.replace(/\*/g,'placeholder'),own())):[];
+  const id='paperdesk-pdf-source';
+  const registered=await chrome.scripting.getRegisteredContentScripts({ids:[id]});
+  if(registered.length)await chrome.scripting.unregisterContentScripts({ids:[id]});
+  if(!matches.length)return;
+  await chrome.scripting.registerContentScripts([{id,matches,js:['source-capture.js'],runAt:'document_start',allFrames:true}]);
+  if(chrome.tabs.query){
+    const tabs=await chrome.tabs.query({url:matches});
+    await Promise.allSettled(tabs.filter(tab=>Number.isInteger(tab.id)).map(tab=>chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['source-capture.js']})));
+  }
+}
+chrome.permissions.onAdded?.addListener(()=>syncSourceCapture().catch(()=>{}));
+chrome.permissions.onRemoved?.addListener(()=>syncSourceCapture().catch(()=>{}));
 
 // Paper pages are never scanned on load: only PDFs the user actually opens or downloads are listed by themselves.
 // A PDF address declared by a page is only read on the user's "check this page" and listed for an explicit save.
@@ -194,8 +288,8 @@ async function confirmPresence(ids) {
       // PaperDesk no longer holds is fetched again under the same request. Offline leaves it as it was.
       const next = !T.canResolve(now) ? T.confirm(now, answer)
         : answer?.status === 'pending' || T.OUTCOMES.has(answer?.status) || answer?.status === 'deleted' ? T.settle(now, answer)
-        : answer?.status === 'unknown' ? T.resolved(now, answer, '') : now;
-      current.tasks = T.replace(current.tasks, next);
+        : ['unknown','discarded'].includes(answer?.status) ? T.resolved(now, answer, answer.status==='discarded'?'keep':'') : now;
+      current.tasks = answer?.status==='deleted'?current.tasks.filter(item=>item.id!==now.id):T.replace(current.tasks, next);
     });
   });
   if (answers.some((answer, index) => answer.status === 'unknown' && T.canResolve(todo[index]))) pump();
@@ -232,7 +326,7 @@ async function connectionLost(error) {
 }
 
 /** Handles a PaperDesk error for a task; returns false when processing must pause. */
-async function paperdeskFailed(task, error, uploading) {
+async function paperdeskFailed(task, error, uploading, uncertainBefore = task.reconcile) {
   if (error.kind === 'unpaired' || error.kind === 'revoked') {
     await setTask(task.id, 'queued', {reason: error.kind});
     await connectionLost(error);
@@ -249,13 +343,26 @@ async function paperdeskFailed(task, error, uploading) {
     }
     return false;
   }
-  await setTask(task.id, 'failed', {reason: 'rejected', detail: error.detail, reconcile: false});
+  // Expiry refuses this attempt; it cannot establish what happened to an earlier submission.
+  if (error.status === 410 && (uploading || task.reconcile)) return waitForReceipt(task, error.detail || '');
+  await setTask(task.id, 'failed', {reason: 'rejected', detail: error.detail, reconcile: uncertainBefore});
   return true;
+}
+
+async function waitForReceipt(task, detail = '') {
+  const waiting = await mutate(current => {
+    const taskNow = current.tasks.find(item => item.id === task.id);
+    if (!taskNow || !T.ACTIVE.has(taskNow.status)) return false;
+    current.tasks = T.replace(current.tasks, T.move(taskNow, 'queued', {reason: 'no_receipt', detail, reconcile: true, notBefore: Date.now() + NO_RECEIPT_DELAY}));
+    return true;
+  });
+  if (waiting) await chrome.alarms.create(RETRY_ALARM, {delayInMinutes: 0.5});
+  return true; // Other independently queued saves may run while this request awaits a confirmed outcome.
 }
 
 // The page to record as the paper's source (PD-EXT-001 来源记录): the page the user was on when the PDF was found,
 // the article page of a page check, the PDF page itself when it was opened, or the page an embedded PDF sits in. A
-// download has none (the downloaded file's address, a referrer or a DOI are never used in its place).
+// The source is frozen in this task; fetch redirects and later tab URLs cannot replace it.
 const pageUrl = task => isWebUrl(task.pageUrl || '') ? task.pageUrl : '';
 
 async function runTask(task) {
@@ -265,24 +372,35 @@ async function runTask(task) {
       // Unknown receipt: ask about this same request before sending again. `deleted` means it landed and the user
       // has deleted that paper since; it is never resent under this request_id.
       const found = await api.lookup(task.id);
-      if (T.OUTCOMES.has(found.status) || ['deleted', 'pending'].includes(found.status)) {
-        await mutate(current => { current.tasks = T.replace(current.tasks, T.settle(findTask(task.id), found)); });
+      const explicitlyRetried = receiptRetries.delete(task.id);
+      if (findTask(task.id)?.status !== 'queued') return true; // A cancellation during lookup remains cancelled.
+      if (T.OUTCOMES.has(found.status) || ['deleted', 'pending', 'discarded'].includes(found.status)) {
+        await mutate(current => {
+          const now = current.tasks.find(item => item.id === task.id);
+          if (!now || now.status !== 'queued') return;
+          const next = found.status === 'discarded' ? T.resolved(now, found, 'keep') : T.settle(now, found);
+          current.tasks = current.tasks.map(item => item === now ? next : item);
+        });
         return true;
       }
+      // Only this explicit Retry and the server's current execution-window decision allow the original key once.
+      if (found.status !== 'unknown' || !explicitlyRetried || found.can_submit !== true) return waitForReceipt(task);
     } else {
       await api.connection();
     }
   } catch (error) {
+    receiptRetries.delete(task.id);
+    if (task.reconcile && findTask(task.id)?.status !== 'queued') return true;
     if (error instanceof PaperDeskError) return paperdeskFailed(task, error, false);
     throw error;
   }
   if (state.connection.status !== 'ok') await mutate(current => { current.connection = {...current.connection, status: 'ok'}; });
   if (!task.activeTab && siteTurnedOff(task.url, await siteOff())) {
-    await setTask(task.id, 'failed', {reason: 'site_off', reconcile: false});
+    await setTask(task.id, 'failed', {reason: 'site_off', reconcile: task.reconcile});
     return true;
   }
   if (!task.activeTab && !await chrome.permissions.contains({origins: [sitePattern(task.url)]}).catch(() => false)) {
-    await setTask(task.id, 'failed', {reason: 'no_permission', reconcile: false});
+    await setTask(task.id, 'failed', {reason: 'no_permission', reconcile: task.reconcile});
     return true;
   }
   const started = await setTask(task.id, 'fetching', {attempts: (task.attempts || 0) + 1, redirectHost: ''});
@@ -296,7 +414,7 @@ async function runTask(task) {
                                         referer: refererFor(task.url, pageUrl(task)), withReferer: referers.withReferer});
   } catch (error) {
     const code = error instanceof FetchError ? error.code : 'network';
-    if (code !== 'cancelled') await setTask(task.id, 'failed', {reason: code, detail: error.detail || '', redirectHost: error.redirectHost || '', reconcile: false});
+    if (code !== 'cancelled') await setTask(task.id, 'failed', {reason: code, detail: error.detail || '', redirectHost: error.redirectHost || '', reconcile: task.reconcile});
     return true;
   } finally {
     controllers.delete(task.id);
@@ -312,7 +430,7 @@ async function runTask(task) {
     await mutate(current => { current.tasks = T.replace(current.tasks, T.settle(findTask(task.id), result)); });
     return true;
   } catch (error) {
-    if (error instanceof PaperDeskError) return paperdeskFailed(sending, error, true);
+    if (error instanceof PaperDeskError) return paperdeskFailed(sending, error, true, task.reconcile);
     await setTask(task.id, 'queued', {reason: 'no_receipt', reconcile: true, notBefore: Date.now() + NO_RECEIPT_DELAY});
     return false;
   }
@@ -331,7 +449,8 @@ async function pump() {
       try {
         more = await runTask(task);
       } catch (error) {
-        await setTask(task.id, 'failed', {reason: 'internal', detail: String(error?.message || error), reconcile: task.reconcile});
+        if (task.reconcile) await waitForReceipt(task, String(error?.message || error));
+        else await setTask(task.id, 'failed', {reason: 'internal', detail: String(error?.message || error), reconcile: false});
         more = true;
       }
       if (!more) break;
@@ -344,10 +463,11 @@ async function pump() {
   }
 }
 
-chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === RETRY_ALARM) pump(); });
+chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === RETRY_ALARM) pump();if(alarm.name===RETENTION_ALARM)mutate(current=>{current.tasks=T.pruneHistory(current.tasks);}).then(()=>confirmPresence(state.tasks.map(task=>task.id))).catch(()=>{}); });
+chrome.alarms.create(RETENTION_ALARM,{periodInMinutes:1});
 chrome.runtime.onStartup.addListener(() => pump());
 chrome.runtime.onInstalled.addListener(() => pump());
-load().then(pump);
+load().then(()=>{syncSourceCapture().catch(()=>{});return pump();}).catch(error=>console.error('PaperDesk worker initialization failed',error));
 
 // Popup messages ------------------------------------------------------------------------------------------------
 
@@ -369,9 +489,18 @@ async function checkTab(tabId, url) {
 }
 
 const handlers = {
+  async sourceDocument(body,sender){
+    await load();if(!await sourceAllowed(sender))return {ok:false};sourceContext.ready(sender);await bindCapturedSources();return {ok:true};
+  },
+  async sourceLaunch(body,sender){
+    await load();
+    if(!await sourceAllowed(sender)||!sourceContext.capture(body,sender))return {ok:false};
+    await bindCapturedSources();
+    return {ok:true};
+  },
   async state() {
     await load();
-    return {connection: publicConnection(state.connection), tasks: state.tasks};
+    return {version: chrome.runtime.getManifest().version, connection: publicConnection(state.connection), tasks: state.tasks};
   },
   async pair({server, code}) {
     const origin = normalizeServer(server);
@@ -382,6 +511,7 @@ const handlers = {
         current.connection = {server: origin, connectionId: paired.connection_id, name: paired.name, secret: paired.secret, status: 'ok'};
         current.tasks = current.tasks.map(task => task.status === 'queued' && ['revoked', 'unpaired'].includes(task.reason) ? T.move(task, 'queued', {reason: ''}) : task);
       });
+      await syncSourceCapture().catch(()=>{});
       pump();
       return {ok: true};
     } catch (error) {
@@ -390,6 +520,7 @@ const handlers = {
   },
   async disconnect() {
     await mutate(current => { current.connection = null; });
+    await syncSourceCapture().catch(()=>{});
     return {ok: true};
   },
   // The popup's "重试" for an unreachable PaperDesk: asks once now and lets waiting tasks run again if it answers.
@@ -415,8 +546,17 @@ const handlers = {
   async start({id, folderIds}) {
     const saved = await mutate(current => {
       const task = current.tasks.find(item => item.id === id);
-      const next = task && T.canStart(task) ? T.save(task, folderIds) : null;
-      if (next) current.tasks = T.replace(current.tasks, next);
+      let next = task && T.canStart(task) ? T.save(task, folderIds) : null;
+      if (next) {
+        const issued = /^r1\.([0-9]{13})\.[a-f0-9]{32}$/.exec(task.id);
+        // First Save is a new intent only when this exact candidate is proven never sent.
+        if (task.status === 'discovered' && task.attempts === 0 && task.reconcile === false && !task.pending && !task.update
+            && issued && Number(issued[1]) + T.HISTORY_MS <= Date.now()) {
+          next = {...next, id: `r1.${Date.now()}.${crypto.randomUUID().replaceAll('-', '')}`};
+        }
+        sourceContext.freeze(task);
+        current.tasks = current.tasks.map(item => item === task ? next : item);
+      }
       return Boolean(next);
     });
     if (saved) pump();
@@ -430,7 +570,7 @@ const handlers = {
   },
   // Import again after a confirmed deletion: a new task with a new request_id replaces the deleted one.
   async reimport({id}) {
-    await mutate(current => { current.tasks = T.reimport(current.tasks, id, {newId: crypto.randomUUID()}).tasks; });
+    await mutate(current => { current.tasks = T.reimport(current.tasks, id, {newId: `r1.${Date.now()}.${crypto.randomUUID().replaceAll('-', '')}`}).tasks; });
     pump();
     return {ok: true};
   },
@@ -438,7 +578,7 @@ const handlers = {
   // PaperDesk to compare it with that row's paper. A second click finds no checkable task under the old id: one check.
   async checkUpdate({id}) {
     const added = await mutate(current => {
-      const result = T.checkUpdate(current.tasks, id, {newId: crypto.randomUUID()});
+      const result = T.checkUpdate(current.tasks, id, {newId: `r1.${Date.now()}.${crypto.randomUUID().replaceAll('-', '')}`});
       current.tasks = result.tasks;
       return result.added;
     });
@@ -447,10 +587,14 @@ const handlers = {
   },
   // Retry keeps the folders chosen before (a failed save keeps the user's choice); `folderIds` replaces them.
   async retry({id, folderIds}) {
-    await mutate(current => {
+    const receiptId = await mutate(current => {
       const task = current.tasks.find(item => item.id === id);
-      if (task && T.canRetry(task)) current.tasks = T.replace(current.tasks, T.save(task, Array.isArray(folderIds) ? folderIds : task.folders || []));
+      if (task && T.canRetry(task)) {
+        current.tasks = T.replace(current.tasks, T.save(task, Array.isArray(folderIds) ? folderIds : task.folders || []));
+        return task.reconcile ? task.id : null;
+      }
     });
+    if (receiptId) receiptRetries.add(receiptId);
     pump();
     return {ok: true};
   },
@@ -459,10 +603,12 @@ const handlers = {
     const cancelled = await mutate(current => {
       const task = current.tasks.find(item => item.id === id);
       if (!task || !T.canCancel(task)) return false;
+      sourceContext.freeze(task);
       current.tasks = current.tasks.map(item => item === task ? T.cancel(task) : item);
       return true;
     });
     if (cancelled) controllers.get(id)?.abort();
+    if (cancelled) receiptRetries.delete(id);
     return {ok: cancelled};
   },
   // The user's choice on a pending task (PD-EXT-001 冲突交互). PaperDesk re-checks the library before it writes and
@@ -529,7 +675,7 @@ const handlers = {
     const task = id ? findTask(id) : null;
     const server = state.connection?.server;
     if (!server) return {ok: false};
-    await chrome.tabs.create({url: task && T.IN_LIBRARY.has(task.status) && task.paper?.short_id ?`${server}/papers/${task.paper.short_id}` : server + '/'});
+    await chrome.tabs.create({url: task && T.IN_LIBRARY.has(task.status) && task.paper?.id ?`${server}/papers/${task.paper.id}` : server + '/'});
     return {ok: true};
   },
   // A same-title candidate of a pending task, opened in PaperDesk so the user can check it before choosing.
@@ -537,8 +683,8 @@ const handlers = {
     await load();
     const paper = findTask(id)?.pending?.papers.find(item => item.id === paperId);
     const server = state.connection?.server;
-    if (!server || !/^[a-z]{6}$/.test(paper?.short_id || '')) return {ok: false};
-    await chrome.tabs.create({url: `${server}/papers/${paper.short_id}`});
+    if (!server || !/^[a-f0-9]{32}$/.test(paper?.id || '')) return {ok: false};
+    await chrome.tabs.create({url: `${server}/papers/${paper.id}`});
     return {ok: true};
   },
 };
@@ -546,6 +692,6 @@ const handlers = {
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   // Only this extension's own pages talk to the worker; web pages have no messaging channel here.
   if (sender.id !== chrome.runtime.id || !handlers[message?.type]) return false;
-  handlers[message.type](message).then(reply, error => reply({error: 'internal', detail: String(error?.message || error)}));
+  handlers[message.type](message,sender).then(reply, error => reply({error: 'internal', detail: String(error?.message || error)}));
   return true;
 });

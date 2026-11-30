@@ -143,22 +143,22 @@ test('old PDF backups are listed only when the paper has some, and an unread cou
   assert.match(html,/旧 PDF 备份也将删除，无法撤销。/);
 });
 
-test('a cleanup failure after the delete keeps the dialog with the real reason and a retry; the retry removes only the backups',async()=>{
+test('a cleanup failure after the delete keeps the dialog with the real reason and a retry; the retry completes queued content cleanup',async()=>{
   const calls=[],reloads=[];let fail=true;
   const request=async(path,options={})=>{calls.push([options.method||'GET',path]);
-    if(path==='/papers/p1')return {ok:false,deleted:true,cleanup_failed:'replaced_pdfs',detail:'文献已删除，但旧 PDF 备份未能删除（PermissionError）；可重试清理'};
-    if(fail){const error=new Error('旧 PDF 备份仍未能删除（PermissionError），请检查文件权限后重试');error.status=500;throw error;}return {ok:true,removed:true};};
+    if(path==='/papers/p1')return {ok:false,deleted:true,cleanup_failed:'paper_content',detail:'文献已删除，但部分文件或分析缓存未能清理（PermissionError）；可重试清理'};
+    if(fail){const error=new Error('部分文件或分析缓存仍未能清理（PermissionError），请检查文件权限后重试');error.status=500;throw error;}return {ok:true,removed:true};};
   const first=await deleteFromLibraryChoice({paper:paper([]),reload:async()=>reloads.push(1),request});
-  assert.deepEqual(first,{ok:false,cleanup:true,message:'文献已删除，但旧 PDF 备份未能删除（PermissionError）；可重试清理'});
+  assert.deepEqual(first,{ok:false,cleanup:true,message:'文献已删除，但部分文件或分析缓存未能清理（PermissionError）；可重试清理'});
   assert.equal(reloads.length,1,'the list drops the deleted paper');
   const retry=await retryCleanupChoice({paper:paper([]),request});
-  assert.equal(retry.ok,false);assert.equal(retry.cleanup,true);assert.match(retry.message,/仍未能删除/);
+  assert.equal(retry.ok,false);assert.equal(retry.cleanup,true);assert.match(retry.message,/仍未能清理/);
   fail=false;
-  assert.deepEqual(await retryCleanupChoice({paper:paper([]),request}),{ok:true,message:'文献及其旧 PDF 备份已删除'});
-  assert.deepEqual(calls,[['DELETE','/papers/p1'],['DELETE','/papers/p1/replaced-pdfs'],['DELETE','/papers/p1/replaced-pdfs']]);
+  assert.deepEqual(await retryCleanupChoice({paper:paper([]),request}),{ok:true,message:'文献及相关文件已删除'});
+  assert.deepEqual(calls,[['DELETE','/papers/p1'],['POST','/papers/p1/cleanup'],['POST','/papers/p1/cleanup']]);
   const html=render({paper:paper([]),folder:null,lists:none,cleanup:true,error:first.message});
-  assert.deepEqual(buttons(html),['关闭','重试删除旧 PDF 备份']);
-  assert.match(html,/<p role="alert" class="paper-delete-error">文献已删除，但旧 PDF 备份未能删除（PermissionError）；可重试清理<\/p>/);
+  assert.deepEqual(buttons(html),['关闭','重试清理']);
+  assert.match(html,/<p role="alert" class="paper-delete-error">文献已删除，但部分文件或分析缓存未能清理（PermissionError）；可重试清理<\/p>/);
   const source=read('library/PaperDeleteDialog.jsx');
   assert.match(source,/if\(result\.cleanup\)setCleanup\(true\);/);
 });

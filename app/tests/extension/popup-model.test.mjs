@@ -30,14 +30,14 @@ test('row actions: retry on failed, cancel on queued/fetching, import on candida
   assert.deepEqual(taskActions(task('a', 'imported')), []);
   assert.deepEqual(taskActions(task('a', 'deleted')), ['reimport']);
   assert.deepEqual(taskActions(task('a', 'existing', {presence: 'unknown'})), ['verify']);
-  assert.equal(opensPaper(task('a', 'imported', {paper: {short_id: 'abc'}})), true);
-  assert.equal(opensPaper(task('a', 'existing', {paper: {short_id: 'abc'}})), true);
-  assert.equal(opensPaper(task('a', 'failed', {paper: {short_id: 'abc'}})), false);
+  assert.equal(opensPaper(task('a', 'imported', {paper: {id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}})), true);
+  assert.equal(opensPaper(task('a', 'existing', {paper: {id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}})), true);
+  assert.equal(opensPaper(task('a', 'failed', {paper: {id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}})), false);
   assert.equal(opensPaper(task('a', 'imported')), false);
 });
 
 test('check this page: found PDFs are rows (waiting, or already in the library by URL) with no notice; otherwise one short line', () => {
-  const tasks = [task('t1', 'imported', {paper: {id: 1, short_id: 'a', title: 'Deep Paper'}}), task('t2', 'discovered', {title: 'Declared Title'}), task('t3', 'failed')];
+  const tasks = [task('t1', 'imported', {paper: {id: 1,  title: 'Deep Paper'}}), task('t2', 'discovered', {title: 'Declared Title'}), task('t3', 'failed')];
   const found = checkOutcome({found: 2, added: 1, urls: ['https://allowed.example/t1.pdf', 'https://allowed.example/t2.pdf'], reason: ''});
   assert.deepEqual([found.status, found.message], ['found', '']);
   assert.deepEqual(homeList(tasks, found.urls).rows.map(item => item.id), ['t2', 't3', 't1']);
@@ -138,7 +138,7 @@ test('pending decisions stay on the home page and offer only the allowed choices
   assert.equal(pendingText(old).heading, t('文献已在库'));
   assert.equal(pendingText(task('t1', 'pending', {pending: two})).heading, t('有 {0} 篇同标题文献，请选择一篇', 2));
   assert.equal(pendingText(task('t1', 'pending', {pending: {...one, changed: true}, error: 'offline'})).error, t('PaperDesk未运行或无法连接，选择未提交，可重试。'));
-  const replaced = task('t1', 'replaced', {paper: {id: 'a', short_id: 'aaaaaa', title: 'Same'}});
+  const replaced = task('t1', 'replaced', {paper: {id: 'a',  title: 'Same'}});
   assert.equal(canAddFolders(replaced), true);
   assert.equal(opensPaper(replaced), true);
 });

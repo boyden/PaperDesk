@@ -24,8 +24,8 @@ def test_private_draft_survives_reopen_and_never_changes_effective_settings(inst
     ctx, client = instance
     before = ctx.settings_path.read_bytes() if ctx.settings_path.exists() else None
     value = {'baseline': {'translation_target': 'zh'}, 'draft': {'translation_key': 'synthetic-secret', 'translation_url': 'https://'}}
-    assert client.get('/api/edit-drafts/settings-translation').json() == {'revision': 0, 'value': None}
-    saved = client.put('/api/edit-drafts/settings-translation', json={'value': value, 'expected_revision': 0})
+    assert client.get('/api/edit-drafts/settings-translation').json() == {'revision': None, 'value': None}
+    saved = client.put('/api/edit-drafts/settings-translation', json={'value': value, 'expected_revision': None})
     assert saved.status_code == 200 and saved.headers['cache-control'] == 'no-store'
     reopened = TestClient(create_app(AppContext(ctx.root, ctx.data)))
     assert reopened.get('/api/edit-drafts/settings-translation').json()['value'] == value
@@ -43,25 +43,26 @@ def test_private_draft_survives_reopen_and_never_changes_effective_settings(inst
 
 
 def test_draft_cas_and_clear_cannot_erase_or_overwrite_a_newer_edit(instance):
-    _, client = instance
-    url = '/api/edit-drafts/note:paper:one'
-    first = client.put(url, json={'expected_revision': 0, 'value': {'text': 'first'}}).json()
+    ctx, client = instance
+    pid=client.post('/api/metadata',json={'title':'Draft owner'}).json()['paper']['id']
+    url='/api/edit-drafts/note:'+pid+':one'
+    first = client.put(url, json={'expected_revision': None, 'value': {'text': 'first'}}).json()
     second = client.put(url, json={'expected_revision': first['revision'], 'value': {'text': 'second'}}).json()
-    assert client.put(url, json={'expected_revision': 1, 'value': {'text': 'late'}}).status_code == 409
-    assert client.request('DELETE', url, json={'expected_revision': 1}).status_code == 409
+    assert client.put(url, json={'expected_revision': first['revision'], 'value': {'text': 'late'}}).status_code == 409
+    assert client.request('DELETE', url, json={'expected_revision': first['revision']}).status_code == 409
     assert client.get(url).json() == second
     cleared = client.request('DELETE', url, json={'expected_revision': second['revision']}).json()
-    assert cleared == {'value': None, 'revision': 3}
-    assert client.put(url, json={'expected_revision': 0, 'value': {'text': 'old initial'}}).status_code == 409
+    assert cleared == {'value': None, 'revision': None}
+    assert client.put(url, json={'expected_revision': first['revision'], 'value': {'text': 'old initial'}}).status_code == 409
 
 
 def test_failed_disk_write_preserves_latest_durable_draft(instance):
     ctx, _ = instance
-    edit_drafts.write(ctx, 'settings-model', {'value': {'text': 'first'}, 'expected_revision': 0})
+    first=edit_drafts.write(ctx, 'settings-model', {'value': {'text': 'first'}, 'expected_revision': None})
     with patch('backend.settings.edit_drafts.os.replace', side_effect=OSError('disk full')):
         with pytest.raises(OperationFailed):
-            edit_drafts.write(ctx, 'settings-model', {'value': {'text': 'second'}, 'expected_revision': 1})
-    assert edit_drafts.read(ctx, 'settings-model') == {'value': {'text': 'first'}, 'revision': 1}
+            edit_drafts.write(ctx, 'settings-model', {'value': {'text': 'second'}, 'expected_revision': first['revision']})
+    assert edit_drafts.read(ctx, 'settings-model') == first
     assert not list((ctx.data / 'edit-drafts').glob('*.tmp'))
 
 
@@ -69,9 +70,9 @@ def test_draft_input_limits_and_cross_site_access(instance):
     _, client = instance
     url = '/api/edit-drafts/settings-model'
     assert client.put(url, json={'value': {}, 'expected_revision': False}).status_code == 400
-    assert client.put(url, json={'value': [], 'expected_revision': 0}).status_code == 400
-    assert client.put(url, json={'value': {}, 'expected_revision': 0}, headers={'origin': 'https://example.org'}).status_code == 403
+    assert client.put(url, json={'value': [], 'expected_revision': None}).status_code == 400
+    assert client.put(url, json={'value': {}, 'expected_revision': None}, headers={'origin': 'https://example.org'}).status_code == 403
     assert client.get(url, headers={'sec-fetch-site': 'cross-site'}).status_code == 403
-    assert client.put('/api/edit-drafts/bad%20key', json={'value': {}, 'expected_revision': 0}).status_code == 400
+    assert client.put('/api/edit-drafts/bad%20key', json={'value': {}, 'expected_revision': None}).status_code == 400
     with patch.object(edit_drafts, 'MAX_BYTES', 16):
-        assert client.put(url, json={'value': {'text': 'too much content'}, 'expected_revision': 0}).status_code == 413
+        assert client.put(url, json={'value': {'text': 'too much content'}, 'expected_revision': None}).status_code == 413

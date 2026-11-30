@@ -4,7 +4,7 @@ const copy=value=>value==null?value:JSON.parse(JSON.stringify(value));
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function createSettingsAutosave({store,read,write,fromSettings=value=>value,submission,valid=()=>true,delay=500,schedule=setTimeout,cancel=clearTimeout}){
   let baseline=null,value=null,loaded=false,loading=false,loadError='',error='',conflict=null,version=0,persisted=0,timer=null,composing=false;
-  let persisting=null,saving=null,loadPromise=null;
+  let persisting=null,saving=null,loadPromise=null,loadVersion=null,loadRequest=0;
   const listeners=new Set();
   const snapshot=()=>({value,baseline,loaded,loading,loadError,error,conflict,saving:!!saving});
   const emit=()=>{const state=snapshot();for(const listener of listeners)listener(state);};
@@ -64,11 +64,17 @@ export function createSettingsAutosave({store,read,write,fromSettings=value=>val
     async load(seed=null){
       // Reopening a clean page re-reads real configuration (another window/MCP may have changed it).
       // Unsynced input and an in-flight write retain their original baseline for conflict detection.
-      if(loaded&&(dirty()||saving||persisting||persisted<version))return snapshot();if(loadPromise)return loadPromise;
+      if(loaded&&(dirty()||saving||persisting||persisted<version))return snapshot();
+      if(loadPromise&&loadVersion===version)return loadPromise;
+      const at=version,request=++loadRequest,current=()=>request===loadRequest&&version===at;
+      loadVersion=at;
       loading=true;loadError='';emit();
       loadPromise=(async()=>{
         try{
           const [actual,saved]=await Promise.all([seed?Promise.resolve(seed):read(),store.load()]);
+          // A focus refresh owns only the version it began reading. Even an
+          // already-acknowledged draft or settings write is newer than it.
+          if(!current())return snapshot();
           baseline=actual;value=fromSettings(actual);
           if(saved?.draft&&saved.baseline){
             const held=saved;
@@ -85,8 +91,8 @@ export function createSettingsAutosave({store,read,write,fromSettings=value=>val
             version++;persisted=version;later();
           }
           loaded=true;loadError='';return snapshot();
-        }catch(reason){loadError=reason.message;return snapshot();}
-        finally{loading=false;loadPromise=null;emit();}
+        }catch(reason){if(current())loadError=reason.message;return snapshot();}
+        finally{if(request===loadRequest){loading=false;loadPromise=null;loadVersion=null;emit();}}
       })();return loadPromise;
     },
     change(next){
@@ -97,12 +103,25 @@ export function createSettingsAutosave({store,read,write,fromSettings=value=>val
     flush,
     async useInput(){
       if(!conflict)return false;
-      if(conflict.kind==='draft'){
-        const latest=await store.load();
-        // The other editor may have changed again since the values were displayed. Review those values first.
-        if(!equal(latest,conflict.saved)){conflict={...conflict,saved:latest,actual:latest?.draft||fromSettings(await read())};emit();return false;}
-      }else baseline=conflict.actual;
-      conflict=null;version++;error='';emit();return flush();
+      const reviewed=conflict;
+      try{
+        const [latest,actual]=await Promise.all([store.load(),read()]);
+        const stored=fromSettings(actual),remote=latest?.draft||stored,old=fromSettings(baseline),shown=reviewed.kind==='draft'?reviewed.actual:fromSettings(reviewed.actual);
+        const patch=submission(baseline,value),fields=Object.keys(patch).filter(key=>key in value);
+        // A cleared draft and its committed setting can represent the same value
+        // the user already reviewed. Only a genuinely new competing value needs
+        // another decision; both writes still use their ordinary CAS checks.
+        if(fields.some(key=>!equal(stored[key],old[key])&&!equal(stored[key],shown[key])&&!equal(stored[key],value[key]))){
+          conflict={actual,patch};emit();return false;
+        }
+        const next=copy(stored);
+        for(const key of Object.keys(value))if(!equal(value[key],old[key]))next[key]=copy(value[key]);
+        baseline=actual;value=next;
+        if(fields.some(key=>!equal(remote[key],shown[key])&&!equal(remote[key],value[key]))){
+          conflict=latest?.draft?{kind:'draft',saved:latest,actual:remote,patch:submission(baseline,value),operation:'write'}:{actual,patch:submission(baseline,value)};emit();return false;
+        }
+        conflict=null;version++;error='';emit();return flush();
+      }catch(reason){error=reason.message;emit();return false;}
     },
     async useStored(){
       if(!conflict)return false;

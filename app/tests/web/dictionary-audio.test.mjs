@@ -273,11 +273,10 @@ test('note content made from a dictionary result carries the pronunciation but n
     let tree=h.render();assert.equal(nodes(tree,node=>node.type===DictionaryResult)[0].props.text,translated);
     assert.equal(nodes(tree,node=>node.type===DictionaryResult)[0].props.provider,'merriam_webster','history retains its actual dictionary for attribution');
     await nodes(tree,node=>node.type==='button'&&text(node)==='存入生词笔记')[0].props.onClick();
-    tree=h.render();assert.doesNotMatch(nodes(tree,node=>node.type==='textarea')[0].props.value,/https:/);
-    await nodes(tree,node=>node.type==='form')[0].props.onSubmit({preventDefault(){}});
+    tree=h.render();assert.equal(nodes(tree,node=>node.type==='textarea'||node.type==='form').length,0);assert.equal(sent.length,1);
     const [path,body]=sent.find(([path])=>path==='/notes');assert.equal(body.kind,'vocabulary');
     assert.equal(body.content,'韦氏 \\in-ˈten(t)-sə-tē\\\n\nnoun\n1. extreme degree of strength');assert.equal(path,'/notes');
   }finally{h.destroy();globalThis[key].api=()=>assert.fail('playback must not query');globalThis.fetch=oldFetch;if(old===undefined)delete globalThis.window;else globalThis.window=old;}
   // The lookup card saves the same stripped content.
-  assert.match(readFileSync(new URL('../../web/src/translation/SelectionTranslation.jsx',import.meta.url),'utf8'),/selectionNote\(snapshot,state,dictionary\?dictionaryCopyText\(text\):text\),kind:dictionary\?'vocabulary':'excerpt'/);
+  assert.match(readFileSync(new URL('../../web/src/translation/SelectionTranslation.jsx',import.meta.url),'utf8'),/selectionNote\(state\.sourceSelection\|\|snapshot,state,dictionary\?dictionaryCopyText\(text\):text\),kind:dictionary\?'vocabulary':'excerpt'/);
 });

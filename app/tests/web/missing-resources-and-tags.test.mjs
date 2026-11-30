@@ -47,7 +47,8 @@ test('only a real 404 opens the not-found page; network, 403 and 503 keep their 
   assert.equal(paperMissing(Object.assign(new Error('文献不存在'),{status:404})),true);
   for(const error of [new TypeError('Failed to fetch'),Object.assign(new Error('forbidden'),{status:403}),Object.assign(new Error('unavailable'),{status:503}),null])assert.equal(paperMissing(error),false);
   const shell=read('app/AppShell.jsx');
-  assert.match(shell,/if\(paperMissing\(e\)\)\{setRouteReady\(route\);return;\}setRouteError\(e\.message\);setRouteReady\(route\);notify\(e\.message\);/);
+  assert.match(shell,/if\(paperMissing\(e\)\)\{setRouteReady\(route\);return;\}setRouteError\(e\.message\);setRouteReady\(route\);/);
+  assert.doesNotMatch(shell,/setRouteError\(e\.message\);setRouteReady\(route\);notify\(e\.message\)/,'the route owns its error and retry without repeating it in a toast');
   assert.match(shell,/routeError \? <Empty title=\{tr\("暂时无法打开文献"\)\} text=\{routeError\}><button className="btn" onClick=\{\(\)=>route\.kind==='paper'\?openPaperRoute\(route\.id,route\.page\):openLibrary\(\)\}>\{tr\("重试"\)\}<\/button><\/Empty>/);
   assert.match(shell,/: reader \? <Empty title=\{reader\.title\} text=\{tr\("这篇文献尚未添加 PDF。/,'an existing paper without a PDF keeps its add-PDF page');
   assert.match(shell,/ : <PaperNotFound onBack=\{openLibrary\}\/>\}<\/div>\}/);

@@ -15,13 +15,13 @@ const ids = rows => rows.map(task => task.id);
 const once = (rows, id) => rows.filter(task => task.id === id).length;
 
 test('one task shows exactly once while it goes discovered → queued → fetching → importing → imported, also when the last check found it', () => {
-  const old = [1, 2, 3].map(n => ({...candidate('old' + n, `https://journal.example/${n}.pdf`), status: 'imported', paper: {id: 'p' + n, short_id: 'abcdef'}, updated: n}));
+  const old = [1, 2, 3].map(n => ({...candidate('old' + n, `https://journal.example/${n}.pdf`), status: 'imported', paper: {id: 'p' + n, }, updated: n}));
   let task = candidate('t10', URL_A);
   const steps = [task];
   task = save(task, ['folder-a'], 20); steps.push(task);
   task = move(task, 'fetching', {}, 21); steps.push(task);
   task = move(task, 'importing', {}, 22); steps.push(task);
-  task = settle(task, {status: 'imported', paper: {id: 'p10', short_id: 'ghijkl', title: 'A Paper'}}, 23); steps.push(task);
+  task = settle(task, {status: 'imported', paper: {id: 'p10',  title: 'A Paper'}}, 23); steps.push(task);
   for (const step of steps) {
     for (const urls of [[], [URL_A]]) {
       const {rows} = homeList([step, ...old], urls);
@@ -44,7 +44,7 @@ test('the row changes in place: save + folder + ignore, then cancel, then no can
   assert.deepEqual([rowView(task).dismiss, rowView(task).progress], ['cancel', true]);
   task = move(task, 'importing', {}, 4);
   assert.deepEqual([rowView(task).dismiss, rowView(task).progress, rowView(task).actions], [null, true, []], 'already sent: no cancel offered');
-  task = settle(task, {status: 'imported', paper: {id: 'p1', short_id: 'abcdef', title: 'A Paper'}}, 5);
+  task = settle(task, {status: 'imported', paper: {id: 'p1',  title: 'A Paper'}}, 5);
   assert.deepEqual(rowView(task), {id: 't1', folder: 'add', actions: ['update'], dismiss: null, progress: false, pending: false, opens: true}, 'in the library: folder and "检查更新" (r25)');
   assert.equal(statusText(task), t('成功'));
 });

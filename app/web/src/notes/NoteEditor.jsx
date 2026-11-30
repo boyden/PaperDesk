@@ -1,7 +1,7 @@
 import {apiErrorMessage} from '../shared/apiErrorMessage';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Move,X} from 'lucide-react';
-import {Markdown,kindNames,cropURL} from '../shared/ui';
+import {api,Markdown,kindNames,cropURL} from '../shared/ui';
 import {tr} from '../shared/i18n';
 import {NoteMetaRow} from './NoteMetaRow';
 import {canMoveNotePage,noteEditorDraft,noteEditorDirty,noteEditorValues,suggestedNoteTags,parseNoteTags} from './noteEditorModel';
@@ -11,14 +11,16 @@ import {createEditAutosave,editDraftKey} from '../shared/editAutosave';
 import {createEditDraftStore} from '../shared/editDrafts';
 import {isOldFileAnchor,OLD_FILE_REASON} from './noteAnchorModel';
 import {NoteQuestion,NoteSource} from './NoteReading';
+import {mergeNoteConflict,sameNoteDraft} from './noteConflict';
 
 // Shared by paper notes, all-notes cards and saved query results. The caller
 // supplies the existing POST/PATCH write; this editor never changes provenance.
 export function NoteEditor({note,pages=0,paperId,title,onSave,onClose,guardRef}){
   const label=useRef(tr('不可验证')).current;
   const original=useRef(JSON.parse(JSON.stringify(note||{}))),root=useRef(null),drag=useRef(null),autosave=useRef(null),leaving=useRef(false),draftRef=useRef(noteEditorDraft(note||{},label));
-  const [draft,setDraft]=useState(()=>noteEditorDraft(original.current,label)),[preview,setPreview]=useState(false),[ready,setReady]=useState(false),[error,setError]=useState(''),[retryLoad,setRetryLoad]=useState(0),[offset,setOffset]=useState({x:0,y:0});
-  const busy=!ready;
+  const [draft,setDraft]=useState(()=>noteEditorDraft(original.current,label)),[preview,setPreview]=useState(false),[ready,setReady]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[retryLoad,setRetryLoad]=useState(0),[offset,setOffset]=useState({x:0,y:0});
+  const [conflict,setConflict]=useState(false),[review,setReview]=useState(null),[showReview,setShowReview]=useState(false),[reviewBusy,setReviewBusy]=useState(false);
+  const busy=!ready||reviewBusy;
   const [linkDraft,setLinkDraft]=useState(null),[linkError,setLinkError]=useState('');
   const textarea=useRef(null),textSelection=useRef({start:0,end:0}),pendingSelection=useRef(null),formatEscape=useRef(null),metaEscape=useRef(null);
   const callbacks=useRef({onSave,onClose});callbacks.current={onSave,onClose};
@@ -29,15 +31,19 @@ export function NoteEditor({note,pages=0,paperId,title,onSave,onClose,guardRef})
   useLayoutEffect(()=>{if(!guardRef)return;const value=action=>guard.current(action);guardRef.current=value;return()=>{if(guardRef.current===value)guardRef.current=null;};},[guardRef]);
   useEffect(()=>{
     let current=true,controller,unsubscribe;
+    setLoading(true);
     (async()=>{
       const initial=original.current,pid=initial.paper_id||paperId||'unknown';
       const key=initial.id?'note:'+pid+':'+initial.id:await editDraftKey('note-new:'+pid+':',{kind:initial.kind,page:initial.page,quote:initial.quote,rects:initial.rects,segments:initial.segments,geometry:initial.geometry,pdf_sha256:initial.pdf_sha256});
+      if(!current)return;
       controller=createEditAutosave({sessionKey:key,record:initial,draft:noteEditorDraft(initial,label),store:createEditDraftStore(key),
         values:(record,value)=>noteEditorValues(record,value,pages,label),dirty:(record,value)=>noteEditorDirty(record,value,label),
-        write:(body,record)=>callbacks.current.onSave(body,record,{autosave:true})});
-      unsubscribe=controller.subscribe(value=>{if(!current)return;original.current=value.record;draftRef.current=value.draft;setDraft(value.draft);setError(apiErrorMessage(value.error));});
+        write:(body,record)=>callbacks.current.onSave(body,record,{autosave:true}),
+        read:async record=>{const rows=await api('/notes?paper_id='+encodeURIComponent(record.paper_id||pid));const found=rows.find(row=>row.id===record.id);if(!found)throw Error(tr('笔记已删除'));return found;},
+        merge:(base,mine,current,held)=>mergeNoteConflict(base,mine,current,held,label)});
+      unsubscribe=controller.subscribe(value=>{if(!current)return;original.current=value.record;draftRef.current=value.draft;setDraft(value.draft);setError(value.error);setConflict(value.conflicted);setReview(value.review);if(!value.conflicted)setShowReview(false);});
       await controller.restore();if(current){autosave.current=controller;setReady(true);}else{unsubscribe();controller.dispose();}
-    })().catch(reason=>{if(current)setError(apiErrorMessage(reason.message));});
+    })().catch(reason=>{if(current)setError(reason);}).finally(()=>{if(current)setLoading(false);});
     return()=>{current=false;unsubscribe?.();controller?.dispose();};
   },[retryLoad]);
   useEffect(()=>{
@@ -45,6 +51,8 @@ export function NoteEditor({note,pages=0,paperId,title,onSave,onClose,guardRef})
     document.addEventListener('keydown',escape,true);return()=>document.removeEventListener('keydown',escape,true);
   },[]);
   function field(key,value){const next={...draftRef.current,[key]:value};draftRef.current=next;setDraft(next);autosave.current?.update(next);setError('');}
+  async function inspectConflict(){if(reviewBusy)return;setReviewBusy(true);try{if(await autosave.current?.inspectConflict()){setPreview(false);setShowReview(true);}}finally{setReviewBusy(false);}}
+  async function resolveConflict(){if(reviewBusy)return;setReviewBusy(true);try{await autosave.current?.resolveConflict();}finally{setReviewBusy(false);}}
   function rememberSelection(){if(textarea.current)textSelection.current={start:textarea.current.selectionStart,end:textarea.current.selectionEnd};}
   function restoreTextSelection(range=textSelection.current){textarea.current?.focus({preventScroll:true});textarea.current?.setSelectionRange(range.start,range.end);}
   useLayoutEffect(()=>{if(pendingSelection.current){const range=pendingSelection.current;pendingSelection.current=null;restoreTextSelection(range);}},[draft.content]);
@@ -57,8 +65,8 @@ export function NoteEditor({note,pages=0,paperId,title,onSave,onClose,guardRef})
   }
   function addImage(event){
     const file=event.target.files?.[0];event.target.value='';if(!file)return;
-    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>1000000){setError(tr('请选择不超过1MB的PNG、JPEG或WebP图片。'));return;}
-    const reader=new FileReader();reader.onload=()=>{field('content',draftRef.current.content+'\n\n![本地插图]('+reader.result+')\n');setPreview(false);};reader.onerror=()=>setError(tr('图片读取失败，原笔记仍保留。'));reader.readAsDataURL(file);
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>1000000){setError('请选择不超过1MB的PNG、JPEG或WebP图片。');return;}
+    const reader=new FileReader();reader.onload=()=>{field('content',draftRef.current.content+'\n\n![本地插图]('+reader.result+')\n');setPreview(false);};reader.onerror=()=>setError('图片读取失败，原笔记仍保留。');reader.readAsDataURL(file);
   }
   const segments=source.segments?.length?source.segments:[{page:source.page,quote:source.quote,rects:source.rects||[]}];
   const suggestions=source.id?[]:suggestedNoteTags(draft.content).filter(tag=>!parseNoteTags(draft.tags).some(value=>value.toLocaleLowerCase()===tag.toLocaleLowerCase()));
@@ -78,7 +86,16 @@ export function NoteEditor({note,pages=0,paperId,title,onSave,onClose,guardRef})
     {/* QA A27: no 个人正文 caption or footer explanation; the textarea keeps the name for screen readers. */}
     <div className="field note-body-field">{preview?<div className="note-preview"><Markdown text={draft.content}/></div>:<textarea ref={textarea} autoFocus className="note-editor" value={draft.content} disabled={busy} onSelect={rememberSelection} onBlur={rememberSelection} onKeyDown={event=>{const action=markdownShortcut(event);if(!action)return;event.preventDefault();event.stopPropagation();rememberSelection();if(action==='link')startLink();else format(action);}} onCompositionStart={()=>autosave.current?.composition(true)} onCompositionEnd={event=>{field('content',event.currentTarget.value);autosave.current?.composition(false);}} onChange={event=>{field('content',event.target.value);setLinkDraft(null);rememberSelection();}} rows={8} aria-label={tr('个人正文')} placeholder={tr('写下你的观察与思考… 支持 Markdown 和 $LaTeX$ 公式')}/>}</div>
     <NoteMetaRow tags={draft.tags} color={draft.color} suggestions={suggestions} disabled={busy} onTags={value=>field('tags',value)} onColor={value=>field('color',value)} escapeRef={metaEscape}/>
-    {error&&<p role="alert" className="selection-translation-save-error">{apiErrorMessage(error)} <button type="button" className="btn small" onClick={()=>ready?autosave.current?.sync():setRetryLoad(value=>value+1)}>{tr('重试')}</button></p>}
+    {conflict&&<div className="note-conflict" role="region" aria-label={tr('核对笔记修改')}>
+      <p>{tr('另一窗口也修改了这条笔记。')}</p>
+      {showReview&&review?<><div className="note-conflict-versions">
+        {[{label:tr('最新已保存'),draft:noteEditorDraft(review.current,label)},{label:tr('本窗输入'),draft:review.mine},...(review.other&&!sameNoteDraft(review.other.draft,review.mine)&&!sameNoteDraft(review.other.draft,noteEditorDraft(review.current,label))?[{label:tr('待同步输入'),draft:review.other.draft}]:[])].map((item,index)=><details key={index} open><summary>{item.label}</summary><textarea readOnly aria-label={item.label} value={item.draft.content} rows={4}/><small>{tr('标签')}: {item.draft.tags||'—'} · {tr('颜色')}: {item.draft.color} · {tr('归属页')}: {item.draft.page}</small></details>)}
+      </div><details><summary>{tr('编辑前内容')}</summary><textarea readOnly aria-label={tr('编辑前内容')} value={noteEditorDraft(review.base,label).content} rows={3}/></details>
+      <p>{tr('双方内容已合入上方编辑区，请核对后保存。')}</p>
+      <button type="button" className="btn primary small" disabled={busy} onClick={resolveConflict}>{tr('保存合并内容')}</button> <button type="button" className="btn small" disabled={busy} onClick={()=>setShowReview(false)}>{tr('暂不处理')}</button>
+      </>:<button type="button" className="btn small" disabled={busy} onClick={inspectConflict}>{tr('核对修改')}</button>}
+    </div>}
+    {error&&(!conflict||apiErrorMessage(error)!==apiErrorMessage('另一窗口也修改了这条笔记，请核对后继续。'))&&<p role="alert" className="selection-translation-save-error">{apiErrorMessage(error)} <button type="button" className="btn small" disabled={loading||reviewBusy} onClick={()=>{if(loading||reviewBusy)return;if(conflict)inspectConflict();else if(ready)autosave.current?.sync();else{setLoading(true);setRetryLoad(value=>value+1);}}}>{tr('重试')}</button></p>}
 
   </section>;
 }

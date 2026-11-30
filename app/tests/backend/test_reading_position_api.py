@@ -57,7 +57,7 @@ def test_open_uses_server_boundary_without_mutating_saved_resume(reading_paper,e
     assert save(p,when=NOW-elapsed).status_code==200
     before=stored(p)
     with patch.object(time,'time',return_value=NOW):
-        response=client.get('/api/papers/'+p['short_id'])
+        response=client.get('/api/papers/'+p['id'])
         data=response.json();opening=data['opening_position']
         assert opening['reason']==reason and opening['initial_page']==initial
         assert opening['server_now']==NOW and opening['resume']=={'page':8,'offset':.4}

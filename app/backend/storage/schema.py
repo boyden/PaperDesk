@@ -83,5 +83,7 @@ def migrate(c):
                     FOREIGN KEY(paper_id) REFERENCES papers(id) ON DELETE CASCADE)''')
                 c.execute('INSERT INTO translation_task_note_members SELECT *,\'\' FROM translation_task_note_members_previous')
             c.execute('DROP TABLE ' + table + '_previous')
+    if 'source_json' not in {r[1] for r in c.execute('PRAGMA table_info(translation_task_notes)')}:
+        c.execute("ALTER TABLE translation_task_notes ADD COLUMN source_json TEXT NOT NULL DEFAULT '{}'")
     c.execute('''INSERT OR IGNORE INTO translation_task_note_members(task_token,paper_id,note_id,result_id)
         SELECT task_token,paper_id,note_id,result_id FROM translation_task_notes''')

@@ -2,30 +2,30 @@
 /* The collapse follows the settings main area, not the window: with the library sidebar open, a 1000 px window
    leaves well under 700 px. 640 px of content is the 700 px main area minus the workspace padding. */
 .settings-frame{container:settings/inline-size}
-.settings-workspace{display:grid;grid-template-columns:200px minmax(0,1fr);gap:32px;margin-top:34px;align-items:start}
+.settings-workspace{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px;margin-top:24px;align-items:start}
 .settings-nav ul{list-style:none;margin:0;padding:0;display:grid;gap:2px}
-.settings-nav a{display:block;padding:8px 12px;border-radius:8px;color:#475569;font-size:13px;text-decoration:none}
-.settings-nav a:hover{background:#f1f5f9}
+.settings-nav a{display:block;min-height:36px;padding:8px 12px;border-radius:8px;color:#475569;font-size:var(--ui-font-dense,13px);line-height:var(--ui-line-height,1.5);overflow-wrap:anywhere;text-decoration:none}
+.settings-nav a:hover{background:#f1f5f9}.settings-nav a:focus-visible{outline:2px solid var(--brand-focus);outline-offset:-2px}
 .settings-nav a[aria-current=page]{background:var(--brand-soft);color:var(--brand-ink);font-weight:600}
 .settings-nav-select{display:none}
 .settings-content{max-width:800px;min-width:0;overflow-wrap:anywhere}
 .settings-draft-confirm{padding:10px 12px;margin-bottom:16px;background:#fff7ed;border:1px solid #fed7aa;border-radius:6px}
 .settings-draft-confirm p{margin:0 0 6px}
 .settings-draft-confirm button{margin:3px 6px 3px 0}
-@container settings (max-width:640px){.settings-workspace{display:block;margin-top:24px}.settings-nav{display:none}.settings-nav-select{display:grid;gap:6px;margin-bottom:20px;font-size:13px}.settings-nav-select select{width:100%;min-height:40px}}
+@container settings (max-width:640px){.settings-workspace{display:block;margin-top:24px}.settings-nav{display:none}.settings-nav-select{display:grid;gap:6px;margin-bottom:20px;font-size:var(--ui-font-dense,13px)}.settings-nav-select select{width:100%;min-height:40px}}
 @container settings (max-width:480px){.settings-content .form-row{flex-direction:column;gap:0}}
 /* PD-NET-004: service and next step first; technical fields behind "高级", still editable. */
-.settings-next{font-size:11px;line-height:1.8;color:#475569;margin:-8px 0 16px}
+.settings-next{font-size:var(--ui-font-small,12px);line-height:1.8;color:#475569;margin:-8px 0 16px}
 .settings-advanced{margin:20px 0;border-top:1px solid #e5e6e7;padding-top:12px}
-.settings-advanced>summary{cursor:pointer;font-size:11px;color:#475569;width:fit-content;max-width:100%}
+.settings-advanced>summary{cursor:pointer;min-height:28px;padding:4px 0;font-size:var(--ui-font-dense,13px);color:#475569;width:fit-content;max-width:100%}
 .settings-advanced>summary:focus-visible{outline:2px solid var(--brand-focus);outline-offset:3px}
-.settings-advanced-custom{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:10px;color:#64748b;overflow-wrap:anywhere}
-.settings-advanced-custom code{font-size:10px;padding:1px 4px;background:#f1f2f3;border-radius:3px}
+.settings-advanced-custom{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:var(--ui-font-small,12px);color:#64748b;overflow-wrap:anywhere}
+.settings-advanced-custom code{font-size:var(--ui-font-small,12px);padding:1px 4px;background:#f1f2f3;border-radius:3px}
 .settings-advanced .field:first-of-type{margin-top:12px}
-.settings-key-state{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:11px;line-height:1.6;color:#475569;margin:-8px 0 12px}
+.settings-key-state{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:var(--ui-font-small,12px);line-height:1.6;color:#475569;margin:-8px 0 12px}
 .settings-key-state[data-configured="true"]>span{color:#15803d}
 /* On-demand help (how to use, install steps): collapsed under a short summary after the controls (PD-GEN-009 r6). */
-.settings-help{margin:16px 0 0;border-top:1px solid #e5e6e7;padding-top:12px}.settings-help>summary{cursor:pointer;font-size:12px;font-weight:550;color:#475569;width:fit-content;max-width:100%}.settings-help>summary:focus-visible{outline:2px solid var(--brand-focus);outline-offset:3px}.settings-help>p{margin:8px 0 0;font-size:12px;line-height:1.7;color:#64748b}
+.settings-help{margin:16px 0 0;border-top:1px solid #e5e6e7;padding-top:12px}.settings-help>summary{cursor:pointer;min-height:28px;padding:4px 0;font-size:var(--ui-font-dense,13px);font-weight:550;color:#475569;width:fit-content;max-width:100%}.settings-help>summary:focus-visible{outline:2px solid var(--brand-focus);outline-offset:3px}.settings-help>p{margin:8px 0 0;font-size:var(--ui-font-small,12px);line-height:1.7;color:#64748b}
 /* QA A21: the General page has one setting, so no card; its select is as wide as its options. */
 .settings-general .field{margin:12px 0}
 .settings-general .field select.select-fit{display:block;width:auto;min-width:160px;max-width:100%}
@@ -37,14 +37,23 @@
    the basic area under the same Save; billing is one summary line with its details on demand. */
 .settings-ai-context{margin:16px 0 0}.settings-ai-context .fineprint{margin:2px 0 0 23px;line-height:1.6}
 .settings-ai-instructions>summary .settings-ai-instructions-state{font-weight:400;color:#64748b}
-.settings-ai-instructions-field{margin:8px 0 0}.settings-ai-instructions-field textarea{min-height:76px}.settings-help>p.settings-ai-instructions-note{display:flex;justify-content:space-between;gap:12px;margin:8px 0 0;font-size:10px;line-height:1.7}.settings-ai-instructions-count{flex:none;font-variant-numeric:tabular-nums}
-.settings-model-id{margin:12px 0 0;overflow-wrap:anywhere}.settings-model-id code{font-size:10px;padding:1px 4px;background:#f1f2f3;border-radius:3px}
+.settings-ai-instructions-field{margin:8px 0 0}.settings-ai-instructions-field textarea{min-height:76px}.settings-help>p.settings-ai-instructions-note{display:flex;justify-content:space-between;gap:12px;margin:8px 0 0;font-size:var(--ui-font-small,12px);line-height:1.7}.settings-ai-instructions-count{flex:none;font-variant-numeric:tabular-nums}
+.settings-model-id{margin:12px 0 0;overflow-wrap:anywhere}.settings-model-id code{font-size:var(--ui-font-small,12px);padding:1px 4px;background:#f1f2f3;border-radius:3px}
 .settings-advanced .settings-model-window{margin:8px 0 0}
-.settings-cost{margin:0 0 16px;font-size:10px;line-height:1.7;color:#64748b}.settings-cost>summary{cursor:pointer;width:fit-content;max-width:100%}.settings-cost>summary:focus-visible{outline:2px solid var(--brand-focus);outline-offset:3px}.settings-cost ul{margin:6px 0 0;padding-left:18px}
+.settings-cost{margin:0 0 16px;font-size:var(--ui-font-small,12px);line-height:1.7;color:#64748b}.settings-cost>summary{cursor:pointer;min-height:28px;padding:4px 0;font-size:var(--ui-font-dense,13px);width:fit-content;max-width:100%}.settings-cost>summary:focus-visible{outline:2px solid var(--brand-focus);outline-offset:3px}.settings-cost ul{margin:6px 0 0;padding-left:18px}
 .settings-save-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.settings-save-result{margin:0;flex:1 1 220px;line-height:1.6}
-/* HOF-20261122-017: model select with its "刷新模型列表" action on one line; "从列表选择" returns from a custom model ID. */
-.settings-model-row{display:flex;gap:8px;align-items:center}
-.settings-model-row select{flex:1;min-width:0}
-.settings-model-row .btn{flex-shrink:0;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+/* HOF-20261122-017: model select with its "刷新模型列表" action beside it when space permits; "从列表选择" returns from a custom model ID. */
+.settings-model-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
+.settings-model-row select{flex:1 1 220px;min-width:0;max-width:100%}
+.settings-model-row .btn{color:#475569;flex:0 1 auto;display:inline-flex;align-items:center;gap:4px;min-height:var(--ui-control-height,32px);max-width:100%;white-space:normal;text-align:left}
 .settings-model-field>.fineprint{margin:0}
-.settings-model-back{align-self:flex-start;color:#2563eb;font-size:11px;padding:0;background:none}
+.settings-model-back{align-self:flex-start;min-height:var(--ui-control-compact,28px);color:#1d4ed8;font-size:var(--ui-font-dense,13px);line-height:var(--ui-line-height,1.5);padding:4px 0;background:none}
+
+/* Keep configuration conflicts and long local paths readable without changing their save/draft semantics. */
+.settings-content .settings-save-result{font-size:var(--ui-font-dense,13px);overflow-wrap:anywhere}
+.settings-content .settings-save-result>p{margin:0 0 8px;white-space:pre-wrap}
+.settings-content .settings-save-result>button{margin:4px 8px 4px 0;max-width:100%;white-space:normal}
+.settings-content .settings-save-result summary{cursor:pointer;min-height:28px;padding:4px 0}
+.settings-content .settings-save-result summary:focus-visible,.settings-model-back:focus-visible{outline:2px solid var(--brand-focus);outline-offset:2px}
+.settings-content .data-path{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--ui-font-small,12px);line-height:var(--ui-line-height,1.5)}
+@container settings (max-width:420px){.settings-ai-instructions-note{flex-wrap:wrap}.settings-ai-instructions-count{margin-left:auto}.settings-general .field select.select-fit{min-width:0;width:100%}}

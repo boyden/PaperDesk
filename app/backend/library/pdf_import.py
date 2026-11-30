@@ -58,26 +58,65 @@ def read_pdf(raw, name):
         year = library_rules.pdf_year(texts[0], [''.join(span['text'] for span in line['spans']) for line in lines])
         heading = _heading(blocks)
         xmp = _xmp(doc)
+        authors = library_rules.pdf_authors(meta.get('author'), texts[:2], library_rules.xmp_creators(xmp))
         venue = library_rules.pdf_venue(xmp, meta.get('subject') or '', _margin_lines(doc[0], lines),
                                         doi.group(0).rstrip('.,;') if doi else '', [_line_text(line) for line in lines])
         if not venue:
             venue = library_rules.pdf_running_venue([_running_lines(doc[n]) for n in range(min(3, len(doc)))])
+        heading_trusted = not title.isdecimal() or _numeric_title_heading(lines, heading, authors)
+        if title.isdecimal() and heading_trusted:
+            # Some publisher files put a manuscript number in Title. Prefer a
+            # distinct printed heading only when its typography separates it
+            # from body text; a numeric work name alone is not an error.
+            title = heading
         if not title or title.lower().endswith(('.docx', '.pdf')):
             # The largest span; the whole heading run when it holds that span (a title set over two lines).
             candidates = [(s.get('size', 0), s['text']) for line in lines for s in line['spans'] if len(s['text'].strip()) > 8 and not library_rules.arxiv_stamp(s['text'])]
             title = max(candidates, default=(0, ''))[1]
             if title.strip() and title.strip() in heading and library_rules.usable_title(heading):
                 title = heading
-        return {'pages': len(doc), 'texts': texts, 'full': full, 'title': title or Path(name).stem, 'authors': library_rules.pdf_authors(meta.get('author'), texts[:2], library_rules.xmp_creators(xmp)),
+        return {'pages': len(doc), 'texts': texts, 'full': full, 'title': title or Path(name).stem, 'authors': authors,
                 'year': year, 'doi': doi.group(0).rstrip('.,;') if doi else '', 'venue': venue,
                 # Title evidence for the same-title check of pending_imports (comparison only); never the file name.
-                'title_evidence': [t for t in (meta_title, heading, title) if t]}
+                'title_evidence': [t for t in (meta_title, heading if heading_trusted else '', title) if t]}
     finally:
         doc.close()
 
 
 def _line_text(line):
     return ''.join(span['text'] for span in line['spans'])
+
+
+def _numeric_title_heading(lines, heading, authors):
+    """A numeric metadata value is not enough reason to trust the largest type.
+
+    Require a single prominent heading above the surrounding text's common
+    type size. Another plausible heading between those levels is ambiguous
+    (for example, a masthead followed by an article title); leave it unconfirmed.
+    """
+    if not library_rules.usable_title(heading):
+        return False
+    typed = [(round(max(s.get('size', 0) for s in line['spans']), 1), _line_text(line).strip())
+             for line in lines if _line_text(line).strip() and not _line_text(line).strip().isdecimal()]
+    surrounding = [(size, text) for size, text in typed if text not in heading]
+    if not surrounding:
+        return False
+    counts = {}
+    for size, text in surrounding:
+        counts[size] = counts.get(size, 0) + 1
+    body_size = min(counts, key=lambda size: (-counts[size], size))
+    if max(size for size, text in typed) <= body_size + .5:
+        return False
+    for size, text in surrounding:
+        if size <= body_size + .5 or not library_rules.usable_title(text):
+            continue
+        # A verified author line may use a size between the title and body.
+        remainder = library_rules.title_key(text)
+        for name in authors:
+            remainder = remainder.replace(library_rules.title_key(name), '')
+        if re.search(r'[^\W\d_]', re.sub(r'\band\b', '', remainder), re.UNICODE):
+            return False
+    return True
 
 
 def _xmp(doc):
@@ -108,17 +147,24 @@ def _heading(blocks):
         for line in block.get('lines', []):
             text = ''.join(span['text'] for span in line['spans']).strip()
             if text and not library_rules.arxiv_stamp(text):
-                lines.append((max(span.get('size', 0) for span in line['spans']), text))
-    sizes = [size for size, text in lines if len(text) >= 2]
+                lines.append((max(span.get('size', 0) for span in line['spans']), text, line['bbox']))
+    sizes = [size for size, text, box in lines if len(text) >= 2]
     if not sizes:
         return ''
     top, run = max(sizes) - 0.5, []
-    for size, text in lines:
+    previous = None
+    for size, text, box in lines:
         if size >= top:
             run.append(text)
+            previous = box
             if len(run) == 6:
                 break
         elif run:
+            # Manuscript line numbers can be emitted between title lines.
+            # Skip only a smaller number beside the preceding printed line,
+            # never a number within the heading's own horizontal extent.
+            if text.isdecimal() and previous and (box[2] < previous[0] or box[0] > previous[2]) and box[1] < previous[3] and box[3] > previous[1]:
+                continue
             break
     return ' '.join(run)[:MAX_TITLE_TEXT]
 
@@ -190,8 +236,6 @@ def ingest(ctx, raw, name, folders=(), attach_to=None, demo=False, record=None, 
                         'filename': filename, 'sha256': digest, 'pages': parsed['pages'], 'created': now, 'updated': now,
                         'fulltext': parsed['full'], 'demo': int(demo)}, 'source'))
                 c.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) VALUES(?,?)', [(pid, fid) for fid in folders])
-                if attach_to:
-                    records.assign_short_id(c, pid)
                 c.executemany('INSERT INTO page_text VALUES(?,?,?)', [(pid, n + 1, t) for n, t in enumerate(parsed['texts'])])
                 result = {'paper': _paper_result(c, pid), 'duplicate': False}
             if source is not None and not result['duplicate']:

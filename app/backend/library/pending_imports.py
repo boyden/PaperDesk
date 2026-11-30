@@ -28,7 +28,7 @@ survives a closed dialog or popup and browser or PaperDesk restarts. `owner` is 
 the connection id for an extension connection; `key` is the client's request id (a retry or double submit of the same
 key answers the same pending state). Staging is outside the library's PDFs and backups. It is removed by `keep`, by a
 successful `check`/`replace`/`attach`/`import`, and at start (`recover`) when it is incomplete, unreadable, already in
-the library (its bytes belong to a paper: settled before a crash removed it) or older than STAGING_SECONDS. A failure
+the library (its bytes belong to a paper: settled before a crash removed it) (completed inputs only). A failure
 leaves the library and the staged file as they were, so the user can retry. Source files on the user's disk are never
 touched: the browser uploads a copy.
 
@@ -81,7 +81,6 @@ from backend.shared.errors import Conflict, InvalidInput, NotFound, TooLarge
 
 STAGING_DIR = 'import-staging'
 OLD_STAGING_DIR = 'extension-staging'  # the r15 extension-only staging, adopted once by `recover`
-STAGING_SECONDS = 30 * 86400
 MAX_PENDING = 50          # per extension connection
 MAX_LOCAL_PENDING = 1000  # the library's own uploads (a folder import may hold many untitled PDFs)
 LOCAL = 'local'
@@ -200,7 +199,7 @@ def view(c, meta, changed=False):
     same = {'same_file': True} if meta.get('same_file') else {}
     return {**update, **same, 'kind': meta['kind'], 'reason': meta['reason'], 'title': meta['titles'][0] if meta['titles'] else meta['suggestion'],
             'suggestion': meta['suggestion'], 'alternatives': meta['alternatives'], 'filename': meta['filename'], 'changed': changed,
-            'papers': [{'id': p['id'], 'short_id': p['short_id'], 'title': p['title'], 'authors': p['authors'][:3],
+            'papers': [{'id': p['id'], 'title': p['title'], 'authors': p['authors'][:3],
                         'more_authors': len(p['authors']) > 3, 'year': p['year'], 'has_pdf': p['has_pdf'], 'revision': revision(p)}
                        for p in papers]}
 
@@ -243,22 +242,21 @@ def _adopt_old_staging(ctx):
         pass
 
 
-def recover(ctx):
+def recover(ctx, completed=()):
     """At start: keep each complete waiting upload; remove temporary files, halves of a pair, unreadable decisions,
-    uploads whose bytes are already in the library (settled before a crash removed them; never a same-file wait, whose
-    bytes are in the library by definition) and staging older than STAGING_SECONDS. Returns {'kept', 'removed'}."""
+    uploads proved settled by their transactional receipt. Matching PDF bytes alone do not prove the waiting
+    request finished (complete undecided uploads never expire). Returns {'kept', 'removed'}."""
     _adopt_old_staging(ctx)
     folder = _folder(ctx)
     if not folder.is_dir():
         return {'kept': 0, 'removed': 0}
     kept = removed = 0
-    limit = time.time() - STAGING_SECONDS
     with ctx.connect() as c:
         for path in sorted(folder.iterdir()):
             if path.suffix == '.json' and path.with_suffix('.pdf').is_file():
                 meta = _load(path)
                 try:
-                    fresh = meta is not None and meta['created'] >= limit and (bool(meta.get('same_file')) or not records.with_pdf(c, meta['sha256']))
+                    fresh = meta is not None and (meta['owner'],meta['key']) not in completed
                 except (KeyError, TypeError):
                     fresh = False
                 if fresh:
@@ -412,6 +410,9 @@ def resolve(ctx, owner, key, action, paper_id=None, revision_seen=None, title=No
                 discard(ctx, owner, key)
             return dict(outcome, replayed=False)
         if action == 'keep':
+            if record is not None:
+                with ctx.connect() as c:
+                    record(c, 'discarded', {'id': ''})
             discard(ctx, owner, key)
             return {'status': 'discarded', 'replayed': False}
         outcome = _settle(ctx, staged, action, paper_id, revision_seen, title, record)
@@ -485,6 +486,9 @@ def _settle_same(ctx, staged, action, paper_id, revision_seen, record):
         papers = _candidates(c, staged)
         if not papers:
             if action == 'keep':
+                if record is not None:
+                    record(c, 'discarded', {'id': ''})
+                    c.commit()
                 discard(ctx, owner, key)
                 return {'status': 'discarded'}
             if action == 'import' and not staged.get('update_of'):
@@ -544,13 +548,32 @@ def upload(ctx, raw, name, key='', folder='', attach_to=''):
     `attach_to` is the explicit "add PDF" of a paper chosen on its page: no title judgement, that paper only.
     Otherwise the shared judgement above, with `key` the client's request id (one per file; generated when absent)
     and `folder` the target folder of a new paper (the current folder, or a folder import's directory)."""
+    from backend.shared import request_identity
     name = Path(name or '').name[:200] or 'document.pdf'
-    if attach_to:
-        result = pdf_import.ingest(ctx, raw, name, [folder] if folder else [], attach_to, source=('local', ''))
-        return {'status': 'existing' if result['duplicate'] else 'attached', 'paper': result['paper']}
-    key = valid_key(key) if key else 'local-' + uuid.uuid4().hex
-    result = submit(ctx, raw, name, LOCAL, key, source=('local', ''), folders=[folder] if folder else [], limit=MAX_LOCAL_PENDING)
-    return dict(result, id=key) if result['status'] == 'pending' else result
+    key = key or f'r1.{int(time.time()*1000):013d}.' + uuid.uuid4().hex
+    try:
+        request_identity.issued_at(key)
+    except ValueError as error:
+        raise InvalidInput(str(error))
+    digest=hashlib.sha256(raw).hexdigest()
+    def record(c,status,paper):
+        records.record_upload(c,key,status,paper['id'],digest)
+    with ctx.lock:
+        with ctx.connect() as c:
+            prior=records.upload_receipt(c,key,digest)
+        if prior:
+            return prior
+        if read(ctx, LOCAL, key) is None:
+            try:
+                request_identity.require_executable(key)
+            except ValueError as error:
+                raise Conflict(str(error))
+        if attach_to:
+            result=pdf_import.ingest(ctx,raw,name,[folder] if folder else [],attach_to,source=('local',''),
+                                    record=lambda c,result: record(c,'existing' if result['duplicate'] else 'attached',result['paper']))
+            return {'status':'existing' if result['duplicate'] else 'attached','paper':result['paper']}
+        result=submit(ctx,raw,name,LOCAL,key,source=('local',''),folders=[folder] if folder else [],limit=MAX_LOCAL_PENDING,record=record)
+        return dict(result,id=key) if result['status']=='pending' else result
 
 
 def local_waiting(ctx):
@@ -564,9 +587,53 @@ def local_resolve(ctx, key, body):
     """A choice for one waiting local upload; body {action, paper_id?, revision?, title?}."""
     if not isinstance(body, dict) or set(body) - {'action', 'paper_id', 'revision', 'title'} or 'action' not in body:
         raise InvalidInput('无效的导入选择')
+    if body['action'] not in ACTIONS:
+        raise InvalidInput('无效的导入选择')
     for field in ('paper_id', 'revision', 'title'):
         if field in body and (not isinstance(body[field], str) or len(body[field]) > 1200):
             raise InvalidInput('无效的导入选择')
-    valid_key(key)
-    result = resolve(ctx, LOCAL, key, body['action'], body.get('paper_id'), body.get('revision'), body.get('title'))
-    return dict(result, id=key)
+    from backend.shared import request_identity
+    try:
+        request_identity.issued_at(key)
+    except ValueError as error:
+        raise InvalidInput(str(error))
+    with ctx.lock:
+        with ctx.connect() as c:
+            prior=records.upload_receipt(c,key)
+        if prior:
+            return dict(prior,id=key)
+        meta=read(ctx,LOCAL,key)
+        if meta is None:
+            return {'status':'unknown','id':key,'replayed':True}
+        def record(c,status,paper):
+            records.record_upload(c,key,status,paper['id'],meta['sha256'])
+        result=resolve(ctx,LOCAL,key,body['action'],body.get('paper_id'),body.get('revision'),body.get('title'),record=record)
+        return dict(result,id=key)
+
+
+def migrate_request_keys(ctx, upgrade, completed=()):
+    """One-time conversion at the persisted extension-input boundary; no old request alias."""
+    for path in _folder(ctx).glob('*.json'):
+        item = _load(path)
+        if not item:
+            continue
+        key = upgrade(item['key'])
+        if (item['owner'],key) in completed:
+            discard(ctx,item['owner'],item['key'])
+            continue
+        if key == item['key']:
+            continue
+        target = _path(ctx, item['owner'], key)
+        desired = {**item, 'key': key}
+        if target.exists() and _load(target) != desired:
+            raise Conflict('导入暂存编号升级冲突，原件已保留')
+        if not target.with_suffix('.pdf').exists():
+            # A hard link is another name for immutable staged input, not a copy of
+            # mutable library data. It makes interruption retry safe without losing
+            # the original before its new metadata has been committed.
+            os.link(path.with_suffix('.pdf'), target.with_suffix('.pdf'))
+        if hashlib.sha256(target.with_suffix('.pdf').read_bytes()).hexdigest() != item['sha256']:
+            raise Conflict('导入暂存升级校验失败，原件已保留')
+        _write_file(target, json.dumps(desired, ensure_ascii=False).encode())
+        path.unlink()
+        path.with_suffix('.pdf').unlink()

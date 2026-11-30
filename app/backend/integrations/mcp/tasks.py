@@ -32,7 +32,7 @@ IMPORT_TOOLS = ('import_pdf',)
 EXPORT_KINDS = ('original_pdf', 'annotated_pdf', 'notes_markdown', 'notes_html', 'bibtex', 'ris', 'bilingual_pdf', 'table_csv')
 UNSUPPORTED_KINDS = ('ris',)  # PD-EXP-003 RIS has no PaperDesk export yet; never substituted by another format
 PATHS_MAXIMUM, PAPERS_MAXIMUM, FOLDERS_MAXIMUM, ROOTS_MAXIMUM, PATH_CHARS = 100, 100, 100, 20, 4096
-ARTIFACT_SECONDS, RETENTION_SECONDS = 24 * 3600, 30 * 86400
+ARTIFACT_SECONDS = RETENTION_SECONDS = 30 * 86400
 PART_BYTES, ARTIFACT_MAXIMUM = 8 * 1024 * 1024, 128 * 1024 * 1024
 WAIT_SECONDS = 1.5  # a short task answers in the call itself; longer ones are polled with get_operation
 ACTIVE = ('pending', 'running', 'cancelling')
@@ -340,6 +340,7 @@ class TaskTools:
             values['error_json'] = json.dumps(_error(error))
         if values.get('status') in ENDED:
             values['finished_at'] = values['updated']
+            c.execute('UPDATE mcp_operations SET expires=? WHERE operation_id=?', (values['updated'] + RETENTION_SECONDS, operation_id))
         c.execute('UPDATE mcp_tasks SET ' + ','.join(key + '=?' for key in values) + ' WHERE operation_id=?', (*values.values(), operation_id))
         return self._row(c, operation_id)
 
@@ -376,9 +377,18 @@ class TaskTools:
     def _guarded(self, runner, operation_id, connection_id, work):
         try:
             runner(operation_id, connection_id, work)
-        except Exception:
+        except Exception as cause:
+            if isinstance(cause, ReadError):
+                error = cause
+            elif isinstance(cause, DomainError):
+                error = _domain_error(cause)
+            else:
+                error = ReadError('INTERNAL_ERROR', 'The local task stopped unexpectedly. Completed items are kept; check get_operation before retrying with a new request_id.', retryable=True)
             try:
-                self._update(operation_id, status='failed', error=ReadError('INTERNAL_ERROR', 'The local task stopped unexpectedly. Completed items are kept; check get_operation before retrying with a new request_id.', retryable=True))
+                if error.code == 'CANCELLED':
+                    self._finish_stopped(operation_id, error)
+                else:
+                    self._update(operation_id, status='failed', error=error)
             except Exception:
                 pass
         finally:
@@ -406,7 +416,7 @@ class TaskTools:
                     status = 'needs_user'  # same bytes already belong to another record; not bound
                 else:
                     status = 'duplicate'
-                item = {'status': status, 'paper_id': paper['id'], 'short_id': paper.get('short_id'), 'title': paper['title'],
+                item = {'status': status, 'paper_id': paper['id'], 'title': paper['title'],
                         'folder_ids': paper.get('folder_ids', [])}
                 if status == 'needs_user':
                     item.update(reason='SAME_BYTES_OTHER_PAPER', attach_to=work['attach_to'],
@@ -476,27 +486,41 @@ class TaskTools:
             return self._update(operation_id, status='failed', error=ReadError('LIMIT_EXCEEDED', 'The export is larger than MCP artifacts allow.', details={'bytes': len(content), 'maximum_bytes': ARTIFACT_MAXIMUM}))
         artifact_id = uuid.uuid4().hex
         folder = self.exports / artifact_id
-        folder.mkdir(parents=True, mode=0o700)
-        (folder / export.filename).write_bytes(content)
+        generated = time.time()
+        scope = {'kind': work['kind'], 'paper_ids': work['paper_ids']} | ({'batch': work['batch']} if work['batch'] else {}) | (
+            {'figure_id': work['figure_id']} if work['figure_id'] else {}) | export.details
+        # Commit ownership before producing any file. A crash during the write must
+        # leave a dated, paper-owned record, never an untracked directory. An empty
+        # digest means incomplete and cannot be read as a finished artifact.
+        with self.lock, self.connect() as c:
+            self.papers(c, work['paper_ids'])
+            c.execute('INSERT INTO mcp_artifacts VALUES(?,?,?,?,?,?,?,?,?,?)',
+                      (artifact_id, connection_id, operation_id, export.filename, export.media_type, 0, '',
+                       json.dumps(scope, ensure_ascii=False), generated, generated + ARTIFACT_SECONDS))
+        # Keep deletion and final publication serialized with the file write.
         stop = self._stop_reason(operation_id, connection_id, lambda c: 'read' in c['scopes'])
         with self.lock:
             c = self.connect()
             try:
                 c.execute('BEGIN IMMEDIATE')
                 row = self._row(c, operation_id)
-                if stop is not None or row['status'] == 'cancelling':
+                artifact = c.execute('SELECT artifact_id FROM mcp_artifacts WHERE artifact_id=?', (artifact_id,)).fetchone()
+                if stop is None:
+                    try:
+                        self.papers(c, work['paper_ids'])
+                    except ReadError as error:
+                        stop = error
+                if stop is not None or row['status'] == 'cancelling' or artifact is None:
                     self._update_in(c, operation_id, status='cancelled', error=stop or ReadError('CANCELLED', 'Cancelled by the MCP client; no artifact was kept.'))
+                    c.execute('DELETE FROM mcp_artifacts WHERE artifact_id=?', (artifact_id,))
                     c.commit()
                     shutil.rmtree(folder, ignore_errors=True)
                     return
-                now = time.time()
+                folder.mkdir(parents=True, mode=0o700)
+                (folder / export.filename).write_bytes(content)
                 digest = hashlib.sha256(content).hexdigest()
-                scope = {'kind': work['kind'], 'paper_ids': work['paper_ids']} | ({'batch': work['batch']} if work['batch'] else {}) | (
-                    {'figure_id': work['figure_id']} if work['figure_id'] else {}) | export.details
-                c.execute('INSERT INTO mcp_artifacts VALUES(?,?,?,?,?,?,?,?,?,?)',
-                          (artifact_id, connection_id, operation_id, export.filename, export.media_type, len(content), digest,
-                           json.dumps(scope, ensure_ascii=False), now, now + ARTIFACT_SECONDS))
-                result = json.loads(row['result_json']) | {'artifact': self._artifact(artifact_id, export.filename, export.media_type, len(content), digest, scope, now + ARTIFACT_SECONDS)}
+                c.execute('UPDATE mcp_artifacts SET bytes=?,sha256=? WHERE artifact_id=?', (len(content), digest, artifact_id))
+                result = json.loads(row['result_json']) | {'artifact': self._artifact(artifact_id, export.filename, export.media_type, len(content), digest, scope, generated + ARTIFACT_SECONDS)}
                 self._update_in(c, operation_id, status='succeeded', result=result, done=1)
                 c.commit()
             except BaseException:
@@ -514,17 +538,11 @@ class TaskTools:
                 'filename': filename, 'mime_type': mime_type, 'bytes': size, 'sha256': digest, 'scope': scope, 'expires_at': expires}
 
     def cleanup(self):
-        """Delete artifact files after their 24 hours (their records answer ARTIFACT_EXPIRED) and stray unrecorded folders."""
-        now = time.time()
-        with self.connect() as c:
-            expired = {row['artifact_id'] for row in c.execute('SELECT artifact_id FROM mcp_artifacts WHERE expires<=?', (now,))}
-            known = {row['artifact_id'] for row in c.execute('SELECT artifact_id FROM mcp_artifacts')}
-            c.execute('DELETE FROM mcp_artifacts WHERE created<?', (now - RETENTION_SECONDS,))
-        if not self.exports.is_dir():
-            return
-        for folder in self.exports.iterdir():
-            if folder.name in expired or (folder.name not in known and now - folder.stat().st_mtime > 3600):
-                shutil.rmtree(folder, ignore_errors=True)
+        """The shared retention clock also runs at startup and while idle."""
+        from backend.integrations.mcp import retention
+        from types import SimpleNamespace
+        with self.lock, self.connect() as c:
+            retention.expire_artifacts(c, SimpleNamespace(data=self.exports.parent), time.time())
 
     # ------------------------------------------------------------------ views, cancel, artifacts
     @staticmethod
@@ -574,7 +592,8 @@ class TaskTools:
                 operation = c.execute('SELECT * FROM mcp_operations WHERE operation_id=? AND connection_id=?', (operation_id, connection['id'])).fetchone()
                 if operation is None:
                     raise ReadError('NOT_FOUND', 'No operation with this ID belongs to this connection.', details={'object': 'operation'})
-                if operation['status'] == 'expired' or operation['expires'] <= time.time():
+                from backend.integrations.mcp.retention import operation_expired
+                if operation_expired(c, operation, time.time()):
                     raise ReadError('OPERATION_EXPIRED', 'This operation record has expired.', details={'operation_id': operation_id})
                 status, kind = operation['status'], 'write'
                 if status == 'task':
@@ -615,6 +634,8 @@ class TaskTools:
             row = c.execute('SELECT * FROM mcp_artifacts WHERE artifact_id=? AND connection_id=?', (match[1], connection['id'])).fetchone()
         if row is None:
             return failed('NOT_FOUND', 'No artifact with this ID belongs to this connection.', {'object': 'artifact'})
+        if not row['sha256']:
+            return failed('NOT_FOUND', 'This artifact did not finish and is unavailable.', {'object': 'artifact'})
         path = self.exports / row['artifact_id'] / row['filename']
         if row['expires'] <= time.time() or not path.is_file():
             return failed('ARTIFACT_EXPIRED', 'This export artifact has expired. Export again with a new request_id.', {'artifact_id': row['artifact_id'], 'expired_at': row['expires']})

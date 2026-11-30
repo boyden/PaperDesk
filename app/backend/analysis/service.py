@@ -8,6 +8,27 @@ from backend.analysis import references as reference_parser
 from backend.library import records as library_records
 
 
+def migrate_retention(ctx):
+    with ctx.connect() as c:
+        c.execute('CREATE TABLE IF NOT EXISTS analysis_deletions(sha256 TEXT PRIMARY KEY)')
+    # Only the retired analysis-cache diagnostic copies; never user PDFs.
+    for path in ctx.data.glob('analysis-cache.sqlite3.corrupt-*'):
+        if path.is_file() or path.is_symlink():
+            path.unlink()
+    ctx.analysis.cache.clean_invalid()
+
+
+def delete_cache(c, sha256):
+    if sha256:
+        c.execute('INSERT OR IGNORE INTO analysis_deletions VALUES(?)', (sha256,))
+
+
+def sweep_retention(ctx, c):
+    for row in c.execute('SELECT sha256 FROM analysis_deletions').fetchall():
+        ctx.analysis.forget(row['sha256'])
+        c.execute('DELETE FROM analysis_deletions WHERE sha256=?', (row['sha256'],))
+
+
 def references(ctx, pid):
     # 06 D4: parsing runs in the analysis process; matching uses the library as it is now.
     p = ctx.paper(pid)

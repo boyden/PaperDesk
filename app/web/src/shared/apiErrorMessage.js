@@ -3,6 +3,7 @@ import {tr} from './i18n';
 // Match only message forms emitted by the current backend and edit validators. Captured values are
 // opaque: field identifiers, filenames and user content must never be translated.
 const templates=[
+  [/^请求失败 \(([0-9]{3})\)$/u,'请求失败 ({0})'],
   [/^无法连接 (.+)。请检查网络和此翻译服务的地址；请求未送达，可直接重试。$/u,'无法连接 {0}。请检查网络和此翻译服务的地址；请求未送达，可直接重试。',[0]],
   [/^(.+) 账户余额或额度不足（HTTP ([0-9]{3})）。$/u,'{0} 账户余额或额度不足（HTTP {1}）。',[0]],
   [/^(.+) 拒绝了凭据（HTTP ([0-9]{3})），请检查此服务的密钥。$/u,'{0} 拒绝了凭据（HTTP {1}），请检查此服务的密钥。',[0]],
@@ -18,7 +19,8 @@ const templates=[
   [/^笔记已被其他入口修改，请保留草稿并重新核对：([\s\S]+)$/u,'笔记已被其他入口修改，请保留草稿并重新核对：{0}'],
   [/^设置已被其他入口修改，请保留草稿并重新核对：([\s\S]+)$/u,'设置已被其他入口修改，请保留草稿并重新核对：{0}'],
   [/^历史笔记来源与服务端保存的结果不一致：([\s\S]+)$/u,'历史笔记来源与服务端保存的结果不一致：{0}'],
-  [/^文献已删除，但旧 PDF 备份未能删除（([A-Za-z]+)）；可重试清理$/u,'文献已删除，但旧 PDF 备份未能删除（{0}）；可重试清理'],
+  [/^文献已删除，但部分文件或分析缓存未能清理（([A-Za-z]+)）；可重试清理$/u,'文献已删除，但部分文件或分析缓存未能清理（{0}）；可重试清理'],
+  [/^部分文件或分析缓存仍未能清理（([A-Za-z]+)），请检查文件权限后重试$/u,'部分文件或分析缓存仍未能清理（{0}），请检查文件权限后重试'],
   [/^旧 PDF 备份仍未能删除（([A-Za-z]+)），请检查文件权限后重试$/u,'旧 PDF 备份仍未能删除（{0}），请检查文件权限后重试'],
   [/^每篇文献最多 30 个标签，本次保存后为 ([0-9]+) 个；请减少后再保存，原资料未修改$/u,'每篇文献最多 30 个标签，本次保存后为 {0} 个；请减少后再保存，原资料未修改'],
   [/^这篇文献已有仅大小写不同的旧标签（([\s\S]+)），保存会将它们合并；请先删除不需要的写法后再保存，原资料未修改$/u,'这篇文献已有仅大小写不同的旧标签（{0}），保存会将它们合并；请先删除不需要的写法后再保存，原资料未修改'],
@@ -64,7 +66,15 @@ for(const hint of ASSISTANT_HINTS){
 }
 
 export function apiErrorMessage(detail,translate=tr){
+  // Fetch failures have browser-specific text; do not relabel cancellation or HTTP responses.
+  const networkFailure=!(detail&&typeof detail==='object'&&(detail.name==='AbortError'||detail.status!=null));
+  // Keep canonical API text for locale changes. Ordinary structured objects are
+  // not error envelopes and keep their existing pass-through behavior.
+  if(detail instanceof Error||detail&&typeof detail==='object'&&typeof detail.rawMessage==='string')
+    detail=typeof detail.rawMessage==='string'?detail.rawMessage:detail.message;
   if(typeof detail!=='string')return detail;
+  if(networkFailure&&['Failed to fetch','Load failed','NetworkError when attempting to fetch resource.'].includes(detail))
+    detail='网络连接失败，请重试。';
   const exact=translate(detail);
   if(typeof exact==='string'&&exact.trim()&&exact!==detail)return exact;
   // Task envelopes contain opaque page/count/host data. Project the inner

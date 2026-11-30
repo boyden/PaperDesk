@@ -171,7 +171,7 @@ export function TagManager({paper,allTags=[],onChange}){
   </>;
 }
 
-export const OPTIONAL_COLUMNS=[['tags','标签'],['authors','作者'],['year','年份'],['journal','发表载体'],['quartile','分区'],['impact','IF'],['importance','重要度'],['status','阅读状态'],['date','日期']];
+export const OPTIONAL_COLUMNS=[['authors','作者'],['year','年份'],['journal','发表载体'],['status','阅读状态'],['date','日期'],['tags','标签'],['quartile','分区'],['impact','IF'],['importance','重要度']];
 
 export function readColumnPreference(storage){
   try{const value=JSON.parse(storage?.getItem('paperdesk.library.columns')||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.entries(value).filter(([key,shown])=>OPTIONAL_COLUMNS.some(([id])=>id===key)&&typeof shown==='boolean')):{};}

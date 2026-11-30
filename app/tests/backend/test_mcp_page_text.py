@@ -25,18 +25,18 @@ def lib(tmp_path):
     path = tmp_path / 'synthetic.sqlite3'
     with sqlite3.connect(path) as c:
         c.executescript('''
-          CREATE TABLE papers(id TEXT PRIMARY KEY,short_id TEXT,title TEXT,tags TEXT,pages INTEGER,filename TEXT,updated REAL,
+          CREATE TABLE papers(id TEXT PRIMARY KEY,title TEXT,tags TEXT,pages INTEGER,filename TEXT,updated REAL,
             last_read_at REAL,page INTEGER,read_offset REAL,reading_progress REAL,status TEXT);
           CREATE TABLE notes(id TEXT PRIMARY KEY,paper_id TEXT,page INTEGER,kind TEXT,content TEXT,quote TEXT,
             rects TEXT,segments TEXT,geometry TEXT,tags TEXT,color TEXT,created REAL,updated REAL,sort_order REAL,anchor_sha TEXT);
-          CREATE TABLE translation_task_notes(note_id TEXT,paper_id TEXT,task_token TEXT,provider TEXT,target TEXT,model TEXT);
+          CREATE TABLE translation_task_notes(note_id TEXT,paper_id TEXT,task_token TEXT,provider TEXT,target TEXT,model TEXT,source_json TEXT DEFAULT '{}');
           CREATE TABLE note_history(seq INTEGER PRIMARY KEY,paper_id TEXT,before_json TEXT,after_json TEXT,undone INTEGER);
           CREATE TABLE folders(id TEXT PRIMARY KEY,name TEXT,parent_id TEXT);
           CREATE TABLE paper_folders(paper_id TEXT,folder_id TEXT);
           CREATE TABLE page_text(paper_id TEXT,page INTEGER,text TEXT,PRIMARY KEY(paper_id,page));
         ''')
-        for pid, short, filename, pages in ((PID, 'abc123', 'private.pdf', 6), (OTHER, None, 'other.pdf', 1), (BLANK, None, '', 0)):
-            c.execute('INSERT INTO papers VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', (pid, short, 'Paper ' + pid[0], '[]', pages, filename, 1, 7, 2, .25, 40, 'reading'))
+        for pid, filename, pages in ((PID, 'private.pdf', 6), (OTHER, 'other.pdf', 1), (BLANK, '', 0)):
+            c.execute('INSERT INTO papers VALUES(?,?,?,?,?,?,?,?,?,?,?)', (pid, 'Paper ' + pid[0], '[]', pages, filename, 1, 7, 2, .25, 40, 'reading'))
         c.executemany('INSERT INTO page_text VALUES(?,?,?)', [(PID, page, text) for page, text in PAGES.items()] + [(OTHER, 1, 'Other alpha.')])
         for nid, pid in (('note-own', PID), ('note-other', OTHER)):
             c.execute('INSERT INTO notes(id,paper_id,page,kind,content,quote,rects,segments,geometry,tags,color,created,updated,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', (nid, pid, 2, 'excerpt', 'Mine', 'alpha', '[]', '[]', '{}', '[]', 'yellow', 1, 1, 0))
@@ -67,7 +67,7 @@ def lib(tmp_path):
         return value
 
     def library_rows(c, identifier=None):
-        rows = [unpack(r) for r in c.execute('SELECT * FROM papers' + (' WHERE id=? OR short_id=?' if identifier else ''), (identifier, identifier) if identifier else ())]
+        rows = [unpack(r) for r in c.execute('SELECT * FROM papers' + (' WHERE id=?' if identifier else ''), (identifier,) if identifier else ())]
         for row in rows:
             row['note_count'] = 0
         return rows
@@ -100,9 +100,9 @@ def _err(result, code):
     return result['error']
 
 
-def test_read_pages_returns_exact_text_refs_and_paper_identity_by_short_id(lib):
-    data = _ok(lib['call']('read_pages', {'paper_id': 'abc123', 'start_page': 2}))
-    assert data['paper_id'] == PID and data['short_id'] == 'abc123' and data['reader_url'] == '/papers/abc123' and data['page_count'] == 6
+def test_read_pages_returns_exact_text_refs_and_paper_identity_by_stable_id(lib):
+    data = _ok(lib['call']('read_pages', {'paper_id': PID, 'start_page': 2}))
+    assert data['paper_id'] == PID and 'short_id' not in data and data['reader_url'] == '/papers/'+PID and data['page_count'] == 6
     [page] = data['pages']
     assert page['text'] == PAGES[2] and (page['start'], page['end'], page['complete']) == (0, len(PAGES[2]), True)
     assert page['ref'] == page_ref(PID, 2, PAGES[2]) and page['precision'] == 'text_offset'
@@ -202,7 +202,7 @@ def test_tools_are_denied_when_not_enabled_for_the_connection(lib):
 
 def test_resources_reuse_tool_reads_and_check_nested_ownership(lib):
     assert [uri for uri, _tool in RESOURCE_TEMPLATES] == _ok(lib['call']('get_status', {}))['limitations']['resource_templates']
-    meta = _ok(lib['resource']('paperdesk://papers/abc123/metadata'))
+    meta = _ok(lib['resource']('paperdesk://papers/'+PID+'/metadata'))
     assert meta['mime_type'] == 'application/json' and meta['content']['paper']['paper_id'] == PID
     pinned = _ok(lib['resource']('paperdesk://papers/%s/metadata?revision=%s' % (PID, meta['content']['revision'])))
     assert pinned['content'] == meta['content']

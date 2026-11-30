@@ -1,24 +1,28 @@
 /* PD-NTE-012: 8 px padding, 4 px between parts, no quote block, badge, text button or footer. */
 .vocab-entry{display:flex;flex-direction:column;gap:4px;min-width:0}
-.vocab-head{display:flex;align-items:center;gap:4px;min-width:0;min-height:24px}
-.vocab-term{flex:1 1 auto;min-width:0;font-size:14px;line-height:20px;font-weight:600;color:#1e293b;overflow-wrap:anywhere}
-.vocab-term-missing{font-weight:400;color:#94a3b8}
-.vocab-actions{flex:none;display:flex;align-items:center;gap:0}
-.vocab-icon,.vocab-actions .note-card-menu>.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;min-width:24px;min-height:24px;padding:0;border:0;border-radius:5px;background:none;color:#64748b;cursor:pointer}
+.vocab-head{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;min-height:28px}
+.vocab-term{flex:1 1 auto;min-width:0;font-size:var(--ui-font-size,14px);line-height:var(--ui-line-height,1.5);font-weight:600;color:#1e293b;overflow-wrap:anywhere}
+.vocab-term-missing{font-weight:400;color:#64748b}
+.vocab-actions{flex:none;display:flex;align-items:center;gap:0;margin-left:auto}
+.vocab-icon,.vocab-actions .note-card-menu>.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;min-width:28px;min-height:28px;padding:0;border:0;border-radius:5px;background:none;color:#64748b;cursor:pointer}
 .vocab-icon:hover,.vocab-actions .note-card-menu>.icon-btn:hover{background:#eef2ff;color:#2563eb}
 .vocab-icon:focus-visible,.vocab-actions .note-card-menu>.icon-btn:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}
-.vocab-icon:disabled{color:#cbd5e1;cursor:not-allowed;background:none}
+.vocab-icon:disabled{color:#64748b;opacity:1;cursor:not-allowed;background:#f1f5f9}
 .vocab-actions .note-card-menu>.icon-btn svg{width:14px;height:14px}
-.vocab-phonetics{display:flex;flex-wrap:wrap;gap:0 10px;font-size:12px;line-height:18px;color:#64748b}
-.vocab-phonetics b{font-weight:500;color:#94a3b8}
-.vocab-text{font-size:13px;line-height:18px;color:#334155;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.vocab-phonetics{display:flex;flex-wrap:wrap;gap:0 10px;font-size:var(--ui-font-size,14px);line-height:var(--ui-line-height,1.5);color:#64748b}
+.vocab-phonetics b{font-weight:500;color:#64748b}
+.vocab-text{font-size:var(--ui-font-size,14px);line-height:1.6;color:#334155;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .vocab-text.expanded{display:block;overflow:visible}
 .vocab-forms{color:#64748b}
-.vocab-toggle{align-self:flex-start;padding:0;border:0;background:none;color:#2563eb;font-size:12px;line-height:18px;cursor:pointer}
+.vocab-toggle{align-self:flex-start;padding:0;border:0;background:none;color:#2563eb;font-size:var(--ui-font-dense,13px);line-height:var(--ui-line-height,1.5);min-height:var(--ui-control-compact,28px);cursor:pointer}
 .vocab-toggle:focus-visible{outline:2px solid #2563eb;outline-offset:1px;border-radius:3px}
 .vocab-tags{display:flex;flex-wrap:wrap;gap:4px}
-.vocab-source{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;margin:0;padding:6px 8px;border-radius:6px;background:#f8fafc;font-size:12px;line-height:18px;color:#475569}
-.vocab-source dt{color:#94a3b8}.vocab-source dd{margin:0;overflow-wrap:anywhere}
+.vocab-source{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px;margin:0;padding:6px 8px;border-radius:6px;background:#f8fafc;font-size:var(--ui-font-dense,13px);line-height:var(--ui-line-height,1.5);color:#475569;min-width:0}
+.vocab-source dt{color:#64748b}.vocab-source dd{margin:0;overflow-wrap:anywhere}
 .vocab-source .vocab-context{grid-column:2}
 /* Containers: the same compact box in the library list and the reader panel. */
 .note-card.vocab-card,.reader-note.vocab-card{padding:8px}
+
+.vocab-phonetics>span{min-width:0;overflow-wrap:anywhere}
+.vocab-source dt{max-width:9em;overflow-wrap:anywhere}
+@media(max-width:390px){.vocab-source{grid-template-columns:minmax(0,1fr)}.vocab-source .vocab-context{grid-column:1}.vocab-source dd+dt{margin-top:6px}}

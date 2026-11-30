@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import React from 'react';
+import {build} from 'esbuild';
 import {applyDecision,createImportReport,hasPdf,importCounts,importedPaperIds,pendingItems,retryableItems,runImport,prepareRetry} from '../../web/src/library/importBatch.js';
 import {afterDecision,pendingChoices,pendingText,resolveBody,titleOptions} from '../../web/src/library/pendingImportsModel.js';
 import {paperMatchesLibrary,libraryEmptyState} from '../../web/src/library/libraryEmptyState.js';
@@ -9,6 +13,55 @@ import {libraryWorkspace} from '../../web/src/library/librarySidebarModel.js';
 const file=name=>({name});
 const counts=values=>({total:0,queued:0,added:0,duplicate:0,pending:0,replaced:0,attached:0,kept:0,failed:0,cancelled:0,...values});
 const server=outcomes=>async item=>{const o=outcomes[item.name];if(o instanceof Error)throw o;return o;};
+
+// Exercise the actual report output and its handler wiring. Hook scheduling is
+// controlled; this does not claim browser layout, focus or HTTP execution.
+const require=createRequire(new URL('../../package.json',import.meta.url));
+const built=await build({stdin:{contents:"export {ImportReport} from './library/ImportReport.jsx';export {setLanguage,tr} from './shared/i18n.js';",resolveDir:fileURLToPath(new URL('../../web/src/',import.meta.url))},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
+const componentModule={exports:{}};
+const hooks={...React,useRef:value=>({current:value}),useEffect(){}};
+Function('require','module','exports',built.outputFiles[0].text)(name=>name==='react'?hooks:require(name),componentModule,componentModule.exports);
+const {ImportReport,setLanguage,tr}=componentModule.exports;
+const nodes=(tree,predicate)=>Array.isArray(tree)?tree.flatMap(node=>nodes(node,predicate)):!tree||typeof tree!=='object'?[]:[...(predicate(tree)?[tree]:[]),...nodes(tree.props?.children,predicate)];
+const text=tree=>Array.isArray(tree)?tree.map(text).join(''):tree===null||tree===undefined||typeof tree==='boolean'?'':typeof tree==='object'?text(tree.props?.children):String(tree);
+
+for(const language of ['zh','en'])test(`${language}: mixed import report keeps results and actions without staging or reading-scope tutorials`,()=>{
+  setLanguage(language);
+  const report=createImportReport(['added.pdf','pending.pdf','failed.pdf','stopped.pdf','existing.pdf'].map(file));
+  Object.assign(report,{cancelled:true,ignored:2});
+  Object.assign(report.items[0],{status:'added',paperId:'paper-a'});
+  Object.assign(report.items[1],{status:'pending',pending:{kind:'same_title',papers:[{id:'paper-b',revision:'r2'}]}});
+  Object.assign(report.items[2],{status:'failed',error:'SYNTHETIC_HTTP_503'});
+  Object.assign(report.items[3],{status:'cancelled'});
+  Object.assign(report.items[4],{status:'duplicate',paperId:'paper-b'});
+  const before=JSON.stringify(report),calls=[];
+  const props={report,inRecent:true,onView:()=>calls.push('view'),onRetry:()=>calls.push('retry'),onPending:()=>calls.push('pending'),onClose:()=>calls.push('close')};
+  const render=()=>ImportReport(props);
+  let tree=render();
+  assert.equal(nodes(tree,node=>node.props?.className==='import-report-note').length,0,'normal completion has no staging/reopen/reading-scope guarantee paragraphs');
+  const summary=nodes(tree,node=>node.props?.role==='status');
+  assert.equal(summary.length,1);
+  assert.equal(text(summary[0]),tr`共 ${5} 个文件：新增 ${1} 篇 · 已在库中 ${1} 篇 · 失败 ${1} 个`+' · '+tr`待确认 ${1} 个`+tr`，${1} 个未开始`+tr`；已忽略 ${2} 个非 PDF 文件`);
+  assert.equal(nodes(tree,node=>node.type==='li').length,4);
+  assert.ok(text(tree).includes('SYNTHETIC_HTTP_503'),'the actual per-file failure remains available');
+  assert.ok(text(tree).includes(tr('导入已停止')));
+  assert.ok(!text(tree).includes(language==='en'?'staged':'暂存'));
+  const buttons=nodes(tree,node=>node.type==='button');
+  for(const [label,handler] of [[tr`处理待确认（${1}）`,props.onPending],[tr`查看导入结果（${2}）`,props.onView],[tr`重试 ${2} 个文件`,props.onRetry],[tr('关闭'),props.onClose]]){
+    const found=buttons.filter(node=>text(node)===label);assert.equal(found.length,1,label);assert.equal(found[0].props.onClick,handler,'the original action is retained');
+  }
+  assert.deepEqual(calls,[],'rendering the report cannot apply decisions or retry');
+  buttons.find(node=>text(node)===tr`处理待确认（${1}）`).props.onClick();
+  buttons.find(node=>text(node)===tr`查看导入结果（${2}）`).props.onClick();
+  buttons.find(node=>text(node)===tr`重试 ${2} 个文件`).props.onClick();
+  buttons.find(node=>text(node)===tr('关闭')).props.onClick();
+  assert.deepEqual(calls,['pending','view','retry','close']);
+  tree=render();
+  assert.equal(nodes(tree,node=>node.props?.role==='status').length,1,'reopening the same retained report still has its summary');
+  assert.equal(nodes(tree,node=>node.props?.['aria-label']===tr('关闭导入报告'))[0].props.onClick,props.onClose);
+  assert.equal(JSON.stringify(report),before,'render/close/reopen handlers do not alter pending data, request identities, failures or results');
+  setLanguage('zh');
+});
 
 test('mixed batch counts added, duplicate and failed exactly and lists the papers to view',async()=>{
   const report=createImportReport([file('a.pdf'),file('b.PDF'),file('c.pdf'),file('notes.txt')]);
@@ -19,6 +72,53 @@ test('mixed batch counts added, duplicate and failed exactly and lists the paper
   const failed=report.items.filter(i=>i.status==='failed');
   assert.deepEqual(failed.map(i=>[i.name,i.error]),[['c.pdf','PDF 已损坏'],['notes.txt','not-pdf']]);
   assert.deepEqual(retryableItems(report).map(i=>i.name),['c.pdf'],'a non-PDF file is reported but not offered for retry');
+});
+
+for(const initialLanguage of ['en','zh'])test(`${initialLanguage}-first API error: the same corrupt-PDF report changes language without retrying; opaque values and failed-only Retry are preserved`,async()=>{
+  setLanguage(initialLanguage);
+  const raw='无法读取 PDF 文件',opaque='CUSTOM_损坏名.pdf / code:XYZ';
+  const report=createImportReport([file('已有原件.pdf'),file(raw+'.pdf'),file('opaque.pdf')]);
+  const sent=[];
+  const send=async item=>{
+    sent.push({name:item.name,id:item.requestId});
+    if(item.name==='已有原件.pdf')return {status:'existing',paper:{id:'original-paper'}};
+    // This is the current shared/ui API error shape: message is already in the
+    // UI language at request time, while rawMessage is the backend's canonical text.
+    if(item.name===raw+'.pdf')throw Object.assign(new Error(initialLanguage==='en'?'The PDF file could not be read.':raw),{rawMessage:raw,status:400});
+    throw new Error(opaque);
+  };
+  await runImport(report,{send});
+  const before=JSON.stringify(report),handlers=[];
+  const props={report,onView:()=>handlers.push('view'),onPending:()=>handlers.push('pending'),onClose:()=>handlers.push('close'),
+    onRetry:async()=>{handlers.push('retry');prepareRetry(report);await runImport(report,{send});}};
+  const render=()=>ImportReport(props),reasons=tree=>nodes(tree,node=>node.type==='li'&&node.props['data-status']==='failed').map(node=>text(node.props.children[1]));
+  try{
+    for(const language of [initialLanguage,initialLanguage==='en'?'zh':'en',initialLanguage]){
+      setLanguage(language);
+      const tree=render(),shown=reasons(tree);
+      assert.deepEqual(shown,[tr('失败')+'：'+(language==='en'?'The PDF file could not be read.':raw),tr('失败')+'：'+opaque]);
+      const fileName=nodes(tree,node=>node.props?.className==='import-report-name'&&node.props.title===raw+'.pdf');
+      assert.equal(fileName.length,1);assert.equal(text(fileName[0]),raw+'.pdf','a filename containing a translatable phrase remains opaque');
+      assert.equal(sent.length,3,'locale changes and re-renders cannot start upload/retry requests');
+      assert.deepEqual(handlers,[]);
+      assert.equal(JSON.stringify(report),before,'canonical errors, IDs and status stay unchanged while projecting the current language');
+    }
+    const retry=nodes(render(),node=>node.type==='button'&&text(node)===tr`重试 ${2} 个文件`);
+    assert.equal(retry.length,1);await retry[0].props.onClick();
+    assert.deepEqual(sent.slice(3).map(item=>item.name),[raw+'.pdf','opaque.pdf'],'the existing successful/duplicate file is never retried');
+    assert.deepEqual(sent.slice(3).map(item=>item.id),sent.slice(1,3).map(item=>item.id),'failed-only Retry uses the original request identities');
+    assert.deepEqual(handlers,['retry']);
+    assert.equal(report.items[0].paperId,'original-paper');assert.equal(report.items[0].status,'duplicate');
+    assert.equal(report.items[1].error,raw);assert.equal(report.items[2].error,opaque);
+  }finally{setLanguage('zh');}
+});
+
+test('import capture uses only a reliable non-empty raw API string; unknown errors keep their original values',async()=>{
+  for(const rawMessage of [undefined,null,42,{},'', '   ']){
+    const report=createImportReport([file('原名.pdf')]);
+    await runImport(report,{send:async()=>{throw Object.assign(new Error('opaque错误XYZ'),{rawMessage});}});
+    assert.equal(report.items[0].error,'opaque错误XYZ');assert.equal(report.items[0].status,'failed');
+  }
 });
 
 test('folder picks ignore non-PDF files instead of reporting them as failures',()=>{

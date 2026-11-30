@@ -11,7 +11,12 @@ import './note-reading.css';
 // Only the durable association identifies an AI note. Kind, an empty quote, and
 // words in user-authored Markdown are never used to invent provenance.
 export function NoteSource({note,currentPdfSha,onLocateSource}){
-  const linked=note.ai_source;if(!linked)return null;
+  const linked=note.ai_source;
+  if(!linked){
+    if(!note.task_token)return null;
+    const source=note.translation_source||{};
+    return <p className="note-translation-source" role={source.partial?'status':undefined}>{note.source_provider}{note.translation_model?' · '+note.translation_model:''}{note.translation_target?' · '+note.translation_target:''}{source.partial?' · '+tr('保存时未完成'):!source.completeness_known?' · '+tr('保存时完整性未知'):''}</p>;
+  }
   const {question:ignored,...source}=linked.source||{status:'unknown'};
   const changed=isOldFileAnchor(note),mismatch=!!(currentPdfSha&&source.pdf_sha256&&currentPdfSha!==source.pdf_sha256);
   const footer=answerFooter(linked.answer);

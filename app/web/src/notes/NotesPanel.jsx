@@ -45,13 +45,13 @@ export function NotesPanel({pid,currentPdfSha,onLocateSource,notes,page,pages=1,
       {n.kind==='screenshot'&&n.rects[0]&&oldFile&&<p className="note-old-file-crop">{tr('截图区域属于替换前的旧 PDF，当前文件中无法显示')}</p>}{n.kind==='screenshot'&&n.rects[0]&&!oldFile&&<button className="figure-preview-button" aria-label={tr`放大第 ${n.page} 页截图笔记`} onClick={()=>onFigure({page:n.page,rect:n.rects[0]})}><img className="note-crop" src={cropURL(pid,n.page,n.rects[0])} alt={tr("截图笔记")}/><span><Maximize2 size={14}/>{tr("点击放大")}</span></button>}
       <NoteContent note={n} currentPdfSha={currentPdfSha} onLocateSource={onLocateSource}/>{tags.length>0&&<div className="tag-list">{tags.map(t=><button className="tag" key={t} onClick={()=>setTag(t)}>#{t}</button>)}</div>}
     </>}</article></React.Fragment>;})}
-    {!shown.length&&<NotesEmpty state={notesPanelEmptyState(uniqueNotes(notes),{category:filter,tag,color,source})} group={group} onClear={clearFilters} onCategory={setFilter} onCreate={()=>compose({page},'summary')}/>}
+    {!shown.length&&<NotesEmpty state={notesPanelEmptyState(uniqueNotes(notes),{category:filter,tag,color,source})} group={group} onClear={clearFilters} onCategory={setFilter}/>}
   </div>;
 }
 
 // One message and one useful next step per empty case (PD-NTE-004); clearing filters never changes the category.
-function NotesEmpty({state,group,onClear,onCategory,onCreate}){
+function NotesEmpty({state,group,onClear,onCategory}){
   if(state.kind==='filtered')return <SideEmpty text={tr('没有符合筛选的笔记')}><button className="btn small" onClick={onClear}>{tr('清除筛选')}</button></SideEmpty>;
   if(state.kind==='category')return <SideEmpty text={group==='marks'?tr('暂无此类标注'):tr('暂无此类笔记')}><button className="btn small" onClick={()=>onCategory(state.target)}>{tr`查看${tr(noteCategory(state.target).label)}`}</button></SideEmpty>;
-  return <SideEmpty text={group==='marks'?tr('在 PDF 上高亮、绘图或添加文字后会显示在这里。'):tr('选中原文保存摘录，或新建一条自己的笔记。')}><button className="btn small" onClick={onCreate}>{tr('新建笔记')}</button></SideEmpty>;
+  return <SideEmpty text={tr('暂无笔记')}/>;
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {historyBatches,historyPages,historyResultPages,historySelectedPage,historyMode,historyCompleteness,historyNoteKinds,historyDefaultNoteKind} from '../../web/src/translation/translationHistoryModel.js';
+import {historyBatches,historyPages,historyResultPages,historySelectedPage,historyMode,historyCompleteness,historyDefaultNoteKind} from '../../web/src/translation/translationHistoryModel.js';
 const rows=[
   {id:'d',batch:'dictionary',mode:'dictionary',provider:'shared',created:2,page:2,source_pages:[2],completeness_known:1},
   {id:'s',batch:'selection',mode:'translate_selection',provider:'shared',created:3,page:0,source_pages:[2,3],completeness_known:1},
@@ -38,13 +38,10 @@ test('history page stays with its batch and empty or new batches never inherit a
 test('legacy default partial=0 and 1/1 counters do not prove completeness',()=>{
   assert.equal(historyCompleteness({partial:0,completed:1,total:1}),'unknown');
   assert.equal(historyCompleteness(rows[2]),'partial');assert.equal(historyCompleteness(rows[1]),'complete');
-  assert.deepEqual(historyNoteKinds(rows.at(-1)),{vocabulary:false,excerpt:false,summary:true});
-  assert.equal(historyNoteKinds(rows[2]).excerpt,false);assert.equal(historyNoteKinds(rows[1]).excerpt,true);
 });
-test('unknown tasks require a choice and known tasks with no reliable source can only become ordinary notes',()=>{
-  assert.equal(historyDefaultNoteKind(rows.at(-1)),'');
+test('unknown tasks default to ordinary notes and known tasks with no reliable source can only become ordinary notes',()=>{
+  assert.equal(historyDefaultNoteKind(rows.at(-1)),'summary');
   assert.equal(historyDefaultNoteKind(rows[0]),'vocabulary');
   assert.equal(historyDefaultNoteKind({...rows[0],page:null,source_pages:[]}), 'summary');
-  assert.equal(historyDefaultNoteKind(rows[2]),'summary');
-  assert.deepEqual(historyNoteKinds({...rows[0],page:null,source_pages:[]}), {vocabulary:false,excerpt:false,summary:true});
+  assert.equal(historyDefaultNoteKind(rows[2]),'excerpt');
 });

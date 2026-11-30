@@ -169,7 +169,7 @@
 | [PD-DAT-006](../PRODUCT_PROMPT.md#pd-dat-006) 应用失败与恢复报告 | paper:undo_restore、backup:undo_restore、migration:undo_restore | 无专属手势；查任务/内部路径 | T39 |
 | [PD-DAT-007](../PRODUCT_PROMPT.md#pd-dat-007) ReadPaper 本地导出包导入 | folder:import、paper_tag:import、migration:create、migration:view、migration:edit、migration:copy、migration:delete、migration:undo_restore、migration:batch、migration:import、migration:export | ST02 | T40 |
 | [PD-DAT-008](../PRODUCT_PROMPT.md#pd-dat-008) 旧批注转换与待检查项 | summary_note:import、excerpt_note:import、vocabulary_note:import、screenshot_note:import、highlight:import、drawing:import、pdf_text:import、migration:create、migration:edit、migration:move_classify、migration:copy、migration:delete、migration:batch、migration:export | ST02 | T40 |
-| [PD-DAT-009](../PRODUCT_PROMPT.md#pd-dat-009) 旧格式兼容与数据升级 | summary_note:import、excerpt_note:import、vocabulary_note:import、screenshot_note:import、highlight:import、drawing:import、pdf_text:import、translation_result:import、backup:import、migration:import | 无专属手势；查任务/内部路径 | T40 |
+| [PD-DAT-009](../PRODUCT_PROMPT.md#pd-dat-009) 旧数据迁移与格式升级 | summary_note:import、excerpt_note:import、vocabulary_note:import、screenshot_note:import、highlight:import、drawing:import、pdf_text:import、translation_result:import、backup:import、migration:import | 无专属手势；查任务/内部路径 | T40 |
 | [PD-DAT-010](../PRODUCT_PROMPT.md#pd-dat-010) 迁入阅读状态、进度与时间 | reading_position:import | ST02 | T12、T40 |
 | [PD-QLT-001](../PRODUCT_PROMPT.md#pd-qlt-001) 大库与长文性能目标 | 非独立对象操作；查公共规则 | 无专属手势；查任务/内部路径 | 跨项 |
 | [PD-QLT-002](../PRODUCT_PROMPT.md#pd-qlt-002) 桌面、窄窗和无障碍 | 非独立对象操作；查公共规则 | MD01 | 跨项 |

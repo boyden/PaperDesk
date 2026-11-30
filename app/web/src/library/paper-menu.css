@@ -1,31 +1,35 @@
 /* PD-FLD-008: menu for one sidebar paper. Fixed to the viewport, flipped and constrained by paperMenuModel. */
 .paper-menu-layer{position:fixed;inset:0;z-index:400;pointer-events:none}
 /* HOF-20261120-011: about 190px wide, narrower only when the viewport needs it (8px margins); long items wrap. */
-.paper-menu{position:fixed;pointer-events:auto;box-sizing:border-box;width:190px;max-width:calc(100vw - 16px);overflow:auto;padding:3px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--ink);box-shadow:0 10px 30px #1e293b33;font-size:12px}
-.paper-menu-item{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;min-height:28px;padding:4px 8px;border-radius:5px;text-align:left;font-size:12px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
-.paper-menu-item:hover:not(:disabled),.paper-menu-item:focus-visible,.paper-menu-item[aria-expanded=true]{background:var(--brand-soft);color:var(--brand-ink);outline:none}
-.paper-menu-item:disabled{color:var(--muted);opacity:.55;cursor:default}
+.paper-menu{position:fixed;pointer-events:auto;box-sizing:border-box;width:190px;max-width:calc(100vw - 16px);overflow:auto;padding:3px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--ink);box-shadow:0 10px 30px #1e293b33;font-size:var(--ui-font-dense,13px);line-height:var(--ui-line-height,1.5)}
+.paper-menu-item{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;min-height:28px;padding:4px 8px;border-radius:5px;text-align:left;font-size:var(--ui-font-dense,13px);line-height:var(--ui-line-height,1.5);white-space:normal;overflow-wrap:anywhere}
+.paper-menu-item:hover:not(:disabled),.paper-menu-item:focus-visible,.paper-menu-item[aria-expanded=true]{background:var(--brand-soft);color:var(--brand-ink)}
+.paper-menu-item:disabled{color:#64748b;opacity:1;background:#f8fafc;cursor:not-allowed}
 /* PD-FLD-003: the folder menu is sized to its items, without a title. */
 .paper-menu.compact{width:max-content;min-width:150px}
 .paper-menu-item.danger{color:#b4413d}.paper-menu-item.danger:hover,.paper-menu-item.danger:focus-visible{background:#fef2f2;color:#991b1b}
 .paper-menu-separator{height:1px;margin:4px 6px;background:var(--border)}
 .paper-menu-sub{width:260px;display:flex;flex-direction:column}
 .paper-menu-search{display:flex;align-items:center;gap:6px;margin:2px 2px 4px;padding:0 8px;border:1px solid var(--border);border-radius:6px;color:var(--muted)}
-.paper-menu-search input{flex:1;min-width:0;height:28px;border:0;background:transparent;font-size:12px;box-shadow:none!important}
+.paper-menu-search input{flex:1;min-width:0;min-height:32px;border:0;background:transparent;font-size:var(--ui-font-dense,13px);box-shadow:none}
 .paper-menu-tree{overflow:auto;min-height:0;max-height:min(320px,60vh)}
 .paper-menu-row{display:flex;align-items:center;gap:2px}
 .paper-menu-arrow{flex:0 0 18px;width:18px;height:26px;display:grid;place-items:center;padding:0;color:var(--muted)}
-.paper-menu-name{display:flex;align-items:center;gap:6px;flex:1;min-width:0;padding:6px 8px;border-radius:5px;text-align:left;font-size:12px}
-.paper-menu-name>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.paper-menu-name>small{flex-shrink:0;color:var(--muted);font-size:10px}
-.paper-menu-name:hover:not(:disabled),.paper-menu-name:focus-visible{background:var(--brand-soft);color:var(--brand-ink);outline:none}
-.paper-menu-empty{padding:8px 10px;color:var(--muted);font-size:11px;line-height:1.6}
+.paper-menu-name{display:flex;align-items:center;gap:6px;flex:1;min-width:0;padding:6px 8px;border-radius:5px;text-align:left;font-size:var(--ui-font-dense,13px);line-height:var(--ui-line-height,1.5);min-height:32px}
+.paper-menu-name>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.paper-menu-name>small{flex-shrink:0;color:var(--muted);font-size:var(--ui-font-small,12px)}
+.paper-menu-name:hover:not(:disabled),.paper-menu-name:focus-visible{background:var(--brand-soft);color:var(--brand-ink)}
+.paper-menu-empty{padding:8px 10px;color:var(--muted);font-size:var(--ui-font-small,12px);line-height:1.6}
 /* 添加到文件夹…: a folder the paper is already in carries one ✓ and cannot be picked again. */
-.paper-menu-check{color:var(--brand-ink)!important;font-size:12px!important;font-weight:700}
+.paper-menu-check{color:var(--brand-ink);font-size:var(--ui-font-dense,13px);font-weight:700}
 .paper-menu-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 /* 新建文件夹 inside the target tree; a folder just created (or a same-named one found) is outlined until the menu closes. */
 .paper-menu-row.fresh .paper-menu-name{box-shadow:inset 0 0 0 1px var(--brand)}
 .paper-menu-create{flex:none;margin-top:4px;border-top:1px solid var(--border);border-radius:0 0 5px 5px;color:var(--brand)}
 .paper-menu-new{display:flex;flex-direction:column;gap:6px;margin-top:4px;padding:6px 2px 2px;border-top:1px solid var(--border)}
-.paper-menu-new>input,.paper-menu-new>select{width:100%;min-width:0;height:28px;box-sizing:border-box;font-size:12px}
-.paper-menu-new-actions{display:flex;justify-content:flex-end;gap:6px}.paper-menu-new-actions>.btn{min-height:28px;padding:4px 10px;font-size:12px}
-.paper-menu-error{margin:4px 6px 2px;color:#a13232;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.paper-menu-new>input,.paper-menu-new>select{width:100%;min-width:0;min-height:32px;box-sizing:border-box;font-size:var(--ui-font-dense,13px);line-height:var(--ui-line-height,1.5)}
+.paper-menu-new-actions{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap}.paper-menu-new-actions>.btn{min-height:28px;padding:4px 10px;font-size:var(--ui-font-dense,13px);line-height:var(--ui-line-height,1.5);max-width:100%;white-space:normal}
+.paper-menu-error{margin:4px 6px 2px;color:#a13232;font-size:var(--ui-font-small,12px);line-height:1.5;overflow-wrap:anywhere}
+
+.paper-menu-item:focus-visible,.paper-menu-name:focus-visible,.paper-menu-arrow:focus-visible{outline:2px solid var(--brand-focus);outline-offset:-2px}
+.paper-menu-search:focus-within{outline:2px solid var(--brand-focus);outline-offset:1px}
+.paper-menu-item>svg,.paper-menu-name>svg{flex:none}

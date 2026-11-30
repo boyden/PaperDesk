@@ -19,6 +19,16 @@ def local_model():
         yield settings
 
 
+@pytest.fixture(autouse=True)
+def settle_fixture_jobs(clean_added_records):
+    """Mock-launched jobs must explicitly end before the shared fixture deletes its papers (LIB013)."""
+    yield
+    with connect() as c:
+        ids = [row[0] for row in c.execute("SELECT id FROM translation_jobs WHERE status IN ('running','pausing')")]
+    for jid in ids:
+        jobs.control_job(ctx, jid, 'cancel')
+
+
 def prepared_job(paper, **body):
     # Worker lifecycle tests start from an internal durable snapshot; there is no public prepare step.
     return jobs._prepare_job(ctx, paper['id'], body, ctx.get_settings())
@@ -211,9 +221,11 @@ def test_cancel_and_deleted_paper_during_request(paper):
     other = prepared_job(paper)
     resume(other['id'])
     def deleted(job, unit):
-        client.delete('/api/papers/' + paper['id'])
-        return 'deleted paper'
+        assert client.delete('/api/papers/' + paper['id']).status_code == 409
+        return 'retained until task finishes'
     jobs.run_job(ctx, other['id'], deleted)
+    assert jobs.get_job(ctx, other['id'])['status'] == 'completed'
+    assert client.delete('/api/papers/' + paper['id']).status_code == 200
     assert client.get('/api/translation-jobs/' + other['id']).status_code == 404
 
 
@@ -315,7 +327,7 @@ def test_pause_allows_current_unit_to_settle_then_real_worker_cleans_up(paper, l
 
 
 @pytest.mark.parametrize('late_error', [False, True])
-def test_deleted_paper_discards_late_real_worker_result_and_releases_registry(paper, late_error):
+def test_cancelled_real_worker_blocks_delete_until_late_result_is_discarded(paper, late_error):
     job = prepared_job(paper)
     started, release = threading.Event(), threading.Event()
 
@@ -331,11 +343,15 @@ def test_deleted_paper_discards_late_real_worker_result_and_releases_registry(pa
         assert started.wait(3)
         worker = ctx.translation_jobs.threads[job['id']]
         try:
-            assert client.delete('/api/papers/' + paper['id']).status_code == 200
+            assert client.delete('/api/papers/' + paper['id']).status_code == 409
+            assert client.post('/api/translation-jobs/' + job['id'] + '/cancel', json={}).status_code == 200
+            assert client.delete('/api/papers/' + paper['id']).status_code == 409
         finally:
             release.set()
             worker.join(5)
     assert not worker.is_alive() and job['id'] not in ctx.translation_jobs.threads
+    assert jobs.get_job(ctx, job['id'])['completed'] == 0
+    assert client.delete('/api/papers/' + paper['id']).status_code == 200
     assert client.get('/api/translation-jobs/' + job['id']).status_code == 404
     with connect() as c:
         for table, key in [('translations', 'batch'), ('translation_batches', 'batch'), ('translation_job_units', 'job_id')]:

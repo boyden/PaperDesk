@@ -1,11 +1,10 @@
-import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {MoreHorizontal,FileText,ChevronUp,ChevronDown,ChevronLeft,ChevronRight} from 'lucide-react';
 import {tr,getLanguage} from '../shared/i18n';
 import {ReadingStatusMenu} from './ReadingStatusMenu.jsx';
 import {paperPath} from '../shared/paperRoutes';
-import {pageNumbers,folderChain,PAGE_SIZES,pageSelection,togglePageSelection,narrowPaperLine} from './libraryList';
+import {pageNumbers,folderChain,PAGE_SIZES,pageSelection,togglePageSelection} from './libraryList';
 import {paginationParts} from '../shared/pagination.js';
-import {statusNames} from '../shared/ui';
 import {TakeawayPreview} from '../shared/TakeawayField';
 import {PaperTags} from './PaperTags';
 import {InlineField,MetricsEditor,TagManager,ColumnMenu,visibleColumns} from './InlineEdit.jsx';
@@ -85,69 +84,49 @@ export function PaperTable({rows,metricRows=rows,selected,setSelected,sort,dir,o
   const quartile=metricRows.some(p=>String(p.quartile||'').trim()),impact=metricRows.some(p=>String(p.impact_factor||'').trim());
   const visible=visibleColumns(columnPreference,{quartileHasData:quartile,impactHasData:impact});
   const hidden=Object.entries(visible).filter(([,shown])=>!shown).map(([id])=>' hide-'+id).join('');
-  // Columns the user explicitly chose to show are never auto-hidden by the adaptive layout.
-  const pinned=Object.entries(columnPreference).filter(([,shown])=>shown===true).map(([id])=>' pin-'+id).join('');
   const table=useRef(null),shownIds=RESIZABLE_COLUMNS.filter(id=>id==='title'||visible[id]);
-  // Columns actually laid out: in fixed-width mode only those with a width, the title, or an explicit choice.
-  const visibleIds=Object.keys(columnWidths).length?shownIds.filter(id=>id==='title'||id in columnWidths||columnPreference[id]===true):shownIds;
+  // Missing widths use current defaults; only the user's column choice hides a field.
+  const visibleIds=shownIds;
   const resizer=useColumnResize({table,widths:columnWidths,visibleIds,onCommit:onColumnWidths});
   const widths=resizer.live||columnWidths,custom=Object.keys(widths).length>0;
-  // With fixed widths the adaptive auto-hide is off: a column the layout had hidden (no frozen width)
-  // stays hidden unless the user explicitly shows it, which then uses its default width.
-  const frozenHidden=custom?RESIZABLE_COLUMNS.filter(id=>id!=='title'&&visible[id]&&!(id in widths)&&columnPreference[id]!==true).map(id=>' hide-'+id).join(''):'';
   // Exactly one <col> stays auto and takes the leftover of the table at max(100%, stored total): the title until the
   // user sets it (adaptive fill), then the actions column, so a narrowed title keeps its real width, the row lines
   // still reach the right edge and the actions button stays there. Nothing of the fill is saved (HOF-20261122-008).
   const fill=custom?fillColumn(widths):'title';
   const colStyle=id=>custom&&id!==fill&&widths[id]?{width:widths[id]}:undefined;
   const head=id=>({column:id,width:widths[id],resizer:onColumnWidths?resizer:null});
-  // Adaptive mode: the title keeps at least 240 px; extra columns the user chose make the table scroll inside.
-  // Recomputed when the container resizes too: the container queries change which columns show, and a stale
-  // minimum from a wider layout would leave an oversized title and a needless scroll (r33).
-  const fitMinimum=useRef(()=>{});
-  fitMinimum.current=()=>{
-    const node=table.current;if(!node)return;
-    if(custom){node.style.minWidth='';return;}
-    node.style.minWidth='';
-    const shown=RESIZABLE_COLUMNS.filter(id=>id!=='title'&&(()=>{const th=node.querySelector('thead .'+COLUMN_CELL[id]);return th&&getComputedStyle(th).display!=='none';})());
-    node.style.minWidth=shown.reduce((sum,id)=>sum+COLUMN_DEFAULT[id],240+FIXED_COLUMNS.check+FIXED_COLUMNS.actions)+'px';
-  };
-  useLayoutEffect(()=>fitMinimum.current());
-  useEffect(()=>{
-    const wrap=table.current?.parentElement;if(!wrap||typeof ResizeObserver==='undefined')return undefined;
-    const observer=new ResizeObserver(()=>fitMinimum.current());observer.observe(wrap);
-    return ()=>observer.disconnect();
-  },[]);
+  // Every visible field keeps its width; a narrow workspace scrolls this table.
+  const minimumWidth=tableWidth({},visibleIds);
   const save=(p,values,options)=>onSaveFields(p,values,options);
   const cell=(p,field,label,props={})=>onSaveFields?<InlineField value={p[field]} display={props.display??<span className="inline-edit-text" title={String(p[field]??'')}>{p[field]}</span>} editLabel={label} onSave={(values,options)=>save(p,typeof values==='string'?{[field]:values}:values,options)} onLatest={onLatest} {...props}/>:(props.display??p[field]);
-  return <div className="paper-table-wrap"><table ref={table} className={'paper-table'+hidden+frozenHidden+pinned+(custom?' custom-widths':'')+(fill==='actions'?' fill-actions':'')+(resizer.live?' resizing':'')} style={custom?{width:`max(100%, ${tableWidth(widths,visibleIds)}px)`}:undefined}>
+  return <div className="paper-table-wrap" role="region" aria-label={tr('文献列表')} tabIndex={0}><table ref={table} className={'paper-table'+hidden+(custom?' custom-widths':'')+(fill==='actions'?' fill-actions':'')+(resizer.live?' resizing':'')} style={custom?{width:`max(100%, ${tableWidth(widths,visibleIds)}px)`}:{minWidth:minimumWidth}}>
     <colgroup><col className="c-check"/>{RESIZABLE_COLUMNS.map(id=><col key={id} className={COLUMN_COL[id]} style={colStyle(id)}/>)}<col className="c-actions" style={fill==='actions'?{width:'auto'}:undefined}/></colgroup>
     <thead><tr>
       <th className="pt-check"><input ref={headerCheck} type="checkbox" aria-label={tr('选择当前页')} checked={pageState.all} disabled={!rows.length} onChange={e=>setSelected(current=>togglePageSelection(current,rows,e.target.checked))}/></th>
       <SortHeader id="title" label={tr('标题')} className="pt-title" sort={sort} dir={dir} onSort={onSort} {...head('title')}/>
-      <PlainHeader className="pt-tags" label={tr('标签')} {...head('tags')}/>
       <SortHeader id="authors" label={tr('作者')} className="pt-authors" sort={sort} dir={dir} onSort={onSort} {...head('authors')}/>
       <SortHeader id="year" label={tr('年份')} className="pt-year" sort={sort} dir={dir} onSort={onSort} {...head('year')}/>
       <PlainHeader className="pt-journal" label={tr('发表载体')} {...head('journal')}/>
+      <PlainHeader className="pt-state" label={tr('状态')} {...head('status')}/>
+      <SortHeader id={dateKey==='last_read_at'?'last_read':dateKey} label={dateKey==='last_read_at'?tr('最近阅读'):dateKey==='created'?tr('添加日期'):tr('更新日期')} className="pt-date" sort={sort} dir={dir} onSort={onSort} {...head('date')}/>
+      <PlainHeader className="pt-tags" label={tr('标签')} {...head('tags')}/>
       <PlainHeader className="pt-quartile" label={tr('分区')} {...head('quartile')}/>
       <SortHeader id="impact" label="IF" className="pt-if" sort={sort} dir={dir} onSort={onSort} {...head('impact')}/>
       <SortHeader id="importance" label={tr('重要度')} className="pt-importance" sort={sort} dir={dir} onSort={onSort} {...head('importance')}/>
-      <PlainHeader className="pt-state" label={tr('阅读状态')} {...head('status')}/>
-      <SortHeader id={dateKey==='last_read_at'?'last_read':dateKey} label={dateKey==='last_read_at'?tr('最近阅读'):dateKey==='created'?tr('添加日期'):tr('更新日期')} className="pt-date" sort={sort} dir={dir} onSort={onSort} {...head('date')}/>
       <th className="pt-actions"><span className="sr-only">{tr('操作')}</span>{onColumnPreference&&<ColumnMenu visible={visible} isShown={id=>{const th=table.current?.querySelector('thead .'+COLUMN_CELL[id]);return !!th&&getComputedStyle(th).display!=='none';}} onToggle={(id,shown)=>onColumnPreference({...columnPreference,[id]:shown})} onResetWidths={onColumnWidths&&custom?()=>onColumnWidths({}):null}/>}</th>
     </tr></thead>
     <tbody>{rows.map(p=>{const checked=selected.includes(p.id);return <tr key={p.id} className={checked?'selected':''} draggable onDragStart={e=>beginPaperDrag(e,p.id,selected,count=>tr`移动 ${count} 篇`)} {...paperMenuRowProps(paperMenu,p,menuScope)}>
       <td className="pt-check"><input type="checkbox" aria-label={tr("选择文献：")+p.title} checked={checked} onChange={e=>toggle(p,e.target.checked)}/></td>
-      <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell">{paperMenu?.isRenaming(p.id,menuScope)&&onSaveFields?<InlineField key="rename" startEditing multiline value={p.title} display={null} editLabel="重命名" onSave={(values,options)=>save(p,typeof values==='string'?{title:values}:values,options)} onLatest={onLatest} onFinish={()=>paperMenu.finishRename(menuScope,p.id)}/>:cell(p,'title','修改标题',{reveal:'cell',multiline:true,display:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" data-paper-menu-title={p.id} aria-haspopup={paperMenu?'menu':undefined} title={p.title}>{p.title}</a>})}</div>{String(p.takeaway||'').trim()&&<div className="pt-takeaway-row"><TakeawayPreview value={p.takeaway} compact/>{onSaveFields&&<TakeawayEditor paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>}</div>}{!p.filename&&<div className="pt-meta"><span><FileText size={11}/>{tr('仅元数据')}</span></div>}<div className="pt-narrow-line">{narrowPaperLine(p,statusNames[p.status]||'')}</div></td>
-      <td className="pt-tags"><div className="pt-tags-cell"><PaperTags tags={p.tags} onTag={onTag}/>{onTagChange&&<TagManager paper={p} allTags={allTags} onChange={change=>onTagChange(p,change)}/>}</div></td>
+      <td className={'pt-title'+(p.takeaway?' has-takeaway':'')}><div className="pt-title-cell">{paperMenu?.isRenaming(p.id,menuScope)&&onSaveFields?<InlineField key="rename" startEditing multiline value={p.title} display={null} editLabel="重命名" onSave={(values,options)=>save(p,typeof values==='string'?{title:values}:values,options)} onLatest={onLatest} onFinish={()=>paperMenu.finishRename(menuScope,p.id)}/>:cell(p,'title','修改标题',{reveal:'cell',multiline:true,display:<a href={paperPath(p)} target="_blank" rel="noopener noreferrer" data-paper-menu-title={p.id} aria-haspopup={paperMenu?'menu':undefined} title={p.title}>{p.title}</a>})}</div>{String(p.takeaway||'').trim()&&<div className="pt-takeaway-row"><TakeawayPreview value={p.takeaway} compact/>{onSaveFields&&<TakeawayEditor paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>}</div>}{!p.filename&&<div className="pt-meta"><span><FileText size={11}/>{tr('仅元数据')}</span></div>}</td>
       <td className="pt-authors">{onSaveFields?<AuthorCell paper={p} onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:<AuthorSummary authors={p.authors}/>}</td>
       <td className="pt-year">{cell(p,'year','修改年份',{inputMode:'numeric'})}</td>
       <td className="pt-journal" title={p.journal||''}>{p.demo?tr('示例文献'):cell(p,'journal','修改发表载体')}</td>
+      <td className="pt-state"><ReadingStatusMenu compact showProgress paper={p} onChange={onStatus?status=>onStatus(p,status):undefined} notify={notify}/></td>
+      <td className="pt-date" title={tr`添加 ${formatDate(p.created)} · 更新 ${formatDate(p.updated)}`+' · '+tr('系统记录，只读')}>{formatDate(p[dateKey])}</td>
+      <td className="pt-tags"><div className="pt-tags-cell"><PaperTags tags={p.tags} onTag={onTag}/>{onTagChange&&<TagManager paper={p} allTags={allTags} onChange={change=>onTagChange(p,change)}/>}</div></td>
       <td className="pt-quartile">{onSaveFields?<MetricsEditor paper={p} field="quartile" onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:p.quartile||''}</td>
       <td className="pt-if">{onSaveFields?<MetricsEditor paper={p} field="impact_factor" onSave={(values,options)=>save(p,values,options)} onLatest={onLatest}/>:<span title={p.metric_year?tr`${p.metric_year} 年数据，手工记录`:''}>{p.impact_factor||''}</span>}</td>
       <td className="pt-importance"><ImportanceStars value={p.importance||0} onChange={v=>onImportance(p,v)}/></td>
-      <td className="pt-state"><ReadingStatusMenu compact showProgress paper={p} onChange={onStatus?status=>onStatus(p,status):undefined} notify={notify}/></td>
-      <td className="pt-date" title={tr`添加 ${formatDate(p.created)} · 更新 ${formatDate(p.updated)}`+' · '+tr('系统记录，只读')}>{formatDate(p[dateKey])}</td>
       <td className="pt-actions"><button type="button" className="icon-btn" aria-label={tr('更多操作')+'：'+p.title} title={tr('更多操作')} aria-haspopup={paperMenu?'menu':undefined} aria-expanded={paperMenu?paperMenu.isOpen(p.id,menuScope):undefined} onClick={event=>paperMenu?openPaperMenuFromButton(paperMenu,event,p,menuScope):onEdit?.(p)}><MoreHorizontal size={17}/></button></td>
     </tr>;})}</tbody>
   </table></div>;

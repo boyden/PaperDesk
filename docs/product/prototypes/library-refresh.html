@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>PaperDesk · 文献库打开与刷新方案</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef1f6;color:#263246;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid #2463eb;outline-offset:3px}button{color:inherit}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}.demo{max-width:1110px;margin:30px auto;padding:0 18px}.demo-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}.demo-head h1{font-size:16px;margin:0;font-weight:600}.demo-head p{color:#64748b;font-size:12px;margin:3px 0 0}.scenarios{display:flex;flex-wrap:wrap;gap:5px}.scenarios button{border:1px solid #d5dce6;border-radius:7px;padding:6px 10px;background:#fff;font-size:12px}.scenarios button[aria-pressed=true]{border-color:#2463eb;color:#1956d9;background:#edf3ff}.window{background:#fff;border:1px solid #dce2ec;border-radius:12px;overflow:hidden;box-shadow:0 10px 32px #243a5d0b;min-height:548px}.top{height:52px;border-bottom:1px solid #e3e8f0;display:flex;align-items:center;padding:0 19px;gap:10px;font-weight:650}.brand{display:flex;align-items:center;justify-content:center;background:#2463eb;color:white;border-radius:6px;width:28px;height:28px}.example{margin-left:auto;color:#8490a3;font-size:11px;font-weight:400}.workspace{display:grid;grid-template-columns:48px 182px minmax(0,1fr);min-height:495px}.rail{border-right:1px solid #e4e9f1;padding:12px 6px;background:#fafbfd;display:flex;align-items:center;flex-direction:column;gap:15px;color:#708099}.rail .selected{background:#eaf1ff;color:#2463eb;border-radius:7px;padding:7px;display:flex}.folders{padding:17px 10px;background:#f7f9fc;border-right:1px solid #e4e9f1}.folder-head{padding:0 7px 12px;display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:600;color:#74829a}.folder-add{font-size:19px;font-weight:400;line-height:1}.folder-list{display:flex;flex-direction:column;gap:3px}.folder{display:flex;align-items:center;gap:8px;text-align:left;background:none;border:0;padding:7px 8px;border-radius:6px;width:100%;font-size:12px;color:#65758d}.folder svg{width:16px;height:16px}.folder.active{background:#e8effc;color:#215bd9}.folder span:last-child{margin-left:auto;font-size:11px;color:#8492a7}.main{min-width:0;padding:22px 26px 16px}.heading{display:flex;align-items:center;gap:12px;min-height:34px}.heading h2{font-size:20px;letter-spacing:-.3px;margin:0;font-weight:650}.feedback{margin-left:auto;display:flex;align-items:center;gap:9px;color:#8b5636;font-size:12px;white-space:nowrap}.feedback[hidden]{display:none}.retry-link{padding:2px 0;background:none;border:0;color:#245ddb;font-size:12px}.tabs{display:flex;gap:22px;border-bottom:1px solid #e5eaf2;margin-top:18px}.tab{background:none;border:0;padding:0 0 10px;color:#738098;font-size:12px;border-bottom:2px solid transparent}.tab.active{color:#2463eb;border-bottom-color:#2463eb;font-weight:600}.filters{display:flex;align-items:center;gap:12px;margin:17px 0 9px}.search{display:flex;align-items:center;gap:8px;border:1px solid #dce3ed;border-radius:7px;height:34px;padding:0 10px;flex:1;min-width:0;color:#8590a3}.search svg{width:16px;height:16px}.search input{border:0;background:transparent;outline:none;min-width:0;width:100%;font-size:12px;color:#34445b}.sort{color:#738098;font-size:11px;white-space:nowrap}.content{min-height:300px;position:relative}.paper{display:grid;grid-template-columns:30px minmax(0,1fr) 64px;gap:10px;padding:15px 1px;border-bottom:1px solid #edf0f5;align-items:start}.paper-icon{margin-top:3px;color:#8b9ab1}.paper-icon svg{width:22px;height:25px}.paper h3{font-size:13px;line-height:1.6;font-weight:550;margin:0 0 5px;color:#33435b;overflow-wrap:anywhere}.paper p{font-size:11px;color:#8491a4;margin:0}.paper-state{font-size:10px;text-align:right;color:#8392a8;margin-top:4px;white-space:nowrap}.paper-state.reading{color:#3973d9}.empty{min-height:295px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:13px}.empty>svg{width:35px;height:35px;stroke-width:1.1;color:#9aa8bc}.empty h3{font-size:14px;font-weight:500;margin:0;color:#52617a}.primary{border:0;border-radius:6px;padding:7px 20px;background:#2463eb;color:white;font-size:12px}.count{padding-top:13px;color:#8c98aa;font-size:10px;min-height:28px}.reader{background:#fafbfe;border:1px solid #e4e9f2;margin:13px 0;padding:17px;border-radius:7px}.reader h3{margin:0 0 12px;font-size:14px}.reader p{font-size:13px;line-height:1.9;color:#53647d}.open-paper{background:none;border:0;padding:0;text-align:left;color:inherit;width:100%}.back{border:0;background:none;color:#2463eb;font-size:12px;padding:0 0 14px}.footnote{font-size:11px;color:#8390a5;margin:12px 2px 0}.icon-only{display:flex;justify-content:center;color:#8390a6}.initial-space{min-height:300px}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}@media(max-width:760px){.demo{margin:16px auto;padding:0 10px}.demo-head{align-items:flex-start;flex-direction:column;gap:10px}.workspace{grid-template-columns:44px minmax(0,1fr)}.folders{display:none}.main{padding:18px 16px}.sort{display:none}.tabs{gap:19px}.paper{grid-template-columns:24px minmax(0,1fr)}.paper-state{display:none}.heading{flex-wrap:wrap;gap:4px 10px}.heading h2{font-size:18px}.feedback{margin-left:auto}.window{min-height:560px}.top{padding:0 14px}}
+</style>
+<div class="demo" id="library-demo">
+  <div class="demo-head">
+    <div><h1>文献库 · 打开与刷新</h1><p>交互方案，使用示例资料</p></div>
+    <div class="scenarios" aria-label="演示情景">
+      <button data-scenario="first" aria-pressed="false">首次打开</button>
+      <button data-scenario="success" aria-pressed="false">成功刷新</button>
+      <button data-scenario="refresh-failure" aria-pressed="false">刷新失败</button>
+      <button data-scenario="first-failure" aria-pressed="false">首次失败</button>
+    </div>
+  </div>
+  <div class="window">
+    <header class="top"><span class="brand"><svg viewBox="0 0 24 24"><path d="M12 5c-3-2-6-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1ZM12 5v15"/></svg></span>PaperDesk<span class="example">示例文献库</span></header>
+    <div class="workspace">
+      <nav class="rail" aria-label="导航">
+        <span class="selected" aria-label="文献库"><svg viewBox="0 0 24 24"><path d="M4 4h5v16H4zM13 4h5l3 15-5 1z"/></svg></span>
+        <span class="icon-only" aria-label="最近阅读"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+        <span class="icon-only" aria-label="笔记"><svg viewBox="0 0 24 24"><path d="M15 4H5v16h14V10M14 3l6 6M10 14l1-4 7-7 3 3-7 7z"/></svg></span>
+      </nav>
+      <aside class="folders"><div class="folder-head">文件夹<span class="folder-add" aria-hidden="true">＋</span></div><div id="folder-list" class="folder-list"></div></aside>
+      <main class="main">
+        <div class="heading"><h2 id="view-title">继续阅读</h2><div id="refresh-feedback" class="feedback" hidden role="status"><span>未能更新</span><button class="retry-link" id="refresh-retry">重试</button></div></div>
+        <div class="tabs" aria-label="阅读状态">
+          <button class="tab active" data-filter="all" aria-pressed="true">全部</button><button class="tab" data-filter="unread" aria-pressed="false">未读</button><button class="tab" data-filter="reading" aria-pressed="false">在读</button><button class="tab" data-filter="read" aria-pressed="false">已读</button>
+        </div>
+        <div class="filters"><label class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="search" placeholder="搜索标题、作者或笔记" aria-label="搜索示例文献"></label><span class="sort">最近阅读 ↓</span></div>
+        <div id="library-content" class="content"></div>
+        <div id="library-count" class="count"></div>
+      </main>
+    </div>
+  </div>
+  <p class="footnote">情景按钮属于演示，不进入产品界面。刷新时仍可搜索或打开已有文献；点“重试”可继续体验恢复。</p>
+</div>
+<script>
+(()=>{
+  const root=document.getElementById('library-demo');
+  const content=root.querySelector('#library-content');
+  const feedback=root.querySelector('#refresh-feedback');
+  const count=root.querySelector('#library-count');
+  const folders=root.querySelector('#folder-list');
+  const search=root.querySelector('#search');
+  const title=root.querySelector('#view-title');
+  const icon='<svg viewBox="0 0 24 24"><path d="M6 2h8l4 4v16H6zM14 2v5h4M9 12h6M9 16h6"/></svg>';
+  const folderIcon='<svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3z"/></svg>';
+  const data=[
+    {id:'demo-1',title:'组织结构与细胞状态的空间联系',authors:'Lin et al.',venue:'空间生物学 · 示例',year:'2026',state:'reading',folder:'空间组学',text:'示例笔记：将组织结构、细胞状态与空间位置放在同一框架中比较。保留不同样本之间的差异，再讨论可重复的观察。'},
+    {id:'demo-2',title:'从病理图像理解肿瘤微环境',authors:'Chen et al.',venue:'计算病理学 · 示例',year:'2026',state:'reading',folder:'计算病理',text:'示例笔记：先确认研究对象、取样区域和分析单位，再比较不同研究之间的结果。'},
+    {id:'demo-3',title:'多模态表征在生物医学研究中的应用',authors:'Wang et al.',venue:'机器学习 · 示例',year:'2025',state:'unread',folder:'机器学习',text:'示例正文：这一部分展示阅读入口。刷新和恢复不应阻断已经可用的内容。'},
+    {id:'demo-4',title:'跨队列验证与研究结论的边界',authors:'Li et al.',venue:'研究方法 · 示例',year:'2025',state:'read',folder:'计算病理',text:'示例笔记：区分开发集、内部验证与外部验证，并记录结论适用的范围。'}
+  ];
+  const labels={reading:'在读',unread:'未读',read:'已读'};
+  let loaded=true,failed=false,filter='all',folder='',opened=null,timer=null,scenario='';
+  function resetView(){filter='all';folder='';opened=null;search.value='';root.querySelectorAll('[data-filter]').forEach(b=>{const active=b.dataset.filter==='all';b.classList.toggle('active',active);b.setAttribute('aria-pressed',active);});}
+  function renderFolders(){folders.replaceChildren();if(!loaded)return;['全部文献','空间组学','计算病理','机器学习'].forEach(name=>{const b=document.createElement('button');b.className='folder'+((folder||'全部文献')===name?' active':'');b.innerHTML=folderIcon;const text=document.createElement('span');text.textContent=name;b.append(text);const number=document.createElement('span');number.textContent=String(name==='全部文献'?data.length:data.filter(x=>x.folder===name).length);b.append(number);b.onclick=()=>{folder=name==='全部文献'?'':name;opened=null;render();};folders.append(b);});}
+  function render(){
+    renderFolders();title.textContent=opened?'阅读笔记':folder||'继续阅读';content.replaceChildren();count.textContent='';
+    if(!loaded){if(!failed){content.innerHTML='<div class="initial-space" aria-hidden="true"></div>';return;}content.innerHTML='<section class="empty" role="alert">'+icon+'<h3>暂时无法打开文献库</h3><button class="primary" id="first-retry">重试</button></section>';content.querySelector('#first-retry').onclick=retry;return;}
+    if(opened){const back=document.createElement('button');back.className='back';back.textContent='← 返回列表';back.onclick=()=>{opened=null;render();};const panel=document.createElement('article');panel.className='reader';const h=document.createElement('h3');h.textContent=opened.title;const p=document.createElement('p');p.textContent=opened.text;panel.append(h,p);content.append(back,panel);return;}
+    const q=search.value.trim().toLowerCase();const rows=data.filter(x=>(filter==='all'||x.state===filter)&&(!folder||x.folder===folder)&&(!q||(x.title+' '+x.authors+' '+x.text).toLowerCase().includes(q)));
+    rows.forEach(x=>{const row=document.createElement('article');row.className='paper';const symbol=document.createElement('span');symbol.className='paper-icon';symbol.innerHTML=icon;const open=document.createElement('button');open.className='open-paper';const h=document.createElement('h3');h.textContent=x.title;const p=document.createElement('p');p.textContent=x.authors+' · '+x.venue+' · '+x.year;open.append(h,p);open.onclick=()=>{opened=x;render();};const state=document.createElement('span');state.className='paper-state '+x.state;state.textContent=labels[x.state];row.append(symbol,open,state);content.append(row);});
+    if(!rows.length)content.innerHTML='<div class="empty"><h3>没有匹配的文献</h3></div>';
+    count.textContent=rows.length+' 篇文献';
+  }
+  function finish(){loaded=true;failed=false;feedback.hidden=true;root.querySelector('#refresh-retry').disabled=false;render();}
+  function retry(){clearTimeout(timer);root.querySelector('#refresh-retry').disabled=true;const firstRetry=content.querySelector('#first-retry');if(firstRetry)firstRetry.disabled=true;timer=setTimeout(finish,850);}
+  root.querySelector('#refresh-retry').onclick=retry;
+  search.addEventListener('input',()=>{opened=null;render();});
+  root.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;opened=null;root.querySelectorAll('[data-filter]').forEach(x=>{const active=x===b;x.classList.toggle('active',active);x.setAttribute('aria-pressed',active);});render();});
+  root.querySelectorAll('[data-scenario]').forEach(b=>b.onclick=()=>{clearTimeout(timer);scenario=b.dataset.scenario;feedback.hidden=true;root.querySelector('#refresh-retry').disabled=false;failed=false;root.querySelectorAll('[data-scenario]').forEach(x=>x.setAttribute('aria-pressed',x===b));if(scenario.startsWith('first')){resetView();data[0].state='reading';loaded=false;render();}else if(!loaded){loaded=true;render();}timer=setTimeout(()=>{if(scenario==='first'){finish();}else if(scenario==='success'){data[0].state='read';render();}else if(scenario==='refresh-failure'){feedback.hidden=false;}else{failed=true;render();}},900);});
+  render();
+})();
+</script>
+</html>

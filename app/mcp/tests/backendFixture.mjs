@@ -1,3 +1,4 @@
+import {requestKey} from './requestKey.mjs';
 import http from 'node:http';
 
 export const TOKEN = 'synthetic-pairing-token-never-log';
@@ -43,11 +44,11 @@ export async function backendFixture() {
       response.end(JSON.stringify(envelope(data))); return;
     }
     if (name === 'get_paper') {
-      response.end(JSON.stringify(envelope({paper: {paper_id: args.paper_id, title: '研究😀', short_id: 'abcdef'}, revision: 'paper-1', history_revision: 'history-1',
-        ref: 'paperdesk://papers/paper-a/metadata?revision=paper-1', reader_url: '/papers/abcdef'}))); return;
+      response.end(JSON.stringify(envelope({paper: {paper_id: args.paper_id, title: '研究😀'}, revision: 'paper-1', history_revision: 'history-1',
+        ref: 'paperdesk://papers/paper-a/metadata?revision=paper-1', reader_url: '/papers/paper-a'}))); return;
     }
     if (name === 'read_pages' || name === 'search_text') {
-      const identity = {paper_id: 'paper-a', short_id: 'abcdef', title: '研究😀', reader_url: '/papers/abcdef', page_count: 2};
+      const identity = {paper_id: 'paper-a', title: '研究😀', reader_url: '/papers/paper-a', page_count: 2};
       const ref = 'page-text:paper-a:' + (args.start_page ?? 1) + ':synthetic';
       const data = name === 'read_pages'
         ? {...identity, start_page: args.start_page, end_page: args.end_page ?? args.start_page, returned_chars: [...PAGE_TEXT].length, total_chars: [...PAGE_TEXT].length, truncated: false, next_cursor: null, snapshot_revision: 'pages-1',
@@ -76,7 +77,7 @@ export async function backendFixture() {
         items: [{seq: 0, page: 1, characters: 5, status: status === 'running' ? 'running' : 'unknown'}]};
       const progress = {done: 0, total: 1, cancel_requested: false};
       if (name === 'get_operation') {
-        response.end(JSON.stringify(envelope({operation_id: args.operation_id, tool: 'paperdesk_execute_translation', request_id: 'translate-request-1', status, committed: false,
+        response.end(JSON.stringify(envelope({operation_id: args.operation_id, tool: 'paperdesk_execute_translation', request_id: requestKey('translate-request-1'), status, committed: false,
           created: 1, expires_at: 2, result, error: status === 'execution_unknown' ? {code: 'EXECUTION_UNKNOWN', message: 'Unknown outcome.', retryable: false} : null, progress, revision: 'revision-2'}))); return;
       }
       response.end(JSON.stringify({ok: true, status, operation_id: 'operation-translation-1', error: null,
@@ -95,6 +96,8 @@ export async function backendFixture() {
     }
     response.writeHead(404); response.end('{}');
   });
-  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  const port=Number(process.env.PAPERDESK_TEST_PORT??18501);
+  if(!Number.isInteger(port)||port<18500||port>18509)throw new Error('Use a registered PaperDesk test port');
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
   return {state, origin: 'http://127.0.0.1:' + server.address().port, close: () => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); })};
 }

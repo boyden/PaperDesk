@@ -1,13 +1,12 @@
 """Paper records shared by the web API and MCP: row decoding, library listing, the one new-paper write with its
-short-ID reservation (and the short-ID, keyword/affiliation and venue-provenance column upgrades), the recognised
+stable identity (and the keyword/affiliation and venue-provenance column upgrades), the recognised
 venue applied to a stored one, manual creation, the checked update transaction, deletion, search and the bulk update of
 status, folders and added tags."""
 import json
 import math
 import re
-import secrets
 import shutil
-import string
+import sqlite3
 import time
 import uuid
 
@@ -21,7 +20,7 @@ from backend.translation import remote_tasks
 
 def unpack(row):
     d = dict(row)
-    for k in ('tags', 'rects', 'segments', 'geometry'):
+    for k in ('tags', 'rects', 'segments', 'geometry', 'translation_source'):
         if k in d:
             d[k] = json.loads(d[k])
     if 'authors' in d and 'title' in d:
@@ -40,7 +39,7 @@ def library_rows(c, identifier=None):
         # One paper: count only its own notes through notes_paper, never the whole library (06 D2).
         rows = c.execute('SELECT ' + columns + ''',(SELECT COUNT(*) FROM notes n WHERE n.paper_id=p.id
             AND organized_note(n.kind,n.content,n.quote)=1) note_count FROM papers p
-            WHERE p.id=? OR p.short_id=? ORDER BY p.updated DESC''', (identifier, identifier))
+            WHERE p.id=? ORDER BY p.updated DESC''', (identifier,))
         return [unpack(r) for r in rows]
     rows = c.execute('SELECT ' + columns + ''',COALESCE(n.note_count,0) note_count FROM papers p
         LEFT JOIN (SELECT paper_id,COUNT(*) note_count FROM notes
@@ -67,53 +66,10 @@ def new_paper_row(values, authors='user'):
     return row
 
 
-def insert_paper(c, row, short_id=None):
-    """The one INSERT of a new paper (a new_paper_row) inside the caller's transaction; reserves its short ID."""
+def insert_paper(c, row):
+    """The single new-paper write. Its existing stable ID is also its public address."""
     c.execute('INSERT INTO papers(' + ','.join(row) + ') VALUES(' + ','.join('?' * len(row)) + ')', list(row.values()))
-    return assign_short_id(c, row['id'], short_id)
-
-
-# Persistent six-letter public IDs (format rule: rules.valid_short_id); internal paper/annotation IDs never change.
-
-def short_id_candidate():
-    return ''.join(secrets.choice(string.ascii_lowercase) for _ in range(6))
-
-
-def assign_short_id(connection, paper_id, preferred=None):
-    existing = connection.execute('SELECT short_id FROM paper_short_ids WHERE paper_id=?', (paper_id,)).fetchone()
-    if existing:
-        code = existing[0]
-    else:
-        for attempt in range(128):
-            code = preferred if attempt == 0 and library_rules.valid_short_id(preferred) else short_id_candidate()
-            # Also handle partially migrated/restored libraries safely.
-            occupied = connection.execute('SELECT id FROM papers WHERE short_id=? AND id!=?', (code, paper_id)).fetchone()
-            if occupied:
-                continue
-            inserted = connection.execute('INSERT OR IGNORE INTO paper_short_ids(short_id,paper_id) VALUES(?,?)', (code, paper_id))
-            if inserted.rowcount:
-                break
-        else:
-            raise RuntimeError('暂时无法分配文献编号，请重试')
-    connection.execute('UPDATE papers SET short_id=? WHERE id=?', (code, paper_id))
-    return code
-
-
-def migrate_short_ids(connection):
-    columns = {row[1] for row in connection.execute('PRAGMA table_info(papers)')}
-    if 'short_id' not in columns:
-        connection.execute('ALTER TABLE papers ADD COLUMN short_id TEXT')
-    # No cascading foreign key: deleted papers keep their address reserved so
-    # an old bookmark can never open a different paper after an ID is reused.
-    connection.execute('''CREATE TABLE IF NOT EXISTS paper_short_ids(
-        short_id TEXT PRIMARY KEY CHECK(length(short_id)=6 AND short_id NOT GLOB '*[^a-z]*'),
-        paper_id TEXT NOT NULL UNIQUE)''')
-    connection.execute('CREATE UNIQUE INDEX IF NOT EXISTS papers_short_id_unique ON papers(short_id)')
-    # Only papers whose stored address is missing or differs from its reservation (architecture 05 M0);
-    # a healthy library is not rewritten on every start.
-    for row in connection.execute('''SELECT p.id,p.short_id FROM papers p LEFT JOIN paper_short_ids s ON s.paper_id=p.id
-                                     WHERE s.short_id IS NULL OR p.short_id IS NOT s.short_id''').fetchall():
-        assign_short_id(connection, row[0], row[1])
+    return row['id']
 
 
 def migrate_term_columns(c):
@@ -198,18 +154,18 @@ def stored(c, pid):
 
 
 def find(c, identifier, columns):
-    """The given columns (a constant column list) of the paper with this id or short ID, or None."""
-    return c.execute('SELECT %s FROM papers WHERE id=? OR short_id=?' % columns, (identifier, identifier)).fetchone()
+    """The given columns (a constant column list) of the paper with this stable ID, or None."""
+    return c.execute('SELECT %s FROM papers WHERE id=?' % columns, (identifier,)).fetchone()
 
 
 def summary(c, pid):
-    """id, short_id, title and pages of one paper, or None."""
-    return c.execute('SELECT id,short_id,title,pages FROM papers WHERE id=?', (pid,)).fetchone()
+    """id, title and pages of one paper, or None."""
+    return c.execute('SELECT id,title,pages FROM papers WHERE id=?', (pid,)).fetchone()
 
 
 def summaries(c, ids):
-    """id, short_id, title and pages of the listed papers that exist."""
-    return [dict(row) for row in c.execute('SELECT id,short_id,title,pages FROM papers WHERE id IN (%s)' % ','.join('?' * len(ids)), list(ids))] if ids else []
+    """id, title and pages of the listed papers that exist."""
+    return [dict(row) for row in c.execute('SELECT id,title,pages FROM papers WHERE id IN (%s)' % ','.join('?' * len(ids)), list(ids))] if ids else []
 
 
 def with_pdf(c, digest):
@@ -219,22 +175,22 @@ def with_pdf(c, digest):
 
 def same_title(c, titles):
     """Papers whose whole title equals one of `titles` up to library_rules.title_key (PD-EXT-001 同标题冲突), oldest
-    first: id, short_id, title, authors (list), year, has_pdf and sha256. Comparison only; nothing is written."""
+    first: id, title, authors (list), year, has_pdf and sha256. Comparison only; nothing is written."""
     keys = {library_rules.title_key(title) for title in titles} - {''}
     if not keys:
         return []
-    rows = c.execute('SELECT id,short_id,title,authors,year,filename,sha256 FROM papers ORDER BY created, id')
+    rows = c.execute('SELECT id,title,authors,year,filename,sha256 FROM papers ORDER BY created, id')
     return [_candidate(row) for row in rows if library_rules.title_key(row['title']) in keys]
 
 
 def candidate(c, pid):
     """One paper in the shape of a `same_title` candidate (the target of an update check, PD-EXT-001), or None."""
-    row = c.execute('SELECT id,short_id,title,authors,year,filename,sha256 FROM papers WHERE id=?', (pid,)).fetchone()
+    row = c.execute('SELECT id,title,authors,year,filename,sha256 FROM papers WHERE id=?', (pid,)).fetchone()
     return _candidate(row) if row else None
 
 
 def _candidate(row):
-    return {'id': row['id'], 'short_id': row['short_id'], 'title': row['title'], 'year': row['year'] or '',
+    return {'id': row['id'], 'title': row['title'], 'year': row['year'] or '',
             'authors': library_rules.decode_authors(row['authors']), 'has_pdf': bool(row['filename']), 'sha256': row['sha256'] or ''}
 
 
@@ -310,7 +266,21 @@ def _remove_replaced(ctx, pid):
     return not folder.exists()
 
 
-CLEANUP_FAILED = '文献已删除，但旧 PDF 备份未能删除（{0}）；可重试清理'
+CLEANUP_FAILED = '文献已删除，但部分文件或分析缓存未能清理（{0}）；可重试清理'
+
+
+def _require_finished_tasks(ctx, pid, c):
+    """Called with workers.lock then ctx.lock, the same order used to start/resume a local task."""
+    active = [run for run in ctx.ai_runs.values() if run.paper_id == pid and run.task and not run.task.done()]
+    if any(run.kind == 'translation' for run in active):
+        raise Conflict('这篇文献的翻译尚未结束，请等待翻译完成或停止后再删除。')
+    if active:
+        raise Conflict('这篇文献的 AI 回答尚未结束，请等待回答完成或停止后再删除。')
+    jobs = c.execute('SELECT id,status FROM translation_jobs WHERE paper_id=?', (pid,)).fetchall()
+    if any(row['status'] in {'running', 'pausing'} or (
+            row['id'] in ctx.translation_jobs.threads and ctx.translation_jobs.threads[row['id']].is_alive())
+           for row in jobs):
+        raise Conflict('这篇文献的本机翻译尚未结束，请等待任务结束或停止后再删除。')
 
 
 def delete_paper(ctx, pid):
@@ -318,29 +288,39 @@ def delete_paper(ctx, pid):
 
     The database delete commits first. Removing replaced-pdfs/<id>/ touches only that paper's folder (never another
     paper's, the user's original import files or exported backup archives). If it fails the answer says so instead of
-    full success: {'ok': False, 'deleted': True, 'cleanup_failed': 'replaced_pdfs', 'detail'}; the folder can then be
-    removed with `retry_replaced_cleanup`."""
+    full success: {'ok': False, 'deleted': True, 'cleanup_failed': 'paper_content', 'detail'}; cleanup can then be
+    retried with `retry_deleted_cleanup`."""
     p = ctx.paper(pid)
+    with ctx.translation_jobs.lock, ctx.lock, ctx.connect() as c:
+        _require_finished_tasks(ctx, p['id'], c)
     # Revoke remote generations and wait outside the write lock; a provider that cannot settle blocks deletion.
     remote_tasks.cancel_paper(ctx, p['id'])
-    with ctx.lock:
+    with ctx.translation_jobs.lock, ctx.lock:
+        from backend.storage import retention
         with ctx.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            # A local task or AI question may have started while remote cancellation settled.
+            _require_finished_tasks(ctx, p['id'], c)
+            ctx.delete_paper_copies(c, p['id'])
+            c.execute('UPDATE paper_number_reservations SET deleted_at=COALESCE(deleted_at,?) WHERE paper_id=?', (time.time(), p['id']))
+            for relative in ([str((ctx.files / p['filename']).relative_to(ctx.data))] if p['filename'] else []) + ['replaced-pdfs/' + p['id']]:
+                retention.queue_delete(c, relative)
             c.execute('DELETE FROM papers WHERE id=?', (p['id'],))
-        if p['filename']:
-            (ctx.files / p['filename']).unlink(missing_ok=True)
+        # Connection exit commits first. A rejected statement or commit must keep
+        # the original reviewed candidates and previews usable without re-query.
+        ctx.forget_deleted_paper(p['id'])
         try:
             _remove_replaced(ctx, p['id'])
+            retention.sweep(ctx)
             failure = None
-        except OSError as error:
+        except (OSError, sqlite3.Error) as error:
             failure = type(error).__name__
-    if p['sha256']:
-        ctx.analysis.forget(p['sha256'])
     if failure:
-        return {'ok': False, 'deleted': True, 'cleanup_failed': 'replaced_pdfs', 'detail': CLEANUP_FAILED.format(failure)}
+        return {'ok': False, 'deleted': True, 'cleanup_failed': 'paper_content', 'detail': CLEANUP_FAILED.format(failure)}
     return {'ok': True}
 
 
-def retry_replaced_cleanup(ctx, pid):
+def retry_deleted_cleanup(ctx, pid):
     """Remove the old-PDF backups left by a deleted paper whose cleanup failed. A paper still in the library keeps
     them (Conflict): they go only with the paper itself."""
     folder = _replaced_folder(ctx, pid)
@@ -351,8 +331,10 @@ def retry_replaced_cleanup(ctx, pid):
         existed = folder.exists() or folder.is_symlink()
         try:
             _remove_replaced(ctx, pid)
-        except OSError as error:
-            raise OperationFailed('旧 PDF 备份仍未能删除（' + type(error).__name__ + '），请检查文件权限后重试') from error
+            from backend.storage import retention
+            retention.sweep(ctx)
+        except (OSError, sqlite3.Error) as error:
+            raise OperationFailed('部分文件或分析缓存仍未能清理（' + type(error).__name__ + '），请检查文件权限后重试') from error
     return {'ok': True, 'removed': existed}
 
 
@@ -510,3 +492,42 @@ def bulk_update(c, ids, values):
         if folder_ids is not None:
             library_folders.replace(c, p['id'], folder_ids)
         c.execute('UPDATE papers SET ' + ','.join(k+'=?' for k in fields) + ' WHERE id=?', list(fields.values())+[p['id']])
+
+
+def migrate_number_reservations(c):
+    c.execute('CREATE TABLE IF NOT EXISTS paper_number_reservations(code TEXT PRIMARY KEY,paper_id TEXT NOT NULL UNIQUE,deleted_at REAL)')
+
+
+def expire_number_reservations(c, now):
+    c.execute('DELETE FROM paper_number_reservations WHERE deleted_at IS NOT NULL AND deleted_at<=?', (now - 30 * 86400,))
+
+
+def migrate_upload_receipts(c):
+    c.execute('''CREATE TABLE IF NOT EXISTS library_uploads(
+        request_id TEXT PRIMARY KEY,paper_id TEXT NOT NULL,status TEXT NOT NULL,file_sha256 TEXT NOT NULL,created REAL NOT NULL)''')
+
+
+def upload_receipt(c, request_id, digest=None):
+    row=c.execute('SELECT * FROM library_uploads WHERE request_id=? AND created>?', (request_id, time.time()-30*86400)).fetchone()
+    if row is None:
+        return None
+    if digest is not None and digest!=row['file_sha256']:
+        raise Conflict('此导入编号已用于另一份文件，请重新选择文件')
+    if row['status']=='discarded':
+        return {'status':'discarded','replayed':True}
+    stored_row=stored(c,row['paper_id'])
+    if stored_row is None:
+        return {'status':'deleted','replayed':True}
+    return {'status':row['status'],'paper':library_folders.memberships(c,[unpack(stored_row)])[0],'replayed':True}
+
+
+def record_upload(c, request_id, status, paper_id, digest):
+    c.execute('INSERT OR IGNORE INTO library_uploads VALUES(?,?,?,?,?)', (request_id,paper_id,status,digest,time.time()))
+
+
+def expire_uploads(c, now):
+    c.execute('DELETE FROM library_uploads WHERE created<=?', (now-30*86400,))
+
+
+def completed_uploads(c):
+    return {r[0] for r in c.execute('SELECT request_id FROM library_uploads')}

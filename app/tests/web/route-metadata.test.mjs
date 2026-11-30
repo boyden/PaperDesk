@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {routeMetadata} from '../../web/src/app/routeMetadata.js';
 
 test('a warm open refreshes one paper from the server without waiting for the library',async()=>{
-  const cached={id:'a'.repeat(32),short_id:'abcdef',page:8},calls=[];
+  const cached={id:'a'.repeat(32),page:8},calls=[];
   const current=await routeMetadata({kind:'paper',id:'abcdef',page:3},async path=>{calls.push(path);return {id:cached.id,opening_position:{initial_page:3,initial_offset:0}};});
   assert.equal(current.opening_position.initial_page,3);assert.deepEqual(calls,['/papers/abcdef?page=3']);
 });

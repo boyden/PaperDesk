@@ -15,15 +15,14 @@ const read=name=>readFileSync(new URL('../../web/src/'+name,import.meta.url),'ut
 const require=createRequire(new URL('../../package.json',import.meta.url));
 async function component(file){const result=await build({entryPoints:[fileURLToPath(new URL('../../web/src/'+file,import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});const module={exports:{}};Function('require','module','exports',result.outputFiles[0].text)(require,module,module.exports);return module.exports;}
 
-test('A01: the status column is 88 px and actions 40 px, in the model and the CSS, so the title gets the width',()=>{
-  assert.equal(COLUMN_DEFAULT.status,88);assert.equal(COLUMN_MIN.status,88);assert.equal(FIXED_COLUMNS.actions,40);
+test('PM101: readable status default includes its arrow/padding while old88px preferences remain valid and columns scroll',()=>{
+  assert.equal(COLUMN_DEFAULT.status,112);assert.equal(COLUMN_MIN.status,88);assert.equal(FIXED_COLUMNS.actions,40);
   const css=read('library/paper-table.css');
-  assert.match(css,/\.paper-table col\.c-state\{width:88px\}/);assert.match(css,/\.paper-table col\.c-actions\{width:40px\}/);
-  // With IF/quartile/journal hidden by the adaptive layout the title takes everything the other columns leave.
+  assert.match(css,/\.paper-table col\.c-state\{width:112px\}/);assert.match(css,/\.paper-table col\.c-actions\{width:40px\}/);
   const visible=['title','tags','authors','year','importance','status','date'];
-  assert.equal(defaultTitleWidth(1100,visible),1100-(120+160+88+128+88+104+34+40));
-  // Adaptive breakpoints moved by the 70 px saved (32 status + 38 actions): first step at 1361 px.
-  assert.match(css,/@container \(max-width:1361px\)/);assert.doesNotMatch(css,/max-width:1431px/);
+  assert.equal(defaultTitleWidth(1100,visible),1100-(120+160+88+128+112+104+34+40));
+  assert.match(css,/overflow-x:auto/);
+  assert.doesNotMatch(css,/\.paper-table:not\(\.custom-widths\):not\(\.pin-/,'narrow widths never automatically hide fields');
 });
 
 test('A03: an all-notes card is one "type · paper · page" line, the body and icon actions; long text collapses to three lines',()=>{

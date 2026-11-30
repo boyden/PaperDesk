@@ -84,7 +84,7 @@ CODE_LENGTH = 8
 CODE_SECONDS = 600
 CODE_ATTEMPTS = 5
 REQUEST_ID = re.compile(r'[A-Za-z0-9._:-]{8,128}')
-LEDGER_SECONDS = 180 * 86400
+LEDGER_SECONDS = 30 * 86400
 
 DENIED = '请在PaperDesk设置中管理浏览器扩展'
 EXPIRED = '浏览器扩展管理会话已失效，请重新打开设置'
@@ -98,7 +98,7 @@ NOT_PDF = '文件不是PDF（可能是登录页或错误页面）'
 
 LEDGER_SCHEMA = '''CREATE TABLE {name}(
         connection_id TEXT NOT NULL, request_id TEXT NOT NULL, paper_id TEXT NOT NULL,
-        status TEXT NOT NULL CHECK(status IN ('imported','existing','replaced','attached')), created REAL NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('imported','existing','replaced','attached','discarded')), created REAL NOT NULL,
         PRIMARY KEY(connection_id, request_id))'''
 
 
@@ -106,7 +106,7 @@ def migrate(c):
     row = c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='extension_imports'").fetchone()
     if row is None:
         c.execute(LEDGER_SCHEMA.format(name='extension_imports'))
-    elif 'REFERENCES' in row[0] or "'replaced'" not in row[0]:
+    elif 'REFERENCES' in row[0] or "'discarded'" not in row[0]:
         # One-time upgrade: the old ledger cascaded with the paper, so a deleted paper's request_id looked unsent, and
         # it knew only imported/existing (a same-title replacement or added PDF is recorded since r15).
         # Rebuilt in one transaction without the cascade and with the current outcomes, keeping every recorded one.
@@ -294,9 +294,20 @@ class ExtensionAccess:
 
     @staticmethod
     def _request_id(value):
-        if not isinstance(value, str) or not REQUEST_ID.fullmatch(value):
-            raise HTTPException(400, 'request_id 需为8至128个字母、数字或 ._:- 字符')
+        from backend.shared import request_identity
+        try:
+            request_identity.issued_at(value)
+        except ValueError as error:
+            raise HTTPException(400, str(error))
         return value
+
+    @staticmethod
+    def _fresh_request(value):
+        from backend.shared import request_identity
+        try:
+            request_identity.require_executable(value)
+        except ValueError as error:
+            raise HTTPException(410, str(error))
 
     def _owners(self, connection):
         """Every connection id of this extension install (same origin, current and retired by re-pairing)."""
@@ -308,15 +319,17 @@ class ExtensionAccess:
         """Recorded result of one request under any of `owners` (connection ids): imported/existing with its paper,
         `deleted` once that paper is gone, or None."""
         owners = [owners] if isinstance(owners, str) else list(owners)
-        row = c.execute('SELECT status, paper_id FROM extension_imports WHERE request_id=? AND connection_id IN (%s) ORDER BY created LIMIT 1'
-                        % ','.join('?' * len(owners)), [request_id, *owners]).fetchone()
+        row = c.execute('SELECT status, paper_id FROM extension_imports WHERE request_id=? AND created>? AND connection_id IN (%s) ORDER BY created LIMIT 1'
+                        % ','.join('?' * len(owners)), [request_id, time.time() - 30 * 86400, *owners]).fetchone()
         if row is None:
             return None
+        if row['status'] == 'discarded':
+            return {'request_id': request_id, 'status': 'discarded'}
         paper = library_records.summary(c, row['paper_id'])
         if paper is None:
             return {'request_id': request_id, 'status': 'deleted', 'paper': {'id': row['paper_id']}}
         return {'request_id': request_id, 'status': row['status'],
-                'paper': {'id': paper['id'], 'short_id': paper['short_id'], 'title': paper['title'], 'pages': paper['pages']}}
+                'paper': {'id': paper['id'], 'title': paper['title'], 'pages': paper['pages']}}
 
     def lookup(self, request, body):
         """Current state of one request: imported/existing/replaced/attached, deleted, pending (with its fresh
@@ -339,7 +352,18 @@ class ExtensionAccess:
         with self.ctx.connect() as db:
             if not found and paper_id and not library_records.exists(db, paper_id):
                 found = {'request_id': request_id, 'status': 'deleted', 'paper': {'id': paper_id}}
-        return dict(found, replayed=True) if found else {'request_id': request_id, 'status': 'unknown'}
+        if found:
+            return dict(found, replayed=True)
+        # Unknown alone cannot distinguish an executable same-key retry from an
+        # expired receipt. Only the server evaluates this window; submit still
+        # rechecks it after replaying any result that arrived in the meantime.
+        from backend.shared import request_identity
+        try:
+            request_identity.require_executable(request_id)
+            can_submit = True
+        except ValueError:
+            can_submit = False
+        return {'request_id': request_id, 'status': 'unknown', 'can_submit': can_submit}
 
     def _note(self, connection_id, status='', error=''):
         """Connection summary for settings: last accepted submission, count of new papers, last failure."""
@@ -359,11 +383,10 @@ class ExtensionAccess:
     def _recorder(self, connection_id, request_id, outcome):
         """The ledger write run inside the library write's own transaction."""
         def record(db, status, paper):
-            db.execute('DELETE FROM extension_imports WHERE created<?', (time.time() - LEDGER_SECONDS,))
             db.execute('INSERT OR IGNORE INTO extension_imports VALUES(?,?,?,?,?)',
                        (connection_id, request_id, paper['id'], status, time.time()))
             stored = self._outcome(db, connection_id, request_id)
-            if stored['paper']['id'] != paper['id']:
+            if status != 'discarded' and stored['paper']['id'] != paper['id']:
                 raise Conflict('此 request_id 已用于另一份 PDF')
             outcome.update(stored)
         return record
@@ -426,6 +449,7 @@ class ExtensionAccess:
             # deleted since, the answer is `deleted`: never the old paper as a success and never a re-import under the
             # same request_id.
             return dict(found, replayed=True)
+        self._fresh_request(request_id)
         target = self._update_target(self._owners(c), update_of)
         raw = upload.file.read(paper_import.MAX_BYTES + 1)
         name = Path(upload.filename or '').name[:200] or 'document.pdf'
@@ -495,7 +519,7 @@ class ExtensionAccess:
         """Current truth for one paper: the folder tree plus the ids in paper_folders (never a client cache)."""
         rows = library_folders.tree(db)
         ids = library_folders.paper_folder_ids(db, found['paper']['id'])
-        paper = {key: found['paper'][key] for key in ('id', 'short_id', 'title')}
+        paper = {key: found['paper'][key] for key in ('id', 'title')}
         return {'request_id': found['request_id'], 'paper': paper, 'folders': rows, 'folder_ids': ids}
 
     def folders(self, request, body):
@@ -533,3 +557,19 @@ class ExtensionAccess:
             if not library_records.add_to_folders(db, found['paper']['id'], targets):
                 raise HTTPException(409, '所选文件夹已在PaperDesk中删除，未加入任何文件夹，请重新选择')
             return self._membership(db, found)
+
+
+def migrate_request_keys(c):
+    from backend.shared import request_identity
+    for row in c.execute('SELECT connection_id,request_id FROM extension_imports').fetchall():
+        key=request_identity.upgrade(row['request_id'])
+        if key!=row['request_id']:
+            c.execute('UPDATE extension_imports SET request_id=? WHERE connection_id=? AND request_id=?', (key,row['connection_id'],row['request_id']))
+
+
+def expire_imports(c, now):
+    c.execute('DELETE FROM extension_imports WHERE created<=?', (now - 30 * 86400,))
+
+
+def completed_imports(c):
+    return {(r[0],r[1]) for r in c.execute('SELECT connection_id,request_id FROM extension_imports')}

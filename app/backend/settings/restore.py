@@ -3,18 +3,18 @@
 Preview (`preview`): the uploaded ZIP is staged as `restore-staging/<id>/backup.zip` and checked (format, version,
 paths, size, every PDF's hash, the database's tables); then the whole merge runs in one write transaction that is
 rolled back, so the preview counts are exactly what apply would do and nothing in the library changes. A preview
-waits for apply or cancel for PREVIEW_SECONDS; a new preview replaces an older one (one restore at a time).
+waits for apply or explicit cancel; a new preview replaces an older one (one restore at a time).
 
 Apply (`apply`) holds the write lock from start to end, so every other write waits (the maintenance state of
 PD-DAT-002, enforced on the server). It checks free space, writes a restore point (`restore-points/`, a SQLite
-snapshot of the current library; the newest POINTS_KEPT are kept), runs the merge again and compares it with the
+snapshot of the current library; verified ones expire after 30 days), runs the merge again and compares it with the
 preview (a changed library returns a refreshed preview instead of applying), extracts the files to the staging
 directory and commits; only then are the new PDFs and replaced-PDF backups moved into place. A failure before the
 commit rolls the transaction back and removes the staged files; a failure while moving puts the library back from the
 restore point and removes the files already moved. A process stopped mid-apply is settled by `recover` at the next
 start, before the app serves requests: finished when the commit happened, discarded when it did not.
 A receipt in the same merge transaction proves commit; old journals without it are preserved in restore-quarantine.
-Every apply, successful or not, saves a report in `restore-reports/` (the newest REPORTS_KEPT are kept).
+Every apply, successful or not, saves a report in `restore-reports/` (reports expire 30 days after generation).
 
 Merge rules: papers match by PDF hash; a paper without PDF by the same id (also kept without PDF here) or the same
 DOI with no PDF on either side; the same id with another PDF only when that PDF is one this library replaced
@@ -25,6 +25,7 @@ by source identity with conflict copies (PD-DAT-004, notes.service), attachments
 """
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -53,9 +54,6 @@ STAGING_DIR = 'restore-staging'
 POINTS_DIR = 'restore-points'
 REPORTS_DIR = 'restore-reports'
 QUARANTINE_DIR = 'restore-quarantine'
-PREVIEW_SECONDS = 24 * 3600
-POINTS_KEPT = 5
-REPORTS_KEPT = 50
 # Room kept free beyond the files and restore point an apply writes.
 SPACE_MARGIN = 64 * 1024 ** 2
 PREVIEW_ID = re.compile(r'[a-f0-9]{32}')
@@ -116,8 +114,8 @@ def _check_archive(z):
         raise _bad('备份格式版本高于当前 PaperDesk 支持的版本，请先升级 PaperDesk')
     if 'library.sqlite3' not in z.namelist():
         raise _bad('备份缺少文献数据库，未做任何修改')
-    if version == FORMAT_VERSION:
-        if (manifest.get('database_schema_version') != portable.SCHEMA_VERSION
+    if version >= 2:
+        if (manifest.get('database_schema_version') != (2 if version == 2 else portable.SCHEMA_VERSION)
                 or not re.fullmatch(r'[a-f0-9]{32}', str(manifest.get('source_library_id', '')))):
             raise _bad('备份数据库协议或来源库身份无效')
         members = manifest.get('members')
@@ -153,7 +151,21 @@ def _convert_legacy(folder, source_id):
         with _source(source, current=False) as (old, tables, papers):
             target = folder / 'converted.sqlite3'
             target.unlink(missing_ok=True)
-            portable.database(old, target)
+            # The extracted old database is disposable. Convert its retired address
+            # fields once at this import boundary; runtime reads only the current model.
+            working = sqlite3.connect(folder / 'import.sqlite3')
+            old.backup(working)
+            working.execute('DROP TABLE IF EXISTS paper_short_ids')
+            working.execute('DROP INDEX IF EXISTS papers_short_id_unique')
+            if 'short_id' in {r[1] for r in working.execute('PRAGMA table_info(papers)')}:
+                working.execute('ALTER TABLE papers DROP COLUMN short_id')
+            working.commit()
+            working.row_factory = sqlite3.Row
+            try:
+                portable.database(working, target)
+            finally:
+                working.close()
+                (folder / 'import.sqlite3').unlink(missing_ok=True)
             with sqlite3.connect(target) as c:
                 library_identity.assign_source(c, source_id)
             with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
@@ -161,10 +173,12 @@ def _convert_legacy(folder, source_id):
                 for member in source.infolist():
                     if re.fullmatch(r'pdfs/[a-f0-9]{32}\.pdf', member.filename) or replaced_entry(member.filename):
                         z.writestr(member.filename, source.read(member.filename))
-                write_manifest(z, source_id, old_manifest.get('created'), {'legacy_format': 1, 'original_sha256': _file_sha(raw),
+                if old_manifest.get('format_version', old_manifest.get('version')) >= 2 and 'settings.json' in source.namelist():
+                    z.writestr('settings.json', source.read('settings.json'))
+                write_manifest(z, source_id, old_manifest.get('created'), {'legacy_format': old_manifest.get('format_version', old_manifest.get('version')), 'original_sha256': _file_sha(raw),
                                'excluded_tables': sorted(tables - set(portable.TABLES)),
                                'excluded_members': sorted(set(source.namelist()) - set(z.namelist()) - {'manifest.json'}),
-                               'settings_missing': True})
+                               'settings_missing': 'settings.json' not in z.namelist()})
             target.unlink(missing_ok=True)
     os.replace(out, folder / 'backup.zip')
 
@@ -301,8 +315,6 @@ def _merge(ctx, c, z, old, tables, papers):
     outcome = _match(ctx, c, papers)
     mapping = {pid: local for pid, (status, local, _) in outcome.items() if status != 'unresolved'}
     items, legacy_folders, files, new_papers = [], [], [], []
-    if 'paper_short_ids' in tables:
-        library_service.restore_reservations(c, old.execute('SELECT short_id,paper_id FROM paper_short_ids'))
     cols = [r[1] for r in c.execute('PRAGMA table_info(papers)')]
     for p in papers:
         status, local, reason = outcome[p['id']]
@@ -314,11 +326,11 @@ def _merge(ctx, c, z, old, tables, papers):
         if status != 'new':
             continue
         # Old packages stored authors as one string: converted once here (PD-DAT-009), never kept as text.
-        row = library_records.new_paper_row({k: p[k] for k in cols if k in p and k != 'short_id'}, 'legacy')
+        row = library_records.new_paper_row({k: p[k] for k in cols if k in p}, 'legacy')
         # Old packages kept a single folder in papers.folder_id: it becomes a membership once folders exist.
         if p.get('folder_id'):
             legacy_folders.append((p['id'], p['folder_id']))
-        library_records.insert_paper(c, row, p.get('short_id'))
+        library_records.insert_paper(c, row)
         new_papers.append(p['id'])
         target = ctx.files / p['filename'] if p.get('filename') else None
         if target is not None and not target.exists():
@@ -426,7 +438,7 @@ def _load_preview(ctx, preview_id):
     folder = _dir(ctx, preview_id)
     try:
         meta = json.loads((folder / 'preview.json').read_text())
-        if (folder / 'backup.zip').stat().st_size != meta['size'] or meta['created'] < time.time() - PREVIEW_SECONDS:
+        if (folder / 'backup.zip').stat().st_size != meta['size']:
             raise ValueError('stale')
     except (OSError, ValueError, KeyError, TypeError):
         if folder.is_dir() and not (folder / 'apply.json').exists():
@@ -448,7 +460,7 @@ def _space(ctx, summary):
 
 
 def _preview_view(meta):
-    return {k: meta[k] for k in ('id', 'name', 'size', 'created', 'expires', 'backup_created', 'space', 'source', 'settings', 'choices')} | meta['preview']
+    return {k: meta[k] for k in ('id', 'name', 'size', 'created', 'backup_created', 'space', 'source', 'settings', 'choices')} | meta['preview']
 
 
 def _calculate(ctx, folder):
@@ -494,13 +506,13 @@ def preview(ctx, upload, name):
             source = {'library_id': source_id, 'legacy': legacy, 'confirmed': not legacy or bool(binding),
                       'original_sha256': original_sha, 'known_sources': list({**{local_source_id: {'id': local_source_id, 'label': '本机文献库'}},
                           **{b['source_library_id']: {'id': b['source_library_id'], 'label': b['label']} for b in bindings}}.values())}
-            if legacy:
+            if manifest.get('format_version', manifest.get('version')) < FORMAT_VERSION:
                 os.replace(archive, folder / 'original.zip')
                 _convert_legacy(folder, source_id)
             result, manifest, setting_view = _calculate(ctx, folder)
             now = time.time()
             meta = {'id': preview_id, 'name': str(name or 'backup.zip')[:200], 'size': archive.stat().st_size, 'sha256': _file_sha(archive),
-                    'created': now, 'expires': now + PREVIEW_SECONDS, 'backup_created': manifest.get('created'),
+                    'created': now, 'backup_created': manifest.get('created'),
                     'space': _space(ctx, result['summary']), 'preview': _view(result), 'source': source, 'settings': setting_view,
                     'conversion': manifest.get('conversion'),
                     'choices': {'settings_fields': [f['field'] for f in setting_view['fields'] if f['default'] == 'source']}}
@@ -573,7 +585,7 @@ def cancel(ctx, preview_id):
 # ---------------------------------------------------------------- applying
 
 def _restore_point(ctx, preview_id):
-    """A SQLite snapshot of the current library (notes history included) before the restore; keeps the newest POINTS_KEPT."""
+    """A SQLite snapshot, including note history; verified points expire after 30 days."""
     folder = ctx.data / POINTS_DIR
     folder.mkdir(exist_ok=True)
     target = folder / f'before-restore-{time.strftime("%Y%m%d-%H%M%S")}-{preview_id[:8]}.sqlite3'
@@ -594,10 +606,6 @@ def _restore_point(ctx, preview_id):
     except (OSError, sqlite3.Error) as error:
         target.unlink(missing_ok=True)
         raise OperationFailed('恢复点未能生成，恢复没有开始，文献库未修改（' + type(error).__name__ + '）')
-    for old in sorted(folder.glob('before-restore-*.sqlite3'), key=lambda p: p.stat().st_mtime, reverse=True)[POINTS_KEPT:]:
-        old.unlink(missing_ok=True)
-        old.with_suffix('.settings.json').unlink(missing_ok=True)
-        old.with_suffix('.settings-absent').unlink(missing_ok=True)
     return target
 
 
@@ -717,9 +725,13 @@ def _report(ctx, meta, status, point=None, result=None, error=None, placed=(), n
     report.update(_view(result) if result else meta.get('preview', {}))
     stamp = meta.get('operation_created', now)
     identity = meta.get('operation_id', meta['id'])
-    _write_json(folder / f'{time.strftime("%Y%m%d-%H%M%S", time.localtime(stamp))}-{int(stamp * 1e6) % 1000000:06d}-{identity}.json', report)
-    for old in sorted(folder.glob('*.json'), reverse=True)[REPORTS_KEPT:]:
-        old.unlink(missing_ok=True)
+    report_path = folder / f'{time.strftime("%Y%m%d-%H%M%S", time.localtime(stamp))}-{int(stamp * 1e6) % 1000000:06d}-{identity}.json'
+    _write_json(report_path, report)
+    from backend.storage import retention
+    if status == 'completed' and point:
+        for member in (Path(point), Path(point).with_suffix('.settings.json'), Path(point).with_suffix('.settings-absent')):
+            if member.exists():
+                _point_deadline(Path(point), now)
     return report
 
 
@@ -749,6 +761,7 @@ def _settle(ctx, folder, state):
         if not target.exists():
             os.replace(original, target)
             target.chmod(0o600)
+        _point_deadline(target, time.time())
     _discard(folder)
     _forget_operation(ctx, state['operation_id'])
 
@@ -876,12 +889,18 @@ def reports(ctx, limit=10):
     """The newest saved restore reports, newest first."""
     folder = ctx.data / REPORTS_DIR
     found = []
-    for path in sorted(folder.glob('*.json'), reverse=True)[:limit] if folder.is_dir() else ():
+    for path in sorted(folder.glob('*.json'), reverse=True) if folder.is_dir() else ():
+        if path.is_symlink():
+            continue
         try:
-            found.append(json.loads(path.read_text()))
+            item = _retention_report(path)
+            if item is not None:
+                found.append(item)
+                if len(found) == limit:
+                    break
         except (OSError, ValueError):
             continue
-    return {'folder': str(folder), 'points': str(ctx.data / POINTS_DIR), 'reports': found}
+    return {'folder': str(folder), 'points': str(ctx.data / POINTS_DIR), 'reports': found[:limit]}
 
 
 # ---------------------------------------------------------------- start-up
@@ -990,3 +1009,134 @@ def recover(ctx):
             if not (folder / row['preview_id']).exists() and not any((ctx.data / QUARANTINE_DIR).glob(row['preview_id'] + '*')):
                 c.execute('DELETE FROM restore_operations WHERE operation_id=?', (row['operation_id'],))
     return counts
+
+
+def _point_deadline(point, completed):
+    marker = point.with_suffix('.retention.json')
+    if not marker.exists():
+        _write_json(marker, {'verified': completed})
+
+
+def _retention_time(value):
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _retention_report(path):
+    item = json.loads(path.read_text())
+    # Unrecognized nonempty material proves neither completion nor an expiry.
+    # Apply the same object/time checks before registration and later cleanup.
+    required = {'id', 'status', 'created', 'source', 'restore_point', 'error', 'note', 'files',
+                'settings_restored', 'original_backup', 'original_backup_staged', 'conversion'}
+    if (not isinstance(item, dict) or not required <= item.keys() or not _retention_time(item['created'])
+            or not isinstance(item.get('id'), str) or not PREVIEW_ID.fullmatch(item['id'])
+            or not isinstance(item.get('status'), str) or item['status'] not in {'completed', 'failed'}
+            or not isinstance(item.get('source'), dict)):
+        return None
+    if not {'name', 'sha256', 'size', 'backup_created'} <= item['source'].keys():
+        return None
+    if any(item[key] is not None and not isinstance(item[key], str)
+           for key in ('restore_point', 'error', 'note', 'original_backup', 'original_backup_staged')):
+        return None
+    if any(not isinstance(item[key], list) or any(not isinstance(value, str) for value in item[key])
+           for key in ('files', 'settings_restored')):
+        return None
+    if item['conversion'] is not None and not isinstance(item['conversion'], dict):
+        return None
+    view = ('summary', 'items', 'note_conflicts', 'attachment_conflicts', 'history_reset')
+    if any(key in item for key in view):
+        if not all(key in item for key in view) or not isinstance(item['summary'], dict):
+            return None
+        if any(not isinstance(item[key], list) for key in view[1:]):
+            return None
+        counts = {'papers': ('new', 'existing', 'conflicts', 'unresolved'),
+                  'notes': ('new', 'existing', 'conflicts'), 'attachments': ('new', 'existing', 'conflicts'),
+                  'pdfs': ('new', 'bytes'), **{group: ('new', 'existing') for group in GROUPS}}
+        for group, fields in counts.items():
+            values = item['summary'].get(group)
+            if not isinstance(values, dict) or any(type(values.get(key)) is not int or values[key] < 0 for key in fields):
+                return None
+        if any(type(item['summary'].get(key)) is not int or item['summary'][key] < 0
+               for key in ('replaced_files', 'history_reset')):
+            return None
+    try:
+        # Match the actual JSON response contract, including nested metadata.
+        json.dumps(item, ensure_ascii=False, allow_nan=False).encode('utf-8')
+    except (ValueError, UnicodeError):
+        return None
+    return item
+
+
+def register_retention(ctx):
+    # Original reports prove completion. Unknown/unverified snapshots remain intact.
+    known = []
+    for path in (ctx.data / REPORTS_DIR).glob('*.json'):
+        if path.is_symlink():
+            continue
+        try:
+            item = _retention_report(path)
+            if item is None:
+                continue
+            point = Path(item['restore_point']) if item.get('restore_point') else None
+            if item.get('status') == 'completed' and point and point.parent == ctx.data / POINTS_DIR and point.is_file():
+                known.append((item['created'], point))
+            source = item.get('source', {})
+            digest = source.get('original_sha256')
+            if item.get('status') == 'completed' and source.get('legacy') and isinstance(digest,str) and re.fullmatch('[a-f0-9]{64}',digest):
+                original = ctx.data / REPORTS_DIR / 'imports' / (digest+'.zip')
+                if original.is_file() and _file_sha(original)==digest:
+                    known.append((item['created'],original))
+        except (ValueError, TypeError, KeyError, OSError):
+            continue
+    for created, point in sorted(known):
+        _point_deadline(point, created)
+    return {(point, created) for created, point in known}
+
+
+def cleanup_retention(ctx, now):
+    from backend.storage import retention
+    verified_points = register_retention(ctx)
+    count = 0
+    markers = [(p,'.sqlite3') for p in (ctx.data / POINTS_DIR).glob('*.retention.json')]
+    markers += [(p,'.zip') for p in (ctx.data / REPORTS_DIR / 'imports').glob('*.retention.json')]
+    for marker, suffix in markers:
+        if marker.is_symlink():
+            continue
+        try:
+            completed = json.loads(marker.read_text())['verified']
+            if not _retention_time(completed) or completed + retention.SECONDS > now:
+                continue
+        except (ValueError, KeyError, TypeError):
+            continue
+        point = marker.with_suffix('').with_suffix(suffix)
+        # A derived marker alone cannot prove completion when its original
+        # report is unknown or unreadable; keep that material without renewal.
+        if suffix == '.sqlite3':
+            if (point, completed) not in verified_points:
+                continue
+        # _settle also writes markers for its hash-verified converted ZIPs.
+        # Their source is the current content-addressed managed filename, not
+        # the snapshot report's earlier completion timestamp.
+        elif not re.fullmatch(r'[a-f0-9]{64}', point.stem) or point.exists() and (not point.is_file() or _file_sha(point) != point.stem):
+            continue
+        members = (point, point.with_suffix('.settings.json'), point.with_suffix('.settings-absent')) if suffix=='.sqlite3' else (point,)
+        for member in members:
+            retention.remove(ctx, member.relative_to(ctx.data))
+        marker.unlink()
+        count += 1
+    for path in (ctx.data / REPORTS_DIR).glob('*.json'):
+        if path.is_symlink():
+            continue
+        try:
+            item = _retention_report(path)
+            if item is None or item['created'] + retention.SECONDS > now:
+                continue
+        except (ValueError, KeyError, TypeError):
+            continue
+        path.unlink()
+        count += 1
+    return count

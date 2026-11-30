@@ -54,16 +54,15 @@ test('same-page noncontiguous history sources retain independent identity and lo
   }finally{h.destroy();}
 });
 
-test('a deletion tombstone is visible immediately, disables the old task action and retains copy without requests',async()=>{
-  let copied='',requests=0;const old=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+test('a deleted result retains copy and offers explicit new save with its deleted identity, without an automatic request',async()=>{
+  let copied='';const requests=[],old=Object.getOwnPropertyDescriptor(globalThis,'navigator');
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{writeText:async value=>{copied=value;}}}});
-  globalThis[key].api=()=>{requests++;return Promise.resolve([]);};
-  const h=lifecycle(TranslationHistory,historyProps([row({note_id:'old-note',note_deleted:true})]));
+  globalThis[key].api=async(path,options)=>{requests.push([path,JSON.parse(options.body)]);return {id:'new-note'};};
+  const h=lifecycle(TranslationHistory,historyProps([row({note_id:null,note_deleted:true,deleted_note_id:'old-note'})]));
   try{
-    const tree=h.render(),deleted=button(tree,'关联笔记已删除');assert.ok(deleted);assert.equal(deleted.props.disabled,true);
-    assert.equal(nodes(tree,node=>node.type==='button'&&text(node)==='查看笔记').length,0);
-    assert.equal(nodes(tree,node=>node.props?.role==='status'&&text(node).includes('仍可复制')).length,1);
-    await deleted.props.onClick();await button(tree,'复制').props.onClick();assert.equal(copied,'译文');assert.equal(requests,0);
+    const tree=h.render(),save=button(tree,'存为笔记');assert.ok(save);assert.ok(!save.props.disabled);assert.equal(button(tree,'查看笔记'),undefined);assert.equal(requests.length,0);
+    await button(tree,'复制').props.onClick();assert.equal(copied,'译文');assert.equal(requests.length,0);
+    await save.props.onClick();assert.equal(requests.length,1);assert.equal(requests[0][1].recreate,true);assert.equal(requests[0][1].deleted_note_id,'old-note');assert.ok(button(h.render(),'查看笔记'));
   }finally{h.destroy();if(old)Object.defineProperty(globalThis,'navigator',old);else delete globalThis.navigator;}
 });
 
@@ -79,18 +78,17 @@ test('a cross-page result with a stored nonzero page remains visible on each act
   }finally{h.destroy();}
 });
 
-test('a tombstone arriving after opening the save form prevents submission and preserves the draft',async()=>{
-  const oldWindow=globalThis.window;globalThis.window={addEventListener(){},removeEventListener(){}};
-  let requests=0;globalThis[key].api=()=>{requests++;return Promise.resolve({id:'new'});};
+test('deletion arriving during a save does not turn its original request or retry into an implicit recreate',async()=>{
+  const requests=[];let reject;
+  globalThis[key].api=async(path,options)=>{requests.push(JSON.parse(options.body));return await new Promise((_,no)=>{reject=no;});};
   const original=row(),props=historyProps([original]),h=lifecycle(TranslationHistory,props);
   try{
-    await button(h.render(),'加入摘录笔记').props.onClick();
-    let tree=h.render(),area=nodes(tree,node=>node.type==='textarea')[0];area.props.onChange({target:{value:'Edited draft'}});
-    tree=h.render({...props,rows:[{...original,note_deleted:1}]});
-    const form=nodes(tree,node=>node.type==='form')[0];await form.props.onSubmit({preventDefault(){}});
-    tree=h.render();assert.equal(requests,0);assert.equal(nodes(tree,node=>node.type==='textarea')[0].props.value,'Edited draft');
-    assert.ok(nodes(tree,node=>node.props?.role==='alert'&&text(node).includes('关联笔记已删除')).length);
-  }finally{h.destroy();if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;}
+    const pending=button(h.render(),'加入摘录笔记').props.onClick();
+    h.render({...props,rows:[{...original,note_deleted:true,deleted_note_id:'deleted-elsewhere'}]});
+    reject(Error('Actual conflict; original input retained'));await pending;
+    assert.equal(requests.length,1);assert.equal(requests[0].recreate,undefined);
+    const tree=h.render();assert.ok(button(tree,'重试'));assert.match(text(tree),/Actual conflict/);assert.equal(nodes(tree,node=>node.type==='textarea').length,0);
+  }finally{h.destroy();}
 });
 
 test('history active state reaches dictionary results and source/batch switches do not query',()=>{
@@ -197,51 +195,30 @@ test('a translation result of a replaced PDF is marked old file and never locate
 });
 
 
-test('r7 paragraph note keeps the original result identity and full verified source, never invents a paragraph anchor',async()=>{
+test('paragraph collection sends current text once with original result identity and no invented paragraph anchor',async()=>{
   const original=row({translated:'第一段。\n\n第二段。'}),requests=[];
   globalThis[key].api=async(path,options)=>{requests.push([path,JSON.parse(options.body)]);return {id:'paragraph-note'};};
   const h=lifecycle(TranslationHistory,historyProps([original]));
   try{
-    let tree=h.render();const reading=nodes(tree,node=>node.type?.name==='TranslationReading')[0];
-    assert.ok(reading);assert.equal(reading.props.text,original.translated);
-    await reading.props.onNote('第二段。');tree=h.render();
-    assert.match(text(tree),/未推定逐段对应位置/);assert.match(text(tree),/First/);assert.match(text(tree),/Second/);
-    const editor=nodes(tree,node=>node.type==='textarea')[0];assert.equal(editor.props.value,'第二段。');
-    await nodes(tree,node=>node.type==='form')[0].props.onSubmit({preventDefault(){}});
-    assert.equal(requests.length,1);assert.deepEqual(requests[0],['/notes',{paper_id:'synthetic',task_token:original.batch,history_result_id:original.id,kind:'excerpt',content:'第二段。'}]);
-    assert.ok(button(h.render(),'查看笔记'),'paragraph save shares the one result note');
+    const reading=nodes(h.render(),node=>node.type?.name==='TranslationReading')[0];assert.ok(reading);
+    await reading.props.onNote('第二段。');const tree=h.render();
+    assert.equal(nodes(tree,node=>node.type==='textarea'||node.type==='form').length,0);assert.doesNotMatch(text(tree),/未推定逐段对应位置/);
+    assert.deepEqual(requests,[['/notes',{paper_id:'synthetic',task_token:original.batch,history_result_id:original.id,kind:'excerpt',content:'第二段。'}]]);assert.ok(button(tree,'查看笔记'));
   }finally{h.destroy();}
 });
 
-
-test('B0 closing an edited uncollected history result retains its private draft without creating a note',async()=>{
-  let created=0;globalThis[key].api=async()=>{created++;return {id:'unexpected'};};
-  const props=historyProps([row({id:'draft-retained-result'})]),h=lifecycle(TranslationHistory,props);
-  try{
-    await button(h.render(),'加入摘录笔记').props.onClick();
-    let tree=h.render(),area=nodes(tree,node=>node.type==='textarea')[0];
-    assert.equal(area.props.disabled,false);area.props.onChange({target:{value:'Retained edited translation'}});
-    tree=h.render();assert.equal(nodes(tree,node=>node.props?.role==='alertdialog').length,0);
-    await button(tree,'关闭').props.onClick();assert.equal(nodes(h.render(),node=>node.type==='textarea').length,0);
-    await button(h.render(),'加入摘录笔记').props.onClick();
-    assert.equal(nodes(h.render(),node=>node.type==='textarea')[0].props.value,'Retained edited translation');
-    assert.equal(created,0,'draft writes do not collect a result or execute a provider');
-  }finally{h.destroy();}
+test('direct history collection does not read, overwrite or remove a pre-existing uncollected edit draft',async()=>{
+  const before=structuredClone([...draftData]);let created=0;
+  globalThis[key].api=async()=>{created++;return {id:'collected-once'};};
+  const h=lifecycle(TranslationHistory,historyProps([row({id:'draft-retained-result'})]));
+  try{await button(h.render(),'加入摘录笔记').props.onClick();assert.equal(created,1);assert.deepEqual([...draftData],before);assert.equal(nodes(h.render(),node=>node.type==='textarea'||node.type==='form').length,0);assert.ok(button(h.render(),'查看笔记'));}finally{h.destroy();}
 });
 
-test('B0 a draft read failure does not replace held text with an empty draft or create a note',async()=>{
-  let created=0;globalThis[key].api=async()=>{created++;return {};};
-  const props=historyProps([row({id:'draft-read-failure'})]),h=lifecycle(TranslationHistory,props);
-  try{
-    draftFailure=true;await button(h.render(),'加入摘录笔记').props.onClick();
-    let tree=h.render();assert.equal(nodes(tree,node=>node.type==='textarea')[0].props.disabled,true);
-    assert.ok(nodes(tree,node=>node.props?.role==='alert'&&text(node).includes('Draft disk unavailable')).length);
-    assert.equal(created,0);
-    draftFailure=false;await button(tree,'重试').props.onClick();
-    tree=h.render();assert.equal(nodes(tree,node=>node.type==='textarea')[0].props.disabled,false);assert.equal(created,0);
-  }finally{draftFailure=false;h.destroy();}
+test('unavailable old edit draft does not block direct collection of an already displayed result',async()=>{
+  let created=0;globalThis[key].api=async()=>{created++;return {id:'collected'};};
+  const h=lifecycle(TranslationHistory,historyProps([row({id:'draft-read-failure'})]));
+  try{draftFailure=true;await button(h.render(),'加入摘录笔记').props.onClick();const tree=h.render();assert.equal(created,1);assert.ok(button(tree,'查看笔记'));assert.equal(nodes(tree,node=>node.type==='textarea').length,0);assert.doesNotMatch(text(tree),/Draft disk unavailable/);}finally{draftFailure=false;h.destroy();}
 });
-
 
 test('saved translation opens the associated note reading callback without creating or editing a note',async()=>{
   let requests=0;const viewed=[];globalThis[key].api=()=>{requests++;throw Error('view must not resave the result');};

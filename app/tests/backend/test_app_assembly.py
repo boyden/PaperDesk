@@ -77,10 +77,14 @@ def test_two_data_directories_keep_library_files_settings_and_previews_apart(tmp
     assert first.get('/api/health').json()['data_dir'] == str(a.data)
     assert second.get('/api/health').json()['data_dir'] == str(b.data)
 
-    token = first.post('/api/discover/preview', json={'query': 'isolation'}).json()['token']
-    assert token in a.previews and token not in b.previews
-    assert second.post('/api/discover/run', json={'token': token, 'approval': 'Send'}).status_code == 400
-    assert token in a.previews
+    from unittest.mock import AsyncMock, patch
+    import httpx
+    result = httpx.Response(200, request=httpx.Request('GET','https://api.crossref.org/works'), json={'message':{'items':[]}})
+    with patch('httpx.AsyncClient.get', new_callable=AsyncMock, return_value=result):
+        token = first.post('/api/metadata-repair/query', json={'ids': [paper['id']]}).json()['token']
+    assert token in a.repair_batches and token not in b.repair_batches
+    assert second.post('/api/metadata-repair/apply', json={'token': token, 'ids': []}).status_code == 400
+    assert token in a.repair_batches
     assert a.lock is not b.lock and a.analysis is not b.analysis
 
 

@@ -1,9 +1,9 @@
 .dictionary-pronunciations{display:flex;flex-wrap:wrap;gap:0 12px;margin:0 0 4px}
 .dictionary-phonetic{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:100%;padding:0;color:#334155;line-height:18px}
-.dictionary-accent{font-size:11px;line-height:18px;color:#64748b;flex:none}.dictionary-pos{font-size:11px;line-height:18px;font-style:italic;color:#64748b;flex:none}.dictionary-ipa{font:12px/18px "Charis SIL","Doulos SIL","Segoe UI",Arial,sans-serif;overflow-wrap:anywhere;user-select:text;min-width:0}
+.dictionary-accent{font-size:11px;line-height:18px;color:#64748b;flex:none}.dictionary-pos{font-size:11px;line-height:18px;font-style:italic;color:#64748b;flex:none}.dictionary-ipa{font:12px/18px "Charis SIL","Doulos SIL","Segoe UI",Arial,sans-serif;overflow-wrap:anywhere;user-select:text;min-width:0;line-height:18px}
 .dictionary-speak{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;min-width:28px;min-height:28px;padding:0;border-radius:4px;color:inherit;flex:none}.dictionary-speak:hover,.dictionary-speak[aria-pressed=true]{background:#dbeafe;color:#1d4ed8}.dictionary-speak:focus-visible,.dictionary-speech-choice:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
-.dictionary-speech-notice{font-size:11px;line-height:16px;color:#64748b;margin:0 0 6px}.dictionary-result>.markdown p:first-child{margin-top:0}
-.dictionary-speech-choice{min-height:28px;margin-left:6px;padding:0 6px;border:1px solid #cbd5e1;border-radius:4px;background:transparent;color:inherit;font-size:11px}
+.dictionary-speech-notice{font-size:var(--ui-font-small,12px);line-height:16px;color:#64748b;margin:0 0 6px}.dictionary-result>.markdown p:first-child{margin-top:0}
+.dictionary-speech-choice{min-height:28px;margin-left:6px;padding:0 6px;border:1px solid #cbd5e1;border-radius:4px;background:transparent;color:inherit;font-size:var(--ui-font-dense,13px);line-height:var(--ui-line-height,1.5)}
 .reader-dark .dictionary-phonetic{color:#e2e8f0}.reader-dark .dictionary-accent,.reader-dark .dictionary-pos{color:#94a3b8}.reader-dark .dictionary-speech-notice{color:#cbd5e1}.reader-dark .dictionary-speech-choice{border-color:#475569}
 @media(forced-colors:active){.dictionary-phonetic{color:CanvasText}.dictionary-speak:focus-visible,.dictionary-speech-choice:focus-visible{outline-color:Highlight}}
 /* Compact dictionary card (PD-STC-006, HOF-20261122-022): 12/10 px padding, 14/20 word at 600, 12/18 meanings and word
@@ -18,7 +18,7 @@ div.dictionary-result .markdown{font-size:12px;line-height:18px}
 div.dictionary-result .markdown p,div.dictionary-result .markdown ul,div.dictionary-result .markdown ol{margin:0 0 4px}
 div.dictionary-result .markdown>:last-child{margin-bottom:0}
 .dictionary-result .dictionary-speak svg{width:16px;height:16px}
-.dictionary-attribution{display:flex;align-items:center;gap:8px;margin-top:8px;color:inherit;font-size:11px;line-height:16px;text-decoration:none}
-.dictionary-attribution-mark{display:inline-flex;align-items:flex-end;flex:none;gap:1px;font-size:10px;line-height:12px}
+.dictionary-attribution{display:flex;align-items:center;gap:8px;margin-top:8px;color:inherit;font-size:var(--ui-font-small,12px);line-height:16px;text-decoration:none}
+.dictionary-attribution-mark{display:inline-flex;align-items:flex-end;flex:none;gap:1px;font-size:var(--ui-font-small,12px);line-height:var(--ui-line-height,1.5)}
 .dictionary-attribution-mark img{display:block;width:50px;height:50px;flex:none;object-fit:contain;background:#fff}
 .dictionary-attribution:focus-visible{outline:2px solid var(--brand,#2563eb);outline-offset:3px}

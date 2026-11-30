@@ -1,3 +1,4 @@
+from request_key_helpers import request_key
 """MCP writes, operation ledger, permissions and the new object reads against an isolated synthetic library."""
 from unittest.mock import patch
 
@@ -24,6 +25,7 @@ def mcp(tmp_path, monkeypatch):
     paper = client.post('/api/demo').json()['paper']
 
     def call(tool, args=None, headers=auth):
+        if isinstance(args,dict) and 'request_id' in args:args={**args,'request_id':request_key(args['request_id'])}
         response = client.post('/api/mcp/tools/' + tool, headers=headers, json=args or {})
         assert response.status_code == 200, response.text
         return response.json()
@@ -65,19 +67,19 @@ def test_permission_level_controls_discovery_and_calls_and_narrowing_applies_imm
     tools = mcp.client.post('/api/mcp/session', headers=reader_auth, json={'client': {'name': 'synthetic', 'version': '1'}}).json()['tools']
     assert 'paperdesk_create_note' not in tools and 'paperdesk_get_operation' in tools and 'paperdesk_list_folders' in tools
     notes = mcp.count('notes')
-    failed(mcp.call('create_note', {'request_id': 'reader-attempt-1', 'paper_id': mcp.pid, 'kind': 'summary', 'content': 'x'}, reader_auth), 'PERMISSION_DENIED')
+    failed(mcp.call('create_note', {'request_id': request_key('reader-attempt-1'), 'paper_id': mcp.pid, 'kind': 'summary', 'content': 'x'}, reader_auth), 'PERMISSION_DENIED')
     assert mcp.count('notes') == notes and mcp.count('mcp_operations') == 0
     # Narrowing the organizer to read applies to the very next call.
     edited = mcp.client.patch('/api/mcp/connections/' + mcp.connection['id'], headers=mcp.client.admin_headers,
                               json={'name': mcp.connection['name'], 'permission': 'read', 'expected_revision': mcp.connection['scope_revision']})
     assert edited.status_code == 200 and edited.json()['scopes'] == ['read']
-    failed(mcp.call('create_folder', {'request_id': 'narrowed-call-1', 'name': 'X'}), 'PERMISSION_DENIED')
+    failed(mcp.call('create_folder', {'request_id': request_key('narrowed-call-1'), 'name': 'X'}), 'PERMISSION_DENIED')
     widened = mcp.client.patch('/api/mcp/connections/' + mcp.connection['id'], headers=mcp.client.admin_headers,
                                json={'name': mcp.connection['name'], 'permission': 'organize', 'expected_revision': edited.json()['scope_revision']})
     assert widened.json()['scopes'] == ['read', 'organize']
-    ok(mcp.call('create_folder', {'request_id': 'widened-call-1', 'name': 'X'}))
+    ok(mcp.call('create_folder', {'request_id': request_key('widened-call-1'), 'name': 'X'}))
     # Arguments can never widen permission: unknown fields are rejected.
-    failed(mcp.call('create_folder', {'request_id': 'widen-attempt-1', 'name': 'Y', 'scopes': ['organize']}), 'VALIDATION_ERROR')
+    failed(mcp.call('create_folder', {'request_id': request_key('widen-attempt-1'), 'name': 'Y', 'scopes': ['organize']}), 'VALIDATION_ERROR')
     assert mcp.client.patch('/api/mcp/connections/' + mcp.connection['id'], headers=mcp.client.admin_headers,
                             json={'name': 'n', 'permission': 'admin', 'expected_revision': widened.json()['scope_revision']}).status_code == 400
 
@@ -85,7 +87,7 @@ def test_permission_level_controls_discovery_and_calls_and_narrowing_applies_imm
 def test_excerpt_from_real_page_ref_is_idempotent_visible_on_web_and_rejects_reuse_and_stale_sources(mcp):
     page = page_ref(mcp, 1)
     match = ok(mcp.call('search_text', {'paper_id': mcp.pid, 'query': 'context'}))['items'][0]
-    args = {'request_id': 'create-excerpt-01', 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': 'AI explanation', 'source_refs': [match['source_ref']], 'tags': ['ai']}
+    args = {'request_id': request_key('create-excerpt-01'), 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': 'AI explanation', 'source_refs': [match['source_ref']], 'tags': ['ai']}
     first = mcp.call('create_note', args)
     data = ok(first)
     assert first['operation_id'] and data['replayed'] is False and data['page'] == 1 and data['kind'] == 'excerpt'
@@ -97,124 +99,124 @@ def test_excerpt_from_real_page_ref_is_idempotent_visible_on_web_and_rejects_reu
     assert failed(mcp.call('create_note', {**args, 'content': 'different'}), 'CONFLICT')['details']['reason'] == 'REQUEST_ID_REUSED'
     # Whole-page ref (string form) and a cross-page pair become one multi-segment note.
     second = page_ref(mcp, 2)
-    multi = ok(mcp.call('create_note', {'request_id': 'create-multi-01', 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': '',
+    multi = ok(mcp.call('create_note', {'request_id': request_key('create-multi-01'), 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': '',
                                          'source_refs': [{'ref': page['ref'], 'start': 0, 'end': 5}, {'ref': second['ref'], 'start': 0, 'end': 4}]}))
     stored = next(note for note in mcp.client.get('/api/notes').json() if note['id'] == multi['note_id'])
     assert [s['page'] for s in stored['segments']] == [1, 2] and stored['quote'] == page['text'][:5] + '\n\n' + second['text'][:4]
     # Invented ranges, other papers and stale snapshots are refused with zero writes.
     notes = mcp.count('notes')
-    failed(mcp.call('create_note', {'request_id': 'bad-range-0001', 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': '', 'source_refs': [{'ref': page['ref'], 'start': 3, 'end': 10 ** 6}]}), 'VALIDATION_ERROR')
-    failed(mcp.call('create_note', {'request_id': 'bad-ref-00001', 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': '', 'source_refs': ['page-text:' + 'f' * 32 + ':1:' + 'a' * 64]}), 'VALIDATION_ERROR')
-    failed(mcp.call('create_note', {'request_id': 'no-source-001', 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': 'x'}), 'VALIDATION_ERROR')
-    failed(mcp.call('create_note', {'request_id': 'drawing-0001', 'paper_id': mcp.pid, 'kind': 'drawing', 'content': 'x'}), 'VALIDATION_ERROR')
-    failed(mcp.call('create_note', {'request_id': 'mixed-00001', 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': 'x', 'translation_result_id': 'r', 'source_refs': [page['ref']]}), 'VALIDATION_ERROR')
+    failed(mcp.call('create_note', {'request_id': request_key('bad-range-0001'), 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': '', 'source_refs': [{'ref': page['ref'], 'start': 3, 'end': 10 ** 6}]}), 'VALIDATION_ERROR')
+    failed(mcp.call('create_note', {'request_id': request_key('bad-ref-00001'), 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': '', 'source_refs': ['page-text:' + 'f' * 32 + ':1:' + 'a' * 64]}), 'VALIDATION_ERROR')
+    failed(mcp.call('create_note', {'request_id': request_key('no-source-001'), 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': 'x'}), 'VALIDATION_ERROR')
+    failed(mcp.call('create_note', {'request_id': request_key('drawing-0001'), 'paper_id': mcp.pid, 'kind': 'drawing', 'content': 'x'}), 'VALIDATION_ERROR')
+    failed(mcp.call('create_note', {'request_id': request_key('mixed-00001'), 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': 'x', 'translation_result_id': 'r', 'source_refs': [page['ref']]}), 'VALIDATION_ERROR')
     with mcp.backend.ctx.connect() as c:
         c.execute('UPDATE page_text SET text=text||? WHERE paper_id=? AND page=1', (' changed', mcp.pid))
-    assert failed(mcp.call('create_note', {'request_id': 'stale-ref-001', 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': '', 'source_refs': [page['ref']]}), 'CONFLICT')['details']['reason'] == 'SOURCE_CHANGED'
+    assert failed(mcp.call('create_note', {'request_id': request_key('stale-ref-001'), 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': '', 'source_refs': [page['ref']]}), 'CONFLICT')['details']['reason'] == 'SOURCE_CHANGED'
     assert mcp.count('notes') == notes
     # A free summary without page keeps the page unknown instead of borrowing a reader page.
-    free = ok(mcp.call('create_note', {'request_id': 'free-summary-1', 'paper_id': mcp.pid, 'kind': 'summary', 'content': 'Overall take'}))
+    free = ok(mcp.call('create_note', {'request_id': request_key('free-summary-1'), 'paper_id': mcp.pid, 'kind': 'summary', 'content': 'Overall take'}))
     assert free['page'] == 0 and free['source_refs'] == []
 
 
 def test_update_note_cas_reports_conflicting_fields_and_succeeds_after_reread(mcp):
-    created = ok(mcp.call('create_note', {'request_id': 'note-for-edit-1', 'paper_id': mcp.pid, 'kind': 'summary', 'content': 'v1', 'page': 2}))
+    created = ok(mcp.call('create_note', {'request_id': request_key('note-for-edit-1'), 'paper_id': mcp.pid, 'kind': 'summary', 'content': 'v1', 'page': 2}))
     seen = ok(mcp.call('get_note', {'note_id': created['note_id']}))
     assert seen['revision'] == created['revision']
     web = mcp.client.patch('/api/notes/' + created['note_id'], json={'content': 'web edit', 'expected_fields': {'content': 'v1'}})
     assert web.status_code == 200
-    error = failed(mcp.call('update_note', {'request_id': 'ai-edit-stale-1', 'note_id': created['note_id'], 'patch': {'content': 'ai'}, 'expected_revision': seen['revision']}), 'CONFLICT')
+    error = failed(mcp.call('update_note', {'request_id': request_key('ai-edit-stale-1'), 'note_id': created['note_id'], 'patch': {'content': 'ai'}, 'expected_revision': seen['revision']}), 'CONFLICT')
     assert error['details']['conflict_fields'] == ['content'] and error['details']['latest_revision'] != seen['revision']
     assert mcp.client.get('/api/notes').json()[0]['content'] == 'web edit'
     fresh = ok(mcp.call('get_note', {'note_id': created['note_id']}))
-    updated = ok(mcp.call('update_note', {'request_id': 'ai-edit-fresh-1', 'note_id': created['note_id'], 'patch': {'content': 'ai', 'tags': ['x'], 'color': 'blue'}, 'expected_revision': fresh['revision']}))
+    updated = ok(mcp.call('update_note', {'request_id': request_key('ai-edit-fresh-1'), 'note_id': created['note_id'], 'patch': {'content': 'ai', 'tags': ['x'], 'color': 'blue'}, 'expected_revision': fresh['revision']}))
     assert updated['note_id'] == created['note_id'] and updated['note']['content'] == 'ai' and updated['changed_fields'] == ['color', 'content', 'tags']
-    failed(mcp.call('update_note', {'request_id': 'ai-edit-bad-01', 'note_id': created['note_id'], 'patch': {'quote': 'forged'}, 'expected_revision': updated['revision']}), 'VALIDATION_ERROR')
-    failed(mcp.call('update_note', {'request_id': 'ai-edit-bad-02', 'note_id': created['note_id'], 'patch': {'color': 'red'}, 'expected_revision': updated['revision']}), 'VALIDATION_ERROR')
+    failed(mcp.call('update_note', {'request_id': request_key('ai-edit-bad-01'), 'note_id': created['note_id'], 'patch': {'quote': 'forged'}, 'expected_revision': updated['revision']}), 'VALIDATION_ERROR')
+    failed(mcp.call('update_note', {'request_id': request_key('ai-edit-bad-02'), 'note_id': created['note_id'], 'patch': {'color': 'red'}, 'expected_revision': updated['revision']}), 'VALIDATION_ERROR')
 
 
 def test_delete_then_undo_restores_the_same_id_on_the_shared_web_history(mcp):
-    created = ok(mcp.call('create_note', {'request_id': 'note-to-delete-1', 'paper_id': mcp.pid, 'kind': 'summary', 'content': 'keep me', 'page': 1}))
-    deleted = ok(mcp.call('delete_note', {'request_id': 'delete-note-0001', 'note_id': created['note_id'], 'expected_revision': created['revision']}))
+    created = ok(mcp.call('create_note', {'request_id': request_key('note-to-delete-1'), 'paper_id': mcp.pid, 'kind': 'summary', 'content': 'keep me', 'page': 1}))
+    deleted = ok(mcp.call('delete_note', {'request_id': request_key('delete-note-0001'), 'note_id': created['note_id'], 'expected_revision': created['revision']}))
     assert deleted['deleted'] and created['note_id'] not in {n['id'] for n in mcp.client.get('/api/notes').json()}
     assert mcp.client.get(f"/api/papers/{mcp.pid}/history").json()['undo'] == deleted['undo_available']
-    failed(mcp.call('replay_note_change', {'request_id': 'undo-stale-0001', 'paper_id': mcp.pid, 'action': 'undo', 'expected_history_revision': created['history_revision']}), 'CONFLICT')
-    undone = ok(mcp.call('replay_note_change', {'request_id': 'undo-delete-001', 'paper_id': mcp.pid, 'action': 'undo', 'expected_history_revision': deleted['history_revision']}))
+    failed(mcp.call('replay_note_change', {'request_id': request_key('undo-stale-0001'), 'paper_id': mcp.pid, 'action': 'undo', 'expected_history_revision': created['history_revision']}), 'CONFLICT')
+    undone = ok(mcp.call('replay_note_change', {'request_id': request_key('undo-delete-001'), 'paper_id': mcp.pid, 'action': 'undo', 'expected_history_revision': deleted['history_revision']}))
     assert undone['present_note_ids'] == [created['note_id']]
     assert next(n for n in mcp.client.get('/api/notes').json() if n['id'] == created['note_id'])['content'] == 'keep me'
     # Another entry's later step makes the AI's old history baseline stale.
     mcp.client.patch('/api/notes/' + created['note_id'], json={'content': 'web', 'expected_fields': {'content': 'keep me'}})
-    failed(mcp.call('replay_note_change', {'request_id': 'undo-stale-0002', 'paper_id': mcp.pid, 'action': 'undo', 'expected_history_revision': undone['history_revision']}), 'CONFLICT')
-    failed(mcp.call('delete_note', {'request_id': 'delete-stale-001', 'note_id': created['note_id'], 'expected_revision': created['revision']}), 'CONFLICT')
+    failed(mcp.call('replay_note_change', {'request_id': request_key('undo-stale-0002'), 'paper_id': mcp.pid, 'action': 'undo', 'expected_history_revision': undone['history_revision']}), 'CONFLICT')
+    failed(mcp.call('delete_note', {'request_id': request_key('delete-stale-001'), 'note_id': created['note_id'], 'expected_revision': created['revision']}), 'CONFLICT')
 
 
 def test_update_paper_uses_expected_fields_and_web_field_rules(mcp):
     current = ok(mcp.call('get_paper', {'paper_id': mcp.pid}))['paper']
     title = current['title']
-    error = failed(mcp.call('update_paper', {'request_id': 'paper-stale-001', 'paper_id': mcp.pid, 'patch': {'title': 'New'}, 'expected_fields': {'title': 'Not what is stored'}}), 'CONFLICT')
+    error = failed(mcp.call('update_paper', {'request_id': request_key('paper-stale-001'), 'paper_id': mcp.pid, 'patch': {'title': 'New'}, 'expected_fields': {'title': 'Not what is stored'}}), 'CONFLICT')
     assert error['details']['conflict_fields'] == ['title'] and error['details']['latest'] == {'title': title}
     assert ok(mcp.call('get_paper', {'paper_id': mcp.pid}))['paper']['title'] == title
-    data = ok(mcp.call('update_paper', {'request_id': 'paper-edit-0001', 'paper_id': current['short_id'], 'patch': {'title': 'New title', 'importance': 4, 'tags': ['a', 'b']},
+    data = ok(mcp.call('update_paper', {'request_id': request_key('paper-edit-0001'), 'paper_id': current['paper_id'], 'patch': {'title': 'New title', 'importance': 4, 'tags': ['a', 'b']},
                                          'expected_fields': {'title': title, 'importance': current['importance'], 'tags': current['tags']}}))
     assert data['paper']['paper_id'] == mcp.pid and data['paper']['title'] == 'New title' and data['paper']['importance'] == 4 and data['changed_fields'] == ['importance', 'tags', 'title']
     assert mcp.client.get(f'/api/papers/{mcp.pid}').json()['title'] == 'New title'
     for patch_value in ({'page': 3}, {'starred': True}, {'importance': 7}, {'year': '12'}, {'folder_ids': []}):
         field = next(iter(patch_value))
         failed(mcp.call('update_paper', {'request_id': 'paper-bad-' + field + '-01', 'paper_id': mcp.pid, 'patch': patch_value, 'expected_fields': {field: current.get(field)}}), 'VALIDATION_ERROR')
-    failed(mcp.call('update_paper', {'request_id': 'paper-mismatch-1', 'paper_id': mcp.pid, 'patch': {'journal': 'J'}, 'expected_fields': {}}), 'VALIDATION_ERROR')
-    failed(mcp.call('update_paper', {'request_id': 'paper-missing-1', 'paper_id': 'f' * 32, 'patch': {'journal': 'J'}, 'expected_fields': {'journal': ''}}), 'NOT_FOUND')
+    failed(mcp.call('update_paper', {'request_id': request_key('paper-mismatch-1'), 'paper_id': mcp.pid, 'patch': {'journal': 'J'}, 'expected_fields': {}}), 'VALIDATION_ERROR')
+    failed(mcp.call('update_paper', {'request_id': request_key('paper-missing-1'), 'paper_id': 'f' * 32, 'patch': {'journal': 'J'}, 'expected_fields': {'journal': ''}}), 'NOT_FOUND')
 
 
 def test_folders_create_update_and_all_or_nothing_membership_batches(mcp):
-    parent = ok(mcp.call('create_folder', {'request_id': 'folder-create-01', 'name': 'Parent'}))
-    child = ok(mcp.call('create_folder', {'request_id': 'folder-create-02', 'name': 'Child', 'parent_id': parent['folder_id']}))
-    failed(mcp.call('create_folder', {'request_id': 'folder-create-03', 'name': 'x' * 81}), 'LIMIT_EXCEEDED')
-    failed(mcp.call('update_folder', {'request_id': 'folder-cycle-001', 'folder_id': parent['folder_id'], 'patch': {'parent_id': child['folder_id']}, 'expected_revision': parent['revision']}), 'VALIDATION_ERROR')
-    renamed = ok(mcp.call('update_folder', {'request_id': 'folder-rename-01', 'folder_id': child['folder_id'], 'patch': {'name': 'Renamed', 'parent_id': None}, 'expected_revision': child['revision']}))
+    parent = ok(mcp.call('create_folder', {'request_id': request_key('folder-create-01'), 'name': 'Parent'}))
+    child = ok(mcp.call('create_folder', {'request_id': request_key('folder-create-02'), 'name': 'Child', 'parent_id': parent['folder_id']}))
+    failed(mcp.call('create_folder', {'request_id': request_key('folder-create-03'), 'name': 'x' * 81}), 'LIMIT_EXCEEDED')
+    failed(mcp.call('update_folder', {'request_id': request_key('folder-cycle-001'), 'folder_id': parent['folder_id'], 'patch': {'parent_id': child['folder_id']}, 'expected_revision': parent['revision']}), 'VALIDATION_ERROR')
+    renamed = ok(mcp.call('update_folder', {'request_id': request_key('folder-rename-01'), 'folder_id': child['folder_id'], 'patch': {'name': 'Renamed', 'parent_id': None}, 'expected_revision': child['revision']}))
     assert renamed['name'] == 'Renamed' and renamed['parent_id'] is None
-    failed(mcp.call('update_folder', {'request_id': 'folder-rename-02', 'folder_id': child['folder_id'], 'patch': {'name': 'Again'}, 'expected_revision': child['revision']}), 'CONFLICT')
+    failed(mcp.call('update_folder', {'request_id': request_key('folder-rename-02'), 'folder_id': child['folder_id'], 'patch': {'name': 'Again'}, 'expected_revision': child['revision']}), 'CONFLICT')
     listed = ok(mcp.call('list_folders'))
     assert {item['folder_id']: item['revision'] for item in listed['items']}[child['folder_id']] == renamed['revision']
     other = mcp.client.post('/api/metadata', json={'title': 'Metadata only paper'}).json()['paper']
     papers = {p['paper_id']: p for p in ok(mcp.call('list_papers'))['items']}
     ids = [mcp.pid, other['id']]
     expected = {pid: papers[pid]['folders_revision'] for pid in ids}
-    added = ok(mcp.call('set_paper_folders', {'request_id': 'membership-add-1', 'paper_ids': ids, 'folder_ids': [parent['folder_id']], 'mode': 'add', 'expected_revisions': expected}))
+    added = ok(mcp.call('set_paper_folders', {'request_id': request_key('membership-add-1'), 'paper_ids': ids, 'folder_ids': [parent['folder_id']], 'mode': 'add', 'expected_revisions': expected}))
     assert [item['folder_ids'] for item in added['items']] == [[parent['folder_id']], [parent['folder_id']]]
     # One stale baseline: the whole batch is refused and nothing changes.
     stale = {mcp.pid: added['items'][0]['folders_revision'], other['id']: expected[other['id']]}
-    error = failed(mcp.call('set_paper_folders', {'request_id': 'membership-rep-1', 'paper_ids': ids, 'folder_ids': [child['folder_id']], 'mode': 'replace', 'expected_revisions': stale}), 'CONFLICT')
+    error = failed(mcp.call('set_paper_folders', {'request_id': request_key('membership-rep-1'), 'paper_ids': ids, 'folder_ids': [child['folder_id']], 'mode': 'replace', 'expected_revisions': stale}), 'CONFLICT')
     assert [c['paper_id'] for c in error['details']['conflicts']] == [other['id']]
     assert ok(mcp.call('get_paper', {'paper_id': mcp.pid}))['paper']['folder_ids'] == [parent['folder_id']]
-    removed = ok(mcp.call('set_paper_folders', {'request_id': 'membership-rem-1', 'paper_ids': [mcp.pid], 'folder_ids': [parent['folder_id']], 'mode': 'remove', 'expected_revisions': {mcp.pid: added['items'][0]['folders_revision']}}))
+    removed = ok(mcp.call('set_paper_folders', {'request_id': request_key('membership-rem-1'), 'paper_ids': [mcp.pid], 'folder_ids': [parent['folder_id']], 'mode': 'remove', 'expected_revisions': {mcp.pid: added['items'][0]['folders_revision']}}))
     assert removed['items'][0]['folder_ids'] == []
-    failed(mcp.call('set_paper_folders', {'request_id': 'membership-bad-1', 'paper_ids': [mcp.pid], 'folder_ids': ['missing'], 'mode': 'add', 'expected_revisions': {mcp.pid: removed['items'][0]['folders_revision']}}), 'NOT_FOUND')
-    failed(mcp.call('set_paper_folders', {'request_id': 'membership-bad-2', 'paper_ids': [mcp.pid], 'folder_ids': [], 'mode': 'move', 'expected_revisions': {mcp.pid: 'x'}}), 'VALIDATION_ERROR')
+    failed(mcp.call('set_paper_folders', {'request_id': request_key('membership-bad-1'), 'paper_ids': [mcp.pid], 'folder_ids': ['missing'], 'mode': 'add', 'expected_revisions': {mcp.pid: removed['items'][0]['folders_revision']}}), 'NOT_FOUND')
+    failed(mcp.call('set_paper_folders', {'request_id': request_key('membership-bad-2'), 'paper_ids': [mcp.pid], 'folder_ids': [], 'mode': 'move', 'expected_revisions': {mcp.pid: 'x'}}), 'VALIDATION_ERROR')
 
 
-def test_get_operation_is_per_connection_and_expired_keys_are_tombstones_not_reexecuted(mcp):
-    first = mcp.call('create_folder', {'request_id': 'ledger-folder-01', 'name': 'Ledger'})
+def test_get_operation_is_per_connection_and_expired_keys_cannot_execute_after_receipts_are_deleted(mcp):
+    first = mcp.call('create_folder', {'request_id': request_key('ledger-folder-01'), 'name': 'Ledger'})
     operation = ok(mcp.call('get_operation', {'operation_id': first['operation_id']}))
     assert operation['committed'] and operation['tool'] == 'paperdesk_create_folder' and operation['result']['folder_id'] == ok(first)['folder_id']
     _, other_auth = pair(mcp.client, 'organize', name='Other client', enable=False)
     failed(mcp.call('get_operation', {'operation_id': first['operation_id']}, other_auth), 'NOT_FOUND')
     # The same request_id on another connection is an independent operation.
-    assert mcp.call('create_folder', {'request_id': 'ledger-folder-01', 'name': 'Ledger other'}, other_auth)['operation_id'] != first['operation_id']
+    assert mcp.call('create_folder', {'request_id': request_key('ledger-folder-01'), 'name': 'Ledger other'}, other_auth)['operation_id'] != first['operation_id']
     folders = mcp.count('folders')
     import backend.integrations.mcp.writes as writes
     later = writes.time.time() + writes.RETENTION_SECONDS + 1
     with patch('backend.integrations.mcp.writes.time.time', return_value=later):
         failed(mcp.call('get_operation', {'operation_id': first['operation_id']}), 'OPERATION_EXPIRED')
-        failed(mcp.call('create_folder', {'request_id': 'ledger-folder-01', 'name': 'Ledger'}), 'OPERATION_EXPIRED')
+        failed(mcp.call('create_folder', {'request_id': request_key('ledger-folder-01'), 'name': 'Ledger'}), 'OPERATION_EXPIRED')
     assert mcp.count('folders') == folders
     with mcp.backend.ctx.connect() as c:
         row = c.execute('SELECT status,result_json,payload_hash FROM mcp_operations WHERE operation_id=?', (first['operation_id'],)).fetchone()
-    assert row['status'] == 'expired' and row['result_json'] is None and row['payload_hash']
+    assert row is None
 
 
 def test_failed_business_write_rolls_back_without_ledger_entry(mcp):
     operations, folders = mcp.count('mcp_operations'), mcp.count('folders')
-    failed(mcp.call('create_folder', {'request_id': 'missing-parent-1', 'name': 'Orphan', 'parent_id': 'nope'}), 'NOT_FOUND')
+    failed(mcp.call('create_folder', {'request_id': request_key('missing-parent-1'), 'name': 'Orphan', 'parent_id': 'nope'}), 'NOT_FOUND')
     failed(mcp.call('create_folder', {'request_id': 'short'}), 'VALIDATION_ERROR')
     assert mcp.count('mcp_operations') == operations and mcp.count('folders') == folders
 
@@ -234,8 +236,8 @@ def test_object_reads_figures_references_attachments_translations_and_translatio
     assert resource['ok'] and resource['data']['content']['translation']['result_id'] == result_id
     failed(mcp.call('get_translation', {'paper_id': mcp.pid, 'result_id': 'missing'}), 'NOT_FOUND')
     # A stored translation result saves as a note through the same history identity, once.
-    saved = ok(mcp.call('create_note', {'request_id': 'save-translation-1', 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': 'Mine', 'translation_result_id': result_id}))
-    again = ok(mcp.call('create_note', {'request_id': 'save-translation-2', 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': 'Mine again', 'translation_result_id': result_id}))
+    saved = ok(mcp.call('create_note', {'request_id': request_key('save-translation-1'), 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': 'Mine', 'translation_result_id': result_id}))
+    again = ok(mcp.call('create_note', {'request_id': request_key('save-translation-2'), 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': 'Mine again', 'translation_result_id': result_id}))
     assert again['note_id'] == saved['note_id'] and again['reused'] is True
     attachments = ok(mcp.call('list_attachments', {'paper_id': mcp.pid}))
     assert attachments['items'] == [] and attachments['paper_id'] == mcp.pid
@@ -270,15 +272,15 @@ def test_preferences_read_allowed_fields_and_update_through_settings_with_revisi
                           'translation_providers', 'dictionary_providers', 'selection_actions'}
     text = str(prefs)
     assert 'http' not in text and 'api_key' not in text and 'data_dir' not in text and 'url' not in text
-    failed(mcp.call('update_preferences', {'request_id': 'prefs-read-01', 'patch': {'selection_action': 'toolbar'}, 'expected_revision': prefs['revision']}, read_auth), 'PERMISSION_DENIED')
+    failed(mcp.call('update_preferences', {'request_id': request_key('prefs-read-01'), 'patch': {'selection_action': 'toolbar'}, 'expected_revision': prefs['revision']}, read_auth), 'PERMISSION_DENIED')
     for index, change in enumerate([{'translation_url': 'https://evil.test'}, {'api_key': 'x'}, {'selection_action': 'shout'}, {}, {'translation_target': 3}]):
         failed(mcp.call('update_preferences', {'request_id': f'prefs-bad-{index:02}', 'patch': change, 'expected_revision': prefs['revision']}), 'VALIDATION_ERROR')
     assert mcp.client.get('/api/settings').json()['selection_action'] == prefs['selection_action']
-    args = {'request_id': 'prefs-update-01', 'patch': {'selection_action': 'toolbar', 'translation_target': 'en'}, 'expected_revision': prefs['revision']}
+    args = {'request_id': request_key('prefs-update-01'), 'patch': {'selection_action': 'toolbar', 'translation_target': 'en'}, 'expected_revision': prefs['revision']}
     result = mcp.call('update_preferences', args)
     data = ok(result)
     assert data['selection_action'] == 'toolbar' and data['translation_target'] == 'en' and data['changed'] == ['selection_action', 'translation_target']
     web = mcp.client.get('/api/settings').json()
     assert web['selection_action'] == 'toolbar' and web['translation_target'] == 'en'
     assert mcp.call('update_preferences', args)['operation_id'] == result['operation_id']  # a retry replays, no second save
-    failed(mcp.call('update_preferences', args | {'request_id': 'prefs-stale-01'}), 'CONFLICT')  # the old revision is stale now
+    failed(mcp.call('update_preferences', args | {'request_id': request_key('prefs-stale-01')}), 'CONFLICT')  # the old revision is stale now

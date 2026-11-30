@@ -14,6 +14,7 @@ import pymupdf as fitz
 from backend.library import folders as library_folders
 from backend.library import service as library_service
 from backend.library import records as library_records
+from backend.library import rules as library_rules
 from backend.library import readpaper_sources
 from backend.library.readpaper_sources import stable
 from backend.reading import rules as reading_rules
@@ -83,7 +84,8 @@ def merge_export(c, archive, data_dir, progress=lambda value: None):
                         report['matched'] += 1
                     else:
                         paper = doc.get('paper') or {}
-                        title = next((str(v).strip() for v in [doc.get('userEditedDocName'), doc.get('metaDocName'), doc.get('docName'), doc.get('paperTitle'), paper.get('title')] if v and str(v).strip()), f'ReadPaper {sid}')
+                        edited_title=str(doc.get('userEditedDocName') or '').strip()
+                        title = edited_title or next((library_rules.automatic_title(str(v)) for v in [doc.get('metaDocName'), doc.get('docName'), doc.get('paperTitle'), paper.get('title')] if v and str(v).strip()), f'ReadPaper {sid}')
                         authors = doc.get('displayAuthors') or doc.get('metaAuthors') or paper.get('authors') or []
                         # Every source author is kept in order as one name (PD-LIB-016, library 'source' rule); an unstructured string stays whole.
                         authors = [(a.get('literal') or a.get('name') or ' '.join(filter(None,[a.get('given'),a.get('family')]))) if isinstance(a,dict) else str(a) for a in authors] if isinstance(authors, list) else [authors]

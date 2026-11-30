@@ -31,7 +31,7 @@ function fixture(mode='translate_selection'){
   const walk=(node,predicate)=>{if(!node||typeof node!=='object')return null;if(predicate(node))return node;for(const child of React.Children.toArray(node.props?.children)){const found=walk(child,predicate);if(found)return found;}return null;};
   const find=predicate=>walk(tree,predicate),header=()=>find(node=>node.type===api.SelectionCardHeader),source=()=>find(node=>node.type===api.SelectionSourceDetails);
   render();flush();
-  const seedResult=()=>{slots.find(slot=>slot?.value?.status).value={status:'success',content:'Saved synthetic result',token:'existing-task'};render();flush();};
+  const seedResult=(extra={})=>{slots.find(slot=>slot?.value?.status).value={status:'success',content:'Saved synthetic result',token:'existing-task',...extra};render();flush();};
   const cleanup=()=>{for(const slot of slots)slot?.cleanup?.();globalThis.window=previous.window;globalThis.document=previous.document;globalThis.fetch=previous.fetch;if(previous.storage)Object.defineProperty(globalThis,'localStorage',previous.storage);else delete globalThis.localStorage;};
   return {find,header,source,calls,render,flush,seedResult,change(next){props={...props,...next};render();flush();},cleanup};
 }
@@ -61,5 +61,20 @@ test('opening source retains an edited translation draft; accepted new selection
     f.change({paperId:'another-paper'});assert.equal(f.source(),null);
     f.header().props.onSource();f.render();f.flush();f.change({mode:'dictionary'});assert.equal(f.source(),null);
     assert.deepEqual(f.calls,{provider:0,note:0,locate:0,complete:0});
+  }finally{f.cleanup();}
+});
+
+
+test('partial card saves directly, then a removed existing note enables one explicit new save with deleted id',async()=>{
+  const f=fixture('translate_selection'),saved=[];
+  try{
+    f.change({noteRows:[],onSave:async note=>{saved.push(note);return {id:saved.length===1?'first-note':'second-note'};}});
+    f.seedResult({partial:true,completed:1,total:2});
+    await f.header().props.onSave();f.render();f.flush();
+    assert.equal(saved.length,1);assert.equal(saved[0].kind,'excerpt');assert.equal(saved[0].recreate,undefined);
+    f.change({noteRows:[{id:'first-note'}]});assert.equal(f.header().props.saved,true);
+    f.change({noteRows:[]});assert.equal(f.header().props.saved,false);
+    await f.header().props.onSave();f.render();f.flush();
+    assert.equal(saved.length,2);assert.equal(saved[1].recreate,true);assert.equal(saved[1].deleted_note_id,'first-note');
   }finally{f.cleanup();}
 });

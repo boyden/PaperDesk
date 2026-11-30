@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SUITES = {
     'smoke': (['backend/test_core_api.py', 'backend/test_paper_routes.py', 'backend/test_pdf_delivery.py'],
               ['web/paper-routes.test.mjs', 'web/selection-actions.test.mjs', 'web/selection_translation.test.mjs', 'web/request-preview-actions.test.mjs']),
-    'reader': (['backend/test_pdf_delivery.py', 'backend/test_pdf_rotation.py', 'backend/test_pdf_resolution.py', 'backend/test_paper_routes.py', 'backend/test_short_paper_ids.py'],
+    'reader': (['backend/test_pdf_delivery.py', 'backend/test_pdf_rotation.py', 'backend/test_pdf_resolution.py', 'backend/test_paper_routes.py', 'backend/test_paper_identity.py'],
                ['web/pdf*.test.mjs', 'web/paper-routes.test.mjs', 'web/selection*.test.mjs', 'web/viewer-controller.test.mjs', 'web/reader-bridge.test.mjs', 'web/coordinate-adapter.test.mjs', 'web/text-layer-adapter.test.mjs']),
     'notes': (['backend/test_reader_details.py', 'backend/test_reading_exports.py'],
               ['web/selection*.test.mjs', 'web/notes-review.test.mjs', 'web/takeaway.test.mjs']),
@@ -33,7 +33,7 @@ SUITES = {
                 ['web/figure-window-geometry.test.mjs', 'web/reference_links.test.mjs']),
     'translation': (['backend/test_core_api.py', 'backend/test_request_review.py', 'backend/test_translation_jobs.py', 'backend/test_selection_actions.py', 'backend/test_dictionary_details.py', 'backend/test_reading_exports.py', 'backend/test_model_preview_and_write_limits.py'],
                     ['web/selection*.test.mjs', 'web/request-preview-actions.test.mjs']),
-    'library': (['backend/test_core_api.py', 'backend/test_reader_details.py', 'backend/test_paper_routes.py', 'backend/test_short_paper_ids.py', 'backend/test_readpaper_folders.py', 'backend/test_readpaper_conversion_and_repair.py', 'backend/test_model_preview_and_write_limits.py', 'backend/test_discovery_metrics.py'],
+    'library': (['backend/test_core_api.py', 'backend/test_reader_details.py', 'backend/test_paper_routes.py', 'backend/test_paper_identity.py', 'backend/test_readpaper_folders.py', 'backend/test_readpaper_conversion_and_repair.py', 'backend/test_model_preview_and_write_limits.py', 'backend/test_discovery_metrics.py'],
                 ['web/paper-routes.test.mjs', 'web/library-list.test.mjs', 'web/route-metadata.test.mjs', 'web/takeaway.test.mjs']),
     'full': (['backend/test_*.py'], ['web/*.test.mjs', 'extension/*.test.mjs']),
 }
@@ -151,7 +151,7 @@ def main():
                 mcp_tests = sorted(str(p.relative_to(stage)) for p in (stage / 'mcp/tests').glob('*.test.mjs'))
                 if not mcp_tests:
                     raise RuntimeError('Missing MCP protocol tests')
-                commands.append(('mcp', [node, '--test', *mcp_tests]))
+                commands.append(('mcp', [node, '--test', '--test-concurrency=1', *mcp_tests]))
                 # Backend dependency rules (ADR-07 D6); a broken contract fails QA.
                 commands.append(('imports', [ROOT / '.venv/bin/lint-imports', '--config', '.importlinter', '--no-cache']))
             for name, command in commands:

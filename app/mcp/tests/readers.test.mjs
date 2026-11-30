@@ -1,3 +1,4 @@
+import {requestKey} from './requestKey.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
@@ -18,7 +19,7 @@ test('a read connection discovers reader control; a pending command is a non-err
   await client.connect(transport);
   const names = (await client.listTools()).tools.map(tool => tool.name);
   for (const name of READER_TOOLS) assert.ok(names.includes(name), name);
-  const args = {request_id: 'navigate-request-1', reader_id: reader, expected_context_revision: 'context-1', page: 2};
+  const args = {request_id: requestKey('navigate-request-1'), reader_id: reader, expected_context_revision: 'context-1', page: 2};
   const pending = await client.callTool({name: 'paperdesk_navigate_reader', arguments: args});
   assert.equal(pending.isError, false);
   assert.equal(pending.structuredContent.status, 'pending');

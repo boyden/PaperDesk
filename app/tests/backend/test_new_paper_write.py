@@ -28,7 +28,7 @@ COLUMNS = ('title', 'authors', 'year', 'journal', 'doi', 'abstract', 'tags', 're
 def stored(ctx, pid):
     with ctx.connect() as c:
         row = c.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone()
-    assert re.fullmatch(r'[a-z]{6}', row['short_id'])
+    assert re.fullmatch(r'[a-f0-9]{32}', row['id'])
     return {k: row[k] for k in COLUMNS}
 
 
@@ -63,7 +63,7 @@ def test_manual_readpaper_and_restore_store_the_same_values_as_before(tmp_path):
         assert stored(ctx, stable('paper', 'rp1')) == dict(title='Imported title', authors='["Ada L", "Bob"]', year='2019', journal='V', doi='10.2/y',
             abstract='abs', tags='["标签"]', remarks='note', importance=5, read_position_known=0, read_position_evidence='source_progress_missing')
 
-        # Restore: legacy author text converted once, every other column copied as stored, short ID kept.
+        # Restore: legacy author text converted once, every other content field copied as stored; retired address removed.
         backup = client.get('/api/backup').content
         restored_id = 'ab' * 16
         source, target = io.BytesIO(backup), io.BytesIO()
@@ -78,6 +78,7 @@ def test_manual_readpaper_and_restore_store_the_same_values_as_before(tmp_path):
                     path = tmp_path / 'old.sqlite3'
                     path.write_bytes(data)
                     c = sqlite3.connect(path)
+                    c.execute('ALTER TABLE papers ADD COLUMN short_id TEXT')
                     c.execute("INSERT INTO papers(id,title,authors,year,importance,tags,short_id) VALUES(?,?,?,?,?,?,?)",
                               (restored_id, '  Restored  ', 'Old, A.; Old B', '19999', 7, '["x"]', 'qwerty'))
                     c.commit()
@@ -93,4 +94,4 @@ def test_manual_readpaper_and_restore_store_the_same_values_as_before(tmp_path):
     assert stored(fresh, made.json()['paper']['id']) == stored(ctx, made.json()['paper']['id'])
     assert stored(fresh, stable('paper', 'rp1')) == stored(ctx, stable('paper', 'rp1'))
     with fresh.connect() as c:
-        assert c.execute('SELECT short_id FROM papers WHERE id=?', (restored_id,)).fetchone()[0] == 'qwerty'
+        assert 'short_id' not in {r[1] for r in c.execute('PRAGMA table_info(papers)')}

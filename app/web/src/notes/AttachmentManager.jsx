@@ -137,13 +137,11 @@ export function AttachmentManager({paperId,notify=()=>{},leaveGuardRef}){
     if(busy)return;if(edit)closeEdit();else setDeleting(null);
   }
   const when=item=>Number.isFinite(item.created)?new Date(item.created*1000).toLocaleString(language==='en'?'en-US':'zh-CN'):tr('添加时间未知');
-  return <section className={'attachment-manager'+(dropping?' is-dropping':'')} aria-label={tr('附件')} onKeyDown={handleEscape} onDragEnter={dragEnter} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={drop}>
+  return <section className={'attachment-manager'+(dropping?' is-dropping':'')} aria-label={tr('附件')} aria-busy={loading&&!items.length} onKeyDown={handleEscape} onDragEnter={dragEnter} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={drop}>
     <div className="attachment-manager-heading"><h3>{tr('附件')}{items.length>0&&<small>{items.length}</small>}</h3><label className="btn small attachment-upload"><Plus size={13}/>{tr('添加')}<input type="file" multiple aria-label={tr('添加附件')} onChange={async event=>{const element=event.currentTarget,files=[...(element.files||[])];element.value='';await addFiles(files);}}/></label></div>
     {dropping&&<div className="attachment-drop-hint" aria-hidden="true">{tr('松开即可添加到这篇论文')}</div>}
     {uploadError&&<p className="attachment-error" role="alert">{tr(uploadError)}</p>}
     {readError&&<div className="attachment-read-error" role="alert"><p>{tr(readError.label)} {tr(readError.error)}</p><button type="button" className="btn small" disabled={loading||busy} onClick={()=>refresh(readError.label).catch(()=>{})}>{tr('重试刷新列表')}</button></div>}
-    {loading&&!items.length&&<p role="status" className="fineprint">{tr('正在读取附件…')}</p>}
-    {!loading&&!readError&&!items.length&&!queue.length&&<p className="attachment-empty">{tr('可拖入文件')}</p>}
     {queue.length>0&&<ul className="attachment-queue" aria-label={tr('添加进度')}>{queue.map(entry=><li key={entry.key} className={'attachment-queue-item is-'+entry.status}>
       <span className="attachment-queue-name" title={entry.name}>{entry.name}</span>
       <span className="attachment-queue-state" role={entry.status==='failed'?'alert':'status'}>{entry.status==='failed'?tr(entry.error||'添加失败'):tr(entry.status==='uploading'?'正在添加…':'等待添加')}</span>

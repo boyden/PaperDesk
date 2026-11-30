@@ -84,24 +84,25 @@ def test_existing_reader_position_is_not_overwritten_and_ledger_survives_restore
         client.delete('/api/papers/'+p['id'])
 
 
-def test_title_only_repair_needs_send_then_review_and_does_not_overwrite():
+def test_title_only_repair_queries_once_then_reviews_and_does_not_overwrite():
     p=client.post('/api/metadata',json={'title':'A unique title '+uuid.uuid4().hex,'year':'2024'}).json()['paper']
     title=p['title']
     try:
         with patch('httpx.AsyncClient.get',new_callable=AsyncMock) as get:
-            preview=client.post('/api/metadata-repair/preview',json={'ids':[p['id']]}).json()
-            assert preview['titles']==[title] and get.await_count==0
-            assert client.post('/api/metadata-repair/run',json={'token':preview['token']}).status_code==403
-            assert get.await_count==0
             get.return_value=httpx.Response(200,request=httpx.Request('GET','https://api.crossref.org/works'),json={'message':{'items':[{'title':[title],'DOI':'10.1234/example','published':{'date-parts':[[2025]]},'container-title':['Journal']} ]}})
-            result=client.post('/api/metadata-repair/run',json={'token':preview['token'],'approval':'Send'}).json()
+            result=client.post('/api/metadata-repair/query',json={'ids':[p['id']]}).json()
+            preview=result
+            assert result['titles']==[title] and get.await_count==1
             assert result['results'][0]['eligible']
             assert get.call_args.kwargs['params']['query.title']==title
             assert set(get.call_args.kwargs['params'])=={'query.title','rows','select'}
             assert client.post('/api/metadata-repair/apply',json={'token':preview['token'],'ids':[p['id']]}).json()['updated']==1
         saved=next(x for x in client.get('/api/library').json()['papers'] if x['id']==p['id'])
         assert saved['year']=='2024' and saved['doi']=='10.1234/example' and saved['journal']=='Journal'
-        assert client.post('/api/metadata-repair/run',json={'token':preview['token'],'approval':'Send'}).status_code==400
+        with patch('httpx.AsyncClient.get',new_callable=AsyncMock) as removed:
+            assert client.post('/api/metadata-repair/run',json={'token':preview['token'],'approval':'Send'}).status_code==405
+            removed.assert_not_awaited()
+        assert next(x for x in client.get('/api/library').json()['papers'] if x['id']==p['id'])==saved
     finally:
         client.delete('/api/papers/'+p['id'])
 

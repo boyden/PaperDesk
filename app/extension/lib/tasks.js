@@ -18,7 +18,7 @@
 // one; kept: the user kept the existing paper and nothing was written.
 //
 // Every task keeps one request_id for life. A task whose upload may have reached PaperDesk carries
-// `reconcile: true`, and the next attempt first asks PaperDesk for that request_id before sending again.
+// `reconcile: true`, and subsequent attempts only ask PaperDesk for that request_id until its outcome is known.
 //
 // deleted     PaperDesk confirmed that the paper this request reported was deleted from the library (final)
 // A past success never proves the paper is still in the library: imported/existing tasks are asked again, and
@@ -42,14 +42,14 @@ export const FINAL = new Set(['imported', 'existing', 'replaced', 'attached', 'k
 export const IN_LIBRARY = new Set(['imported', 'existing', 'replaced', 'attached']);
 /** PaperDesk's recorded outcomes of one request (anything else is pending, deleted or unknown). */
 export const OUTCOMES = new Set(['imported', 'existing', 'replaced', 'attached']);
-export const MAX_TASKS = 100;
+export const HISTORY_MS = 30 * 24 * 3600 * 1000;
 
 const MOVES = {
   discovered: ['queued', 'failed', 'cancelled'],
-  queued: ['queued', 'fetching', 'pending', 'imported', 'existing', 'replaced', 'attached', 'deleted', 'failed', 'cancelled'],
+  queued: ['queued', 'fetching', 'pending', 'imported', 'existing', 'replaced', 'attached', 'deleted', 'failed', 'cancelled', 'kept'],
   fetching: ['queued', 'importing', 'failed', 'cancelled'],
   importing: ['queued', 'pending', 'imported', 'existing', 'replaced', 'attached', 'deleted', 'failed'],
-  // A pending task is settled by the user's choice; `queued` fetches again when PaperDesk no longer holds the file.
+  // A pending task is settled by the user's choice; a missing receipt queues a lookup, never a new submission.
   pending: ['pending', 'queued', 'imported', 'existing', 'replaced', 'attached', 'deleted', 'kept', 'cancelled'],
   failed: ['queued'],
   cancelled: ['queued'],
@@ -66,7 +66,7 @@ export function canMove(from, to) {
 }
 
 export const canCancel = task => ['discovered', 'queued', 'fetching'].includes(task.status) || (task.status === 'failed' && Boolean(task.update?.previous));
-export const canRetry = task => ['failed', 'cancelled'].includes(task.status) && task.retryable !== false;
+export const canRetry = task => (['failed', 'cancelled'].includes(task.status) || task.status === 'queued' && task.reconcile === true) && task.retryable !== false;
 export const canStart = task => task.status === 'discovered';
 export const canReimport = task => task.status === 'deleted';
 
@@ -83,6 +83,8 @@ export function move(task, to, fields = {}, now = Date.now()) {
   const next = {...task, ...fields, status: to, updated: now};
   if (!('reason' in fields)) next.reason = '';
   if (to === 'failed') next.seen = false;
+  if(FINAL.has(to))next.completedAt=FINAL.has(task.status)?task.completedAt??task.updated??now:now;
+  else delete next.completedAt;
   return next;
 }
 
@@ -94,6 +96,7 @@ export function createTask(candidate, {id, now = Date.now()} = {}) {
     id, url: candidate.url, source: candidate.source, filename: candidate.filename || 'document.pdf', title: candidate.title || '', venue: candidate.venue || '',
     authors: Array.isArray(candidate.authors) ? candidate.authors : [],
     pageUrl: candidate.pageUrl || '', host: hostOf(candidate.pageUrl || candidate.url),
+    ...(candidate.browserRequestId?{browserRequestId:candidate.browserRequestId}:{}),
     status: blocked ? 'failed' : 'discovered',
     reason: blocked ? 'generated' : '', retryable: !blocked, reconcile: false, attempts: 0,
     created: now, updated: now, seen: !blocked, paper: null, notBefore: 0, folders: [],
@@ -106,7 +109,9 @@ export const folderChoice = ids => Array.isArray(ids) ? [...new Set(ids.filter(i
 
 /** The user's "保存到文献库": a discovered candidate (or a failed/cancelled one again) is queued with its folders. */
 export function save(task, folderIds, now = Date.now()) {
-  if (!['discovered', 'failed', 'cancelled'].includes(task.status) || task.retryable === false) return null;
+  if ((!['discovered', 'failed', 'cancelled'].includes(task.status) && !(task.status === 'queued' && task.reconcile === true)) || task.retryable === false) return null;
+  // A receipt retry must preserve the payload that may already have reached PaperDesk.
+  if (task.reconcile) return move(task, 'queued', {notBefore: 0, detail: ''}, now);
   return move(task, 'queued', {folders: folderChoice(folderIds), notBefore: 0, detail: ''}, now);
 }
 
@@ -118,19 +123,31 @@ export function hostOf(url) {
  * Adds a candidate unless the same URL is already listed (any state: each URL is tried once; the user retries).
  * A listed task whose paper PaperDesk confirmed deleted is replaced by a new candidate (new request_id) only with
  * `replaceDeleted`, i.e. a PDF opened or downloaded again; a page check leaves it for an explicit import.
- * Keeps at most MAX_TASKS, dropping the oldest final tasks first; never drops unfinished work.
+ * Finished history is pruned by its immutable 30-day deadline; unfinished work is retained.
  */
 export function addCandidate(tasks, candidate, options = {}) {
   const listed = candidate?.url ? tasks.find(task => task.url === candidate.url) : null;
+  // Only fill missing evidence before Save. The first proven source is never
+  // ranked by page/download/response type or replaced with a later page.
+  if(listed&&listed.status==='discovered'&&!listed.attempts&&!listed.reconcile&&!listed.update&&(candidate.source!=='page'||options.activeTab)){
+    const validPage=/^https?:\/\//i.test(candidate.pageUrl||'')&&hostOf(candidate.pageUrl);
+    if(candidate.pageUrl&&!validPage)return {tasks,added:null};
+    const next={...listed,...(options.activeTab?{activeTab:true}:{})};
+    if(!listed.pageUrl&&validPage)Object.assign(next,{pageUrl:candidate.pageUrl,host:hostOf(candidate.pageUrl)});
+    // A later download must not attach its routing to an earlier reliable source.
+    if(!listed.pageUrl&&!listed.browserRequestId&&candidate.browserRequestId)next.browserRequestId=candidate.browserRequestId;
+    if(options.activeTab&&candidate.source==='page'){
+      next.source='page';
+      Object.assign(next, {title: listed.title || candidate.title || '', venue: listed.venue || candidate.venue || ''});
+      if(!listed.authors?.length&&candidate.authors?.length)next.authors=[...candidate.authors];
+    }
+    if(Object.keys(next).every(key=>next[key]===listed[key]))return {tasks,added:null};
+    return {tasks: tasks.map(task => task === listed ? next : task), added: null};
+  }
   if (!candidate?.url || (listed && !(canReimport(listed) && options.replaceDeleted))) return {tasks, added: null};
   if (listed) tasks = tasks.filter(task => task !== listed);
   const added = createTask(candidate, options);
   let next = [added, ...tasks];
-  while (next.length > MAX_TASKS) {
-    const index = next.findLastIndex(task => FINAL.has(task.status));
-    if (index < 0) return {tasks, added: null};
-    next = next.filter((_, i) => i !== index);
-  }
   return {tasks: next, added};
 }
 
@@ -177,7 +194,7 @@ export function confirm(task, found, now = Date.now()) {
   if (!IN_LIBRARY.has(task.status)) return task;
   if (found?.status === 'deleted') return move(task, 'deleted', {presence: '', retryable: false}, now);
   if (IN_LIBRARY.has(found?.status) && found.paper?.id === task.paper?.id) {
-    return {...task, presence: '', paper: {id: found.paper.id, short_id: found.paper.short_id, title: found.paper.title}};
+    return {...task, presence: '', paper: {id: found.paper.id, title: found.paper.title}};
   }
   return {...task, presence: 'unknown'};
 }
@@ -205,7 +222,7 @@ export function nextRunnable(tasks, now = Date.now()) {
 function pendingOf(result) {
   const p = result.pending || {};
   const papers = Array.isArray(p.papers) ? p.papers.map(paper => ({
-    id: paper.id, short_id: paper.short_id, title: paper.title || '', authors: Array.isArray(paper.authors) ? paper.authors : [],
+    id: paper.id, title: paper.title || '', authors: Array.isArray(paper.authors) ? paper.authors : [],
     more_authors: Boolean(paper.more_authors), year: paper.year || '', has_pdf: Boolean(paper.has_pdf), revision: paper.revision,
   })) : [];
   return {kind: p.kind === 'title' ? 'title' : 'same_title', reason: p.reason || '', title: p.title || '', suggestion: p.suggestion || '',
@@ -225,7 +242,7 @@ export function settle(task, result, now = Date.now()) {
     return move(task, 'pending', {pending: pendingOf(result), reconcile: false, error: ''}, now);
   }
   if (!OUTCOMES.has(result.status)) throw new Error('unexpected result ' + result.status);
-  const paper = result.paper ? {id: result.paper.id, short_id: result.paper.short_id, title: result.paper.title} : null;
+  const paper = result.paper ? {id: result.paper.id, title: result.paper.title} : null;
   // A settled update check no longer needs the row it replaced; it keeps which paper it was compared with.
   const update = task.update ? {update: {of: task.update.of}} : {};
   // "替换 PDF" on the identical file: nothing in the PDF changed, only its source (said under the row).
@@ -238,18 +255,18 @@ export const canResolve = task => task.status === 'pending';
 /**
  * Applies PaperDesk's answer to the user's choice on a pending task: an outcome, still pending (with `changed` when
  * the library changed since the choice was shown), `discarded` (kept the existing paper, or cancelled the title), or
- * `unknown` (PaperDesk no longer holds the file: fetch it again under the same request).
+ * `unknown` (the result cannot be confirmed: preserve its material and only look up the original request).
  */
 export function resolved(task, result, action, now = Date.now()) {
-  if (!canResolve(task)) return task;
+  if (!canResolve(task) && !(task.status === 'queued' && task.reconcile && result.status === 'discarded')) return task;
   if (result.status === 'discarded') {
     // "不替换" on an update check: the library copy stays, and so does its row.
     if (task.update?.previous) return restore(task, action === 'keep' ? 'kept' : '', now);
     return action === 'keep' && task.pending?.kind === 'same_title'
-      ? move(task, 'kept', {pending: null, error: '', retryable: false}, now)
-      : move(task, 'cancelled', {pending: null, error: '', reason: 'cancelled'}, now);
+      ? move(task, 'kept', {pending: null, error: '', retryable: false, reconcile: false}, now)
+      : move(task, 'cancelled', {pending: null, error: '', reason: 'cancelled', reconcile: false}, now);
   }
-  if (result.status === 'unknown') return move(task, 'queued', {pending: null, error: '', reason: 'restaged', notBefore: 0}, now);
+  if (result.status === 'unknown') return move(task, 'queued', {error: '', reason: 'no_receipt', reconcile: true, notBefore: 0}, now);
   return settle(task, result, now);
 }
 
@@ -268,4 +285,25 @@ export function badge(tasks) {
 
 export const markSeen = tasks => tasks.map(task => task.status === 'failed' && !task.seen ? {...task, seen: true} : task);
 
-export const clearFinished = tasks => tasks.filter(task => !FINAL.has(task.status));
+export const clearFinished = tasks => tasks.filter(task => !FINAL.has(task.status) || task.status === 'failed' && task.reconcile === true);
+
+
+/** Finished history has one immutable end time; viewing and restart never renew it. */
+export function pruneHistory(tasks, now=Date.now()) {
+  return tasks.filter(task=>!FINAL.has(task.status)||task.status==='failed'&&task.reconcile===true||!Number.isFinite(task.completedAt)||task.completedAt+HISTORY_MS>now);
+}
+
+/** One-time persisted-client conversion, matching the backend import boundary. */
+export async function upgradeTaskKeys(tasks) {
+  const convert=async task=>{
+    const next={...task};
+    if(!/^r1\.[0-9]{13}\.[a-f0-9]{32}$/.test(task.id)){
+      const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(task.id));
+      next.id='r1.0000000000000.'+Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('').slice(0,32);
+    }
+    if(FINAL.has(task.status)&&!Number.isFinite(task.completedAt)&&Number.isFinite(task.updated))next.completedAt=task.updated;
+    if(task.update?.previous)next.update={...task.update,previous:await convert(task.update.previous)};
+    return next;
+  };
+  return Promise.all(tasks.map(convert));
+}

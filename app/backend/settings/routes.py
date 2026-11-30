@@ -8,6 +8,7 @@ from starlette.background import BackgroundTask
 
 from backend.settings import service as settings
 from backend.settings import edit_drafts
+from backend.settings import client_state
 
 
 def router(ctx):
@@ -30,6 +31,11 @@ def router(ctx):
     def settings_save(body: dict):
         return settings.save(ctx, body)
 
+    @api.get('/api/papers/{pid}/selection-edit-draft/{result_id}')
+    def selection_edit_draft(pid: str, result_id: str, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return edit_drafts.selection_key(ctx, pid, result_id)
+
     @api.get('/api/edit-drafts/{key}')
     def edit_draft_read(key: str, response: Response):
         response.headers['Cache-Control'] = 'no-store'
@@ -44,6 +50,10 @@ def router(ctx):
     def edit_draft_clear(key: str, body: dict, response: Response):
         response.headers['Cache-Control'] = 'no-store'
         return edit_drafts.write(ctx, key, body, clear=True)
+
+    @api.post('/api/client-migrations/{identity}')
+    def client_migration(identity: str, body: dict):
+        return client_state.checkpoint(ctx, identity, body)
 
     @api.get('/api/backup')
     def backup():

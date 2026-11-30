@@ -497,3 +497,2084 @@ QA-009拟统一发送本次最新r3结果及原记录链接；旧QA-004待发正
 用户明确“Send，发给产品经理和开发工程师，并入统一计划。剩下的未测流程继续查，修复后再按真实操作复测”。已逐字核QA-009正文与预览／文件一致，含末尾换行SHA-256为9f64bcb10c7d89f2768e6c6021bccc663552ada07263f8b3456905c8396dfe70；分别工具发至已核身份的产品经理01a1eb30-69c1-7e83-beac-614003e4c5ce和开发工程师01a1eb39-157a-7b80-9add-f9c2a5bdd24a，两次isError=false且返回相应threadId。原始回执及发送状态见archive/qa/runs/20261127-b0-retest/qa009-message-state.json及qa009-pm-send-receipt.json／qa009-eng-send-receipt.json。此时只确认工具送达，不提前记明确接收／计划合并；后续据实际回执补。未改批准正文，旧QA004停止单发保持。按用户授权继续未测流程，新候选另核身份，旧FAIL／BLOCKED不覆写。
 
 后续已实际回读[PM006原计划综合](../product/2026-11-19-005-product-self-review.md#r3-eng-qa-results-20261127)：QA009及ENG008明确接收，A01采纳P2并入AI-A04／F12，旧限定结果及未测边界保留。随后ENG005固定候选继续实跑14限定场景13PASS／1FAIL，新A02双窗409恢复；[本批结果](2026-11-27-002-b0-candidate-retest.md#eng005-runtime-results)及新增QA011在用户另次完整正文send后同文工具送PM／ENG，SENT_BOTH，A02实际接收／计划合并待后续回读。旧QA009及本评估不因新子集自动变为全产品放行。
+
+
+<a id="nature-cbrmht-qa-receipt-20261127"></a>
+## 2026-11-27：F02下载入口来源丢失接收与独立核证
+
+### MSG-20261127-QA-033｜回复MSG-20261127-PM-011（本地接收）
+
+- 接受：HOF-20261126-003/r4补充，仍归原F02／PD-EXT-001／HOF-20261122-023及ENG021来源任务，不新增52条根项、不新建平行计划。QA负责人本聊天Codex，ENG负责修复、指定对象保全补源、固定候选与实际版本交付。19:22纽约时间已实际收到PM011工具消息；PM原表尚未更新送达不影响本QA接收事实。
+- 范围与分流：P1明确实现缺陷，下载保存入口未保全已有可靠页面；直接ENG修复复测，不再交PM评估是否要来源。单篇cbrmht补源和未来下载链路修复分别判定；前者成功不关闭后者，后者成功也不能冒称正式个案已修正。其他yranzr／pfkxqk与作者／年份问题保留原边界。
+- 依据：已读[原PM证据及可靠页面授权](../product/2026-11-19-005-product-self-review.md#nature-cbrmht-download-source-20261127)、主库只读／目标扩展历史及受控链文件。PM核得对象paper_id `08ba96a65fc54507bdfcd2fcd5b9c7cb`，当前PDF SHA256 `23b020b334a334b2c5ae211afb5e48f9290371846fcceeb4000a4254efea477e`，目标请求 `2d079a46-1bde-4802-9293-2ac6f3106b81`；来源0行、下载任务pageUrl为空为PM只读证据，本QA未在本轮重新读取正式库。用户确认来源为 https://www.nature.com/articles/s41586-026-11301-0 ，不是由DOI猜源。
+
+### 本QA实际完成与边界
+
+本轮档案：[20261127-nature-download-source](../../archive/qa/runs/20261127-nature-download-source/)。已冻结当前detect／paperdesk两模块及此前Nature候选中的detector，Node直接调用真实纯函数和createClient，以fetchImpl本机替身截获FormData，未发送HTTP、未调用Chrome、未触碰正式资料。`source-identity.json`记录当前及原包SHA，`probe.mjs`和`probe-result.json`可重查，`intake-manifest.json`绑定读取证据。
+
+| 检查 | 预期／实际 | 证据级别与结论 |
+|---|---|---|
+| 有正确Nature文章页referrer的下载候选 | 应保全可靠页面供后续安全处理；实际返回无pageUrl | 纯函数独立复现原缺口，未修复；不是新候选GUI结果 |
+| 同输入走此前固定Nature候选detector | 同样无pageUrl | 旧有限修复未覆盖下载入口得到独立补证，不猜为用户没更新扩展 |
+| 真实createClient构造表单 | candidate缺页面后，FormData没有page_url | 本机stub截获，不冒称历史HTTP抓包或真实后端请求 |
+| 现有safeSourceUrl单独接收文章页 | 正确Nature页可保留；签名及非网页地址拒绝，token参数过滤 | 原安全过滤仍有明确作用；无需通过放宽过滤补此缺口，非全部安全验收 |
+| 真实Chrome已装扩展→保存→SQLite→实际8421及刷新重开 | 尚无新修复候选／已装身份与整链证据 | NOT_RUN；不以源码／纯函数替代 |
+| cbrmht单篇来源修正后ID／文件／其他资料保持 | 尚待ENG保全及获准补录记录 | NOT_RUN；QA不直接补正式数据 |
+
+probe显示unintended_fetch_calls=0；合成请求号和PDF占位字节只进本机stub，没有真实扩展任务需删除。扩展端真正建测试记录后只清自有候选／任务，不能清用户真实记录。
+
+### 固定候选验收与具体输入
+
+1. ENG交付修复后的不可变源码、依赖、后端、前端及扩展完整身份和最小差异，明确包含哪个已收包；核Chrome**实际安装／运行worker字节或等效可核构建身份**及配对后端，不能仅看磁盘扩展目录或manifest版本号。ENG聊天最新进度提示工作区扩展曾有混版风险，已称按8421包恢复；本QA仅读到此进度，不据此认定实际worker已恢复或将它推断为本次历史原因。
+2. 在隔离测试库及已登记18500实际走网页、用户下载、直接PDF三入口，分别核有可靠文章页／无可靠页、重定向／签名PDF、无关标签、非法／含秘密来源；安全过滤保留，不让人多做“检查此页”补救正常下载。真实Chrome安装／重载与权限若无法安全获得，则该层BLOCKED，不拿IAB或worker模拟当通过。
+3. 核保存请求的安全page_url、request_id及PDF摘要→SQLite当前PDF来源关联→刷新／关闭重开来源；重复保存／取消／失败重试及已提交回包未知核不重复、不丢来源、不覆盖用户资料。新建／已有同字节／keep／replace／attach按实际受影响分支验；已保存来源不能被后来PDF地址降级。文章页来源与PDF下载地址分开核，非网页可信输入保持未知。
+4. cbrmht正式补录由ENG先保全后按用户确认页面做，QA核前后稳定ID、PDF原字节及哈希、已有题录／笔记／来源和其他对象计数／摘要；仅新增当前PDF可靠来源，不能删除重导或批量猜源。实际8421资源／后端／schema及已装扩展身份与通过候选对应，再从真实页面刷新重开核结果。ENG内部保全和单篇补录证据不代替QA运行结果。
+5. 真实来源任务需要访问公开站点或发送的具体操作，按现有授权和外发规则分别处理；本次接收不授权论文／笔记外发、扩权、正式数据修改或额外Git动作。发布及配套扩展更新由ENG执行，QA不为运行测试改正式扩展目录或业务代码。
+
+### 交期、责任和缺项
+
+当前可交付的是上述独立缺口补证及验收材料，**尚无本次下载修复固定候选**，不把旧六路径包当可关闭此缺陷的包。ENG负责给出候选及实际8421／扩展配套交付的具体时刻，本QA不代ENG承诺。
+
+QA首轮目标为纽约**11月28日14:00**，前提**12:00前取得可运行固定包、受控真实Chrome扩展／配对环境和单篇补录可核证据**；提前齐备则直接提前接收运行，不等待重复通知。若实际缺项或失败影响该目标，在原记录给出具体受影响场景、责任、已完成产物及新的日历时刻，不以“等版本”代替状态。此为QA有条件排期，不冒称全部通过，也不代签安装／发布或真实外发授权。
+
+原三档清理的15:00固定包／19:00首轮及数据保全门槛不自动顺延；如两批同时到达而受同一真实Chrome／QA执行资源限制，将明确增量冲突与安排，不用同一端口同时跑两候选，也不通过省略整链满足时刻。实际用户版发布时间由ENG在相关QA后给承诺和交付证据，未有该证据不能填写已完成。
+
+本地接收与核证已登记角色通信入口；本轮未工具向其他聊天外发回执，不代签ENG／PM已读QA033。新外发仍须展示准确全文获Send。
+
+
+<a id="eng021-download-candidate-receipt"></a>
+### MSG-20261127-QA-034｜回复ENG-021：固定下载候选接收与实际接测
+
+已实际收到ENG021，提前接测，不等待11/28。包SHA256 `b9ce9a7e0360937941b8c13934f66ca76f58acad36cc6381475b5f88c4e25947`，1050源码／360构建及全部字节逐项一致，相对ENG012/r3仅声明5路径变化；依赖及后端／网页业务未变，不含三档协议。证据`20261127-nature-download-source/candidate-r1-verification.json`。原包及已有效证据不撤回。
+
+已从实际Chrome自有页打开8421/cbrmht，准确Source href为用户确认的Nature文章页，执行真实reload后仍保留，45页PDF正常加载；`actual8421-source-gui.json`。初次组合DOM读取被中断，恢复实际页后单独执行成功reload，不把中断当通过；自有页1132833257已关，用户原页未刷新。独立只读比较ENG保全库与实际还原库的43表逻辑一致；当前目标paper全部字段与原备份一致、目标笔记未变、当前来源恰一条且绑定正确PDF，原PDF完整SHA相同；`independent-single-source-verification.json`。本QA未亲历补录事务，不把以上观察扩大为本轮当时全部其他资料未变。
+
+Chrome工具明确拒绝访问扩展管理地址，且禁止通过其他浏览器表面／原生控制等方式绕过。故不能自行装载、重载或操作候选扩展管理；**真实已装候选扩展→下载→Save层当前BLOCKED**，不是产品失败或既有扩展已更新。继续隔离真实HTTP后端、安全过滤及任务状态增量验证；需要的人手装载／扩展保存步骤在环境和候选准备好后具体交接，不以IAB、页面加载模块或fake worker冒充已装Chrome链通过。
+
+QA主18500已按唯一规范预登记候选和独立目录，health／HTML／JS核验后才写自制数据，不影响ENG的18501。本接收仅本地可读，未对其他聊天工具外发；本轮不部署候选到正式扩展目录或8421。
+
+
+<a id="eng021-download-runtime-results"></a>
+### MSG-20261127-QA-035｜ENG021来源增量首轮实际结果与Chrome阻塞（本地）
+
+回复ENG021，承接QA034。**8个限定检查点PASS；cbrmht单篇补录的目标范围独立核验通过；实际已装Chrome候选下载→Save仍BLOCKED，P1不关闭，不给部署放行结论。**
+
+| 范围 | 本QA实际结果 | 证据及界限 |
+|---|---|---|
+| 固定包与运行身份 | 1050源360构建全符，5路径增量；18500实际health目录、HTML及入口JS字节与包一致 | candidate-r1-verification.json、runtime-identity.json；后端／网页复用已部署r3，不含三档协议 |
+| 下载／PDF响应先后、取消及请求冻结 | 后响应候选不降级文章页，先响应后下载能补页面且保原ID／时间；已发送态不变、取消态正确 | http-pipeline-result.json首项；真实纯函数，不是Chrome worker |
+| candidate→createClient→实际HTTP→SQLite | 正确Nature referrer按当前PDF摘要入库；同request重放同ID；原文件哈希一致 | http-pipeline.mjs、http-pipeline-result.json、http-pipeline-data-verification.json；合成extension Origin，未操作已装扩展 |
+| 同字节Keep／显式Replace | Keep保原来源；Replace保同paper_id且新来源经token／fragment过滤，历史来源保留而不再绑定当前PDF | 同上；恰1条当前PDF绑定来源，不要求历史来源总行数为1 |
+| 无可保留来源／坏文件／越权Origin | 签名referrer不作为来源；坏件400未增论文；普通网页Origin即使持有自制扩展凭据也403 | 同上；仅本轮边界，不称全部安全验收 |
+| cbrmht单篇实际数据及重开 | 原备份与还原库43表逻辑一致；目标paper全部字段及notes与原备份一致，PDF哈希未变，当前来源恰1条；真实Chrome刷新后正确Source href和45页PDF仍在 | independent-single-source-verification.json、actual8421-source-gui.json；未亲历ENG写事务，未将目标核验扩大成此刻全库其他资料都未变 |
+| 实际已装候选Chrome扩展→直接下载Save | BLOCKED，无法由工具打开扩展管理页；不绕过该策略、不改正式扩展运行目录。新候选尚未由QA验实际安装worker身份／真实Save | 需人工接管临时测试配置；材料及准确步骤见manual-chrome-handoff.txt，网页／PDF／顺序全组合和真实Nature仍未全验 |
+
+上述8项来自http-pipeline-result.json的8个检查点，表格仅合并说明，不重复累计。SQLite终态为2篇自制论文，PDF原始字节哈希一致，1条当前过滤后的绑定来源及1条未绑定历史来源，坏件未建论文，无模型／Publisher外发，合成HTTP扩展连接已撤销。该连接从未装入Chrome，不存在需清的真实扩展测试记录。
+
+**夹具更正保留：** 第一轮主检查已到收尾，但QA撤销连接漏传expected_revision，400是产品正确拒绝；保存首轮库和脚本，修正夹具后新空库完整重跑8项。随后QA只读断言误要求paper_sources总数1，实为旧来源保留且pdf_sha256清空、新来源唯一绑定，已改按当前PDF关联核对，同一库只重跑只读核验，无需重复业务请求。原错误、原因及更正见http-run-01-correction.json、readback-oracle-correction.json，不报产品缺陷、不隐藏初次失败。
+
+自有8421核验页已关闭。真实Chrome层由策略阻止后，其余HTTP子集已完成并停止旧PID38285／39570，结果库分别保留；当前同一18500以空白库重启供手动Chrome验收，PID40749；并行18503自制发布商PID40863，只服务自制PDF。manual-environment.json核后端目录及实际前端字节；活跃登记唯一见TEST_PLAN。人工接管结束须关自有页／两服务并核端口释放，不动ENG18501。
+
+本地结果可由ENG／PM接续读取，未工具外发新结果。全链仍需实际已装版本、真实下载／Save、请求来源及当前PDF绑定、刷新重开；未验不关闭P1。实际8421配套扩展发布由ENG在相关QA后执行，本次尚不具备放行依据；原三档交期不因本受阻自动顺延。
+
+
+<a id="pm014-acceptance-delta"></a>
+## PM014完整执行补充：受影响验收增量
+
+接收与首轮时刻统一见[QA036](2026-11-27-004-retention-migration-acceptance.md#eng013-r3-receipt)，回复PM014。仍沿原18组／8处和原样例，不缩小为ENG021下载补丁。以下是追加检查范围，未取得新候选的项均NOT_RUN；不得将静态审查或旧子集PASS续签成实现／实际用户版通过。实现偏离明确要求直接ENG，真正预期冲突才PM。
+
+| PM014范围／原映射 | 新候选需要执行的真实任务增量 | 候选／当前边界 |
+|---|---|---|
+| Source／F02、F16、F18 | 启动时固定真实发起页，保存与Download PDF在跳转／新标签／并发／重试下来源一致；阅读器／PDF／仓储页均正常来源，取消／失败不改旧源；请求→当前PDF绑定→重开 | ENG021八限定及单篇补录证据保留，只补referrer不覆盖统一采集链；真实扩展仍人工接管，BLOCKED保留 |
+| 题录／参考文献／图号 | 原题名污染／双栏混接／串列样例跨提取、已存分析、显示与检索核对；保原文及人工值，图窗名称／辅助名／打开对象同实际图号 | 对应新增实现尚未交本QA，不猜修正式资料，NOT_RUN |
+| Citation／F11 | 字号、缩放、间距及Bib等宽；标签／空白清理不丢字段、作者及特殊字符，旧缓存也核；实际粘贴与文件重开对应；Bib不下载、RIS单次下载及安全过滤 | 保原内联／去重PASS，只对受影响增量重测；复制／目标工具旧阻塞不关闭 |
+| 正常动作／F01、F08–F10、F16 | 普通显示／查询／收藏不等草稿，主动Edit才恢复对应对象；AI、查词、选区翻译同类入口；按消息ID独立删问题，保其他消息／笔记；A07同值冲突一次决定，保双方及CAS，新变化才再核对 | A07留原QA002／A07，未修复复测；缺新包NOT_RUN，不另报新根项 |
+| 整页界面／LIB006、NTE004、REF004及E01–E08 | 默认列序与阅读信息、空值／零笔记／附件／Citation排序；清重复内部说明但保实际来源／模型范围／失败恢复；刷新保内容布局无叠通知，保已改善同行操作，390及中英整页核 | 尚未新候选实跑；不照抄旧原型或用藏能力通过 |
+| 跨入口空间与帮助／F16等 | GUI／MCP／后端按实际空间一致，无左360右480旧限；帮助仅hover触发，打开／点击／程序或键盘focus不弹，功能键盘可达 | 需配套当前MCP及后端固定包，原hover／原生设备欠验保留 |
+| 一次检索／F03–F04及引文 | 检索一次执行、失败原位重试；补题录应用后同范围继续，候选／人工字段／失败输入保留 | 原11/28 14:00、18:00及11/29 14:00、18:00为ENG提测批次，不擅写QA全部完成承诺；首包核身份后给受影响首轮时刻 |
+
+以上验收不改变当前Chrome人工接管，不为发单独回执打断或重发全计划。三档固定候选已由QA036提前核接，独立结果留QA004；实际用户版及配套客户端未核不得记交付完成。
+
+
+<a id="eng014-r2-independent-receipt"></a>
+## MSG-20261128-QA-001：接收ENG014/r2与PM001，直接开始增量独立复测
+
+回复MSG-20261128-ENG-001、MSG-20261128-PM-001；接续原HOF003-r4及HOF010-r2。实际QA负责人本聊天Codex，已从原包安全解出并独立核SHA256 `77bf2ff8ac77e50fc4cfc08eaad1a0ab208c4d85f5ebc8208c22d732b38fa72e`、1076源码／358构建及所有字节；78条源码差异及3份依赖锁符合，入口index-ySPIiwSr.js，schema／portable format3。证据candidate-verification.json；初版QA清单读取器错以为dependencies是平铺，改读其sha256容器后完成核验，未将读取错误报成包损坏。
+
+原ENG013/r3及ENG021已收包不撤回，不覆盖仍在人工接管中的18500／18503环境。原22个限定独立PASS保持原候选和范围，不继承为新包全通过；除同一职责未变文件的字节核对外，context题录批次按ID删除I07及本批受影响行为另跑。
+
+分路：来源纯状态／worker关联；Citation字段保真和离线参考文献；真实隔离后端的题录批次／同名删除／晚回包；主QA负责A07双存储CAS及按消息ID删除、草稿与保存、候选包含关系和证据整合。并行分路只写各自archive子目录，不改业务／正式测试代码、文档队列或Git，不使用浏览器或真实服务。子代理结果按证据复核后进入本独立QA记录，处理器或纯函数PASS不称GUI通过。
+
+**排期（纽约绝对时间）：** 本批首轮可执行非浏览器增量目标2026-11-28 02:00前交原记录；三档19项首轮仍11月28日19:00目标，20:00实际完整版本仍受相关QA及新鲜一致恢复点约束，未承诺全部通过或已发布。若真实缺陷／环境影响时刻，列具体原因、影响和替代日历时刻，不重评已定产品决定。
+
+Chrome人工接管仍未归还，故NO CUA／原生／CDP／其他浏览器绕行，不装扩展、不刷新用户页。真实采集Save／Download、粘贴／RIS GUI、200%／拖宽、浏览器偏好及已装客户端边界仍BLOCKED／NOT_RUN；不依赖这些的后端、文件和真实本机协议继续。实现问题归ENG修复复测，真正产品冲突才PM；正式资料、真实外发和Git权限不扩大。
+
+本接收与排期先本地登记；实际向PM发送另留工具回执，不代签PM／ENG已收到或放行。
+
+
+<a id="eng014-r2-first-results"></a>
+## ENG014/r2首轮独立结果：3项实现缺陷及限定通过
+
+- 接续：MSG-20261128-ENG-001、PM001／002，QA20261128-001；候选77bf2ff8…／1076源358构建／schema3，全部声明字节在实跑后再次一致，未改候选。汇总root-first-results.json，以下均属原七组／18／8及I07增量，不另建平行改进计划或新增52条根问题。
+- 节点更正：已实际接收PM002，按[交付节点](../COMMUNICATION.md#delivery-milestones)推进；旧QA001中02:00及此前19:00／20:00为当时历史安排，不再作为当前回复、测试或发布期限。当前节点为QA交首轮实际结果；下一节点ENG修复3项并交固定增量、QA复测。浏览器环境由用户完成手动步骤并归还；其余可执行非GUI继续，条件齐备立即推进，不自行新定钟点。30天和60秒等产品时间规则未更改。
+- 结论：**确认3项实现缺陷，整批不放行。** QA分路为独立测试，不是开发自测；根已核对原始输入、实际结果、范围和源码。Source两个事件顺序为同一根因，仅算1项；Citation数学变体仅算1项；另有1项删除回滚候选丢失。真实Chrome／粘贴／200%／已装客户端仍未验，不能把受控复现写成用户页面已实测失败。
+
+### QA-20261126-001/A10：可靠来源晚到后，未保存下载任务仍缺来源（P1，ENG）
+
+- 符合性：不符合PD-EXT-001及PM014固定发起页、Download与Save来源一致要求；是采集与任务关联实现缺口，不重新交PM决定是否保来源。
+- 步骤：冻结background实际worker先收到other类型PDF请求，再收到仅origin referrer下载并持久化discovered；随后收到sender／时间／权限均有效的晚到sourceLaunch。或sourceLaunch先到、新标签opener映射晚到下载持久化之后。
+- 实际：sourceContext中同一R1已proven=true并记录正确article；原任务ID、discovered、attempts=0／reconcile=false都保持，但task.pageUrl仍空，真实FormData构造也无page_url。响应候选对照能补来源；下载候选缺browserRequestId，被background.js:189跳过。线索detect.js:141、background.js:201／224／459。
+- 影响与边界：仅证实受控fake Chrome调度下的当前worker实现；未证真实Chrome本轮产生此时序。other下载无eligible response候选时可一直漏源；若后续有主frame响应可补回，不能扩大成所有下载失败。模糊同URL并发保持未知是安全边界，不算第二项错误。
+- 证据：[source-qa/REPORT.md](../../archive/qa/runs/20261128-eng014-r2/source-qa/REPORT.md)、results.json／formdata-evidence.json／probe.log，共13检查11PASS／2FAIL，两FAIL为本同根因。未调用Save或真实网络，无已装扩展通过结论。
+- 请ENG：给未发送下载任务保安全、有界、唯一的真实请求关联，在后续证据已可靠时补齐；保ID／文件夹及发送后冻结，不读当前无关标签或猜DOI。修复候选复用两晚到顺序和响应／重定向／歧义对照；真实Chrome仍需补验。
+
+### QA-20261126-001/A11：引用清理将数学公式成功输出成普通文本（P1，ENG）
+
+- 符合性：不符合PD-EXP-003字段／特殊语义保真及PM014安全清理要求；不是BibTeX等价排版变体。
+- 最短输入：`@article{qa, title={$x^2$ &amp; y}, doi={10.1000/qa}}`。实际首次get、cache复用及export都成功输出`title = {\$x\^{}2\$ \& y}`，同一内容。原始响应与source_url正确留存，只stub取引用的一次外部请求，没有真实提供方调用。
+- 独立判定：Pandoc对原字段的LaTeX AST为Math(InlineMath, x^2)，对输出字段为Str("$x^2$")；公式已变字面文本。实际AppContext当前schema及paper全字段不变，故不是最小假库或未知格式拒绝被误判。
+- 线索：backend/library/citations.py:163–170，清理markup／entity时只保护部分命令与括号，没有保护数学片段；最终校验比较的是已改写条目。
+- 证据：[citation-qa/appcontext-repro.json](../../archive/qa/runs/20261128-eng014-r2/citation-qa/appcontext-repro.json)、minimal-repro.json／minimal-raw.bib／minimal-actual.bib／report.json。括号数学与百分号注释附加变体保留，不自动多算缺陷。GUI复制／下载／目标工具未测。
+- 请ENG：保留合法数学及不透明TeX的语义，不能为清一个HTML实体将整字段字面转义；无法保真的内容明确失败并保原响应。固定增量核fresh／cache／export和独立数学AST，再补实际粘贴／文件。
+
+### QA-20261126-001/A12：删除事务回滚后，原题录候选已从内存消失（P2，ENG）
+
+- 符合性：不符合I07按ID清理、失败恢复保候选及连续批次要求。实际删除未成功，不应让用户的已查询候选丢失或重新请求提供方。
+- 步骤：自制两篇A／B准备metadata-repair结果；对实际SQLite连接仅控制拒绝DELETE FROM papers，再调用真实records.delete_paper(A)。
+- 实际：抛DatabaseError并回滚，所有DB表与快照完全相等、A／B仍在；ctx.repair_batches原token的rows和results却已移除A。继续应用A报InvalidInput“存在需要手工核对的候选”，B保留。未证正常删除或真实GUI发生。
+- 线索：context.py:231在DB事务提交之前直接metadata_repair.forget_paper；records.py:286–290后续SQL失败不能回滚内存变化；metadata_repair.py:373–378再应用时失去已核候选。
+- 证据：[batches-qa/rollback-result.json](../../archive/qa/runs/20261128-eng014-r2/batches-qa/rollback-result.json)、rollback_probe.py／rollback.log。10个其他限定批次检查通过，不由此FAIL覆盖。
+- 边界更正：根另外执行同一受控SQL失败并加实际已持久化草稿，DB、原论文和草稿均保留，见root-qa/draft-rollback-result.json。**本缺陷丢的是内存候选，不能写成论文、笔记或草稿丢失。**
+- 请ENG：把内存候选清理与删除成功提交一致，或在失败时还原原token／候选；不强迫重新查询，不按同名删其他对象。修复后复用失败、成功、同名、慢回包和其他候选保全链。
+
+### 已实际通过的限定增量与未验边界
+
+- A07：根使用真实createSettingsAutosave＋生产createEditDraftStore→18504实际草稿／设置HTTP，原fr→A:ja／B:en冲突在一次useInput完成；新de实际值再核对、无关词典设置保留、GET503／PUT503保输入恢复、慢en回包中改it仍保最新，6项PASS。旧QA002/A07仅获此范围新证据，真实双Chrome点击仍BLOCKED，不能直接关闭原GUI问题。证据root-qa/a07-real-http.mjs／a07-results.json／runtime-identity.json；首版自制store adapter通过但不另计，最终用了生产store补核串行集成。
+- 问题删除／直接收藏：根执行真实ASGI接口、数据库和实际ZIP：不预读／清已有私有草稿的直接保存同ID；两条同文本问题按ID仅删其一，保独立回答／原笔记来源／其他preview；删除失败500实际回滚、重试仅删目标；备份恢复两次不复活已删问题且同ID笔记原来源保持，4项PASS。证据root-qa/question-results.json／question-source-backup.zip。后端不读草稿不能代替前端显示／查询／收藏前零预读的GUI结论。
+- 批次：分路实际53篇50＋3、部分应用后续批、同token幂等全表时间戳不变、同名不同ID删除、async Event控制晚回包、503重试、冻结ID范围及实际PDF／笔记／独立来源保全，10限定PASS／1本A12FAIL，零出站。batches-qa/SUMMARY.txt／results.json／final-snapshot.json。
+- Citation／参考文献／图号：限定8组Bib字段／字面花括号／Unicode及非题名字段、明确拒绝不支持内容、普通RIS实际文件Pandoc解析、合成双栏8条无串接、6组中英重排图号SSR／aria／alt一致通过；不能据此关闭A11或真实论文、GUI文件及目标引用工具。citation-qa/report.json。
+- Source纯状态／worker：可靠源先到、响应及下载顺序、CDN跳转、reader／PDF／repository正常来源、不同URL并发、取消重试状态／ID／文件夹、结束清理、安全过滤对照有限定PASS；同URL歧义保持未知只证明未误指，不证明完整并发成功。source-qa/REPORT.md。
+- 本批仅archive QA夹具／结果和工作档案；1076源358构建实跑后全符。未改业务／正式测试、正式资料、已安装客户端、8421或Git，无真实提供方调用。migration-proof-reuse.json所列7个文件根已逐字节核与r3相同，旧22个限定证据保留原范围；I07新FAIL及其余19整流程不关闭。
+
+### 当前节点与交付条件
+
+首轮实际结果已交原记录。**下一直接责任人为ENG：修复A10／A11／A12并交固定增量、差异和回退，QA按原失败及相邻通过样例复测。** A07和问题删除等通过子集保留，真实客户端／粘贴／原生200%／全19项仍等环境和候选补齐。用户Chrome人工接管未归还，NO CUA且18500／18503不动。条件满足即继续，不再自行设定02:00／19:00／20:00钟点；相关QA、保全迁移和实际版本身份未核不放行。
+
+
+<a id="msg-20261128-qa-002"></a>
+## MSG-20261128-QA-002：首轮缺陷与限定结果交接全文
+
+```text
+MSG-20261128-QA-002｜QA → ENG／PM
+回复ENG20261128-001、PM20261128-001／002；沿原七组及三档I07。
+固定候选77bf2ff8…／1076源358构建首轮发现3项明确实现缺陷，直接责任均ENG，不重开产品取舍，不放行部署：
+1. QA-20261126-001/A10（P1，Source）：受控冻结worker中，可靠sourceLaunch或opener晚于下载候选持久化，context已证明正确文章页但原discovered任务pageUrl仍空，FormData也无page_url。两个事件顺序同一根因，线索background.js:189跳过无browserRequestId的下载任务。真实Chrome时序未验，不能称所有下载都失败。
+2. A11（P1，Citation）：真实AppContext首次／缓存／export将title={$x^2$ &amp; y}成功输出为title={\$x\^{}2\$ \& y}，独立Pandoc AST由数学变成普通文本；原响应和来源仍保留。请保数学／不透明TeX语义或明确失败，勿盲目整字段转义。线索citations.py:163–170。
+3. A12（P2，I07）：受控SQLite拒绝DELETE导致全库回滚、论文仍在，但同token已查题录候选提前从内存删除，无法继续应用。原其他候选保留；根另证实该回滚下论文／持久草稿未丢，不能扩大损失。请使内存清理与提交一致或失败还原，勿强迫重查。线索context.py:231及records.py:286–290。
+通过子集保留：A07生产模型＋生产草稿store→实际HTTP的原ja/en一次选择、新值核对、无关设置、503和慢回包六项；问题按ID删除／草稿保全／实际ZIP恢复四项；批次10项及Source／Citation的限定对照。均不代替真实GUI、复制粘贴／RIS下载、200%或已装客户端；原22限定仍保原包范围，19项未全验。
+按PM002改为交付节点，历史自行钟点不再执行。当前QA首轮节点已交；下一节点ENG修复3项并交不可变增量、差异和回退，QA复用原失败及相邻通过场景复测。Chrome人工接管未归还，不操作或绕过策略，不替换18500／18503人工环境；相关验收、必要保全／迁移和实际版本核验未完成不得发布。
+完整步骤、实际结果、证据及未测：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#eng014-r2-first-results
+本轮未改业务／正式测试代码、正式资料、已装客户端、8421或Git，无真实提供方请求。请沿原计划直接闭环，不另起平行方案。
+```
+
+先登记后发送；PM依据持续授权直接发送。开发为明确实现缺陷直接责任人，完整交接已共享落盘；当前AGENTS免逐条批准仅列PM／QA，实际向ENG工具发送待准确正文批准，不能将PM送达或共享文件写成ENG工具已送达。
+
+
+QA002实际送达：已按持续授权工具发PM，isError=false，回执qa002-pm-receipt.json；不代签接收。单独给开发的准确简版使用QA003，尚未工具发送。
+
+<a id="msg-20261128-qa-003"></a>
+## MSG-20261128-QA-003：开发缺陷修复交接（待准确正文批准）
+
+```text
+MSG-20261128-QA-003｜QA → ENG
+回复MSG-20261128-ENG-001；QA002已送PM，沿原计划直接修复复测。
+固定ENG014/r2（77bf2ff8…）首轮确认3项实现缺陷：
+A10／P1：受控真实worker收到晚到可靠来源或opener后，context已证明文章页，原未发送下载任务仍pageUrl为空，FormData缺page_url；两个顺序同一根因，真实Chrome时序未验。
+A11／P1：真实AppContext首次／缓存／export将title={$x^2$ &amp; y}成功输出成title={\$x\^{}2\$ \& y}；独立Pandoc证明数学变普通文本，原响应仍保留。
+A12／P2：实际SQLite删除失败回滚后论文仍在，但同token题录候选提前从内存消失，不能继续应用；论文和草稿文件仍在，不能写成资料丢失。
+请修复并交固定增量、差异和回退，QA复用原失败及相邻对照复测，不改断言掩盖问题。A07模型＋生产store＋真实HTTP六项、消息删除及ZIP四项和其他限定PASS保留，GUI／已装客户端及全19项未放行。按PM002交付节点推进，不自行定钟点；不抢Chrome人工接管、不变更正式资料、真实外发或Git。
+完整复现、代码线、证据、边界：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#eng014-r2-first-results
+```
+
+
+## 用户最新通信限制：QA只发产品经理
+
+2026-11-28用户明确“记住你不要发送信息给开发，只给产品，但是给产品发送不需要我的允许，直接send”。已更新唯一MEMORY.md及项目规则：本QA只直接通知PM，不向ENG或其他角色发消息，不再请求扩大发送权限。QA003开发简稿撤销，状态CANCELLED_NOT_SENT，历史正文不删除；原A10／A11／A12已随QA002实际送PM，不重复发送缺陷正文。后续由PM协调ENG修复、QA核固定增量独立复测，实现责任不改，通信入口按本新限制执行。先前权限扩充问题已由本指令取代，不再等待或使用旧选项。
+
+
+<a id="eng014-r3-retest-results"></a>
+## ENG014/r3：A10／A11／A12原样例独立复测
+
+接续MSG-20261128-ENG-002、QA002／QA004及PM002。固定包SHA256为`ba759bcbf73bbcc91c7fa2d0609fd1d3df8dd9cc9b36ce24609113e8bfb0be15`；独立安全解包并核1077源码／358构建、11文件增量、依赖锁／schema及portable3。前端`index-ySPIiwSr.js`全部358文件与r2逐字节相同；这不新增GUI证据。测试后再核全部声明文件及清单SHA均未变，见[candidate-verification.json](../../archive/qa/runs/20261128-eng014-r3/candidate-verification.json)与[postrun-integrity.json](../../archive/qa/runs/20261128-eng014-r3/postrun-integrity.json)。本轮QA独立执行，开发重放不计QA结果。
+
+| 原缺陷 | 本次执行与实际结果 | 结论及边界 |
+|---|---|---|
+| A10／P1：晚到来源 | 原两失败顺序都补原pageUrl，实际FormData含page_url，同ID／文件夹不变；唯一关联／歧义不猜／首源／发送后冻结对照，共20项PASS | 原受控复现修复通过；fake Chrome调度＋实际冻结worker／内存fetch，不代已装Chrome、真实请求和数据库／8421 |
+| A11／P1：数学语义 | 原$x^2$输出等价`\(x^2\)`，独立Pandoc仍Math(InlineMath,x^2)；AppContext fresh／cache／export相同，原响应／来源／论文全字段保留，连8受影响对照共9项PASS | 原数学语义缺陷修复通过；真实本机AppContext／Pandoc，提供方stub；不代GUI复制／下载／目标工具 |
+| A12／P2：回滚候选 | 原SQL拒绝及真实COMMIT拒绝后全表／原batch／preview保留，原token可直接应用；真实线程准备注册／删除串行，原7批次回归及PDF／来源保全，共11项PASS | 原受控失败及相邻竞态修复通过；不是GUI连续批次完成。另旧r2交错对照FAIL保留，不计r3失败 |
+| 相邻草稿安全检查 | 原脚本逐字节复制，实际删除拒绝后两篇／所有表／A持久草稿和B草稿字节保留，1项PASS | 安全回归；A12原来丢内存候选，未证实曾丢草稿 |
+
+证据分别为[Source报告](../../archive/qa/runs/20261128-eng014-r3/source-qa/REPORT.md)、results.json／adjacent-results.json／formdata-evidence.json；[Citation最终判定](../../archive/qa/runs/20261128-eng014-r3/citation-qa/adjudication.json)、AppContext结果及原生AST；[批次汇总](../../archive/qa/runs/20261128-eng014-r3/batches-qa/SUMMARY.txt)、rollback／commit／interleave-r3／preservation-result.json及results.json；[草稿保全](../../archive/qa/runs/20261128-eng014-r3/root-qa/draft-rollback-result.json)。原r2证据未改。Citation复制的旧观察脚本保留硬编码status=FAIL，**不能读取该历史标签当作本轮判定**；本次同一语义oracle的实际AST／字段判定见adjudication.json。批次两次初版夹具错误和更正留原日志，不列产品FAIL；旧B08／B09两项仅复用原r2证据，不计本次11项。
+
+合计41个限定检查PASS，三项原实现缺陷标为**固定r3原复现及相邻范围复测通过**；用户端完整Source／Citation／I07及整包仍未放行。旧ENG013/r3的22项、r2 A07实际HTTP／消息／ZIP等有效子集不静默改为r3新执行。三档19项、真实Chrome保存落库、实际粘贴／RIS GUI／目标工具、原生200%／拖宽、浏览器偏好、已装扩展／用户MCP宿主及实际8421保持BLOCKED／NOT_RUN，按原矩阵补齐。
+
+当前节点：三项修复限定独立结果已形成，PM原位合并；后续由对应负责人补齐环境和可验候选，QA继续未验任务。相关验收、新鲜一致恢复点／隔离迁移及实际版本身份核验未完成，不授权发布。用户Chrome人工接管仍未归还，不调用CUA／原生／CDP或绕行；18500／18503旧ENG021环境保持原身份，不当作r3。测试无新增监听端口，仅自制隔离数据；未改业务／正式测试、正式资料、已装客户端、8421或Git，无真实提供方请求。按节点推进，不自行设钟点。
+
+### MSG-20261128-QA-005：三项修复结果交PM准确正文
+
+```text
+MSG-20261128-QA-005｜QA → PM
+回复MSG-20261128-ENG-002，接续QA002／QA004及PM002；沿原统一计划。
+已独立核接ENG014/r3，包SHA256 ba759bcbf73bbcc91c7fa2d0609fd1d3df8dd9cc9b36ce24609113e8bfb0be15；1077源／358构建，11文件增量，锁和schema3不变。实跑后全部声明字节仍符；前端与r2相同，不据此新增GUI通过。
+原三项实现缺陷在固定r3的原复现及受影响对照中通过：
+1. A10／P1：两个晚到可靠来源顺序都补齐原下载任务pageUrl及实际FormData，保同ID／文件夹及保存后来源冻结；20项受控模块／实际worker检查PASS。这是fake Chrome调度和内存发送边界，不是已装Chrome→落库实测。
+2. A11／P1：原$x^2$实体清理后仍为相同Math AST；真实AppContext首次／缓存／导出一致，原响应、来源及论文全字段保留；连同受影响数学／注释／不透明字段共9项PASS。旧观察脚本硬编码FAIL标签留档，以新adjudication.json语义判定为准，未调用真实提供方或GUI出口。
+3. A12／P2：原SQLite删除拒绝、真实COMMIT拒绝均保全部表／原候选，原token可直接应用；准备注册与删除真实线程交错、53篇50+3／同名按ID／迟到及PDF来源保全共11项PASS。旧r2对照仍失败，不算r3失败。另1项持久草稿回滚保全PASS，原缺陷从未证实草稿丢失。
+合计41个限定检查PASS，支持三项原实现缺陷在该候选及上述范围修复复测通过；不是41条完整GUI任务，也不是整批放行。原红证据、自测与独立结果、旧22限定及r2其他有效通过均保原范围。三档完整19项、真实Chrome采集保存、实际复制粘贴／RIS GUI／目标引用工具、200%／拖宽、已装客户端及实际8421仍BLOCKED或NOT_RUN，不能据本次结果发布。
+下一节点为补齐这些未验范围及必要的新鲜恢复点／隔离迁移，再核同一候选实际版本；不重评已定产品决定、不自设钟点。Chrome人工接管仍未归还，18500／18503旧ENG021人工环境未动；无浏览器绕行或环境偷换。
+完整结果与证据：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#eng014-r3-retest-results
+请原位更新统一计划三项状态及剩余门槛，协调开发与环境补齐责任。按用户最新指令，本QA仅直接发PM，不向开发发信。本批仅自制隔离夹具／QA档案，无正式资料、真实服务外发、客户端更新、部署或Git。
+```
+
+通信先登记，按用户持续授权仅直接送PM；工具回执另存，不预写PM已接收／合并或开发已读。
+
+QA005发送结果：已按准确归档正文直接工具送PM，isError=false；[原始回执](../../archive/qa/runs/20261128-eng014-r3/qa005-pm-receipt.json)及qa005-state.json保正文SHA。未向ENG或其他角色发送，不代签PM已接收／合并；不改变上述未验及放行门槛。
+
+
+<a id="eng014-r4-incremental-results"></a>
+## ENG014/r4：两文件增量接收、请求契约和证据复用
+
+回复MSG-20261128-ENG-003，接续PM004及QA005／006。已安全独立解包并核SHA256 `f36e6bcd532144492c56a29cf3625162967c7d8b49557eb8dc12add37517da2f`，1077源／358构建及清单全部符。与r3精确只差`backend/integrations/mcp/reads.py`和对应测试，生产文件仅一条get_status字符串替换，全文件替换相等已验证。44扩展／MCP客户端、全部构建、schema／portable3及依赖锁均与r3同字节；实际安装状态未改。[核包证据](../../archive/qa/runs/20261128-eng014-r4/candidate-verification.json)、[执行后全字节复核](../../archive/qa/runs/20261128-eng014-r4/postrun-integrity.json)。原r3保留不撤回。
+
+独立执行生产ReadTools／WriteTools装配与真实隔离SQLite，5限定PASS／0FAIL：
+
+| 检查 | 实际结果 |
+|---|---|
+| S01 get_status两权限 | read不展示写契约、organize给当前r1格式及30天／未来拒绝说明；720h保留正确；拒绝connect回调确认零开库，所有表不变，不泄露自制私有运行字段 |
+| S02 说明与实际拒绝一致 | 旧8字符、未来1ms、恰好30天和更旧未知键实际写dispatch均拒绝，表／回执零变化 |
+| S03 执行／重试／改载荷 | 30天前1ms键实际create_folder成功；同键同载荷回同operation／唯一目录，改载荷CONFLICT零写 |
+| S04 只读不越权 | 合法当前键仍不能让read连接写，PERMISSION_DENIED且所有表不变 |
+| S05 清回执后重启 | 以完成锚点清实际回执，再建AppContext重开同库；原不变旧键OPERATION_EXPIRED，不重新执行，原目录唯一且保留 |
+
+[独立探针与范围](../../archive/qa/runs/20261128-eng014-r4/mcp-contract-qa/SUMMARY.md)、results.json／probe.py／actual-status.json／invalid-key-results.json。时间只用显式now或作用域内产品time调用补丁，不改主机。此为生产dispatch／实际DB检查，非SDK传输、真实用户宿主或GUI；没有运行工程自测并冒充独立结果。
+
+[复用核定](../../archive/qa/runs/20261128-eng014-r4/reuse-audit.json)：原r3的41限定及后续迁移恢复5限定，对应实现／依赖全部未变，可复用原范围；未重跑，不记为r4新执行。原ENG013/r3旧22仍留原包归属。ENG本次同包SDK及旧点隔离演练只作工程证据已收到，不代本QA独立验收／当前正式库新鲜一致点。
+
+**增量检查通过，整批未放行。** Chrome人工接管未归还，18500／18503旧ENG021环境不动，实际宿主仍旧版亦不当r4新缺陷。待人工明确归还后核实际已装客户端／同包后端与页面，再按原矩阵跑真实来源保存、实际粘贴／RIS文件及目标工具、200%／空间／偏好在线离线恢复、用户MCP宿主及完整19项。相关验收及必要新鲜保全／迁移与用户版核验未完不得发布。无新增端口、浏览器、正式资料、客户端、8421、真实提供方或Git操作；QA仅向PM发结果，PM协调，不新起全量评估／钟点。
+
+### MSG-20261128-QA-007：r4增量结果交PM准确正文
+
+```text
+MSG-20261128-QA-007｜QA → PM
+回复MSG-20261128-ENG-003，接续PM004及QA005／006，沿原统一计划。
+已独立接收固定ENG014/r4：SHA256 f36e6bcd532144492c56a29cf3625162967c7d8b49557eb8dc12add37517da2f，1077源／358构建全部字节及清单符。与已收r3精确仅reads.py和对应测试2文件；生产源码全文件只替换get_status的一条说明，schema／portable3／锁、358构建及44客户端文件全部同字节。原r3不撤回。
+本次独立5限定PASS／0FAIL：实际ReadTools/WriteTools＋隔离SQLite核read／organize说明和权限、get_status零开库零改行；旧8字符／未来1ms／恰好30天及更旧未知键拒绝零写；30天前1ms合法键实际创建一次，同键同载荷回同operation，改载荷冲突；只读连接不能写；清已完成回执并重启后，原旧键OPERATION_EXPIRED不重执行，原目录保留且唯一。说明与实际校验一致；720小时未退回24h，零出站和监听端口。执行后所有源码／构建声明字节仍符。
+核定r3三缺陷及邻接41项、后续迁移／恢复中断5项可在原限定范围复用，因对应实现和依赖未变；未重跑、不重标r4新执行，也不重复计算。ENG013旧22仍保原包归属。工程本轮SDK及旧保全点演练材料已收到，只算工程证据；不代本QA实际宿主或正式新鲜恢复点核验。
+当前r4增量检查通过，整包／原19项和实际用户版仍未放行。Chrome人工接管未归还，18500／18503旧ENG021环境不变；匹配r4客户端材料已交，不等于实际安装加载。真实Chrome来源Save／Download→请求／DB→当前PDF绑定→重开，实际复制／RIS落盘及目标工具、200%／拖宽、prefs在线离线恢复、用户MCP宿主及正式新鲜保全／迁移门槛仍按原矩阵补验。不得用旧宿主8-128／24h或360／480表现报r4新故障，也不得当r4已交用户版。
+结果及证据：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#eng014-r4-incremental-results
+现有人工步骤及19剩余：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-27-004-retention-migration-acceptance.md#eng014-r3-remaining-flows
+下一节点：PM协调人工完成／取消并明确归还，QA再核同包客户端及后端运行身份后续测；ENG保留同包和必要新鲜保全／迁移条件。条件齐即推进，不新设钟点，不重评全计划。本QA仅直接通知PM，未向开发发送，未改正式资料／客户端／8421／Git或真实外发。
+```
+
+先登记再发送，仅PM持续授权；实际送达后补回执，不代签接收或合并。
+
+QA007发送：准确归档正文已直接工具送PM，isError=false；[原始回执](../../archive/qa/runs/20261128-eng014-r4/qa007-pm-receipt.json)与qa007-state.json保正文SHA。未向ENG发送，不代签PM接收／合并；原未验门槛不变。
+
+
+<a id="eng014-r4-chrome-first-results"></a>
+## ENG014/r4：Chrome控制已归还，首批真实操作结果及新人工缺项
+
+实际read_thread核用户原消息`01a220d1-77f5-7d02-9014-c44dbf408a51`，Chrome控制已归还，见chrome-control-return-evidence.json。旧接管页已关闭；未把ENG转述单独当用户原话。旧18500 ENG021的空自制库先SQLite backup／integrity和文件SHA保全，再只停PID40749；固定18500改r4 PID36789，实际health／HTML／JS与固定包符，源码1077／构建358实跑后未变；18503自制发布商保留，8421不动。证据old-environment-preservation.json／gui-runtime-identity.json／chrome-postrun-integrity.json，端口仍按唯一TEST_PLAN登记。
+
+**新增3个真实Chrome限定流程PASS，没有新增确定实现FAIL：**
+
+1. 笔记：从真实库列表开自制论文→新建总结→输入自动保存关闭→刷新重开→同ID编辑正文和页码2→关闭／定位第2页→后续刷新再开仍精确正文。原note_id `d4da5520c6884c879e8c2d9c20d7fa6b`，实际一次POST后PATCH，无重复；另一条`046393988a294860b735b75eaca1be3a`仅用于下面实际粘贴，故共2条不是重复创建。自由笔记只验证页码归属，不声称具有原文坐标。
+2. Citation：自制原生缓存BibTeX显示→实际Copy→浏览器真实剪贴板→编辑器真实ControlOrMeta+V→保存，逐字一致。根从实际粘贴笔记读回保存.bib，独立解析article／两作者／CaseSensitive花括号／DOI，原生Pandoc仍Math(InlineMath,x^2)。剪贴板原来为空，空items恢复API报错后以writeText空值恢复；仅当剪贴板仍为QA内容才恢复，无私人剪贴板落档。这是**缓存自制数据的真实复制粘贴出口**，非外部API、真实论文或目标引用软件导入。简式引用也显示了按已存题录生成的一行简式，符合当前PD-EXP-003，不算原生API结果。
+3. 布局操作：右分隔条实际360→620，刷新后620保留，再拖回360；显式跳第2页且页面顶部约103px后360→560，页码2／顶部位置保持，再拖回360。超过旧480，不靠写存储模拟拖动。只对测得CSS宽1309的桌面范围通过，原生200%与窄窗没有冒报。
+
+原始[实际结果和范围](../../archive/qa/runs/20261128-eng014-r4/chrome-first-results.json)、gui-note-db-readback.json／gui-requests.jsonl／actual-chrome-pasted.bib／actual-chrome-pasted-ast.json；CUA实际AX／DOM／事件见本聊天执行记录。无真实提供方，出站守卫0尝试；无业务／正式测试代码修改。
+
+### 仍受阻或未验
+
+- **GUI文件上传BLOCKED**：前台后实际filechooser已捕获，setFiles明确报当前ChatGPT扩展缺Allow access to file URLs。原生Chrome当前窗口不是QA窗口，未向其他用户页面盲发键盘或文件路径。自制PDF随后以实际HTTP导入API作为夹具准备，明确不是GUI导入通过。第一轮后台chooser超时、第二轮明确权限错误均不列产品缺陷。
+- **RIS实际文件BLOCKED**：真实点击对应同源200，但下载监听超时，未取得可核实际文件；当前页正常、无新增标签，不用200记通过，不猜Zotero或应用归因。只读下载目录未找到本轮可识别RIS；随后Chrome内部下载URL被工具安全策略明确禁止，未再绕行查询／原生命令／其他浏览器面。实际文件和目标工具仍需后续合法证据。
+- **200%／窄窗NOT_RUN**：一次scoped原生组合键未改变已测110%；viewport请求429后实际仍1309×872，未据无效override宣称窄窗。临时override已reset；不会用PDF缩放、CSS缩放或旧PASS替代。独立原生窗口正服务其他用户页面，未对它盲改缩放。
+- **同包已装客户端／Source链／实际MCP宿主／浏览器偏好逻辑恢复／完整19项**仍未验完；新文件／扩展设置缺项与已经归还Chrome分开，不能继续写旧人工等待尚未返回。旧41／5、r4非GUI5和旧22仍保原候选范围。
+
+人工准备见[准确步骤](../../archive/qa/runs/20261128-eng014-r4/manual-r4-client-step.txt)：ChatGPT文件URL权限、独立临时配置加载本次冻结r4扩展目录并只配对18500，保正式8421扩展和数据。内部Chrome管理URL由用户操作；QA不绕过策略。当前仅交接准备，实际requestUserTakeover状态另补，不预记完成或验收。
+
+### MSG-20261128-QA-008：本轮Chrome真实结果交PM准确正文
+
+```text
+MSG-20261128-QA-008｜QA → PM
+回复MSG-20261128-ENG-004，接续QA007及原统一计划。
+已从开发聊天read_thread独立读到userMessage 01a220d1-77f5-7d02-9014-c44dbf408a51，确认用户已归还Chrome；实际Chrome操作已恢复，不再沿用旧“尚未归还”阻塞。旧18500 ENG021空库先SQLite备份／完整性及文件SHA保全，再定向停PID40749，以同一固定18500启动r4隔离库PID36789；实际health、HTML、index-ySPIiwSr.js及1077源358构建均核同包，8421不动。18503原自制发布商保留。
+本轮真实Chrome3个限定流程PASS：
+1. 自制论文上新建普通笔记→自动保存→关闭刷新→重开→修改正文和页码→关闭→刷新重开，原note_id d4da5520…保持，正文逐字一致、定位第2页；无重复创建。另有一条引用粘贴测试笔记，共2条，实际SQL和POST／PATCH留证。
+2. 自制原生BibTeX缓存原位显示→点击复制→真实浏览器剪贴板→ControlOrMeta+V实际粘贴到测试编辑器→保存，复制与粘贴逐字一致；独立解析文章类型、完整两作者、大小写花括号、DOI，Pandoc仍Math(InlineMath,x^2)。已恢复原空剪贴板。这是自制已存缓存的真实Chrome出口，不是实际外部提供方或目标引用工具导入。
+3. 真实拖右侧360→620，超过旧480且刷新保留→拖回360；显式到第2页后再拖至560，当前页仍2、页面顶部约103px不变，再拖回。此是测得CSS宽1309的桌面范围，不冒充200%或窄窗。
+未通过／缺项明确分列：Chrome实际filechooser得到后setFiles明确报ChatGPT扩展缺Allow access to file URLs；因此样例用实际导入API准备，不记GUI导入PASS。RIS真实点击有同源200，下载事件超时且未取得文件，原因未定，不归咎Zotero／应用、不用200关闭原出口。内部下载页被URL安全策略禁止，未绕行。原生200%组合键未改变当前110%；请求窄窗后实测宽仍1309，不记窄窗或200%通过，临时viewport已reset。已装r4扩展／实际宿主、来源真实采集、偏好在线离线／恢复及完整19项仍未全验。
+当前需要的人工步骤已缩到具体配置：在用于QA的Chrome中给ChatGPT扩展开Allow access to file URLs；在独立临时测试配置加载已核r4扩展 /Users/boyden/Documents/PaperDesk/archive/qa/runs/20261128-eng014-r4/candidate/app/extension，仅配对18500隔离库，不改连接8421的正式扩展。浏览器工具禁止内部扩展管理URL，QA不绕过；准备在r4应用的扩展设置页交接这一步，完成后核实际请求／当前PDF来源／重开，再接其余流程。Chrome已归还与这项新具体文件／客户端缺项分开记账。
+记录及全部证据：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#eng014-r4-chrome-first-results
+原19项矩阵仍未全验，暂不放行；请原位合并限定覆盖和具体环境责任，不重评产品决定或另起计划。仅向PM发送，无开发直发；无正式资料、真实提供方请求、已装客户端／MCP配置变更、部署8421或Git。首次沙箱阻止本机联网／绑定后已按工具授权隔离启动成功，初版夹具问题不列应用缺陷。下一节点为人工配置完成后的同包真实入口续验，不设钟点。
+```
+
+先登记再仅送PM，实际回执另存；不预写接收／合并／整包放行。
+
+QA008已按准确归档正文直接工具送PM，isError=false，[原始回执](../../archive/qa/runs/20261128-eng014-r4/qa008-pm-receipt.json)及qa008-state.json留正文SHA；未向ENG发送，不代签PM合并。当前Chrome文件／客户端人工步骤尚未完成，实际接管状态另续。
+
+人工交接就绪：已通过真实设置→浏览器扩展打开18500的r4页面，实际显示“未连接／生成配对码／安装指南”，未点击生成或改正式连接。设置tab1132833737、已保存阅读tab1132833743保留，详细状态manual-r4-client-state.json；下一实际UI动作为requestUserTakeover，完成前不记客户端已装／已连接。
+
+
+<a id="eng014-r4-iab-file-results"></a>
+## PM010／012接续：配置确认后的实证差异与IAB文件全链
+
+本轮核到用户原消息01a220e5-3114-75e2-a3c8-75746309892e，已结束上一人工等待；不是仍等旧归还。实际Chrome当前browser3／用户1、extensionInstance acd8bf08…仍在真实chooser setFiles时报fileURL前置权限错误，18500扩展设置新进入仍未连接。独立查[完整日志及连接状态](../../archive/qa/runs/20261128-eng014-r4/pm012-pairing-independent-readback.json)：2138请求中6扩展admin/session，0生成码／v1pair；当前测试目录无extension-connections.json。与PM012一致，仅证本实际实例尚无配对调用／连接，不猜用户原因或报应用缺陷。当前没有新takeover等待；下一步在同一QA窗口准备码、只交接实际Importer Pair及自制PDF Download／Save。
+
+使用用户先前明确允许的IAB，**新增5限定真实流程PASS／0新增确定实现FAIL**，不改Chrome状态：
+
+| IAB实际流程 | 结果与限制 |
+|---|---|
+| 新PDF导入、坏件继续、重复及重试、重开 | 新3页文件chooser→新增1／结果列表→新paper_id97c73343…实际打开含独有识别句；混合坏件和同PDF报告失败1／已有1／新增0；Retry坏件仍明确失败，原2篇2笔记不重复。PDF识别句含Chrome为预先生成的文字，不是执行浏览器证据，实际上传者为IAB |
+| RIS实际文件 | 点击真实链接得到[148B实际文件](../../archive/qa/runs/20261128-eng014-r4/actual-iab-reference.ris)，[独立RIS→CSL解析](../../archive/qa/runs/20261128-eng014-r4/actual-iab-ris-parse.json)核类型／2作者／DOI／大小写／x²／实体。自制缓存，不代外部API、Chrome文件或目标工具 |
+| GUI完整备份 | 实际ZIP11518B，SHA203a5c157f1154cb20e596f083045aba64f50a77915d22770476483b21b8e136；独立[13项支持oracle](../../archive/qa/runs/20261128-eng014-r4/iab-backup-oracle/SUMMARY.md)包括28便携表、来源库、成员清单／PDF／非敏感设置、非空旧历史排除。无密钥哨兵及空业务表不能当覆盖；13不是13个GUI流程 |
+| 双库恢复／取消／同包重复 | 固定18502同r4空库，实际选下载ZIP→预览Cancel，[零行／零PDF](../../archive/qa/runs/20261128-eng014-r4/iab-restore-cancel-checkpoint.json)→重选Apply→恢复后论文、同ID笔记正文／页2、来源与引用缓存实际重开。再选完全同包预览0新增2已有并Apply；[最后精确核验](../../archive/qa/runs/20261128-eng014-r4/iab-final-checkpoint/results.json)仍2paper／2note／2来源／2引用，ID、正文和PDF字节不变。保目标自身库身份，原下载不动 |
+| 390px实际窄窗子集 | 实测IAB390×844，body scrollWidth390；引用pre宽311／scroll374只在自身横滚，无全文省略，等宽12px／18px，与详情12px基准一致。编辑器x45／w316／h166在窗内，同笔记原文完整可开关；override已reset。非Chrome原生200%或整页视觉全验 |
+
+[本轮实际GUI汇总](../../archive/qa/runs/20261128-eng014-r4/iab-file-workflow-results.json)含真实导入／恢复请求。独立oracle源→包28表全字段一致、包→目标除自身library_identity外一致；原有4个历史序列化值未见于包。最后重复后再次精确比notes／origins／sources／citations、所有PDF和paper_id；没有实际paper字段差异。初版QA误要求2条内部临时restore_operations，现行_settle完成即清日志与临时receipt，DAT规则不要求永久缓存；保留[harness更正](../../archive/qa/runs/20261128-eng014-r4/iab-final-checkpoint/harness-correction.json)，以两次GUIapply200和用户数据不重复判定，不列产品FAIL。
+
+实际宿主仅调用现有MCP工具get_status，独立读到local-5c5ec6a93be93022／旧8-128及24h，[原回读](../../archive/qa/runs/20261128-eng014-r4/actual-host-status-readback.json)；未改宿主配置、未读正式论文内容，不把旧宿主当r4或报新故障。正式8421及配套客户端仍待相关验收和必要新鲜保全迁移后由ENG更新、QA核实际版；本批未放行。
+
+清理：[18502目标](../../archive/qa/runs/20261128-eng014-r4/iab-target-cleanup.json)PID48721定向SIGTERM、正常关闭并核端口释放，原目标数据／下载原件保留；IAB12–16自有页关闭，窄窗reset。18500PID36789／18503PID40863和两个Chrome QA页留给原Source任务。未改业务／正式测试或Git，0实际外部提供方；1077源358构建[执行后字节全符](../../archive/qa/runs/20261128-eng014-r4/iab-postrun-integrity.json)。完整19、真实ChromeSource／宿主／原生200%／浏览器偏好在线离线恢复等原剩余仍未关闭。
+
+### MSG-20261128-QA-009：准确交PM正文
+
+```text
+MSG-20261128-QA-009｜QA → PM
+回复PM010／PM012，接续ENG006与原统一计划。
+已独立读到用户原消息01a220e5-3114-75e2-a3c8-75746309892e并结束上轮人工等待。当前Chrome实际连接仍为browser3／用户1／acd8bf08…：真实filechooser再测仍被工具以文件URL权限拒绝。18500页面重新进入显示未连接；另独立核完整日志2138请求、6个扩展admin/session请求，无pairing-code或v1/pair，extension-connections.json不存在，当前0可验连接。与PM012证据一致，只证本实例尚未收到实际配对，不推断用户原因或报实现FAIL，也不重复泛问是否配置好了。
+按用户早前授权，用IAB补完5个限定真实流程，5PASS／0新增确定实现FAIL，Chrome结果未被套用：
+1. 实际chooser导入新自制3页PDF→报告新增1→打开正确文件；坏件＋同文件混合报告失败1／已在库1／新增0，失败可原处重试，源仍2篇／2笔记。
+2. RIS实际点击取得148字节文件；Pandoc解析期刊类型、两作者、DOI、CaseSensitive、x²和&正确。只用自制缓存，不是假称真实提供方或目标引用工具已验。
+3. GUI下载完整ZIP11518字节，独立agent对CRC／逐文件清单／格式3／来源库／28便携表／PDF／设置及历史排除等13个支持校验PASS（不是13个GUI流程）；原包SHA203a5c157f1154cb20e596f083045aba64f50a77915d22770476483b21b8e136不变。非空旧历史未入包；无真实密钥哨兵，空附件／AI等不算覆盖。
+4. 18502同r4空目标真实选包→预览取消零业务行／PDF写入→重选应用→原ID论文／笔记／来源／缓存引用重开→同一包再应用，仍2篇2笔记2来源2引用，PDF逐字节一致。目标保自身库身份，原下载不动；实际两次apply200。QA初版误要求保留2条临时restore_operations，已按现行完成即清缓存纠正，只核用户对象与两次真实操作，不列应用FAIL。
+5. IAB实际测得390×844，文档scrollWidth390；引用pre自行横滚保全文，编辑器在窗内、同笔记原文完整可重开，override已reset。不代Chrome原生200%或全页面视觉验收。
+另外已通过当前实际MCP宿主只读get_status独立确认仍local-5c5ec6a93be93022、旧8-128／24h，属于未更新环境，不报r4新故障。r4源码1077／构建358执行后全符；无真实提供方请求、正式资料／配置变更或Git，未放行／部署8421。
+结果：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#eng014-r4-iab-file-results
+Source及Chrome下一具体步：同一18500 QA窗口准备生成测试码，只交接已加载Importer实际连接18500、原18503/article下载自制PDF并Save，保正式8421连接；保持QA窗口前台以续原生控件检查。避免再次让用户泛改同一配置；配对和Save本身仍须真实请求／DB／当前PDF绑定与重开证据，不以用户确认代PASS。当前没有新的人工等待，实际takeover另记。
+已关本批IAB12–16页、reset窄窗、停自有18502PID48721并核释放，目标库和原下载保全；18500／18503留原Source任务。完整19、已装Chrome来源链／当前客户端及实际宿主、原生200%、偏好在线离线恢复等原缺口仍保留。请原位更新结果及下一接手节点，不重评产品决定、不设钟点；本QA仅发PM，未发ENG。
+```
+
+先登记仅送PM，实际送达另记，不预写合并或放行。
+
+QA009实际已准确工具送PM，isError=false；[原始回执](../../archive/qa/runs/20261128-eng014-r4/qa009-pm-receipt.json)和qa009-state.json留正文SHA，未向ENG发送。后续人工仅做同窗实际Pair／自制Download-Save，步骤source-manual-actions-r4.txt；QA准备生成的临时码不进档案，不把生成动作或用户确认当Source通过。当前交接准备就绪，实际takeover见本聊天后续工具。
+
+
+<a id="eng014-r4-user-return-results"></a>
+## 用户确认Pair／Save后：实例核对、删除／断线续验与丰富成果恢复
+
+用户本轮明确确认配对、PDF保存及QA窗口前台均完成。本QA结束人工等待，未把确认当通过。实际Chrome tab1132833737重新加载后仍“未连接／生成配对码”；此前码已过期，但未观察到任何失败Pair调用，不能推断原因。[实际读回](../../archive/qa/runs/20261128-eng014-r4/pair-save-user-return-readback.json)含当时完整2500请求中的0个v1/pair、无连接文件、自制来源PDF摘要0对应paper；当前剩1篇是下述QA主动删除自制第2篇的结果，不能误解为用户新Save被应用吞掉。另[精确自制摘要定位](../../archive/qa/runs/20261128-eng014-r4/user-save-location-readback.json)只读查8421也无此测试PDF，没有读取其他正式论文内容或写库。后续18503/article两次在线探针均为QA，不冒充用户操作。
+
+正常Chrome原生Extensions操作的前台状态转到无关窗口，重读Window菜单未找到自有QA标题，取消调用超时并重置工具。已停止原生输入；没有在无关网页打开Importer、授activeTab或绕过内部管理／下载页策略。浏览器标签API仍可读自有QA页，**实际已装Importer对应窗口／服务地址未核，Source保持BLOCKED（未知原因），不是产品FAIL**。不再泛问是否配置完成；下一缺项是定位这次Importer实际连接地址、客户端窗口及保存结果所在实例，由PM协调，QA据实际证据续查。manual-r4-client-state.json已更正为用户归还、当前无待处理takeover。
+
+### 本轮实际GUI功能链（IAB，与Chrome分列）
+
+| 流程 | 预期及实际 | 限定结论／证据 |
+|---|---|---|
+| 自制第2篇删除，取消／旧窗口迟到写／重开 | 新建保存基线，另一页删除先Cancel，原编辑器保正文；再确认删除。旧编辑器输入新内容后持久草稿PUT及Retry均404，原处“文献不存在”且输入仍在。刷新稳定paper_id地址明确找不到；SQL／受管PDF／notes／sources／history／draft清除，另篇原2个note_id、正文、来源、引用及PDF与此前实际备份逐字节一致 | 功能PASS；[15项支持oracle及真实HTTP](../../archive/qa/runs/20261128-eng014-r4/deletion-gui/results.json)。仅自制第2篇，未删用户资料；不代扩展离线重连及所有批注/绘图入口 |
+| 笔记删除／撤销／重做／重开 | 在保留篇新建一条自制中文混合笔记→删除→真实Cmd+Z恢复全文→Cmd+Shift+Z再次删除→刷新，仍原两条，随后重开原笔记精确正文／第2页 | 功能PASS；同上oracle和history/undo、redo实际200支持，非仅接口200判定；新测试笔记最终删除，没有碰原两条 |
+| 真实停服后的最新输入／重连／同ID | 登记18502独立恢复目标，实际HTML／JS与固定r4符；PID73291定向SIGTERM。旧页编辑A，Retry失败；再输入B，点击关闭仍保编辑器B及失败提示。独立SQL证实未伪写旧库。PID73929以相同目录重启，Retry后同ID保存B，关闭刷新重开正文和页2精确，草稿清、笔记仍2条 | 功能PASS；[断线基线](../../archive/qa/runs/20261128-eng014-r4/offline-before-reconnect.json)、[结果与HTTP](../../archive/qa/runs/20261128-eng014-r4/offline-reconnect-results.json)、offline-target-runtime.json。不是浏览器断网偏好迁移、进程强杀或未存输入刷新保护全验 |
+
+### QA-20261126-001/A13：中文笔记断线失败提示直接显示英文（P2）
+
+实现不符PD-GEN-002“同一界面按钮、提示和错误使用所选语言”。实际中文笔记编辑器在18502真实停服后，出现英文`Failed to fetch`及中文“重试”；新输入／同ID／恢复功能未丢。归既有本地化议题新增入口，不增加原52根项；**不是已关闭翻译409 A03的相同触发或已证同根回归**。需ENG处理该网络错误映射并保实际错误与Retry，中文／English及同错切语言、失败后继续输入、关闭及重连重开复测；QA仅发PM协调，不向ENG发送。以上独立GUI现象支持FAIL，不以源码推断扩大到所有错误。
+
+### 两路独立非GUI补验
+
+- **rich备份／恢复3条限定PASS**：[完整报告](../../archive/qa/runs/20261128-eng014-r4/backup-rich-qa/SUMMARY.md)。2个同名异字节附件、带内嵌PNG及完整来源快照的AI已存笔记、译文/批次及已存笔记、3条notes均非空；实际生成ZIP后空库预览应用→新AppContext重开、已有同PDF库合并→同包重复，读回成果／来源／文件／关系不变，合并保本机ID和独有资料／配置。4类真实设置事务中的密钥哨兵及撤销历史旧正文不入包；待办用真实translation_plan和remote_tasks.create，恢复后view可读且暂停无批准，0TCP尝试。最终包9496B，SHA2eb0053768ee83c11dae96b1324c60c22a56e588b4bf0d13d9519f1ae46d47fb；19个支持断言不是RT19或19项完整验收。来源URL表为空，不能扩成其覆盖；GUI／真实服务／恢复后发送未验。首轮缺expected_revision夹具、次轮最小任务计划不足均保留原目录；次轮9346B已撤换，不作最终依据。
+- **删除／短号生命周期1条连续链PASS**：[完整报告](../../archive/qa/runs/20261128-eng014-r4/deletion-lifecycle-qa/SUMMARY.txt)、final-summary.json。同一库7个实际独立进程lifespan，实际旧短号迁移→API删A即时清内容、B/C同字节附件及B用户表／草稿／PDF保全→删除后30天前1ms和再重启最小映射仍在→恰好30天真实startup retention worker自动清→超期不复活；查看不延期，旧短链404不承接同题名新对象。受控应用时钟，未手动sweep、不声称实际等待30天；8支持断言／7进程不是8或7个完整RT。QA首次误要求30天回执立即清、猜undo404而实际409均保留更正，未列产品FAIL。
+
+本批新增3条GUI功能链、3条rich非GUI链和1条非GUI连续生命周期链范围内通过，另1处P2提示FAIL，证据层级分开；**原19复合项不关闭、不放行**。[执行后指纹](../../archive/qa/runs/20261128-eng014-r4/user-return-postrun-integrity.json)1077源码／358构建全符，未改冻结代码。18502本批按登记运行后已定向停服释放，IAB17–20关闭；18500／18503仍健康，0实际提供方尝试，[清理与现场](../../archive/qa/runs/20261128-eng014-r4/user-return-cleanup.json)。原下载备份未删；没有正式资料改写、客户端／宿主配置更新、8421部署或Git。
+
+### MSG-20261128-QA-010：准确正文／仅PM
+
+```text
+MSG-20261128-QA-010｜QA → PM
+回复PM012，接续PM010／ENG006及原HOF003-r4／HOF010-r2。
+用户已直接确认Pair和测试PDF保存完成，本QA已结束人工等待并实际续查；未向ENG发消息。
+当前18500仍PID36789／固定r4 f36e6bcd…，Chrome已知QA页1132833737刷新后“未连接”，完整2500条请求中无v1/pair、无扩展导入，连接文件不存在；自制来源PDF SHA42b77546…没有对应paper。原测试码曾由QA生成，刷新前显示已过期，但没有失败Pair请求，不能据此认定用户操作原因。只读精确查该自制SHA在8421亦无匹配；不读其他正式论文或改库。18503实际在线，已知后续article探针为QA自身，不能算用户下载。原生窗口焦点不稳定，已停止跨窗尝试，没有在无关页面打开Importer／授activeTab或绕管理页策略。Source仍BLOCKED，原因未定，不因用户确认冒报PASS或报产品缺陷。请协调核这次Importer实际连接地址、客户端窗口归属及保存结果所在实例，先定位本次结果，不再次泛要求重配；18500和18503现场保留。
+本轮新增实际限定覆盖：
+1. IAB真实删除取消保留→确认删除自制第2篇→旧页编辑／重试均404，原输入仍在编辑器→刷新旧稳定地址明确找不到；DB/PDF/笔记/来源/历史与草稿无复活，另篇原2笔记、来源、引用和PDF字节精确保全。
+2. IAB新建自制笔记→删除→真实Cmd+Z恢复→Cmd+Shift+Z再删→刷新，最终仍原2笔记且内容不变。
+3. 独立18502同r4恢复目标，真实停止进程→离线编辑A／失败重试→再输入B／关闭仍保编辑器B→同库重启→原处Retry→同ID保存B→刷新重开正文及页2一致，成功后草稿清。功能PASS。
+同一离线场景新增QA-20261126-001/A13/P2：中文产品错误透传“Failed to fetch”，不符PD-GEN-002。归现有本地化议题的新入口，不重开已通过的翻译409 A03，也不新增原52根问题；未证数据丢失。请协调ENG统一该入口网络错误及中英切换，保最新输入、同ID与Retry，交固定增量后QA按原真实停服流程复测。
+4. 非GUI独立rich备份3条限定PASS：非空同名异字节附件、带PNG与完整来源的AI已存笔记、译文批次/已存笔记→实际ZIP→空库恢复重启／有库合并／同包重复，结果保全；4类真实配置密钥及历史旧正文哨兵排除；待办暂停无发送权限，0TCP尝试。最终9496B，SHA2eb0053768ee83c11dae96b1324c60c22a56e588b4bf0d13d9519f1ae46d47fb。前次最小任务夹具证据留档，最终已改实际planner/task-view重跑，不引用旧9346B。
+5. 非GUI同一库7个真实独立进程连续链PASS：旧短号迁移→删除A即时清从属内容／同字节B/C保全→30天前1ms／再重启保留最小映射→恰好30天由真实startup清理→超期不复活；查看不延期、旧短链不误指同题名新对象。受控时钟，不声称实际等待30天；7进程及8支持断言不是7或8项完整RT通过。
+三条GUI功能链、三条rich非GUI链和一条多进程链分列；另A13提示检查FAIL。源码1077／构建358本轮后字节未变，18502已定向停止释放、IAB17–20自有页已关；18500／18503仍在线，原下载/备份保留，0提供方请求。未改业务/正式测试代码、正式资料、客户端配置、8421或Git。
+原19复合项、已装Chrome Source／文件出口／原生200%、浏览器偏好迁移、实际MCP宿主及正式新鲜保全迁移仍未全验，不放行部署。现有旧宿主不当r4故障。请原位并入统一计划，协调A13固定修复与Source实际实例定位；条件补齐即续原矩阵，相关验收后才进入ENG部署及QA核实际版节点。
+完整步骤、证据、更正和剩余：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#eng014-r4-user-return-results
+```
+
+先登记再发送，实际回执另记，不代签PM接收或统一计划合并。
+
+QA010已按归档正文直接工具送PM，isError=false；[实际回执](../../archive/qa/runs/20261128-eng014-r4/qa010-pm-receipt.json)及qa010-state.json记录正文SHA与PM_ONLY。未向ENG发送，不代签PM接收／合并；原验收缺项保持。
+
+
+<a id="pm015-source-and-preferences"></a>
+## PM015：安全刷新Source定位与独立偏好流程接续
+
+已实际收到PM015，不重复全量评估，继续原r4候选。只通过允许的inventory核QA相关窗口，原Chrome QA1132833737不在、当前无18500/18503标签；没有读取无关标签正文。新开自有测试设置页1132833903，仍未连接；[请求/数据/单一缺项](../../archive/qa/runs/20261128-eng014-r4/pm015-source-refresh.json)核0pair、无连接文件及自制SHA对应paper。不能推断用户为何如此，也不把它列产品FAIL。**Source仅缺Importer面板当前显示的完整服务URL**，交PM协调定位实际实例；不泛要求重配，不绕浏览器管理页限制。当前无待处理takeover，其他测试继续。
+
+### MSG-20261128-QA-011：仅PM准确正文
+
+```text
+MSG-20261128-QA-011｜QA → PM
+回复MSG-20261128-PM-015，接续原r4，不向ENG发送。
+已刷新工具允许的Chrome窗口／标签信息：当前仍browser3／用户1／acd8bf08…；原QA1132833737已不在，现有可见标签没有18500/18503。仅新开自有18500设置页1132833903核实际状态，仍“未连接／生成配对码”；完整请求仍0个v1/pair，无连接文件，也无该自制PDF SHA42b77546…的paper。未读取无关标签正文、未开内部管理页、未盲输或在其他网页打开Importer。
+Source目前仅交回一个缺字段：Importer面板当前显示的服务地址（完整URL）。请协调取得这一值，以便定位用户本次Pair/Save所属实例；不要求重新配对／重配、完整浏览历史或其他窗口内容。当前Source仍BLOCKED，原因未定，不列实现FAIL，也不以用户确认代PASS。
+同r4偏好迁移／在线离线恢复继续执行，正在准备独立18502旧偏好→r4的真实浏览器演练；不等这个字段停其他流程。原通过证据、A13待修、19项和实际版门槛不变，无业务／正式资料／客户端／8421／Git改动。本消息只反馈具体缺项，不请求新产品评估或扩大权限。
+证据与接续：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#pm015-source-and-preferences
+```
+
+先登记后送，仅PM；实际回执另记。
+
+
+<a id="r4-preferences-a14"></a>
+## PM016／017：r4真实偏好迁移与独立草稿首读恢复缺陷
+
+Source地址字段已由用户经PM016明确为8421，解释本QA18500未收到配对；不是保存成功证据。不再向用户泛问或改正式连接，实际r4采集需要独立测试客户端→18500，身份未核保持BLOCKED，原自制SHA0匹配证据不变。
+
+偏好连续链使用已核旧ENG012/r3 SHAaace1a3c…，旧index-DW4_sRMj.js；独立18502全新schema2两篇自制库，仅Chrome真实UI写A135/info、B175/figures。旧GUI删B，先SQLite backup及所有文件实际还原校验，再停旧、同目录固定r4初始化并核HTML/JS。Chrome真实两步checkpoint含4个原值且verified，见[实际恢复点](../../archive/qa/runs/20261128-eng014-r4/prefs-migration/migration-checkpoint-readback.json)。A135/info实保留，停服期间改160/notes、重连新页面仍160/notes。随后IAB真实选择旧包→预览新增1已有1→Apply，Chrome开恢复B同ID为100/默认notes，旧175/figures未复活；不通过隐藏存储读取或注入判定。974 CSS px响应式抽屉默认收起不当成per-paper rightTab丢失，实际打开后选中项单独核。
+
+### QA-20261126-001/A14／P2：草稿首读失败时Retry也被禁用
+
+符合性：不符PD-GEN-004/005失败原位重试；归ENG实现，按用户路由仅发PM协调。实际reader完整载入后停18502 PID1376，第一次主动Edit已有摘录笔记：显示原文、textarea disabled、Failed to fetch、Retry disabled；工具明确拒绝对disabled textarea fill，该次未成功输入，不报丢输入。相同r4同库PID2696重启后，实际isEnabled仍两false；当前框无法重试。中断关闭未标记页后新页Edit原正文正常，说明网络恢复本身可用，缺当前框恢复。线索busy=!ready||reviewBusy，restore catch不置ready，Retry disabled=busy而not-ready分支本欲retryLoad；这是解释，不代实测。[准确边界与两次UI读回](../../archive/qa/runs/20261128-eng014-r4/prefs-migration/a14-initial-draft-read-failure.json)。
+
+本项不等于A13漏译或已通过的保存写失败Retry；未扩成所有编辑器/错误/来源失败。预期：当前框可重试真实草稿读取并核对后继续，同对象/草稿/正文不丢，保CAS；初读失败→重连→同框Retry→编辑保存重开，并补中英及共用入口。r5仅A13修复尚未复测，不默认关闭A14。
+
+### MSG-20261128-QA-012：准确正文（仅PM）
+
+```text
+MSG-20261128-QA-012｜QA → PM
+回复PM016／017，接续QA011及ENG007；仅PM。
+已收用户补充Importer端口8421：这解释18500无Pair，不证明保存成功。保正式连接及资料，r4真实采集仍缺可安全操作且身份可核的独立测试客户端→18500；不再把地址未知当缺项或向8421追加自制PDF。当前正式自制SHA无匹配的原证据保留，不猜来源补库。
+r4原偏好连续链已实跑：已核旧ENG012/r3旧资源，真实Chrome设置A135/info、B175/figures→旧GUI删B→一致SQLite/文件恢复点实际还原校验→同18502切固定r4实际资源。浏览器确实POST保存及确认verified恢复点，四个旧偏好值含有效A和已删B。A重开135/info；真实停服期间改A160/notes，重连后新页面仍160/notes。IAB真实旧包预览/应用恢复B同ID，再在同Chrome开B为100/默认notes，旧175/figures未复活。未直接读写浏览器存储、未用源码或接口200代GUI。此是服务不可达/重连，不是浏览器设备离线事件全验。
+新发现QA-20261126-001/A14/P2（ENG实现，归原F01失败恢复）：服务器不可达时首次Edit已有笔记，草稿首读失败后输入框和Retry一起disabled；同库r4重启后两者仍disabled，当前框无法原位重试，关/重开才正常。未输入成功，不证丢内容；与A13文案问题、已通过的写入失败Retry分开。源码busy=!ready||reviewBusy及Retry disabled=busy可解释，实际结论以Chrome两次isEnabled=false及重连对照为据。请协调ENG修草稿首读失败的可重试状态，保原输入/草稿核对/CAS，不以跳过读取或强覆盖解决；修复后交固定增量，QA按同一首读失败链独立复测，不另起产品决定。
+r5已明确接收并正在独立核包；A13真实停服/同错中英/保输入/同ID重开下一节点继续，尚未称通过，18500 Source仍r4不替换。r4偏好余下文件oracle正在收尾；新A14及本轮UI限974 CSS px，不扩为完整19或发布通过。
+证据与原记录：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#r4-preferences-a14
+```
+
+先登记再发送，实际回执另记。
+
+
+<a id="eng014-r5-r6-real-results"></a>
+## r4偏好收尾、r5 A13与r6 A14真实复测
+
+固定身份独立核验：[r5](../../archive/qa/runs/20261128-eng014-r5/verification.json) SHA67a1ba8f…c918606、1078源/358构建，实际18502 index-Cjq6Em-F.js；[r6](../../archive/qa/runs/20261128-eng014-r6/verification.json) SHAd70f81a1…a3d6a521、1079源/358构建，实际index-lS0p4Dqf.js。对上版分别仅4/2源码路径，后端、三锁、schema和44客户端均不变。18500仍r4，旧包未撤回。
+
+| 节点 | 实际结论与边界 | 证据 |
+|---|---|---|
+| r4偏好连续链 | 真实旧Chrome A135/info、B175/figures→旧GUI删B→一致恢复点实际还原→r4两步verified checkpoint→A135/info保留→服务不可达改160/notes→重连重开保持。IAB实际旧包恢复B原ID后Chrome B100/默认notes，不复活旧175/figures。没有读写隐藏浏览器存储；974 CSS px下抽屉收起与所选tab分别核。不代设备offline事件或首载失败迁移 | [10项支持oracle](../../archive/qa/runs/20261128-eng014-r4/prefs-migration/final-oracle/SUMMARY.md)核2篇2note、来源/坐标/PDF/库ID及旧ZIP未变；不是10条GUI。另见migration-checkpoint-readback.json和pre-r4-recovery-verified.json |
+| A13在r5 | 原真实停服链PASS，按原样例关闭：A/失败Retry→新B/关闭保输入→同错跨标签zh/en/zh→同库重启→再切语言0业务写→Retry唯一原ID PATCH200→刷新重开精确两段B和第2页。其他note/来源/PDF未变 | [A13结果](../../archive/qa/runs/20261128-eng014-r5/a13-results.json)、offline-readback.json、language-online-results.json（33条观测请求0业务变更）。离线服务器日志不能证明零发送尝试，故补在线同错验证 |
+| r5相邻409 | 真实双编辑器A成功/B409，B实际持久草稿保留，关闭重开可续；再修改显示并发冲突而非网络错。核对已存A/本窗B/待同步B，暂不处理保留，再明确合并并刷新重开，内容全在原ID | [相邻结果](../../archive/qa/runs/20261128-eng014-r5/adjacent-results.json)。发生在A13结果快照之后，最终合并正文不与先前A13快照混用；非完整CAS矩阵重跑 |
+| A14在r5 | 原首读失败Retry disabled仍FAIL，同库重启后不恢复，关开才正常；不证丢输入 | 同adjacent-results.json；原r4红证据保留，不因A13关闭本项 |
+| A14在r6 | 下述4条限定流程PASS，按原失败与相邻范围关闭。其余共用入口/全产品未全验 | [r6结果](../../archive/qa/runs/20261128-eng014-r6/results.json)、prepared-real-draft.json、slow-read-held.json、late-release.json |
+
+r6四条实际流程：
+
+1. 真实GUI写非空草稿，QA wrapper仅令notes PATCH503，正常draft PUT200；关闭后服务器最新草稿仍在、原note未改。随后撤503夹具。不是提供方真实故障或业务改动。
+2. 真正停自有PID10650后首次Edit连接失败，原文可见、输入受保护、Retry可用，再次失败仍可重试。
+3. 同框同库r6 PID11246重启，Retry的实际GET受控慢回包；输入和Retry加载中禁用，1个start/0完成，不重复读取。等待时切English；释放后取回准确非空持久草稿才解锁。切回中文继续编辑→关闭保存→刷新重开，原ID/正文/页2正确，成功才清草稿。
+4. 再等待GET时关闭编辑框，释放迟到200，editor count仍0；打开另一笔记全文精确，没有重开旧框或串改对象。仅此关闭后迟到子集，不扩成全部新建异步key场景。
+
+[r5](../../archive/qa/runs/20261128-eng014-r5/postrun-integrity.json)与[r6](../../archive/qa/runs/20261128-eng014-r6/postrun-integrity.json)执行后源码/构建均全符。A13保r5原实测及r6未变formatter/locale的适用范围，不把整链冒称r6新执行。r6 identity.qa残留r5文字、一个重开locator漏标题截断末尾i均记录更正；原包未改，不列产品FAIL。初次长归档命令编码解析失败、未执行写入，已改文件分段归档，不影响测试产物。
+
+### Source具体环境缺项与整体门槛
+
+用户经PM016确认Importer端口8421。[最小服务端只读元数据](../../archive/qa/runs/20261128-eng014-r6/source8421-readonly.json)显示1条有效记录，标名Chrome · PaperDesk Importer 0.1.0；没有读取或归档凭据，没有浏览器配置文件读取，不用标签推断源码。精确自制PDF摘要仍0匹配，不能据连接认定保存成功。[实际身份及清理](../../archive/qa/runs/20261128-eng014-r6/cleanup.json)核8421 PID69029/旧index-DW4_sRMj.js，18500 PID36789/r4不变。当前具体缺项为独立可操作、固定身份可核的测试Importer→18500入口；保正式连接，不再泛要求重配或向正式库补自制资料，不绕管理页限制。
+
+本节点已取得实际结果：r4偏好连续链限定通过、A13/r5及A14/r6限定复测关闭。**原19、真实Source/Chrome文件出口/原生200%、设备offline及首载失败迁移、实际MCP宿主、正式新鲜保全迁移和用户实际版仍未全验，不整体放行。** 自有页关闭、中文恢复、18502定向停止并核释放；原包/ZIP/恢复资料保留，18500/18503保原Source节点。无业务/正式测试代码、正式资料改写、客户端切换、部署或Git，无主动真实提供方请求。仅PM协调下一环境节点，没有向ENG发消息。
+
+### MSG-20261128-QA-013：准确正文，仅PM
+
+
+```text
+MSG-20261128-QA-013｜QA → PM
+回复PM016／017，接QA012及ENG007／009；结果仅PM。
+原r4偏好连续链已完成：真实Chrome旧A135/info、B175/figures→旧GUI删B→一致恢复点实际还原→同18502切r4，浏览器两步verified checkpoint保存四值。A135/info保留；真实服务不可达改A160/notes，重连重开保持；IAB实际旧包恢复B原ID，Chrome B100/defaultnotes，旧偏好未复活。独立10支持校验核两篇/两note/来源/坐标/PDF/库ID及原ZIP不变，不算10条GUI或设备offline全验。
+r5 SHA67a1ba8f…c918606、1078/358及实际index-Cjq6Em-F.js已独立核。A13原真实停服链PASS：就绪编辑器→停服A/Retry→新B/关闭留输入→同错跨标签中英双向→同库重启→同错再切语言，33观测请求0业务写入→Retry唯一原ID PATCH200，无新POST→关/刷新重开精确两段正文和第2页，其他资料不变。相邻真实409仍是冲突提示，A已存/B持久草稿保，关开/核对/暂不处理/合并/刷新可用；A14在r5仍FAIL，红证据保留。
+r6 SHAd70f81a1fd720b75acc54053e5f6388e86234e3513356142df8450c0a3d6a521、1079/358及实际index-lS0p4Dqf.js已独立核；对r5仅NoteEditor和新专项2源码，后端/锁/schema/44客户端不变。A14四限定流程PASS：
+1. 真实GUI写非空草稿，受控notes503但真实draft PUT200，正常关后实际草稿仍在，原note未改；503仅准备夹具。
+2. 真正停服务后首次Edit草稿GET失败，原文在、输入保护、Retry可用；再次失败仍可重试。
+3. 同框重连Retry受控慢GET，输入保护/Retry加载中禁用，真实日志仅1个GET在途；释放后实际取回非空持久草稿才解锁，切英/中文，继续编辑→同ID保存→刷新重开正文及页2正确。
+4. 关闭等待中的GET再释放迟到200，不重开编辑器；另一笔记全文精确，无串改。最终原2个note_id、来源/PDF不变，成功后草稿清。
+A13在r5、A14在r6按上述范围关闭；r6复用r5未变formatter/locale和原证据，不冒称A13整链在r6重跑。r6 identity.qa有r5残句已记，不改包；实际修订/清单/页面均r6。
+Source依PM016只读定位：8421确有1条有效服务端连接，标名Chrome · PaperDesk Importer 0.1.0，这不是已装客户端源码身份；8421仍PID69029/index-DW4_sRMj.js，精确自制PDF摘要仍0匹配，不认定Save成功。未读浏览器配置/凭据、未向正式库补测试PDF或改正式连接。当前具体缺项是可安全操作且固定身份可核的独立测试Importer→18500入口，不要求重配现有8421，不绕管理页限制。
+r5/r6执行后源码与构建全符；自有页已关、中文恢复、18502定向停止并核释放。18500仍r4 PID36789，0后端提供方尝试；无业务/正式测试代码、正式资料改写、客户端切换、部署或Git。
+请原位合入统一计划。原19复合项、真实Chrome Source/文件出口/原生200%、设备offline事件/首载失败迁移、实际MCP宿主、正式新鲜保全迁移及用户版仍未全验，不整体放行。下一节点为PM协调独立测试客户端入口，相关条件齐后继续原矩阵，再沿原授权部署与实际版核验。
+完整版本边界及证据：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#eng014-r5-r6-real-results
+```
+
+Registered before delivery. Actual receipt pending; no release or recipient acceptance implied.
+
+QA013 exact archived body delivered to PM only, isError=false; [receipt](../../archive/qa/runs/20261128-eng014-r6/qa013-pm-receipt.json) and qa013-state.json retain body SHA. No ENG message, recipient acceptance, plan merge or overall release inferred.
+
+
+<a id="pm018-r6-client-preparation"></a>
+## PM018：主QA保全切r6与独立测试客户端人工入口
+
+本节点先实际核允许的inventory无QA标签、无本QA待归还接管、r4目录无编辑草稿或扩展连接，见[preflight](../../archive/qa/runs/20261128-eng014-r6/main-switch-preflight.json)。只定向停自有18500/PID36789，旧目录和日志不动；完整恢复点及另目录实际还原，46张表和7个文件逐字节/逐行一致，integrity正常，见[保全与还原](../../archive/qa/runs/20261128-eng014-r6/main-switch-preservation.json)。不是正式库恢复点，不冒充发布保全。
+
+主18500使用固定r6自制克隆gui-main-data/PID15364；[实际运行身份](../../archive/qa/runs/20261128-eng014-r6/main-runtime-identity.json)绑定health目录、实际HTML/JS字节和Chrome页面script index-lS0p4Dqf.js，1079源/358构建及44个未变客户端核验沿r6固定包证据。旧r4/r5/r6通过均保原范围，不因主端口换版重标。8421和原连接未改。
+
+Chrome补验：真实RIS点击有同源200，但下载事件10秒超时，[近期QA命名文件只读定位](../../archive/qa/runs/20261128-eng014-r6/main-ris-download-readback.json)无新RIS，仍BLOCKED，不以200记通过，也不猜插件原因。真实文件chooser已捕获，setFiles仍报ChatGPT文件URL权限限制，未实际上传；已关自有上传页，不再泛请求改同一设置。详情见[准备及受阻快照](../../archive/qa/runs/20261128-eng014-r6/main-client-handoff.json)。原生200%、设备offline及首载失败迁移未新验；实际MCP宿主切换后检查、正式发布前新鲜保全迁移分别留后续，不混当前QA环境。
+
+已打开并markHandoff的两个正常页面：Chrome tab1132833980配对设置18500，tab1132833992“QA来源链测试文章”18503/article；页面可见仍未连接。未预先生成短效配对码，避免扩展加载期间过期。独立测试扩展准确目录：`/Users/boyden/Documents/PaperDesk/archive/qa/runs/20261128-eng014-r6/candidate/app/extension`。
+
+仅剩需人工的具体操作：独立测试Chrome配置加载该目录，测试Importer“高级→本机地址”为18500，生成码后配对测试副本；同配置从18503自制页下载/Save，保留正式8421副本和连接。工具禁止的扩展管理操作不绕行；将实际requestUserTakeover后按回执等待用户归还，不把markHandoff本身当控制转交。此文件是调用前准备快照，实际接管状态以本聊天后续CUA回执为准，不预写用户完成或Source通过。
+
+### MSG-20261128-QA-014：准确正文，仅PM
+
+
+```text
+MSG-20261128-QA-014｜QA → PM
+回复PM018；独立测试Importer入口准备节点，结果仅PM。
+工具可执行准备已完成：允许的Chrome/IAB inventory无18500/18503标签，无待处理人工接管，r4库无草稿/测试连接；定向停自有18500 PID36789。旧r4现场完整保留，另建一致恢复点并实际还原，46表和7个文件逐项一致、integrity正常；没有覆盖原r4证据。
+预留主18500已启动同固定r6 d70f81a1…a3d6a521，PID15364，独立数据gui-main-data；health、HTML、JS字节和真实Chrome script均index-lS0p4Dqf.js。同包1079/358及44客户端身份已核，不把旧通过自动重标r6。8421及现有Importer连接未改。
+当前Chrome文件出口再次实核：真实chooser捕获，但setFiles仍被工具以ChatGPT文件URL权限拒绝，未上传、未泛要求用户重配；已关闭自有chooser页。RIS实际点击同源200，10秒下载事件超时、近期QA命名RIS文件无新件，仍BLOCKED，未归因应用/扩展或用200放行。旧IAB实际文件证据保持原范围。原生200%、设备offline事件及首载失败迁移本轮未新验，不用PDF/CSS缩放或服务不可达替代；实际MCP宿主切换与正式发布前新鲜保全迁移仍是后续节点。
+已备齐两个可识别页面：18500配对页tab1132833980、18503自制“QA来源链测试文章”tab1132833992，均已标记保留；尚未生成短效码，避免加载扩展期间过期。准确独立测试扩展目录：/Users/boyden/Documents/PaperDesk/archive/qa/runs/20261128-eng014-r6/candidate/app/extension。
+下一不可代做动作：在独立测试Chrome配置加载这份已解包r6目录，测试Importer高级/本机地址明确为http://127.0.0.1:18500，再生成码并配对测试副本；同配置18503/article下载自制PDF后在测试Importer保存。保留现有8421副本，不改正式连接/资料。扩展管理页受工具限制，QA不绕管理页、浏览器配置或内部接口；将紧接实际调用requestUserTakeover，按工具回执进入人工等待，只交这组明确步骤，不泛问配置完成与否。准备快照不冒记已接管或用户完成。
+节点记录和证据：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#pm018-r6-client-preparation
+用户返回后QA核实际新客户端/请求/来源绑定/稳定ID及重开，继续未验矩阵；Source和完整19、实际用户版仍未放行。无业务/正式测试代码修改、真实提供方请求、正式数据改写、部署或Git；主服务换版仅隔离QA，不是8421发布。
+```
+
+Prepared before actual takeover; delivery receipt is recorded separately.
+
+QA014 exact archived body delivered only to PM, isError=false; [receipt](../../archive/qa/runs/20261128-eng014-r6/qa014-pm-receipt.json) and qa014-state.json retain body SHA. The next actual CUA takeover call, not this archival snapshot, establishes manual pending state. No Source or whole-release acceptance implied.
+
+<a id="r6-first-load-and-unsaved-recovery"></a>
+## r6续验：首载失败偏好迁移、未保存输入刷新与关开
+
+用户“继续”已归还此前人工接管，本节点无待归还控制；随后明确“不要问我问题”。QA不再继续此前配置阶段问题，也不重复请求用户重配；合法可执行流程继续，具体受阻只交PM。没有向ENG发送。
+
+固定r6仍为d70f81a1…a3d6a521／index-lS0p4Dqf.js，实际18502两轮HTML/JS均与包逐字节一致；结束后1079源/358构建全部字节未变。所有输入为自制隔离资料，主18500/18503现场与正式8421连接保留。
+
+### RT05：首次索引/恢复点失败的连续迁移链，范围内PASS
+
+在新IAB同源localhost:18502，真实旧版GUI设A145%/info、B195%/figures，再GUI删除B；关闭旧页、定向停旧PID28383。7文件一致恢复点另目录实际还原、SQLite完整性正常后，原目录切固定r6/PID30323。[保全](../../archive/qa/runs/20261128-eng014-r6/prefs-first-load/pre-r6-preservation.json)及[r6运行身份](../../archive/qa/runs/20261128-eng014-r6/prefs-first-load/r6-runtime.json)保留。没有向浏览器存储注入夹具。
+
+1. 本机受控GET library/identities及library返回503，旧A145/info实际可用，三个identities失败期间没有checkpoint请求或文件。
+2. 放开索引、保持checkpoint503：两次真实POST失败，原A仍145/info；没有把未验证恢复点当成功。
+3. 放开checkpoint后，页面自身定时重试，同一179a72…编号依次503、503、200、200。实际verified恢复点完整保全四个旧JSON值，包含已删B195/figures；因此清理未发生在保全之前。刷新A仍145/info。
+4. IAB真实chooser上传原8922B自制旧ZIP，预览新增1篇/1笔记/1PDF、应用恢复；同B原ID实际重开100%/默认notes、原笔记完整，A再重开仍145/info。旧B偏好没有被恢复动作复活。
+
+[连续结果](../../archive/qa/runs/20261128-eng014-r6/prefs-first-load/results.json)及[独立只读oracle](../../archive/qa/runs/20261128-eng014-r6/prefs-first-load/final-oracle/SUMMARY.md)：12项支持校验通过，两篇/两笔记/完整坐标来源/稳定ID/PDF/旧ZIP完整，checkpoint canonical SHA与verified正确。12项不是12条GUI流程。这里是本机受控503，**不是设备offline事件或真实提供方失败**。
+
+### RT08/17：未成功保存输入真实刷新/关闭标签/重开，范围内PASS
+
+预留18502接同固定r6、另一自制库/PID32224，不改候选。仅由QA外部wrapper使notes PATCH503，draft PUT为真实成功。GUI编辑原d4da…笔记写A，两段正文已进入真实持久草稿、原note未改；真实刷新页面→Edit精确取回A。继续写B，再次确认PATCH503和B真实draft持久；关闭自有标签、新建标签→Edit精确取回完整B且可编辑。放开503，正常关闭编辑器完成唯一原ID PATCH200，无notes POST；刷新再Edit两段B及第2页一致，成功后draft才清除。
+
+[原始阶段及结果](../../archive/qa/runs/20261128-eng014-r6/draft-refresh/results.json)核原2个note_id、另一笔记全部字段、来源全部字段及PDF哈希未变。此链证明**本机受控写入失败后的真实刷新/标签关闭恢复**；不扩大为浏览器进程崩溃、设备offline或所有跨入口通过。
+
+### Source、实际宿主及剩余门槛
+
+用户返回后，18500健康/实际r6资源正常；最新真实日志已有1次pairing-code POST200，页面确有当前码，**v1/pair POST仍0、连接文件不存在、精确自制PDF匹配0**。此前未见生成码的观察保持原时间边界，不写成当前仍0次。见[最新只读状态](../../archive/qa/runs/20261128-eng014-r6/continue-source-final-state.json)。正常Importer原生入口点击曾切到非QA窗口，已停止原生动作，不再重复点击、不读取无关资料或绕管理页策略；原因未定，不列产品FAIL。独立固定测试Importer→18500→来源落库→重开仍BLOCKED。
+
+本次只读调用实际宿主get_status仍返回local-5c5ec6a93be93022、旧8–128请求说明/24h制品，见[实际宿主摘录](../../archive/qa/runs/20261128-eng014-r6/actual-host-readonly-latest.json)。未切用户配置、未通过宿主写数据；这说明实际配置客户端尚不等于r6，不能用工程SDK子集代实际宿主通过。
+
+清理：18502三个自有PID均已停止、端口释放，活跃表移除。恢复链接实际另开25/26/27三个自有标签，已补inventory全部关闭；其只读/poll404曾与下一隔离库短暂重叠，不影响有证据的note/draft写入及保全结论，不列产品缺陷。详见[执行后指纹及清理](../../archive/qa/runs/20261128-eng014-r6/continue-postrun-integrity.json)。主18500/18503与配对页保留。无业务/正式测试代码、正式资料、提供方外发、部署或Git操作。两条限定链不放行19复合项和实际8421。
+
+### MSG-20261128-QA-015：准确正文，仅PM
+
+```text
+MSG-20261128-QA-015｜QA → PM
+回复PM018，接QA014；原HOF003-r4／HOF010-r2。结果仅PM，不向ENG发送。
+用户已归还人工控制，随后明确不要提问；QA停止此前阶段询问，不再要求用户重配，其他合法检查继续。固定r6 d70f81a1…a3d6a521未变，新增两条限定真实流程PASS：
+1. RT05首载失败迁移：新IAB同源旧GUI A145/info、B195/figures→删B→7文件一致恢复点实际还原→同18502切r6。索引连续503时旧偏好在、零checkpoint；索引恢复但checkpoint两次503时仍保留。页面自动同编号重试503/503/200/200，verified恢复点完整保存四个旧值。真实旧ZIP上传、预览及应用恢复B原ID后，B100/defaultnotes、A145/info，未复活已清旧偏好。独立12项支持校验核两篇/两note/来源坐标/稳定ID/PDF/ZIP及checkpoint双哈希保全，不算12条GUI或设备offline事件。
+2. RT08/17未保存输入：真实notes PATCH受控503、draft PUT真实200；原note不变，A真实刷新后Edit全文恢复。继续B→失败及持久draft已核→关自有标签→新标签Edit完整B。放开503，正常关闭唯一原ID PATCH200，无notes POST；刷新重开两段B和页2正确，成功后draft清，另一note/来源/PDF不变。不称浏览器进程崩溃或所有入口通过。
+Source最新事实已变化：18500/r6正常，现有1次生成配对码POST200，页面有当前码；实际v1/pair POST仍0、无连接文件、精确自制PDF0匹配。原生Importer点击焦点不可靠，已停止原生操作，不绕扩展管理/配置文件或向正式8421补测试数据。请PM协调可实际操作且身份可核的独立测试客户端→18500入口；当前链仍BLOCKED，不再转问用户泛重配。
+实际配置MCP宿主只读get_status仍local-5c5ec6a93be93022、旧8–128/24h语义，未切配置/写数据；同包SDK通过不能替代实际宿主验收。Chrome文件/真实RIS、原生200%、实际设备offline、已装扩展和完整19及正式用户版仍欠，原有效范围保留。
+1079源/358构建执行后全符；18502自有进程及页已清、端口释放，18500/18503现场保留。无业务/正式测试代码、正式资料、真实提供方请求、部署或Git。请原位合入统一计划，后续继续剩余可执行流程；实际版本仍未放行，相关QA及新鲜保全迁移后再沿原授权交付8421并核用户版。
+完整过程、版本及原始证据：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#r6-first-load-and-unsaved-recovery
+```
+
+已登记待发送；实际送达另存回执，不代签PM接收或整体验收。
+
+QA015准确归档正文已实际送PM，isError=false；[送达回执](../../archive/qa/runs/20261128-eng014-r6/qa015-pm-receipt.json)及qa015-state.json保留正文SHA。未向ENG发送，不代签接收或整体验收。
+
+
+<a id="r6-retention-coverage-reconciliation"></a>
+## 原19项覆盖收口复核：按具体对象，避免泛化受阻
+
+根QA复读F01/F02、C1–C4实际中断结果和逐条审计，已将原19项104个required_checks与既有证据对应，见[覆盖缺口审计](../../archive/qa/runs/20261128-eng014-r6/coverage-gap-audit/SUMMARY.md)和[root收口决定](../../archive/qa/runs/20261128-eng014-r6/root-coverage-closure-review.json)。审计本身没有新跑功能；历史结果保原候选身份，r6未变后端保全实现按对应字节复用，不冒称新执行。
+
+- **RT18未完成恢复必要材料：原五检查的自制隔离保全范围PASS。** +360天不清必要未验证点、真实中断后新进程补齐/回退/补偿失败阻断/恢复重试、原ZIP及输入/来源/稳定ID/PDF字节，以及IAB预览取消零用户数据改动、应用与重复包已形成实际证据链。
+- **RT19原文件/主动下载/自存备份：原五检查的自制对象保全范围PASS。** 超期、删除、真实迁移/恢复失败中断与重启中，独立原输入PDF、下载副本和用户选择原ZIP的hash不变，IAB实际RIS/备份产物及恢复已有直接证据。Chrome特定RIS出口仍受阻，不能据此反称所有用户文件保全未验。
+- 原矩阵两个PASS仅结束上述保全对象/操作范围，不代表正式资料全量、所有客户端、Chrome特定出口、发布前新鲜恢复点或实际8421通过。
+- **RT04来源形成链与删除清理分开。** Importer→18500采集尚受阻，独立列原F02/发布验收；本RT04仍需的是在途analysis/来源写与删除交错及清理失败补偿，不把采集受阻套给所有删除场景。
+- 其他项以具体缺项取代“真实浏览器整流程都没验”的通用句；RT06只欠编号对象的持续空闲默认worker观测，RT11/12/14/15分别补对象自己的调度/读取锚点/失败重试。正式宿主、设备和新鲜正式库恢复点各保自身门槛，不无限附加给每个服务器清理分支。
+
+下一批仅使用固定r6、新自制独立库，QA agents分别承担：默认60秒worker多对象/停机跨期；托管文件读取及清理失败恢复；非空任务/analysis/export与删除交错。无浏览器并发、现有服务或正式资料操作；不占新端口、不改候选/正式测试代码。结果先写archive，再由根QA核证决定当前范围，只发PM。此段是接续安排，不预写新测试PASS。
+
+<a id="r6-a15-active-task-delete"></a>
+## A15：活动AI／本机翻译尚未结束，删除已返回成功（FAIL，建议P1）
+
+**编号：QA-20261126-001/A15；实现符合性：不符明确要求；直接修复责任ENG，QA复测，消息仅PM协调。** 原PD-LIB-013本身P0不降级；本条实例建议P1。固定r6 SHA d70f81a1…a3d6a521。依据为PD-LIB-013异常验收：“当前论文有保存中操作或活动任务时先阻止删除并说明待结束项目”。
+
+两条最小链均为新自制非空A/B隔离库、本机受控provider/线程屏障，无真实网络；由候选真实library router与ASGITransport执行HTTP DELETE，不称真实浏览器或真实提供方故障：
+
+| 入口 | 实际前置与操作 | 预期 | 实际 |
+|---|---|---|---|
+| AI回答 | 正常prepare/run_question到provider await，已显示非空部分回答，运行状态仍active；HTTP DELETE同A | 阻止删除，说明待结束任务，保A；结束后可重试 | HTTP200 `ok:true`，A全从属已删，ctx.ai_runs仍active，provider未被取消；释放后InvalidInput“AI回答身份不存在” |
+| 本机全文翻译 | 正常本机任务已做第1段、第2段在途等待；HTTP DELETE同A | 在任务结束前阻止删除并保A，允许原处恢复 | HTTP200 `ok:true`，A已删，worker仍alive；释放后迟到结果丢弃。calls删除前/后均[0,1]，**没有删除后新分段调用的证据** |
+
+两例B全部行、PDF及用户原件hash一致，未证已删资料复活、其他论文损坏或删除后继续外发。根QA已核HTTP原始结果、实际DELETE路由直接调用及PD，不把领域探针冒称GUI；原remote可settle取消/不settle409和内容保全通过边界分别保留，不据本条全判远程分支失败。
+
+根因线索：候选backend/library/records.py delete_paper仅调用remote_tasks.cancel_paper后提交删除，未检查活动AI/local worker；backend/library/routes.py DELETE直接调用。不是要求取消安全校验或让已删对象复活。修复复测需复用原非空原样例及真实HTTP，补GUI相同/跨窗口入口、任务结束前无删除、说明准确、结束后重试、迟到回包/重复删除、保B和原件。
+
+证据：[AI真实HTTP](../../archive/qa/runs/20261128-eng014-r6/inflight-delete-increment/AI-HTTP-observed.json)、[本机真实HTTP](../../archive/qa/runs/20261128-eng014-r6/inflight-delete-increment/local-HTTP-observed.json)、[重放脚本](../../archive/qa/runs/20261128-eng014-r6/inflight-delete-increment/asgi-retest.py)及asgi-retest.json。原probe/中间观察和分析屏障夹具错误均保留；分析重放纠正后没有功能FAIL。没有业务修复或正式库操作。
+
+### MSG-20261128-QA-016：准确正文，仅PM
+
+```text
+MSG-20261128-QA-016｜QA → PM
+接QA015；原HOF003-r4/010-r2；新增明确实现缺陷，不重评产品决定，结果只PM。
+QA-20261126-001/A15建议P1，归原PD-LIB-013活动任务删除保护（原PD P0不降级）、RT03。固定r6 d70f81a1…a3d6a521在两条独立自制非空链真实HTTP复现：
+AI正常prepare/run到provider await且非空部分回答，DELETE同篇HTTP200/ok:true并删资料，但ai_runs仍active且未取消；释放后报AI回答身份不存在。本机全文翻译第2段仍await时DELETE同样200/ok:true，worker仍alive，释放后迟到结果丢弃。明确要求是活动任务先阻止删除并说明待结束项目，当前实现不符。
+这是候选真实library router/ASGITransport＋本机受控provider/线程屏障，非GUI或真实提供方。两例B所有行/PDF和用户原件hash保全；没有资料复活或其他论文损坏证据；本机calls删前后均[0,1]，不能说删除后继续发送新分段。remote可settle/不settle路径及内容保全结果保持各自边界。
+根QA已核PD和实际路由；records.delete_paper仅remote_tasks.cancel_paper后删，缺活动AI/local检查。请PM协调ENG按现行要求修复并交固定增量，QA复用这两条原样例及真实HTTP、补GUI同/跨窗入口，核任务结束前阻止删除/说明准确、结束后重试、迟到/重复及保B原件。不以丢输入、跳过校验或复活已删资料消错。QA不改业务、不向ENG发消息，也不再问用户配置问题。
+其他并行补验继续：默认60秒worker无API真实周期及停机跨期新进程已清六类实际生成到期对象，活成果/在途/未知时点对照保全；文件故障与非空图文GUI正在收尾，另给完整范围。RT18/RT19已按原五项要求复读证据收口自制对象保全，正式用户版和剩余项未放行。不会因等待这一修复停其他可执行工作。
+原始HTTP、最短步骤及证据：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#r6-a15-active-task-delete
+```
+
+登记待发，实际送达不代PM接收或缺陷关闭。
+
+QA016准确正文已送PM，isError=false；[回执](../../archive/qa/runs/20261128-eng014-r6/qa016-pm-receipt.json)及正文SHA另存。A15未修复/复测关闭，不向ENG发送。后续full create_app ASGI两例仍HTTP200，与原router级失败一致，证据见inflight-delete-increment/FINAL-SUMMARY.json及REPORT.md；没有扩大为GUI/真实提供方失败。
+
+<a id="r6-rich-gui-and-retention-results"></a>
+## r6非空图文GUI与后台清理实际结果
+
+### 非空资料真实恢复→保存→删除A→重开B，数据流程范围内PASS
+
+新自制两篇各5条已保存笔记（截图/高亮/pen/PDF文本/summary）、1个manual figure、独立ID同字节PNG附件、当前page_url及A旧来源由真实ASGI/领域路径准备，实际backup ZIP SHA4932a793…3660f77；不是GUI创建这些对象。后端正常生成/备份/空库恢复/非空历史/超365天保全/删除组合的[22限定检查及8支持核验](../../archive/qa/runs/20261128-eng014-r6/rich-delete-increment/assessment.json)单独保留，不与原检查总数相加当全量验收。
+
+根QA在主18500同固定r6、IAB真实执行：
+
+1. 从数据管理下载主隔离库实际完整备份，取得Downloads/paperdesk-backup (3).zip并复制档案；原正式资料/8421未触碰。
+2. 真chooser上传自制rich ZIP，预览新增2篇/10笔记/2附件/2PDF，应用成功。A实际重开显示截图、高亮、PDF文字/绘图锚；打开放大截图，图像complete、662×595，真实截图可见非空蓝色测试图。A当前来源v2链接可见，实际下载shared-bytes-A.png。
+3. A/B summary分别真实Edit→同ID自动保存v3，冻结before-delete库核各5notes/1history/1attachment，非空历史已真实产生，非用被排除于普通备份的旧undo历史充数。
+4. 列表真实确认删除A，显示已删除；立即冻结after-delete-before-reopen。B用真实链接新开标签，笔记v3、绿色截图、高亮、pen及PDF文本实际可见；来源保持B URL，实际下载shared-bytes-B.png，两份附件均5049B、SHA250d817c…fe3377。
+5. 独立只读[20项支持oracle](../../archive/qa/runs/20261128-eng014-r6/rich-gui-delete/final-oracle/results.json)核两冻结库：仅8表删除A所属行（附件1/图形1/历史1/来源映射5/笔记5/页文字2/来源2/论文1），added全0；B和原f91全部归属行逐字段相同。A管理PDF消失，克隆实际ASGI读A PDF/crop/附件404；B与原f91资源可读且hash一致。用户主动下载A PNG及先前实际备份字节未变，B的同字节独立附件未误删。20项是支持性数据断言，不是20个19项RT。
+
+[真实GUI动作与DOM观察](../../archive/qa/runs/20261128-eng014-r6/rich-gui-delete/gui-actions.json)、两冻结SQLite/原下载拷贝/附件字节及oracle均在rich-gui-delete。恢复链接实际打开新标签已定位并按真实句柄接续；自有30/31均关闭，IAB18500/18502空，主Chrome配对页保留。主隔离库保B便于追溯，未清用户下载文件。来源URL保全不等于Importer实际来源采集通过。
+
+### A16：删除确认初始焦点不符合明确规格（FAIL，建议P2）
+
+**QA-20261126-001/A16；实现不符PD-LIB-013，修复责任ENG、QA复测，消息仅PM。** r6实际IAB列表More→删除文献，A和B两次dialog AX及read-only DOM均证document.activeElement为BUTTON、aria-label“关闭”；规格明确“打开即聚焦对话框内的取消按钮”，实际不是“取消”。B按Escape后未删除且焦点正确回“更多操作：QA R6 Rich Keep B”，这一通过边界保留，不把初始焦点错误扩大为Esc失效、误删或焦点无法返回。
+
+已在原52记录/既有QA中搜索对应初始焦点问题，未找到同样已确认项；归原LIB013/通用模态入口，不另起产品计划。源码线索为PaperDeleteDialog使用通用Modal未指定取消初始目标。复测覆盖列表/侧栏、鼠标/键盘、初始Cancel、Tab循环/Esc返回和窄窗；未知未测不写PASS。原始两次焦点和取消结果见同gui-actions.json。
+
+### 默认后台/停机跨期与文件清理失败恢复
+
+[L5两条连续链](../../archive/qa/runs/20261128-eng014-r6/ttl-worker-increment/SUMMARY.md)实际正常生成六类对象：旧编号真实迁移并DELETE、WriteTools实际提交回执、TaskTools真实export终态/制品、真实恢复report/verified恢复前SQLite、真实stable-address回退SQLite。62.016秒真实默认60秒worker周期无应用调用、无手工sweep，六类由存在转到期清理。另一库到期前启动/停止，真实停机跨期后新PID启动lifespan先清同六类；所有锚点多次读取前后相等，旧请求已清后OPERATION_EXPIRED不重执行。未完export finished_at=null、pending恢复两文件、活paper/note/folder/draft/PDF/两来源、用户原件/ZIP保持。未知时点控制为特意准备的历史样例，未伪称正常生成。无端口/真实网络/GUI或用户宿主。
+
+[L8五限定链](../../archive/qa/runs/20261128-eng014-r6/file-cleanup-increment/SUMMARY.md)核三轮真实ASGI report/preview GET、生产域artifact读、物理SQLite只读及重复initialize不续锚；四类托管文件真实chmod导致各自unlink/rmtree PermissionError(errno13)，恢复权限后新AppContext实际应用lifespan startup重试完成。故障阶段直接sweep仅证明失败分支，**不冒称默认周期**；startup为同OS进程新应用，**不冒称OS进程重启**。四例源于真实生成模板的独立字节副本，内部report绝对point路径未改，本次只核副本marker驱动TTL清理，不核副本报告内路径可用性。必要preview/未到期制品/未知时间report、notes/source/PDF/原件/主动副本均保；全部权限finally恢复，最终四库integrity/FK正常。两处探针记录顺序/路径假设错误均留更正，不列功能FAIL。
+
+RT06编号服务器策略的最后idle缺口已补齐，可按原明确范围收口；RT12–15对象自己的后台/启动/读取不续期/文件失败恢复证据已补，根QA按原required_checks判定范围，不要求Source或用户MCP客户端才能结束服务器清理。RT11真实SQL清理失败→默认worker下一周期重试另在执行，不预写通过。所有发布/客户端/真实Chrome特定出口门槛独立保留，A15/A16未修复，不放行8421。
+
+
+### RT11实际SQL失败→原worker下一周期自动重试，范围内PASS
+
+[L7实际结果](../../archive/qa/runs/20261128-eng014-r6/mcp-receipt-cleanup-retry/summary.json)：实际WriteTools建folder回执、TaskTools原PDF终态导出及held未完export生成，12次get_operation交替refresh不改任何回执/task/artifact字段。在应用已启动后装本测试SQLite BEFORE DELETE触发器RAISE(ABORT)，第一默认周期62.022秒触发真实IntegrityError，DB三类行/锚点事务回滚精确、活成果与未完任务保全；逻辑已过期临时artifact文件可能先清再遇SQL回滚，已如实保留此非原子性，不冒称活成果损坏或文件事务性。失败后另12次实际get_operation不续期。只DROP测试trigger，原worker下一默认周期自动清到期行、error复原null；旧建folder/export原键均OPERATION_EXPIRED，未新增业务执行；held任务全字段和paper/note/folder/source/PDF原件精确。无手工sweep、无监听端口或真实网络，非SDK传输/用户宿主/UI结果。
+
+根QA按原对象检查范围收口后，原19项目前**9 PASS、2 FAIL、8未全验**：PASS为RT06/11–16/18–19；FAIL为RT01/03，**同一A15家族关联两项，不算两种根缺陷**；其余NOT_RUN有已过子集，具体剩余见[原矩阵](../../archive/qa/runs/20261127-retention-migration/coverage.json)及[r6派生缺项](../../archive/qa/runs/20261128-eng014-r6/remaining-by-item-r6.json)。A16为独立GUI焦点失败。通过范围限定自制对象、原required_checks和绑定候选证据，不冒称所有客户端/正式数据/全产品通过；A15/A16及真实客户端/实际版本门槛仍阻止放行。
+
+
+### MSG-20261128-QA-017：准确正文，仅PM
+
+```text
+MSG-20261128-QA-017｜QA → PM
+接QA016，沿原HOF003-r4/010-r2；本轮并行补验与真实GUI收尾，结果只PM。
+新增QA-20261126-001/A16建议P2：固定r6实际IAB列表More→删除，A/B两篇dialog初始焦点均为关闭，现行LIB013明确要求取消。Esc取消及返回原More按钮正确，未误删；请协调ENG按原规格修复并交固定增量，QA按原鼠标/键盘/同类入口复测，不再挂产品取舍。A15活动AI/local未结束却删除成功仍FAIL；full create_app真实ASGI也再次确认。两项未修复，QA不向ENG发送。
+非空真实GUI已补：主18500固定r6先实际下载备份→chooser上传真实ASGI/领域生成的rich包→预览2篇10notes2附件2PDF→应用。A截图放大可读，A/B summary各Edit自动保存并生成history；确认删A→B实际重开，截图/高亮/pen/PDF文本/v3正文/来源仍在；A/B独立附件均实际下载5049B且同SHA。20项支持oracle核仅8表删除A行，B和原f91全部行/PDF、主动PNG和原备份不变，A PDF/crop/附件在克隆实际ASGI为404。20项不算20条业务流程，来源保全不代Importer采集通过。
+后台与故障补验：六类正常生成对象由默认60秒无API周期及停机跨期新进程startup清到期，活成果/未完/未知时点对照保全；四类托管文件真实PermissionError后恢复权限、实际新应用startup重试，读取不续期。RT11真实SQLite ABORT令首周期回执/task行精确回滚，去掉测试trigger后原worker下周期自动清并复原error，24次get_operation不续期、旧键不重执行。直接sweep故障分支、同进程新应用、真实周期、新OS进程分别记录，非SDK传输/用户宿主验收。
+根按原19项自制对象required_checks收口9PASS（RT06/11–16/18–19）、2FAIL（RT01/03同一A15家族）、8未全验且各有已过子集。去掉把Source/正式宿主无差别附给所有TTL项的泛化门槛；真实客户端、Chrome特定出口、原生200%、设备offline、正式新鲜保全迁移与实际8421仍各保独立未验，不整体放行。
+Source仍仅1次生成码、v1/pair0、无连接文件、原精确自制PDF0；主库新增B是rich恢复对照，不能当扩展保存证据。不再问用户或重复配置，具体合法客户端缺项由PM协调。18500/18503保留，自有IAB页及18502已清；1079源/358构建执行后全符，无业务/正式测试代码、正式资料、提供方请求、部署或Git。
+请将A16与有界结果原位合入统一计划，A15/A16修复后交固定候选复用原样例；其余精确缺项继续按原矩阵。原始证据与范围：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#r6-rich-gui-and-retention-results 。FEATURE_STATUS仅更新LIB013相关QA证据，不代正式用户版通过。
+```
+
+已登记待发，实际送达/接收/关闭分别留证。
+
+QA017准确归档正文已实际送PM，isError=false；[回执](../../archive/qa/runs/20261128-eng014-r6/qa017-pm-receipt.json)和正文SHA留存。未向ENG发送，不代PM接收或缺陷关闭。
+
+<a id="r6-shared-drafts-and-late-write-results"></a>
+## r6继续补验：三种独立草稿、删除中断和迟到写
+
+固定候选及实际18502资源仍d70f81a1…a3d6a521/index-lS0p4Dqf.js，独立自制数据shared-drafts-gui/data；每轮预留登记、核HTML/JS/health后执行。没有把全库已有NoteEditor通过套给独立设置或未收藏AI实现。
+
+### 三条实际IAB流程范围内PASS
+
+- **新建笔记：** 真实新建总结、页2写A，notes POST受控503但真实draft PUT200、实际笔记仍原2条；刷新→同页同kind新建取回A；写最新B→持久稿已核→关标签/新标签同入口取回B。放开失败，正常关闭实际创建唯一新ID 0eb8…1eab，只有1次成功POST，刷新Edit两段B和页2精确，原2条全字段不变、草稿成功后清。恢复可沿原creation快照再PATCH最新B，不把每一次尝试算新笔记；[结果](../../archive/qa/runs/20261128-eng014-r6/shared-drafts-gui/new-note-results.json)。
+- **普通翻译设置独立控制器：** 改目标fr、真实settings PUT503但draft PUT200，实际配置仍zh；刷新显示Français；改de、草稿持久后关标签/新标签显示Deutsch、可原处重试。放开503点Retry唯一PUT200，刷新仍de、错误消失、草稿清；业务库全部表精确，只有translation_target及成功保存应变化的settings_revision改变，未调翻译/模型。初版QA oracle误要求CAS revision不变已纠正，不记产品FAIL；[结果](../../archive/qa/runs/20261128-eng014-r6/shared-drafts-gui/settings-results.json)。
+- **未收藏AI回答独立实现：** 正常full-app asking＋本机受控模型生成complete/known来源、notes0/active0，实际backup在新库验证可恢复；根IAB真实chooser恢复单篇和2条对话，不应用夹具服务设置。AI→Edit写A持久，刷新Edit取回A；写B、关编辑/关标签→新标签Edit取回B，未选择收藏前仍0note，原模型回答不改。明确存为笔记遇受控POST503，B仍在且0note；放开再点保存POST200，唯一关联note 4192…56a1，成功后draft清。刷新→查看笔记为精确B→查看来源页1→返回原文实际第1页；原chats全字段不变，ai_answer_notes映射、note_origin与来源保全。夹具文本不是产品规则，预期依据GEN004/AI原需求；[结果](../../archive/qa/runs/20261128-eng014-r6/shared-drafts-gui/AI-results.json)。
+
+[入口只读审计](../../archive/qa/runs/20261128-eng014-r6/shared-draft-entry-audit.json)保8入口/15处源码证据。已存AI/译文/词典结果编辑复用NoteEditor，不能重复算独立实现；未存选区译文为另一实现，仍未以本轮通过覆盖。所有刷新/关页从实际draft PUT成功及文件精确后开始，不声称从未持久的每个内存字符都能找回。大图>60KiB、进程崩溃和真实device offline边界仍保留。三个控制器无离开确认或成功通知刷屏，不调用真实提供方。
+
+三轮自有PID44226/45610/47655均已正常停止、18502释放、自有IAB页已清，18500/18503配对现场不变。原独立自制目录/脚本/日志留档，不代正式资料或8421验收。
+
+### 删除提交后进程退出、制品旧URI、空稿及checkpoint OS失败
+
+[两条实际进程/资源链](../../archive/qa/runs/20261128-eng014-r6/delete-process-and-uri/REPORT.md)：删除SQL已提交而PDF/cache尚在时自有PID44631退出73，新PID44632实际应用startup补清队列/资源；A ID/PDF404，B资源/来源/用户原件保全。B原paused任务重启generation/dispatch_hash正常变化已从QA错误比较中区分，不列损坏。实际生成A/B原PDF制品后删A，原artifact URI返回NOT_FOUND/data:null，B原URI2588B和hash/整行保持。没有把此读URI拒绝与之前写前注册竞态混作一项。
+
+[RT05两个服务器边界](../../archive/qa/runs/20261128-eng014-r6/draft-empty-checkpoint-disk/SUMMARY.md)范围内PASS：实际PUT value:{}产生194B owner/key/revision空内容JSON，删A即清且迟到PUT404，B非空稿/修订/原件保持；checkpoint目录真实0500导致创建及确认阶段实际PermissionError13/ASGI500，未伪verified成功。修0700同ID四值创建/确认200、created/digest保持、registry verified一致，无tmp残留。不是GUI/设备离线事件。
+
+### A17：附件读取期间目标被删除，迟到上传返回未处理500（FAIL，建议P2）
+
+**QA-20261126-001/A17，实现不符REF004并发/失败恢复及LIB013迟到目标处理，ENG修复、QA复测，消息仅PM。** 新自制非空A/B，真实ASGI附件上传已通过ctx.paper后，在真实UploadFile.read挂起；DELETE A成功后释放，实际返回500、text/plain、Internal Server Error。外层记录原生异常sqlite3.IntegrityError: FOREIGN KEY constraint failed；同请求普通重试则404/文献不存在。候选notes/routes.py:83→notes/service.py:514未把删除后写入的缺对象映射为可解释领域错误；全app只对DomainError处理，非产品取舍。
+
+管理目录before/hold/删后/释放后/重试hash证实只删A PDF、无新增孤儿PNG或临时文件，上传小spool未滚磁盘且已关闭；A从属全0，B所有行/同字节附件/原件、FK完整。**不是资料复活/泄露/其他论文损坏。** 另8条截图/高亮/pen/PDFtext的真实body-await POST/PATCH均404，9条普通重试均404；DELETE SQL真实触发器失败后A/B行/PDF保全、同ID编辑与撤故障后重删通过。原探针误把允许30天最小library_uploads回执判复活，已在独立adjudication纠正，原红输出留档，不计产品缺陷。
+
+证据：[最小500/原生栈/文件清单](../../archive/qa/runs/20261128-eng014-r6/annotation-late-delete/minimal-upload-exception.json)、[最终判定](../../archive/qa/runs/20261128-eng014-r6/annotation-late-delete/adjudication.json)。本轮13限定PASS/1FAIL只指这些边界，非GUI；修复需保目标校验/FK及原文件，不通过放宽约束或重建已删论文消错。
+
+<a id="r6-a18-zero-byte-draft"></a>
+### A18：有归属证据的零字节草稿残留使删除500、再开库失败（FAIL，建议P1）
+
+**QA-20261126-001/A18；实现不符DAT001空草稿立即清理、LIB013及GEN004单草稿故障不禁其他独立动作；ENG修复、QA复测，仅PM协调。** 固定r6全新自制A/B，先真实ASGI PUT生成194B空值稿，保留原字节/owner/key/revision证据；只将这一个自有A文件截断为0，明确模拟历史/中断残留，**不是当前原子writer正常产生，也不是正式资料故障**。
+
+实际DELETE A返回500/Internal Server Error，原生栈edit_drafts.py:159 json.loads，A行及0file均仍在。新AppContext实际lifespan在edit_drafts.py:120 migrate读取同0file时JSONDecodeError，context.py:148/app.py:78，无法开库；retention对象尚未创建，**没有进入sweep**。B已存note及所有归属表、非空draft/revision、PDF和用户原件全部精确保留，未证明内容丢失，但单个无内容残留阻断独立库使用。
+
+[最终干净复现](../../archive/qa/runs/20261128-eng014-r6/draft-empty-checkpoint-disk/literal-zero/results.json)、[完整边界与栈](../../archive/qa/runs/20261128-eng014-r6/draft-empty-checkpoint-disk/literal-zero/SUMMARY.md)及19文件hash索引留现场。前次QA捕获误假定retention已创建而产生AttributeError已留setup-attempt-01，不替代产品JSONDecodeError；第二次干净复现和第三次加强B全表的全新样例分别保留，未改业务或失败现场。实际value:{}正常194B删除PASS与字面0B失败分开。
+
+修复应安全处理可确认的0B空稿、保其他/非空未确认资料及当前ID，不靠吞所有异常、清空所有草稿、永久兼容旧协议或重建用户库绕过；复用原0B样例、正常空内容、B非空输入、删除/重启/重试及恢复点核验后关闭。
+
+### 尚待核证的相邻错误质量观察
+
+RT07写前注册竞态中，任务因目标已删而失败，MCP返回INTERNAL_ERROR/retryable:true；内容无残留/B保全仍PASS。旧URI正常明确NOT_FOUND已独立通过。前者错误分类与提示须按MCP005缺对象/取消规则再核，不把内容保全PASS当反馈质量也通过，也暂不作为新的已定根缺陷或重评产品取舍。
+
+
+### MSG-20261128-QA-018：准确正文，仅PM
+
+```text
+MSG-20261128-QA-018｜QA → PM
+接QA017；原HOF003-r4/010-r2。继续原未测边界，结果只PM，无需转问用户。
+新增A17建议P2，归QA-20261126-001/REF004-LIB013：真实fullApp ASGI附件上传已通过目标检查、在UploadFile.read等待时删A，释放后未处理sqlite3.IntegrityError/FK错误，返回500纯文本Internal Server Error；普通重试才404/文献不存在。8条截图/高亮/pen/PDFtext迟到POST/PATCH及9普通重试404通过，上传这条错误反馈FAIL。目录hash/内存spool关闭/FK及B全表核无孤儿PNG、复活或其他资料损坏；原QA误将允许30天的最小上传回执算复活已纠正并保红档。请按缺对象明确拒绝修复，不放宽FK或重建已删论文。
+新增A18建议P1，归DAT001空草稿立即清理/GEN004独立动作：新自制A真实PUT产生有owner/key/revision的194B空值稿，保原字节后只将该文件截断0，明确模拟历史/中断残留，非正常原子writer产物。实际DELETE500、A行和0file仍在；新AppContext真实lifespan再因edit_drafts.migrate JSONDecodeError无法开库，retention尚未创建，未进入sweep。B所有归属表、已存note、非空稿/revision/PDF和原件精确保全，未证内容丢失；但一个无内容残留阻断整个独立库。干净重放及原生栈/失败现场已保留，前次QA捕获AttributeError单列。请ENG安全处理可确认0B、保全非空未知资料/原ID，不吞所有异常或清所有草稿；复用原样例核删除、重启、重试与B保全。实际value:{}正常194B删除仍PASS，两种条件不能混用。
+独立补验仍推进：删除提交后物理清理前真实进程退出→新PID startup补清/旧ID404、实际制品旧URI拒绝而B可读两链PASS。checkpoint创建/确认两阶段真实OS PermissionError都不伪verified，修权限同ID重试完整四值PASS。根IAB还完成新建笔记、普通翻译设置、未收藏AI三种独立草稿：实际持久后刷新/关标签恢复最新B，受控503后原处重试；新笔记唯一新ID/页2，设置仅目标语言和CAS修订变，AI原回答不改且明确收藏唯一note/页1来源可返回。未把私有draft保存说成自动收藏，零真实提供方请求。
+原19现在按原自制对象范围10PASS/4FAIL/5未全验；4FAIL行是A15影响RT01/03、A17影响RT02、A18影响RT05，不算4个不同根缺陷；A16初始焦点P2另列。A15–A18四项实现问题都未修复，不放行；RT07相邻导出缺对象却generic INTERNAL_ERROR/retryable提示仍保待核观察，不以内容保全通过掩盖反馈质量。客户端/Chrome出口/200%/设备offline/独立选区译文等精确缺项保留，Source仍不冒称通过。
+请将A17/A18原位合入统一计划并协调ENG固定增量交付；QA仅经PM反馈，修复后按原失败链及真实GUI补验。已清自有IAB/18502，18500/18503现场保留；业务/正式测试代码、正式资料、真实服务、部署和Git均未操作。完整步骤、边界、更正和证据：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#r6-shared-drafts-and-late-write-results
+```
+
+已登记待发送，实际送达/接收/关闭分别留证。
+
+QA018准确全文已实际送PM，isError=false；[回执](../../archive/qa/runs/20261128-eng014-r6/qa018-pm-receipt.json)及正文SHA保留。未发ENG，不代签PM接收/工程修复/QA关闭。
+
+<a id="pm020-four-fix-retest-preparation"></a>
+## PM020接续：四项原红复用与新候选接收准备
+
+已实际接收MSG-20261128-PM-020，沿原ENG014、HOF003-r4／010-r2继续。开发已在原记录实际开工A15–A18合批修复，固定新候选尚未收到；不测试共享开发树、不提前重标原失败或19项通过。
+
+QA已将12份核心原红证据逐文件绑定SHA和大小，另有25份证据复用清单；四代理按原工作接续准备参数化重放、受影响入口和GUI矩阵。A15本地受控提供方门控已在固定r6 fullApp ASGI核：有run_id、无run_id和本机第二段等待时，原DELETE200且任务仍活动均再次复现；先完成／先正常取消两个对照有效。A17参数化runner在固定r6重放为16限定PASS／1FAIL，唯一原上传等待后FK500仍在；不是新候选通过，也不改变原受控服务边界。A18原红已在真实新OS进程重放，删除／startup仍失败，正常空JSON与非空损坏保全对照分列。A16必须实际GUI核新初始焦点及Tab／Esc，原两篇的旧Esc通过不冒充两个入口或新焦点通过。
+
+[逐项复用及接收条件](../../archive/qa/runs/20261128-eng014-four-fix-prep/reuse-plan.json)、[原红绑定](../../archive/qa/runs/20261128-eng014-four-fix-prep/original-evidence-binding.json)、[A15门控说明](../../archive/qa/runs/20261128-eng014-four-fix-prep/a15/README.md)、[A17原红重放](../../archive/qa/runs/20261128-eng014-four-fix-prep/a17/r6-red/results.json)保留。主18500初查仍2篇7笔记、无持久草稿，未停旧进程／替换现场；18503自制来源页保留。Source未配对事实、正式8421和客户端均不借此记通过。
+
+下一节点：接收不可变新包→核相对r6精确差异、源码／三锁／构建／后端／schema／44客户端及运行资源身份→并行原红与邻接、根独占同／跨窗真实GUI及新进程启动→只向PM报告实际结果。合法新guard若阻止原A17删除前置，不将无法重放算A17通过，仍独立证明写事务内缺目标及明确领域错误。根因相同的矩阵行不重复计缺陷；旧有效证据仅按未变字节与影响审查复用。相关范围及新鲜保全／迁移未全满足，不放行正式用户版。
+
+本节点仅QA证据／档案准备，未改业务／正式测试代码、正式资料、真实服务、部署或Git；未向开发发送，不再向用户提配置问题。
+
+### A19：已知导出目标删除被改成可重试内部错误（FAIL，建议P2）
+
+QA-20261126-001/A19将原RT07待核观察转为确定实现缺陷，依据PD-MCP-002公共错误契约中缺对象NOT_FOUND／取消CANCELLED的稳定分类；不把MCP005笔记专属条款套给export。固定r6实际TaskTools、McpAccess、SQLite、文件和线程门控，在原PDF字节已读完、artifact登记前实际删除A，放开后生产papers复核明确ReadError/NOT_FOUND，却经_guarded变INTERNAL_ERROR、retryable:true并建议新request_id。原任务持久为failed；get_operation本身ok:true仅表示读取状态成功，其data.status=failed，不另报假业务成功。同／新键再次export实际NOT_FOUND/retryable:false。
+
+B全部归属行、PDF、既有artifact整行及实际URI读取、用户原PDF精确，A未复活、无制品，FK正常。仅错误码／重试指导失败，不报泄露或丢资料，也不冒称HTTP／SDK／浏览器／实际宿主已验。原始[result.json](../../archive/qa/runs/20261128-eng014-four-fix-prep/rt07-error-quality/result.json)和探针／原生栈留档。与A17附件FK500分别编号，不另起计划；新活动guard若合法阻止原前置，仍需验证实际缺对象映射，不能仅据旧分支不再可达宣称所有错误出口通过。
+
+原19项RT07错误语义由待核转A19 FAIL后，当前同范围派生为10 PASS／5 FAIL／4未全验。五失败行含A15两行及A17／A18／A19各一行，不等于五种矩阵根因；A16独立GUI焦点仍另列。此前10／4／5保留为QA018当时节点，不改写历史；其他未测／客户端与正式版门槛不因此消失。
+
+### QA运行环境恢复与准确反馈
+
+Chrome保留页仍显示已过期配对码，但新18500请求实际ERR_CONNECTION_REFUSED；只读确认旧PID15364及publisher PID40863不存在。没有据此归因产品故障，也没有再次让用户配置。先把隔离主库13文件完整复制并逐字节核验，再仅恢复同一固定r6到18500/PID63358；health及实际入口SHA a6a0ede6…77e19与冻结字节相符。18503文件现场保留但未重启监听。正式8421／实际连接未动，Source未通过。[保全绑定](../../archive/qa/runs/20261128-eng014-four-fix-prep/r6-runtime-recovery-binding.json)及[运行身份](../../archive/qa/runs/20261128-eng014-four-fix-prep/r6-restart-http-identity.json)留档。
+
+MSG-20261128-QA-019准确全文保存在[发送正文](../../archive/qa/runs/20261128-eng014-four-fix-prep/qa019-message.txt)，先登记后仅送PM；是否实际送达及接收单独留证，不代工程修复或QA关闭。
+
+QA019 actual delivery: SENT_PM, isError=false; receipt [qa019-pm-receipt.json](../../archive/qa/runs/20261128-eng014-four-fix-prep/qa019-pm-receipt.json). No ENG message. PM acceptance and defect closure are not implied.
+
+### 原Chrome出口继续检查：受阻维持，不套IAB通过
+
+主18500恢复同一固定r6后，新建仅自有Chrome页实际进入原f91资料。RIS可见link正常点击前先注册download事件，20秒超时未取得文件，阅读器仍在／console无error或warn；未绕chrome://downloads限制，不据此断言应用失败。BibTeX实际展开为原样缓存内容、Copy显示“引用已复制”，但在自有库搜索框实际paste得到工具“virtual clipboard has no data to paste”；因此实际粘贴仍BLOCKED，不能用toast或直接读API内容代替。错误DOM checkbox定位已改用当前AX控件，属探针适配，不列缺陷。[动作与结果](../../archive/qa/runs/20261128-eng014-four-fix-prep/chrome-output-continuation.json)及服务观察另存；两自有临时标签已关闭，原配对场景保留。无新提供方外发或正式资料操作。
+
+<a id="pm022-request-boundary-correction"></a>
+### PM022：配对请求证据边界更正与元数据观察
+
+PM指出的边界成立：原wrapper只在call_next返回后写行，历史零v1/pair完成日志不能排除已经开始却异常／中断／悬挂，也不能推定用户未操作。原主进程已退出，未找到其单独stdout档；本轮恢复日志未见pair或异常，只约束当前观察期。原记载保留并由本更正限定，不改成已装扩展／Source已验。
+
+先保留原wrapper完整字节、同库13文件恢复点及无人工等待事实，再仅在archive wrapper增加外层ASGI start／end／exception，记录随机请求关联、method、无query的path、状态、异常类型和response_complete；不记录body、code、凭据或提供方内容。同固定r6／同隔离库／同18500安全重启为PID66886，实际health start/end200、完整response和冻结JS字节相符。[原wrapper及前置记录](../../archive/qa/runs/20261128-eng014-four-fix-prep/pm022-log-boundary-preflight.json)、[实际验证](../../archive/qa/runs/20261128-eng014-four-fix-prep/pm022-boundary-log-verification.json)保留。新观察期pair start0不推回此前所有请求。
+
+Chrome内部扩展管理页仍有工具策略限制、原生Importer定位不可靠；未重复原生点击、不绕管理／配置限制、不向正式8421写测试资料，也不再问用户配置。Source全链和实际测试客户端仍BLOCKED。QA020准确正文见[消息文件](../../archive/qa/runs/20261128-eng014-four-fix-prep/qa020-message.txt)，登记后仅送PM；不阻断新候选独立复测。
+
+QA020 actual delivery: SENT_PM, isError=false; [receipt](../../archive/qa/runs/20261128-eng014-four-fix-prep/qa020-pm-receipt.json). No ENG message or Source acceptance implied.
+
+<a id="eng014-r8-independent-retest-results"></a>
+## 固定r8独立复测：五项原失败限定通过，新增非空坏稿开库失败
+
+实际接收ENG011及固定包e68ec5a5662f558862de4ac660abed3594aa00f1938cf2e66e5d3fc214e9687e。根独立逐成员／source与dist清单读回，1084源码、358构建、相对r6精确15路径；三锁及44客户端同字节。18500安全切换前先停自有旧PID66886、复制并逐字节保全旧r6库，新的自制A/B库运行PID72086；实际HTTP及IAB DOM均index-wV3JYIiP.js，入口SHA367e2b71…f6f3d48。独立新库46表DDL逐条同r6、schema／portable3。身份与功能验收分开：[接收](../../archive/qa/runs/20261128-eng014-r8/reception.json)、[运行身份](../../archive/qa/runs/20261128-eng014-r8/runtime-identity.json)、[旧库保全](../../archive/qa/runs/20261128-eng014-r8/switch-preservation.json)。
+
+### A15–A19原失败的RETEST_PASS范围
+
+- **A15：** 九条真实fullApp ASGI／存储及本机受控提供方流程9PASS，含有／无run_id、模型选区、local第二段、正常Stop、不合作Stop／local Cancel尚未结束、启动先／删除先竞态；活动409，结束重试200／已删启动404，A/B内容／来源／原件保全。根另实际IAB启动AI，非空partial可见；另一标签及原标签返回文献库后各删除均409且说明AI未结束。随后实际选择Ollama／全文、一次翻译启动local任务，段0完成、段1真同步await、段2pending；同／跨标签各409且说明本机翻译未结束。释放后3段完成，实际重开结果和模型／来源、最终原处Delete200、toast删除、旧ID和PDF404。不是实际Ollama服务验收。[九条报告](../../archive/qa/runs/20261128-eng014-r8/a15-acceptance/REPORT.md)、[GUI](../../archive/qa/runs/20261128-eng014-r8/gui-actions.json)、[实际四次409及最终200／B保全](../../archive/qa/runs/20261128-eng014-r8/gui-final-delete-oracle.json)。
+- **A16：** 实际IAB中文列表首次active为取消；Tab／ShiftTab完整循环不离框，Esc回原More。英文卡片由键盘Enter、End／Enter进删除，Cancel初始Enter只取消；320英文侧栏真实文件夹、375英文文件夹主卡片及320中文未分类卡片均Cancel初始，320框左右13／307在视口内。真实最后归属“从此文件夹移除”只移成员到未分类，A ID／PDF保留。取消／Esc／headerClose零DELETE，5次DELETE仅来自另项活动／结束流程；新建文件夹弹框原文本输入初焦点未被误改。视口与语言已恢复中文默认。此为列明入口／尺寸实际通过，不代未验的删除清理失败模态等其他分支。
+- **A17：** 原UploadFile.read挂起→DELETE实际提交→释放的生产链仍可达，17限定检查PASS。原500变404 JSON文献不存在；独立SQLtrace确认BEGIN IMMEDIATE后缺对象SELECT→ROLLBACK，无INSERT，并非前置guard代替事务复核。B全行／独立同字节PNG／原件、spool关闭、无孤儿、重试404、8标注邻接和SQL失败回滚／同ID续写均保持。[结果](../../archive/qa/runs/20261128-eng014-r8/a17-acceptance/acceptance-summary.json)。
+- **A18：** 严格受管理0B原红的live DELETE200／迟到404、直接新OS进程startup清空残留但保A纸行、再显式删除和连续重启功能通过；正常194B合法空JSON及B非空稿／修订／全部所属行／PDF保全。未知非受管0B和无owner非空JSON也原样保留。主runner4限定PASS中，只有3条为功能流程，另一条是非空坏稿“保全＋显错”guard；另补未知保全1PASS。9个新OS进程8健康／1失败，**不能把非空坏JSON那次失败算健康启动**。该可用性失败另见A20。[准确范围](../../archive/qa/runs/20261128-eng014-r8/a18-acceptance/A18-scope-summary.json)。
+- **A19：** 原生产TaskTools读完PDF／登记前实际删除目标路径仍可达，未用isolated_sql。实际NOT_FOUND／retryable:false，原operation／request及持久get_operation一致；同／新键后续拒绝，B原制品整行／URI／原件／FK保全。另实际cancel_operation→CANCELLED和受控ReadError(CANCELLED)／未知RuntimeError三邻接分别正确；后两条是异常注入，非真实服务原因。14项主支持检查及三邻接不称17个用户流程，不冒称HTTP／SDK／宿主已验。[报告](../../archive/qa/runs/20261128-eng014-r8/a19-acceptance/SUMMARY.md)。
+
+### 实际文件→合并恢复→同ID重开及来源
+
+根实际在删除确认点击“先导出完整备份”，IAB取得文件paperdesk-backup (4).zip，并复制archive为actual-pre-delete-backup.zip。CRC及只读SQLite核2篇、3译文、2对话。完成任务后GUI真正删除A，B全部所属行／PDF精确、用户两个原PDF仍完整；之后实际chooser上传刚下载包，预览新增A1／已有B1／译文3／对话2，明确应用恢复。重开同A/B稳定ID，PDF哈希、A全部译文／对话／paper_sources各字段、B所有所属行精确；AI问题／完成回答及模型／3页范围可见，“查看来源→返回原文”实际到页1，翻译重开显示完整。提供方调用总数仍4，无重发。A papers／reading_activity仅正常阅读位置与活动变化，不误报资料损坏。
+
+[实际下载读回](../../archive/qa/runs/20261128-eng014-r8/actual-backup-readback.json)、[恢复重开oracle](../../archive/qa/runs/20261128-eng014-r8/actual-backup-restore-reopen-oracle.json)留档。最初QA多写一条“完成后units应0”的错误断言触发AssertionError，实际正确为3已完成；B始终精确，诊断留pre-delete-oracle-diagnostic，不列产品缺陷。实际备份／恢复通过只指本次非空A/B及字节来源链，不替代全部19项或设备故障。
+
+<a id="r8-a20-corrupt-nonempty-draft"></a>
+### A20：非空损坏草稿仍阻断整个新应用启动（FAIL，建议P1）
+
+**QA-20261126-001/A20，实现不符现行PD-GEN-004“草稿故障按真实受影响对象反馈，不让一个草稿失败禁用其他结果及独立保存动作”。** 与A18严格0B条件分开：r8通过实际ASGI PUT产生334B非空稿，保原字节／owner／key／修订；只在自制副本移去最后一个JSON关闭字节，333B模拟历史／中断残留，**不是现writer正常产生，也不是正式资料故障**。
+
+同进程受影响draft GET500已有明确中文错误；333B原文仍精确保留。另真实新OS进程PID71725从完整同库进入应用lifespan，context.initialize→edit_drafts.migrate:139 json.loads(raw)抛JSONDecodeError，应用未启动、worker未起；B虽全表／非空稿／修订／PDF精确，独立库与B仍无法使用。仅保全／显错的子检查PASS不代表库可用性PASS；不靠删除非空稿、吞全部异常、放宽所有校验或重建库修复。
+
+原红：[实际PUT／334→333B／GET500](../../archive/qa/runs/20261128-eng014-r8/a18-acceptance/nonempty-corrupt-preservation/prepare-and-read.json)、[真实新进程启动失败](../../archive/qa/runs/20261128-eng014-r8/a18-acceptance/nonempty-corrupt-preservation/new-process-startup.json)、[原完整非空稿](../../archive/qa/runs/20261128-eng014-r8/a18-acceptance/nonempty-corrupt-preservation/nonempty-valid-before-corruption.json)。请PM协调ENG沿原保护范围隔离单稿失败、保留原始非空输入与可追溯身份，其他对象正常启动／读写；交固定增量，QA复用原333B及B独立保存／重启／重试复测。不重开已通过0B原样例，也不把它藏入“保全guard PASS”。
+
+五项原红在以上限定范围RETEST_PASS，**当前r8因A20不放行整个候选／实际版**。Source、Chrome实际出口／粘贴、原生200%、设备offline、实际MCP宿主及原19精确余项仍按原证据分列，不自动升级。后续只需固定增量及受影响复测；相关QA与新鲜保全／验证还原迁移满足后仍由ENG按已有授权部署、QA核实际版，不再问用户配置或同范围许可。
+
+QA021 actual delivery: SENT_PM, isError=false; [receipt](../../archive/qa/runs/20261128-eng014-r8/qa021-pm-receipt.json). PM023 received in this QA chat confirms the nonempty branch is an existing GEN004 implementation gap. No ENG message was sent. Source/build remain1084/358 byte-identical after execution.
+
+### A20因果控制补证（不算产品已有恢复）
+
+在全新诊断COPY中，完整保留原333B及334B稿，将仅该333B文件手动移出正常扫描目录并另存应用data外；原红库／原稿／候选均未改。真实另一个新OS进程lifespan健康200，B原非空draft／revision可读200，以其真实pending title/remarks PATCH同paper_id200，再GET保存值准确；A全部行、B除明确提交title/remarks/updated外的全部行、非空draft、PDF／原件精确。[因果控制](../../archive/qa/runs/20261128-eng014-r8/a20-causal-diagnostic/causal-results.json)证实阻断来自此单稿扫描；原PID71725失败仍为A20 FAIL。QA手工隔离既不是产品按钮／现有恢复流程，也不关闭缺陷或篡改A18保全guard结果。
+
+<a id="pm024-selection-sdk-results"></a>
+## PM024实际续查：独立选区草稿、大输入及隔离SDK
+
+### 选区稿保全／明确收藏限定PASS；零调用续写未通过
+
+同固定r8、18500同一隔离库，在真实Chrome PDF文本AX三击并Shift+Down选择原始两行，未用DOM构造Range／组件私有状态。真实设置选现有本机模型，提供方仅本进程受控函数，应用真实preview／run／translations。点击“编辑译文”才读取独立selection:<paper_id>:f876…dd7草稿；编辑A，真实收藏POST503后输入仍在，draft PUT200且notes0。实际刷新完成后原生重选同片段，主动翻译／编辑取回A，实际持久key完全相同。填最新B共75,639字符／UTF8字节，完整草稿文件82,257B，大于60KiB的keepalive阈值，仍在8MiB合法上限内；第二次POST503后B不丢。
+
+真正关闭标签、新标签重开同文献／同原生选区，编辑恢复B全文／哈希准确。放开仅archive的POST503门控，明确收藏一次200，唯一note_id=d85a2f0aa5e54b2bb19d6f37fa7f2c1d，kind=excerpt、页1、原quote／segments／rects保持，并绑定最初完成结果650cd99a…及其原task_token；没有把新请求当原结果。成功后selection私稿清理。又从全新页面打开已存note，正文75,639字完整、同ID。原4条译文和原AI两行均逐字段保持，B全部归属行／PDF精确；3次明确翻译正常新增6条kind=translation历史，不是伪AI问题／ai_turn。
+
+[A实际持久／刷新前](../../archive/qa/runs/20261128-eng014-r8/selection-draft-gui/A-before-refresh.json)、[大B关标签前](../../archive/qa/runs/20261128-eng014-r8/selection-draft-gui/B-before-tab-close.json)、[重开](../../archive/qa/runs/20261128-eng014-r8/selection-draft-gui/B-after-tab-close-reopen.json)、[最终来源／同结果／唯一ID／请求oracle](../../archive/qa/runs/20261128-eng014-r8/selection-draft-gui/final-oracle.json)保留。刷新时浏览器曾Detached／一次读aborted，服务实际GET200；之后同一浏览器观察恢复，真实刷新后链已继续，不把工具短暂中断当产品故障或永远受阻。首次坐标选择取到标题，不算正式选区样例；改为可访问文本三击／真实Shift+Down后原文精确。只读evaluate的TextEncoder不可用、以及QA误要求当前文件anchor_sha非null／原AI表总行数不变的探针假设均已纠正：当前文件null由原替换时冻结规则管理，原AI两行不变，新6行是明确translation类型；没有改业务或原红断言掩盖源丢失。
+
+### A22：续写已有选区稿先被重新翻译阻挡（FAIL，建议P2，原F01／F10／F16）
+
+**QA-20261126-001/A22，依据GEN004已有修改可续写及DESIGN_META项目原则4“查看、复制或保存已取得的结果复用原结果，不重新调用生成服务”。** 上述刷新／关闭重开后，原完整结果和同selection私稿已真实存于库；重选同原文，卡片只有“翻译”，没有“编辑译文”。必须再次明确执行翻译，结果回后编辑按钮才出现，随后读取旧key并恢复旧state／原任务。两次重开实际额外各执行1次受控provider，共3调用、3译文结果，而不是1调用零重生成续写。输入最终保全与收藏通过，**此恢复路径的操作／生成副作用FAIL，不能一起写成完整顺畅恢复通过**。
+
+原state／task_token／source／PDF／个人正文须保留，不以藏掉按钮、去掉草稿保护或把旧稿强套新任务消除差异。请PM协调ENG沿原续写／已有成果复用要求处理，不另起产品方案，不把本轮显式再翻译说成无额外执行；也不把本地受控模型冒称真实外部调用。浏览器第三方扩展浮层未被操作、未当作PaperDesk结果，应用提供方受控不代表全浏览器所有扩展零网络。IME、设备offline和浏览器进程崩溃仍NOT_RUN，实际关标签不冒称这些条件。
+
+### 隔离官方SDK客户端范围内PASS
+
+预留18504与根GUI并行，官方SDK实际stdio→同包MCP→HTTP后端，核固定r8源／HTML／后端身份及14锁定依赖。11个SDK检查／19个DB文件支持断言通过：source_ref摘录创建／读取、同键同载荷同operation/note重放、同键异载荷CONFLICT、缺对象NOT_FOUND，实际提交后进程退出74丢回包APP_UNAVAILABLE，重启／同包sidecar切换后原operation/note唯一；导出并读取B PDF字节一致，B全行／原笔记／PDF保持。两次自有连接正常API撤销，私有配置移除，本人PID停止、18504释放。首次中断钩子路径写错导致探针断言失败保留并在独立新库重跑，不列产品FAIL，也不把那次普通200算丢回包通过。
+
+[实际SDK结果及边界](../../archive/qa/runs/20261128-eng014-r8/mcp-isolated-client/SUMMARY.md)。原／新MCP客户端字节本来相同，检查的是实际sidecar替换／重启与连接／资料保持，不冒称新的客户端schema迁移；精确A19并发错误分支仍属前述领域重放，不改叫SDK执行。实际用户MCP宿主换版核验安排在获准切换之后，不形成“必须已部署才能验部署”的循环；发布前隔离客户端保全／旧资料迁移证据仍各保原范围。
+
+<a id="eng014-r9-a20-increment-results"></a>
+## r9增量：333B原红和中英实际页面通过，结构邻接仍失败
+
+实际接收ENG012，根独立核0a4367b8cb1ca16f9c3d100101bd18f87601c480453b53847ec4e87d6f30c7fb、1085源／358构建；相对r8精确4路径edit_drafts.py、en.json及两测试，三锁／44客户端及A15／16／17／19生产源不变，schema／portable3。原333B两次真实新OS PID83756／83760均lifespan／health200，damaged1、converted0，原333B及完整334B／元信息精确保全，无手工隔离。受影响key实际GET／PUT／DELETE／Retry明确500拒绝，不伪造空值；A已存paper可读，B非空稿正确CAS200、新revision和过时PUT／DELETE409、同paper_id／note_id PATCH及重启重开保持；A／B其他数据／PDF／原件精确。A18旧0B／合法194B／未知邻接4限定＋未知guard通过。[后端准确范围](../../archive/qa/runs/20261128-eng014-r9/a20-acceptance/scope-summary.json)。
+
+根另在r8已完成资料的完整私有副本，用真实API为既有A笔记创建273B合法非空稿、保归属／修订后只删最后1B，272B作为**另一个GUI变体，不冒称原333B**。同18500安全切r9/PID86746，HTTP／页面index-DEoZFIcW.js及damaged1已核。真实IAB打开受影响编辑器，中文显示“未保存的修改尚未恢复，原始材料已保留；已保存内容仍可查看。”；已存75,639字正文仍在但输入保护，Retry可用。另一同源页改English，原错误无需重载变为对应英文，再切中文恢复。原坏稿原路径／hash不改、A已存note全字段不改、无A PATCH。另一B论文真实新建笔记保存200，刷新后同ID344c40ba…重开正文正确；这次新增是明确用户测试动作，不把B有意新增行说成损坏。[真实UI与oracle](../../archive/qa/runs/20261128-eng014-r9/gui-evidence/actual-ui-results.json)。
+
+### A20剩余：非对象JSON仍阻断启动（FAIL）
+
+按现GEN004／PM025，在四个各自全新副本加入未知受管理64hex.json，内容分别为合法JSON数组／null／数字／字符串，非空原字节均保留，明确不是正常writer产物。真实新OS进程均在migrate的json.loads成功后直接data.get抛AttributeError，retention未起、health无法请求；B全行／非空稿／PDF和原333B均完整。**r9原333B通过不等于所有非空未知材料隔离通过。** 原新进程红：[四形状结果](../../archive/qa/runs/20261128-eng014-r9/a20-shape-adjacent/results.json)。沿A20同族剩余条件，不另数四根缺陷。
+
+<a id="r9-a21-missing-value-material-loss"></a>
+### A21：未知非空对象缺value被迁移当空稿删除（FAIL，建议P1）
+
+**QA-20261126-001/A21，独立数据保全失败，归DAT001／GEN004及PM025原同批范围。** 两个全新自制副本、两份有效JSON未知对象均含真实非空sentinel，一份嵌套draft.content（82B），另一份顶层content（61B），都缺当前value字段。原始全部字节事前另存，非正式资料、非当前正常writer输出。真实新进程PID89172／89176均启动health200，却把该未知非空文件实际unlink，migration empty=1、damaged=1、converted=0。不能把缺字段当明确无输入，也不能把成功开库视为保全成功。B全部行／非空稿、原333B／PDF保持；只确认这两份自制未知材料被删，不扩大成正式用户资料已损坏。
+
+[两次实际文件消失／hash／进程结果](../../archive/qa/runs/20261128-eng014-r9/a20-shape-adjacent/missing-value-results.json)、各case原unknown-original.raw和原库不变证据保留。与A20可用性不同，A21是实际非空材料清理错误；请PM按PM025协调ENG同一固定增量处理对象结构／当前格式有效性验证，保未知材料及可确认归属／修订，不吞系统异常、不新增永久兼容平台。原333B、0B和正常空稿通过保持各自范围；**r9仍不放行**。
+
+### 发布节点的三类边界
+
+1. **发布前实际缺项／失败：** A20四个结构形状、A21材料被删、A22已有稿恢复额外生成均已有证据；ENG修固定增量后复测。数据安全／协议切换仍须当时新鲜一致恢复点、实际还原、隔离迁移和全部正式调用一致性证据；旧点演练不冒充新鲜点。原19逐项映射见[复用审计](../../archive/qa/runs/20261128-eng014-r8/retention-reuse-audit.json)，未测后缀保NOT_RUN，不把Source或用户宿主无差别附到每个TTL服务器检查。
+2. **满足前置后在实际8421／匹配客户端核：** 浏览器真实资源与已打开页／输入／阅读状态保持、实际Chrome扩展与实际MCP宿主身份／正常任务。此类在切换后核，不形成先有新版本才可部署的循环；不等同删掉发布前必要的隔离客户端／迁移检查。
+3. **精确工具受阻／未验：** 独立已装Importer→18500仍无可安全操作的配置／采集全链证据；内部扩展管理策略及不可靠原生弹窗不绕过。Chrome RIS事件未取得实际文件，复制实际粘贴被虚拟剪贴板阻断；原生zoom快捷键一次前后inner1745／outer1920、DPR2.2完全不变，未用viewport／CSS替代200%。IME、设备offline和浏览器进程崩溃未执行，普通输入／关标签不冒称通过。真实外部服务未新增外发；不向用户要配置／搬消息。
+
+QA022 actual delivery: SENT_PM, isError=false; [receipt](../../archive/qa/runs/20261128-eng014-r9/qa022-pm-receipt.json). PM027 explicitly received and dispatched A20/A21/A22 as one current implementation batch. PM026 metadata adjacency is being tested in bounded independent copies, not assumed from PM source review. No ENG message or user configuration request.
+
+<a id="r9-metadata-adjacent-results"></a>
+### PM026有界元信息邻接：启动与删除路径分开，未知归属误清仍失败
+
+同固定r9，从实际ASGI PUT的当前writer非空稿保留原始key／paper_id／revision／value，每个独立副本只改一个字段。10个真实新OS进程行含8变体与当前writer／可靠key旧正整数revision两对照，另2条healthy后才注入的live删除探针；没有继续无界fuzz。[完整矩阵、逐例原字节和进程](../../archive/qa/runs/20261128-eng014-r9/a20-metadata-adjacent/SUMMARY.md)可复查。
+
+- A20同族：key=123／非空list各在owner.split真实startup AttributeError。另healthy200后加入非对象list，独立B的实际DELETE500，native错误在delete_paper的value.get；事务回滚，B原行／非空稿、A和未知原稿精确保留。这是启动后删除路径故障，不是startup失败。首轮默认TestClient传播异常导致QA捕获误标阶段，原输出留档；只重跑该live探针后明确区分，未改产品或重复10行矩阵。
+- A21同族：仅将实际模板key改为不存在的paper，文件SHA名仍与原可靠key对应，非空value仍在。290B材料实际被unlink、empty1，应用data无相同字节副本；原材料SHA256为4ad729015c089fa77923e24a4976587a0e7a4750d3dd6250489222d891e5ea9e，QA另存原件不算产品保全。沿原A21可靠归属不足而误清，不新编号。[文件读回](../../archive/qa/runs/20261128-eng014-r9/a20-metadata-adjacent/file-removal-readback.json)。
+- 对照：当前writer保持可读，可靠key旧正整数revision仅按已认可一次迁移换UUID、正文／归属保持；revision数组或value数组精确保留，其对象GET500但B GET／CAS200、旧revision409、同paper_id保存200。此处仅保全／隔离范围PASS，不认可未知格式为现行格式。
+- key空数组／paper_id数字原字节保留且GET200，按PM026当前结构与归属保护同批复核，不另作产品需求；显式value:null变体在QA变更时已移除输入本身，观察到清empty1，不混同仍含正文的缺value A21，也不把任意null推定为空。未新增其余畸形字符串／组合字段fuzz。
+
+原333B／0B／194B及无关已验范围保持。A20／A21／A22当前仍失败，等待PM027同一不可变修复候选；下一步复用原材料／真实新进程／删除与A22实际重开零生成链。QA023准确正文另存[消息文件](../../archive/qa/runs/20261128-eng014-r9/qa023-message.txt)，登记后仅送PM，不向开发发送、不向用户要配置或判断。
+
+QA023 actual delivery: SENT_PM, isError=false; [receipt](../../archive/qa/runs/20261128-eng014-r9/qa023-pm-receipt.json). No ENG message or candidate release.
+
+19项原required_checks已逐项归并为[当前证据范围](../../archive/qa/runs/20261128-eng014-r9/retention-current-scope.json)（19项／104条映射，JSON SHA256 a9e6dac6c6f6f0d5c423dbb5d9c8550ade80ddb3b5a8a8143883f9e2c53d4bf2）及[短摘要](../../archive/qa/runs/20261128-eng014-r9/retention-current-scope-SUMMARY.md)。这是证据盘点，不是104次新执行；原历史矩阵计数不改。RT08／RT17原独立选区及大稿未测后缀已由实际r8保全／收藏证据补充，但零再生成恢复A22仍FAIL；SDK隔离已验与实际用户宿主发布后核验分开，A20／A21当前FAIL和具体工具／设备未验仍保留。
+
+<a id="eng014-r10-increment-results"></a>
+## r10独立接测与A22实际浏览器增量
+
+已独立逐成员核固定包d4974ccb8ea3f85b1d77b49aa3b2964c84a83cbc77cec6d849490b3433ade5c3、1086源358构建、相对r9精确7路径。三锁／44客户端同字节，新隔离库46表完整DDL一致，schema／portable3。保全旧r9库全部13文件后，主18500同端口切r10/PID2609，实际HTTP和Chrome加载index-DtWDdwiu.js（入口SHA cfc4e822c335338765d3add95673d877103e875decc0bbb21c0f4025ec62bf34），受控提供方起始0。正式8421和已装客户端未动。[接收](../../archive/qa/runs/20261128-eng014-r10/reception.json)、[实际身份](../../archive/qa/runs/20261128-eng014-r10/runtime-identity.json)、[保全](../../archive/qa/runs/20261128-eng014-r10/switch-preservation.json)。
+
+### A22原草稿恢复链限定PASS，坐标精度邻接仍FAIL
+
+真实Chrome、A原自制PDF第2页，原生AX三击＋ShiftDown选择原两行（没有DOM Range／组件私有注入）。首次受控翻译1次后主动Edit，A收藏POST503保输入；实际刷新后同段重选可直接显示原结果并Edit恢复99字A，不再生成。填75,639字B、第二次POST503，真实私稿82,262B；关闭原标签，新标签同片段直接恢复原结果，主动Edit准确恢复全B，提供方仍1次。移除仅archive收藏503门控，明确收藏1次200，唯一新增note_id=70010709fb9a42a1a7c83bfbe59bd66f、页2、原task/result/source绑定。全新页面定位页2并真实编辑，75,639字逐字相同；原笔记／译文／对话和B全部所属行精确，私稿成功清。此时POST503／503／200、提供方共1次。[原链oracle](../../archive/qa/runs/20261128-eng014-r10/selection-draft-gui/resume-collection-oracle.json)。
+
+随后在这份全新页面关闭笔记编辑器、转资料页签，重新原生选择相同原两行，只点普通“查词与翻译”，**尚未点击“重新翻译”**，却得到qa-ai-0002；实际多1次provider和1条译文。第2份source_snapshot与第1份同paper_id／PDF SHA／page2／原quote，矩形仅两行top从0.13209716451132658／0.14999656700804373变为0.13209715961125243／0.14999656210796958，差约4.9e-9；其他坐标相同。固定源码selectionHistoryResult将完整rect数组直接JSON.stringify作严格相等，未识别实际相同来源。**沿A22已有结果复用的剩余实现FAIL，不另增根缺陷，不把原链零调用PASS抹掉。** 原7001笔记及来源尚未见丢失，后续保全oracle另核；不是用户主动选择重译造成的新增。
+
+[真实额外结果／原note绑定](../../archive/qa/runs/20261128-eng014-r10/selection-draft-gui/post-collection-selection-observation.json)、[两份实际batch坐标对比](../../archive/qa/runs/20261128-eng014-r10/selection-draft-gui/post-collection-batch-comparison.json)保留，精度差异来自实际原生重选，未修改后端记录或模拟坐标。A20／A21原红正在独立后台新进程复测，不能仅据开发自测关闭；r10整体未放行。
+
+QA024已实际只送PM，isError=false，[准确消息及送达回执](../../archive/qa/runs/20261128-eng014-r10/qa024-pm-receipt.json)。上述“正在”是发送时阶段；以下为本节点最终结果，不改写原红／过程。
+
+### A20／A21原失败及有界邻接：r10 RETEST_PASS
+
+独立复用原333B、四非对象根、82B／61B缺value、290B错误归属及PM026十行元信息，另严格0B／194B对照：19原红／对照case＋2条健康后注入删除路径，**21限定PASS、0FAIL**。42个不同真实OS进程健康200是这些case的启动／重启支持证据，不称42个用户流程。未知非空材料原路径原字节保持、damaged明确，不伪造空值／转换；受影响GET／PUT／DELETE-clear／Retry500拒绝，B原draft首次GET值／revision匹配冷源，合法CAS200、过时PUT／clear409，同paper_id与note_id保存→真新进程重开→明确独立删除200正常。启动后才注入的非对象list不再使无关B删除500。
+
+认可旧整数稿用原257B、SHA9562f5fdaad0897e7dfab2945b1d634e706a37b649a0311b9f1c5dd60be4accd，先在健康应用注入，**当前read／write／clear拒绝旧int**；之后新进程才converted1换UUID、再新进程converted0，value／key／paper_id及新revision保持。当前四字段null未知材料保留／拒绝，不混同已认可旧两字段显式空稿。0B／194B／当前writer各依原条件正常，owner主动删除与其他论文保全正确。物理PDF／DB SHA／来源原件、存活及明确删除文件另作只读oracle核验，原r8／r9红库／raw和r10冻结源均未变。[完整范围](../../archive/qa/runs/20261128-eng014-r10/a20-a21-acceptance/SUMMARY.md)、[原件及物理读回](../../archive/qa/runs/20261128-eng014-r10/a20-a21-acceptance/independent-readback-oracle.json)。仅关闭A20／A21已明确原红与本有界邻接，非任意未知历史格式全量通过。
+
+### A22另两条对照：明确重译及迟到历史关闭限定PASS
+
+前述浮点差额外执行被单列为FAIL后，另明确点击“重新翻译”正常得到qa-ai-0003，仅增加1次受控执行，原7001笔记全部字段／75,639字个人正文保持；不把先前意外qa-ai-0002算主动重译。[对照](../../archive/qa/runs/20261128-eng014-r10/selection-draft-gui/explicit-retranslate-control.json)。
+
+关闭所有自有页，保全同r10自制库，再仅修改archive wrapper做历史GET503／真实读取延迟；固定candidate、草稿与翻译控制器未改。新进程PID6709同18500、同HTML／JS，提供方分阶段归档：原阶段3次（初始1／意外1／明确重译1），历史探针阶段0。真实Chrome首读历史503后，选区卡准确错误且只提供“重新读取结果”，复制／收藏禁用，没有自动生成；解除503、Retry真实GET被archive门控持有，实际关闭卡片后才释放原服务读取200完整响应，卡片不重开、提供方仍0，原个人正文全行精确。[真实事件／oracle](../../archive/qa/runs/20261128-eng014-r10/selection-draft-gui/history-failure-close-oracle.json)。所有自有页已关闭、故障／hold标志均移除，原用户配对页未操作；第三方扩展未当应用结果或全浏览器零网络证明。
+
+### 当前节点与剩余边界
+
+[根结果](../../archive/qa/runs/20261128-eng014-r10/root-scope-results.json)绑定21后端限定通过、A22原恢复／收藏与失败／迟到对照通过、**A22精度邻接仍FAIL**。原19／104映射按[r10实际字节影响复核](../../archive/qa/runs/20261128-eng014-r10/reuse-impact/review.json)保留各候选执行归属，不重称新TTL／SDK执行。ENG014新报扩展storage迁移失败缓存问题只是开发证据，独立QA待固定客户端增量；不会因A20／A21通过关闭它。
+
+发布前仍需A22精度修复与实际复测、相应隔离客户端失败恢复及当时新鲜一致全点／实际还原／隔离迁移／调用一致性。满足前置后自动同包部署和实际8421／匹配客户端／用户宿主核验沿原授权，不要求先已换版才可部署。Source已装客户端、Chrome实际文件／粘贴／原生200%、IME／设备offline／浏览器进程崩溃仍按具体BLOCKED／NOT_RUN保留。QA未改正式资料、业务／测试代码、部署、真实提供方或Git；只向PM反馈。
+
+QA025 actual delivery: SENT_PM, isError=false; [receipt](../../archive/qa/runs/20261128-eng014-r10/qa025-pm-receipt.json). A20/A21 original conditions bounded RETEST_PASS; A22 precision condition remains FAIL. No ENG message or production release.
+
+<a id="eng014-r11-increment-results"></a>
+## r11独立接测：旧精度样例通过，PDF110%重选仍无法续稿
+
+已核ENG015固定包7ed2e16e970749439e77fc07e493a8b1ebb76eda555683c471f3bf03dfd10fa1、1088源358构建、相对r10精确10路径；客户端44仅background.js变，其余43及三锁相同。新隔离库46表完整DDL一致，schema／portable3。r10全部13文件逐字节保全后，同18500切r11/PID16550；HTTP与真实Chrome均index-C3D_FxWn.js、初始受控provider0。原A20／A21十个草稿函数和15旧路由源码／AST未变，保r10限定验收，不假称r11新执行。[接收](../../archive/qa/runs/20261128-eng014-r11/reception.json)、[实际身份](../../archive/qa/runs/20261128-eng014-r11/runtime-identity.json)、[复用与13个helper检查](../../archive/qa/runs/20261128-eng014-r11/reuse-impact/SUMMARY.md)。实际r10两份4.9e-9快照在r10漏配、r11稳定匹配，异位／不同页／PDF／空几何拒配，只是helper级通过，不代GUI。
+
+根用自制A同PDF第3页的新片段，真实Chrome原生两行→首次翻译1次→主动Edit99字A→收藏503，持久原key eae478dc…；实际刷新及PDF110→100正常缩放往返后重选，普通结果显示复用原qa-ai-0001，provider仍1且主动Edit前零selection私稿／原key查询请求。主动Edit实际查询原result的可靠原key、原GET恢复A，继续填75,639字B再503，仍同原key／正文／任务持久。此段有界通过。[A原始稿](../../archive/qa/runs/20261128-eng014-r11/selection-draft-gui/A-before-refresh.json)、[显示不预读](../../archive/qa/runs/20261128-eng014-r11/selection-draft-gui/before-reopened-Edit.json)、[B原key及查询结果](../../archive/qa/runs/20261128-eng014-r11/selection-draft-gui/B-before-tab-close.json)。
+
+**A22剩余FAIL：** 真正关标签后新标签同文献页3，正常PDF缩放100改110，原生AX三击＋ShiftDown重选完全相同两行，卡片已稳定却只有“翻译”，没有“编辑译文”，既有75,639字B仍在原key／原路径、字节精确，provider仍1。根未为绕过问题点击翻译／重译，因此不虚报这里实际多发过。实际DOM文字行在110%的归一bounds与原生产快照有大于4.9e-9的差别；此为真实DOM bounds而非冒称新的product source snapshot，未制造Range／改源坐标或注入组件。现有结果／未完成私稿续写在正常PDF缩放后仍不可用，归原A22同源恢复的剩余实现条件，不反转4.9e-9样例PASS、不另编号。
+
+[110%稳定无Edit／原稿精确保全／零新调用](../../archive/qa/runs/20261128-eng014-r11/selection-draft-gui/alternate-zoom-recovery-gap.json)。请PM协调ENG核完整SelectionAdapter→来源几何→结果/原稿恢复，而非仅放大阈值或按文本合并；同文异位／不同页／旧PDF区别仍要保留。新路由权限／归属和扩展同worker迁移重试独立矩阵仍在进行，不以开发自测关闭或当前子集放行。
+
+### PM032：取得实际100／110产品来源，无提供方执行
+
+在上述110%失败保全后，回100%原生重选可直接Edit取回完整75,639字B、原key／原任务；两次503后明确收藏一次200，唯一note_id=df9af0e43bb04ec89b7f3c0ffcbddfec，页3、原result c76ab4b9…／task bvh2BK4…精确；fresh页面实际编辑全文相同、私稿成功退出。原笔记／译文／对话／来源及B所属行均保全，第一阶段provider始终1。**这是原缩放的有界通过，不关闭110%不可续写。** [oracle](../../archive/qa/runs/20261128-eng014-r11/selection-draft-gui/resume-collection-oracle.json)。
+
+按PM032及合法现有保存链，在自制A页3、PDF110%下再次原生选择完全相同两行，点击正常“高亮”，真实POST200保存自有highlight 0efd01bd…；读取持久note.segments／rects。100%使用前述真正初次翻译的原source_segments，110%使用真正高亮保存的产品输出，不再只靠DOM bounds。paper／PDF SHA75591f5…／page3／quote及两矩形数量一致，实际110-minus100分别为：第一行left −2.6566e−8、top +2.02463e−6、width **−0.004814586446804547**、height −2.30078e−6；第二行top +1.36196e−6、width **−0.004964200635569238**，left／height同量。backend reading.rules.rects验证后直接保原值，segments只组织字段并原样传递rects，没有数值舍入／坐标转换。[完整两份产品输出、身份和清理](../../archive/qa/runs/20261128-eng014-r11/selection-draft-gui/actual100-110-product-source-comparison.json)。此差异并不等于已确定具体渲染根因，ENG须核真实变换全链，不能用放大epsilon代替。
+
+取样第二阶段受控provider0，没有点翻译／重新翻译伪造恢复、没有取正式8421选区；实际高亮来源完整归档后只清理该自建highlight，原df9a笔记全文／全行精确。测试页已关闭并恢复PDF100%。原110无Edit现场及原B原始快照继续留档；在100%明确收藏后私稿正常清理不是原稿丢失，原始82KiB材料仍有证据副本。
+
+取证过程更正：首次QA oracle误将paper_sources当作有id主键而KeyError，改为比完整关系行后通过，未列产品失败。原拟archive本地preview capture代码从未加载或执行；一次同包wrapper中间重启后没有浏览器／提供方动作，后续改用上述现有高亮链，未把截获拟稿当产品输出。as-run／preflight和未执行wrapper均留档，当前实际PID20467同18500／r11，故障flag全清。
+
+### 客户端与新增原key查询的独立限定结果
+
+扩展完整未改的旧producer／r10／r11 background在独立Node VM执行真实message listener，以受控Chrome storage/session/clock/network测试，**r10对照2PASS／7FAIL；r11 9PASS／0FAIL／0PROBE_ERROR**。旧worker真实产生六类原任务而非手填最终state。3迁移set阶段、尾persist及两readback验证失败时不提前成功，解除后同worker重新读持久态；held session下state×2／Save共同等待、请求ID／配对／pending／unknown保留。30天边界及注册alarm受控触发、离线lookup后同转换ID查回原有丢回包receipt且0PDFfetch／0upload通过。服务端彻底无receipt的unknown分支未验，真实已装Chrome/profile/调度/网络/Source未验，不能借模块绿代整项RT09／10／实际客户端通过。[报告](../../archive/qa/runs/20261128-eng014-r11/extension-client-acceptance/REPORT.md)。
+
+新增原key API另在9个独立新进程／私副本核同真实result/task/PDF找回原75,639字私稿、原GET与CAS／旧revision409、重开同key、多稿409、异篇／无result／cross-site／非GET、任务绑定／未知PDF／坏材料、文件不可读及symlink边界的对象化拒绝，材料保全，普通translations三读零私稿读取；这些只是API／存储有界结果，不代GUI的110%失败。旧10草稿函数／15路由含装饰器源码及AST不变，r10 A20／21的21限定通过保原候选／范围，不新跑或重标。完整报告由原[API档案](../../archive/qa/runs/20261128-eng014-r11/selection-draft-api/results.json)追溯。
+
+QA026 / QA027 actual delivery: SENT_PM, isError=false; [QA026](../../archive/qa/runs/20261128-eng014-r11/qa026-pm-receipt.json) and [QA027](../../archive/qa/runs/20261128-eng014-r11/qa027-pm-receipt.json). PM032 received QA026 and requested bounded product-source evidence now delivered by QA027. No ENG message or overall release.
+
+<a id="pm034-unknown-receipt-results"></a>
+## PM034：无回执／已清回执的未确认任务续验
+
+已接PM034，沿原RT09／RT10未验后缀，固定r11不换包，A22正常缩放失败继续等原增量。先在新自制私库以生产完整后端真实ASGI请求取得lookup／submit在从未收到、真实清理后、恰好及超过期限的HTTP／JSON契约；另一QA代理随后将准确契约接到完整worker／原真实旧producer框架，核离线→重连→无回执→原处重试／新worker及30天行为。两路只写archive，主18500／8421、浏览器、实际扩展storage均不操作。
+
+根只读发现lookup对格式合法的键可返回unknown，submit无有效回执才核执行时限，扩展runTask的unknown分支可能继续fetch／submit；目前只列定位线索，不当实际FAIL。验收必须记录实际PDF读取／上传尝试和是否在服务器拒绝前已经重传，不能因最终拒绝就把上传次数写0；任务原身份／配对／URL／未确认状态及其他任务保全、已完成和明确取消的可清对照分开。若实际durable任务没有保存PDF字节，不假称客户端持久文件已保全，另核自制源字节与每次发送载荷。未知与明确未执行／已完成状态不混写，旧请求不得因回执清理重执行。
+
+### 实际后端契约限定PASS；未确认客户端分支FAIL（建议P1，沿原RT09／RT10）
+
+固定r11完整生产App／ExtensionAccess、真实ASGI配对和自制PDF，6限定case／22个实际HTTP请求已取得[QUALIFIED契约](../../archive/qa/runs/20261128-eng014-r11/extension-unknown-contract/contract.json)。lookup对从未收到、恰／超30天及真实回执清理后返回**200 unknown**，并非404；新合法键无结果仍可第一次导入200，满30天的同旧键submit明确**410**、execution-window detail，不能因回执已清重新执行。30天前1ms仍重放原已提交结果，恰30天逻辑不再有结果，真实ctx.sweep_retention物理清回执后仍unknown／旧键410。expired guard在PDF／update目标处理前拒绝，原SQL业务行／PDF／B笔记ID正文／来源／原件和staging未被旧键重执行改变。时钟仅本进程受控，不是等待30天／默认后台周期；准备阶段3次B笔记夹具参数错误均单列PROBE_ERROR，合格run及快照目录更正另存，不误列产品FAIL。[后端报告](../../archive/qa/runs/20261128-eng014-r11/extension-unknown-contract/SUMMARY.md)。
+
+另一独立代理用原完整旧producer实际掉回包任务和未改r11完整worker，以以上真实契约映射受控Chrome network/storage/session/clock，执行离线→重连→unknown→明确原处retry／新worker及期限。**3个同族变体均失败**（过期键、逻辑回执到期、物理已清回执；不是三根新增缺陷）：
+
+- 自动alarm重试lookup返回unknown200后，实际**PDF fetch1＋multipart upload尝试1**，最终按已证后端契约410拒绝。客户端已经尝试重传，不能以服务器未重执作客户端零重传PASS；这不是客户端真实已装Chrome／连续网络端到端，而是完整模块消费实际契约的受控集成。
+- 随后任务变failed／reconcile=false并新设completedAt。公开start返回ok:false且0上传，公开retry返回ok:true又fetch1／upload1，沿同旧转换request_id再次410；没有靠换request或重配消错，但仍没有完成对账恢复。
+- clearFinished可立即移除该仍未确认的任务（此时完整迁移recovery旧副本暂时还在）；按该completedAt满30天，实际tasks消失且recovery已到期，不是确认保存成功／用户明确取消后才清理。未确认状态被错误升级为可清终态，违反DAT001未保存输入／未知保全及PM034原要求。
+- pair／endpoint／请求ID、pending／discovered其他未完任务和自制源文件哈希保留；旧producer durable任务实际只存URL／文件名等元数据，**不宣称已经删除扩展持久保存的PDF正文**，也不推断正式用户资料已损。已完成／明确取消允许清理的对照通过，原9模块初始化／迁移／有receipt对账限定PASS继续保其原范围，不能覆盖本无receipt分支。
+
+[新分支完整结果](../../archive/qa/runs/20261128-eng014-r11/extension-unknown-acceptance/SUMMARY.json)、[过期重连／公开重试／清理](../../archive/qa/runs/20261128-eng014-r11/extension-unknown-acceptance/over-30d.json)、[真实物理清回执契约映射变体](../../archive/qa/runs/20261128-eng014-r11/extension-unknown-acceptance/physically-cleared-receipt-old-request.json)。本轮无PROBE_ERROR；没有改候选、实际浏览器storage、18500／8421或真实外部服务。源码runTask unknown后落入fetch／submit、410后paperdeskFailed清reconcile、FINAL包含failed的线索已由实际模块行为证实。请PM沿原RT09／RT10交ENG修复，保原未知资料／身份，不新增长期墓碑／别名、不偷偷创建新request或要求用户重配。固定增量后独立复用原producer、实际契约和期限／重试／取消对照。
+
+另已独立接收r12缩放包d4cec359ea4b4243b6577ca4d6dfbdc3be362461d0760ee9706bf6218559421b，1088源358构建；相对r11只选区helper／单测2路径，后端和所有44客户端字节不变。上面是**r11真实执行**，该未修路径在r12仍是同一实现，不能因r12 A22修复假称unknown通过；根接续r12浏览器真实缩放矩阵，相关前置验收与正式版仍不放行。
+
+QA028已实际只送PM，isError=false，[回执](../../archive/qa/runs/20261128-eng014-r11/qa028-pm-receipt.json)。另补[精确旧producer完整key及同PDF真实ASGI](../../archive/qa/runs/20261128-eng014-r11/extension-unknown-contract/exact-old-producer-key.json)：来源为实际旧UUID经当前转换的r1.0000000000000.8103781b9690d58caa25639ba86c3126，实际当前时间、无时钟patch，lookup200 unknown／同原1154B PDF提交410，所有SQL／物理文件不变。此为一条绑定支持，不另增根项／重跑六契约。[完整模块失败报告](../../archive/qa/runs/20261128-eng014-r11/extension-unknown-acceptance/REPORT.md)区分后端安全拒绝和客户端重传尝试／错误可清终态。
+
+<a id="eng014-r12-scale-retest-results"></a>
+## r12实际尺度／布局恢复：A22原条件限定复测通过，unknown分支仍阻断整包
+
+独立接收固定d4cec359ea4b4243b6577ca4d6dfbdc3be362461d0760ee9706bf6218559421b、1088源358构建；相对r11只有selectionTranslation.js及其单测2路径，89后端文件／44客户端／三锁完全同字节，沿r11 schema／portable3及实际46表DDL不变。主18500串行停本人r11/PID20467，把其最新全部13文件逐字节保存为r11-closed-preservation；新的GUI从**完整闭库历史自制基线**r11/r10-closed-preservation再复制，重放原页3两行，非修改最新库部分行来假还原。最新r11收藏等成果另完整保留。仅QA wrapper标记改绑候选路径。实际PID27956、HTTP和Chrome均index-B11Y8I3g.js，提供方初始0。[接收](../../archive/qa/runs/20261128-eng014-r12/reception.json)、[全文件保全及基线选择](../../archive/qa/runs/20261128-eng014-r12/switch-preservation.json)、[实际运行](../../archive/qa/runs/20261128-eng014-r12/runtime-identity.json)。
+
+### 原红Chrome真实连续流程
+
+1. PDF100%下原生AX三击＋ShiftDown选择原页3两行，唯一首次受控翻译1次。主动Edit99字A→实际收藏503，原key eae478dc…和原task/result持久。
+2. 实际刷新→PDF改110%→原生同片段，直接显示原qa-ai-0001与Edit。主动Edit恢复完整A99字；写最新B75,639字→第二次收藏503，同原key／原任务保存，provider仍1。
+3. 真正关闭标签、新标签仍110%，点击“PDF适合宽度”回100%；原生键盘调右栏360.0001→400.0001，再PDF连续区向上滚0.25页。重选同原两行，原结果直接可见、主动Edit完整恢复B，provider仍1，未点击重新翻译／制造Range／注入私有组件状态。
+4. 只移除archive的笔记503门控，明确收藏1次200，唯一note_id=16b355eda850435889b290ff9415735e，页3，原task／result。保存的segments／rects**逐值等于原100%生产来源**，没有改成当前110%或新栏宽坐标；服务端来源校验同样通过。私稿只在成功后退出。
+5. 右栏恢复360.0001／PDF100%，全新页面进页3笔记，个人正文75,639字逐字一致／同ID。原全部笔记／译文／对话／来源和B所有所属行、两篇PDF摘要／物理字节保持；新译文仅初次那1条。实际POST序列503／503／200，提供方总1次、恢复额外0。
+
+[110%实际A与B保存](../../archive/qa/runs/20261128-eng014-r12/selection-draft-gui/B-at110-before-tab-close.json)、[新标签／适宽／栏宽／滚动完整B](../../archive/qa/runs/20261128-eng014-r12/selection-draft-gui/B-reopened-fit-sidebar-scroll.json)、[唯一ID／原来源／全字段／请求与PDF oracle](../../archive/qa/runs/20261128-eng014-r12/selection-draft-gui/final-oracle.json)。这些是**A22原4.9e-9及正常100／110／本例布局变化条件的RETEST_PASS**；不扩大为任意缩放／浏览器／设备／未执行输入法状态通过。
+
+### 对照、复用与未放行
+
+真实r11保存的100／110产品pair经原生产helper重放：r11漏配、r12命中并保原source；8项helper限定检查覆盖原4.9e-9以及同文异位／页／PDF、空几何、99.29%重叠但起点不同的拒配，非实际GUI替换PDF／同文异位验收。[报告](../../archive/qa/runs/20261128-eng014-r12/reuse-impact/SUMMARY.md)。原r10 A20／A21的21项、r11新原key API9、扩展初始化等旧9以及r10历史503／关闭迟到对照按未变字节保原执行候选／范围，不重跑或改称r12新执行。
+
+**当前r12整包仍NOT_GRANTED：** PM034无回执分支已真实失败，r12后台扩展与r11完全同字节，不能用A22通过或旧9初始化通过关闭unknown自动重传／可清终态；原RT09／RT10待ENG固定修复后复测。发布前仍需相应隔离客户端／当时新鲜一致全点／实际还原／隔离迁移及全调用切换，之后沿已有授权自动部署同包及匹配客户端，再核实际8421／用户宿主／输入与阅读状态；不倒置循环。Source、Chrome实际文件粘贴／原生200%、IME／设备offline／浏览器进程崩溃仍分别BLOCKED／NOT_RUN。所有本人测试页已关闭、PDF100%／栏宽360复原、故障标志全清；浏览器唯一接手方仍QA等待同计划后续，未给ENG并行绑定。正式8421、已装客户端、真实提供方、Git均未操作。[根范围结果](../../archive/qa/runs/20261128-eng014-r12/root-scope-results.json)。
+
+QA029 actual delivery: SENT_PM, isError=false; [receipt](../../archive/qa/runs/20261128-eng014-r12/qa029-pm-receipt.json). A22 listed actual scale/layout conditions bounded RETEST_PASS, unknown receipt branch remains FAIL. No ENG message or whole-candidate release.
+
+### PM037：原处正常恢复的正向对照准备
+
+已接PM037，在修过期／已清回执P1的同时保留正常明确Retry可恢复能力，不新增普通用户选择。独立QA沿完整当前worker准备一个真正当前窗口r1请求，由受控传输日志证明首次提交在后端接收前被阻断；再与真实同键／同clock后端契约绑定，给新固定候选核离线→重连只查结果→原处明确Retry→同ID完成一次、重启及其他任务保全。**200 unknown本身不作为确定未提交的证据，harness已知事实也不假装产品额外知道。** 无法由现契约可靠区分的边界列明确技术缺口交PM，不向用户问配置／取舍；原epoch0／过期／已清unknown保护和已完成／明确取消对照不削弱。当前准备不冒修复PASS，不重跑r12已知失败或改候选。
+
+<a id="pm038-browser-handoff-to-eng"></a>
+### PM038浏览器串行移交：已真实清场并移交ENG只读预检
+
+**浏览器已移交ENG，仅用于只读切换预检；QA暂停CUA。** 本节点已依据最后实际close及r12根范围清场结果落实，不是把PM消息当作移交已发生：所有本人r12临时页已关闭，最后浏览器活动已独立结束（Completed r12 browser retest）；PDF100%／右栏360已真实恢复，archive的503／hold／capture故障标志均去除，无待归还人工接管。原8421相关页面、用户输入／原配对标签和实际客户端均未由QA关闭／刷新／改动。[移交状态及准确时间／证据摘要](../../archive/qa/runs/20261128-eng014-r12/browser-handoff-to-eng-readonly.json)。
+
+唯一下一浏览器接手方为ENG，须先实际读取本记录；仅按PM038只读核相关PaperDesk8421当前输入／阅读状态、可读客户端身份及工具能力，不构成迁移／部署提前放行。QA从此不调用Chrome／IAB／native CUA，直到ENG明确结束并交回；无Web变化的后续候选不自动抢回浏览器。PM034／037的完整模块、真实后端契约和新候选接收／非GUI复测继续。当前移交不证明所有页面输入已捕获，也不冒当时新鲜一致全点，P1及相关独立安全／协议、正式保全还原迁移门槛仍保留。
+
+### PM037正向样例及精确服务器绑定已备齐（不是修复PASS）
+
+[完整当前worker producer准备](../../archive/qa/runs/20261128-eng014-r11/extension-unknown-positive-prep/PREP.md)实际生成r1.1795891254684.6739fd845a7241e09e26534ee3353f4d，使用当时真实Date.now而非未来固定clock；自制源PDF1165B、SHA92d7dbd146ccb07ab51201fc9ce2e3bb62b3e3f02268b8fd8c69e49138ea246b。首次submit在私有harness接收前门拦截，attempt1／forward0，worker只见generic Failed to fetch；此阶段零lookup／Retry。该“未到后端”事实只在测试传输日志中，不假称生产worker可以从unknown推知它。
+
+另新自制库、新OS PID34065，用同一完整key／原PDF和与producer对齐的受控clock1795891255.684取得[QUALIFIED_PREPARATION_ONLY实际ASGI绑定](../../archive/qa/runs/20261128-eng014-r11/extension-unknown-positive-prep/exact-current-key-server-binding.json)（SHA8394d28c10bf63ef4fad278b83f8f2f308f5114c5cd5bfb382d9613b783a2010）。8个真实HTTP请求是一条正对照链：unknown200→首次submit200 **pending/title mismatch**→同key pending重放／查询→按产品返回PDF实际题名沿正常resolve check导入200→原key两次重放／查询都同paper_id=9b90ccb23fb64edc93ab5509fc517684，最终仅1篇／1回执／1PDF，旧全部行／B／来源／原件精确。[准确解释及探针更正](../../archive/qa/runs/20261128-eng014-r11/extension-unknown-positive-prep/SERVER_BINDING.md)。没有改producer/PDF来强凑直接import；标题矛盾是原正常保存规则，不列新缺陷，也不是P1修复新增确认。首错误断言把合法pending当失败、次run分析子进程缺main guard的探针副作用均留档，最终新私库干净run exit0／stderr0。
+
+这使新固定候选可同时核旧epoch0／过期／已清unknown不得自动重传／可清，以及当前合法窗口、权威允许执行时原处明确Retry沿原key只提交一次。既有r11 lookup仅unknown无权威可提交判定的技术缺口已如实给PM；ENG018报告拟补can_submit仍属待冻结实现，QA未读可变工作区或预签修复。固定包到后先取得该版本实际正反契约，strict true／false／缺字段和自动／明确Retry分开，不以harness私有forward0替生产保证，不把当前准备改称P1关闭。浏览器按PM038已移交ENG，只做非浏览器工作。
+
+QA030 / QA031 actual delivery: SENT_PM, isError=false; [browser handoff receipt](../../archive/qa/runs/20261128-eng014-r12/qa030-pm-receipt.json) / [positive-preparation receipt](../../archive/qa/runs/20261128-eng014-r11/extension-unknown-positive-prep/qa031-pm-receipt.json). P1 remains open, next browser owner is ENG read-only until explicit return; QA nonbrowser work only.
+
+接续核对：QA031准确正文SHA与SENT_PM状态、isError=false回执已实际复核，未重复发送。r12收尾段中的“唯一接手方仍QA”描述该次清场时点，已由上方PM038真实移交记录取代；当前ENG只读接手、QA暂停CUA。QA索引同时明确实现责任归ENG与实际只向PM发消息的区别。后续固定修复包未交付前，只准备原正反样例，不运行可变工程源码或预签修复通过。
+
+### 后续固定增量的非浏览器复测准备（尚未执行产品）
+
+已备[后端有界规格及参数化脚本](../../archive/qa/runs/20261128-eng014-r13/extension-contract-prep/PREP.md)，当前PREPARED_NOT_EXECUTED、产品执行0：原current producer完整键/PDF正常pending→明确确认→唯一ID及回执优先重放，30天前1ms／恰好／超1ms、未来1ms、原epoch0键，以及lookup允许后真正提交跨期拒绝，共7个计划场景。只解析QA脚本AST和规格JSON，未导入尚未交付工程代码；这些不是7项新PASS或新的产品要求。根已读回runner SHA及0执行状态。后续接收使用独立r13/received目录，保留本准备及原红证据，不覆盖旧候选。
+
+本次续查另读回r12全部1088源码／358构建声明字节，无漂移；只用于确认原已验包未变，不新增功能通过次数。浏览器继续按PM038交ENG只读，QA不因准备完成自动接管。下一产品执行节点为ENG交不可变包及准确SHA后，QA核身份、取得新包实际正反契约，再跑完整worker原红与合法窗口明确Retry，不用可变源码或开发自测提前关闭P1。
+
+<a id="eng014-r13-unknown-receipt-retest"></a>
+### r13固定候选已接收：无回执安全与正常恢复独立复测
+
+已直接从[原工程固定材料](../engineering/2026-11-27-014-product-followup-delivery.md#unknown-receipt-fixed-r13)接收同一候选，随后收到ENG019，未等待重复提测通知。唯一本次包SHA256为`b324a9d8ede0f308d15626c5e807ec07965f67f1eada586ee06b28060bd023c5`，1090源码／358构建，入口`index-B11Y8I3g.js`，后端`local-6aab9be124923b08`，Importer0.1.13；[根逐成员／源码构建清单接收](../../archive/qa/runs/20261128-eng014-r13/received/reception.json)通过身份核对，非功能通过。根独立[相对r12精确差异](../../archive/qa/runs/20261128-eng014-r13/exact-diff-vs-r12.json)为10路径，Web源码和358构建不变；故未抢回浏览器或全量重跑A22。旧包及旧证据保留原范围。
+
+根新执行8项受影响初始化邻接，8PASS／0FAIL／0PROBE_ERROR：原6个storage写入／读回校验故障解除后同worker持久重读、session恢复期间两次state和显式Save共等屏障、旧producer保有回执与30天清理／重启不续期。沿原冻结old producer输出，未重新生成或手填最终task；候选完整worker在独立Node VM运行，Chrome storage/session/clock/network边界受控，不是已装Chrome通过。session屏障中的可信旧discovered首次明确Start按新规定核当前新意图键并保全部来源／题录及所选文件夹，未要求未知旧提交换键；原oracle更正明示在[适配记录](../../archive/qa/runs/20261128-eng014-r13/initialization-neighbor-acceptance/adaptation.json)，未放宽输入／资料保全。[新执行8项结果](../../archive/qa/runs/20261128-eng014-r13/initialization-neighbor-acceptance/SUMMARY.json)及完整extension源码执行前后同字节证据均保留。
+
+当前新契约及完整worker的unknown正反链仍在独立分路执行，以上8项不关闭原P1、不等同旧9项重新全跑或完整RT09／10放行。浏览器继续ENG只读接手，QA零CUA；固定包未改正式8421、已装客户端或用户宿主。结果齐后按同一原红／合法Retry和具体证据收口，只反馈PM。
+
+QA032首轮准确正文及实际发送：[准确消息](../../archive/qa/runs/20261128-eng014-r13/qa032-message.txt)、[PM回执isError=false](../../archive/qa/runs/20261128-eng014-r13/qa032-pm-receipt.json)、[准确正文SHA及状态](../../archive/qa/runs/20261128-eng014-r13/qa032-state.json)。仅PM，完整worker未知分支仍在复测，未关闭P1。
+
+#### r13原无回执P1：原发现条件限定RETEST_PASS
+
+根已读取下列实际结果，原PM034／RT09–RT10的“自动重传未知请求并降为可清终态”在固定r13的原发现证据级别限定复测通过；原r11红证据不改，当前结论不扩大为已装Chrome、整个19项或实际用户版验收。
+
+- **实际后端7场景：** [结果及命令／边界](../../archive/qa/runs/20261128-eng014-r13/extension-server-acceptance/SUMMARY.md)，7个新OS进程、7PASS，38条业务HTTP及21条配对支持请求不计成59条用户流程。原current producer完整key和1165B PDF在issued＋20s由真实lookup给严格true；原题名矛盾进入正常pending、明确check后唯一ID；在key已过期而真实receipt尚未到期时仍只重放，receipt真实清理后false／410。前／恰／超30天、未来、原epoch0及lookup后提交跨期均符，B及原件／来源保全。时钟只在私有ASGI／显式清扫作用域注入，非设备离线或默认后台周期重验。
+- **完整worker主13场景：** [实际主结果](../../archive/qa/runs/20261128-eng014-r13/extension-worker-acceptance/main/SUMMARY.json)13PASS。真实新lookup响应形状下的false／缺字段／null／0／1／字符串／数组／对象是受控畸形字段注入，非声称后端真的输出这些值；仅严格true加本次明确Retry沿原key上传一次，普通自动重连仍零上传。正常title pending→重启→明确check→同ID，原pending、配对及来源保持。已确认完成及明确取消可清，未知不误清。
+- **原红及必要邻接16场景：** [实际相邻结果](../../archive/qa/runs/20261128-eng014-r13/extension-worker-acceptance/adjacent/SUMMARY.json)16PASS，含旧epoch0、逻辑到期和物理清回执的自动／明确重试保护、clear／30天、strict true后提交410、取消后迟到true、重启不继承许可、fetch503仍保reconcile，以及9个旧discovered形状负对照。9个负对照不是9条新产品要求；其中legacy捕获项只是首次新意图的前半链，完整续接另见下一条。
+- **可信旧discovered首次Start续接：** 原实际完整worker捕获唯一新意图key`r1.1795891274684.873a8af41de5432883c9e9012674a050`及原1167B PDF；[独立实际ASGI精确绑定](../../archive/qa/runs/20261128-eng014-r13/extension-server-acceptance/exact-legacy-new-intent/SUMMARY.md)一次正常pending→明确check→唯一paper_id `1b9680951eea4551804ca1478a885bfe`及同键重放。再由[完整worker实际续接](../../archive/qa/runs/20261128-eng014-r13/extension-worker-acceptance/final-followup/legacy-completion.json)从原持久importing状态重启，只查出该pending、正常确认后同ID；零额外PDF读取／上传，旧ID再次Start无操作，原题录／来源／配对及空文件夹选择保持。新键只属于已证从未开始的明确新意图，未知旧提交仍不换键。
+
+实际API与完整worker之间使用有原响应事件索引／SHA的私有传输适配，字段畸形及Chrome storage／permission／clock等边界受控，**不冒称单条真实浏览器wire或已装扩展**。公开state在读取固定manifest的受控worker中报告0.1.13，不作为当前用户已装版本证据。与前述8初始化邻接各保粒度，不求和为GUI流程。
+
+补充no_permission／site_off两路径时曾遇QA夹具replyPlan未解除而未成功构成目标前置，原始2个PROBE_ERROR保留；这是额外场景未执行成功，非应用FAIL，也不用于前述原P1通过。后续若只修QA边界补得合格结果，另附其执行目录，不覆盖错误。真实设备offline、IME、浏览器进程崩溃仍未由这些测试替代。
+
+该额外分路随后仅清空QA夹具replyPlan的一行边界，2项分别补得合格PASS：[准确新结果](../../archive/qa/runs/20261128-eng014-r13/extension-worker-acceptance/final-followup/faults-only/SUMMARY.json)。拒绝权限／站点关闭后仍failed.reconcile=true，原key／来源／配对保留，clearFinished及30天不清，拒绝后零PDF读取／上传；原1PASS＋2PROBE_ERROR文件保留不改，不能把更正后2PASS写成原运行从未出错。根执行后重新读回全部1090源码／358构建均符，详[根范围与原始证据SHA](../../archive/qa/runs/20261128-eng014-r13/root-scope-results.json)。本次没有新增确定产品FAIL；各分路统计粒度保留，不汇总成GUI数或全产品完成率。
+
+**下一节点仍非整包自动放行声明：** ENG须完成当时新鲜一致保全、实际还原、隔离迁移和正式调用／配套客户端切换条件；当前qopmnm原页输入未核、实际Importer正常内部页受工具URL策略限制等具体缺项按其原证据交PM协调，不归咎用户配置、不绕行。实际8421和匹配已装扩展／用户MCP宿主在获准切换后独立核验，不倒置成先有新版本才能部署。当前18500仍是r12保留现场，r13新结果来自自制私库ASGI／受控完整worker；浏览器继续ENG只读独占，QA不自动抢回。Source真实采集、Chrome具体文件／原生200%等未通项仍各保原范围，不借本P1关闭全计划。
+
+QA033 actual final delivery: SENT_PM, isError=false; [exact message](../../archive/qa/runs/20261128-eng014-r13/qa033-message.txt), [raw PM receipt](../../archive/qa/runs/20261128-eng014-r13/qa033-pm-receipt.json), [exact body SHA/state](../../archive/qa/runs/20261128-eng014-r13/qa033-state.json). PM041 received: ENG owns fresh formal preservation/actual restore/isolated migration and authorized matching-package/client cutover; QA remains CUA-paused until explicit return. No actual-version release signed.
+
+<a id="r13-formal-preservation-independent"></a>
+### PM043：本次正式恢复点的独立数据保全核验
+
+已实际读取PM043交付的`formal-preservation-r13-20261128T191151Z`及execution／quiescence／manifest／old-current结果。此轮对象是**正式资料的只读恢复点及QA私有隔离副本**，不是前述自制功能夹具，也不是QA再次停止正式服务。只在本人`archive/qa/runs/20261128-eng014-r13/formal-preservation-independent/`写入；不修改工程固定点、当前正式库／代码／客户端，不输出正文或凭据。浏览器仍ENG持有，QA零CUA。
+
+根独立新执行[三树逐文件哈希](../../archive/qa/runs/20261128-eng014-r13/formal-preservation-independent/root-file-audit/inventory-result.json)：preserved和restored各1188文件／8,633,282,060字节，与声明逐项完全一致；三树1178个PDF／配置受保护资源全部同字节、无symlink／特殊文件，文件600／目录700。migrated仅新增实际stable-addresses迁移前回退DB，library.sqlite3及analysis-cache数据库／共享内存变化另交数据库语义审查，未以“原始DB文件不同”误报用户成果丢失。所有文件（不只.json）的edit-drafts递归清点均为0，故原点非空／未知用户草稿实际样本不存在，不冒称此类用户样本已通过。
+
+[捕获来源和停写链复核](../../archive/qa/runs/20261128-eng014-r13/formal-preservation-independent/root-file-audit/custody-audit.json)属于读取工程既往事件、命令和当前helper规则，不称QA现场执行停写。明确源路径`app/data`、旧PID51020、capture51854退出0、旧版恢复PID52385及时间链一致；纽约2026-11-28 14:12:13建立停写记录，14:12:14–14:13:15捕获／验证，14:13:17旧服务恢复。此前191028Z因准备脚本自身只读句柄未关闭而中止，原FAIL／旧版恢复及自有句柄复现（with后仍在、close后消失）保留，并未迁移正式模型或安装r13，不列产品故障。旧服务恢复后的新写尚须ENG在实际切换前重新核定，不把本点永远视为切换瞬间新鲜。
+
+匹配旧代码／客户端文件已由[独立复制读回](../../archive/qa/runs/20261128-eng014-r13/formal-preservation-independent/code-client-review/README.md)核1408项全部一致；1008项非client旧代码与冻结ENG012/r3同字节，旧backend／HTML身份吻合，r13客户端21路径切换清单准确。三个依赖目录是原共享目录symlink及已保锁，不冒独立离线依赖封装；实际Chrome/MCP存储未导出，“clients_paused”只证明所停HTTP服务不能写，不等于暂停浏览器进程或保全任意客户端内存。客户端逻辑恢复／已装运行身份依原范围另验，不能从文件哈希推导通过。
+
+QA私有副本的实际新进程还原／迁移及全部用户表、缓存、回退DB语义独立检查在另两分路执行，结果未齐前不以工程PASS代签。此处文件读回和历史记录复核与后续本人新执行步骤分别记账，不重复全量已过功能，也不新增产品要求或部署批准流程。
+
+#### 独立结果收口：本次服务端资料点／还原／隔离迁移及代码文件范围PASS
+
+[根汇总及各分路证据SHA](../../archive/qa/runs/20261128-eng014-r13/formal-preservation-independent/root-result.json)已冻结。结论来自新执行及实际只读比对，不是复述工程PASS；未发现本点范围内的数据丢失或新的确定产品缺陷。
+
+1. **本人新执行还原与迁移：** [执行记录](../../archive/qa/runs/20261128-eng014-r13/formal-preservation-independent/runtime/SUMMARY.md)。从preserved实际另建QA私有还原副本，1188文件／8,633,282,060字节全同，新旧数据库inode不同、无symlink。固定r13在两个新OS进程55942／56024实际`AppContext.initialize`；24用户表每个原字段按明确退出的papers.short_id除外全部精确，1177篇／4026笔记／78译文、5条来源和1226编号映射（含49未知删除时间）保持，1178资源首轮／二次／私有回退读回均同字节。二次全部现行表不变，迁移点登记verified且锚点不续。仅运行初始化，没有启动服务、完整HTTP lifespan或后台worker，未运行旧版服务，也没有对正式库执行迁移。
+2. **超出24白名单的全库语义核查：** [独立43表／缓存审查](../../archive/qa/runs/20261128-eng014-r13/formal-preservation-independent/db-review/SUMMARY.md)。旧还原43个非SQLite内部表逐行／列完全相同；三主库integrity均ok、外键违例0。当前34条扩展和2475条MCP历史记录仅请求键按确定转换规则变化、其他字段精确，库ID未换、schema2→3及一条升级元数据属本次预期；旧短号列／表退出，1226映射无误指／重复，49未知删除时间不猜填。analysis-cache的171结果行连压缩payload、checksum、访问时间都相同，只移除原0行quarantine。原空附件、0草稿和0个到期清理对象不冒非空覆盖或已验证后台周期。
+3. **草稿的实际与额外样例分开：** 本点服务端磁盘确为0稿，真实非空／未知稿样本N/A。只有QA副本另用生产writer加1个明确合成有效稿和1个未知非空哨兵，第二进程重启后原字节保留；未知读取明确拒绝但正常稿／对象仍可用。这不是把原点制造成有用户稿，也不改正式输入。首次QA探针候选路径错误在进入初始化前中止，原错误／未初始化副本保留为PROBE_ERROR，更正后用新副本取得上述实际结果；不列应用FAIL、不覆盖错误。
+4. **回退边界得到具体核实：** 本次真实生成的内部`before-stable-addresses`数据库已实际复制还原并核内容／来源／ID／旧短号列，但它处于schema3中间阶段，另有两张新空表；不能称其等同原完整schema2或可直接配旧代码启动。真正旧版回退材料是完整preserved／restored目录（原43表／schema2）及已匹配的old-release代码／客户端文件。实际回退前须先保后续新写，不能仅切旧代码或拿内部单DB覆盖新成果。本人未执行正式回退，也不据本次数据读回声称旧runtime启动通过。
+
+root另在各分路结束后重哈希工程三树16个SQLite／WAL／SHM文件，全部仍与最初读回一致；工程固定点未被QA改写。43／44表是是否计入sqlite_sequence的口径区别，当前46／47亦然，不是少一张用户表。受控新进程记录网络尝试0；本人只在QA隔离目录写副本和匿名计数／哈希，不输出正文／密钥，不改候选业务／测试代码或Git。
+
+已接ENG020：canonical客户端文件准备由ENG执行，文件准备不等于运行激活；正式原页／Importer重载／宿主单连接动作与浏览器仍由ENG按既有工具和授权边界处理，QA未接管。**本数据保全节点按上述服务端与代码文件范围完成；实际切换前ENG仍须核定旧服务恢复后的新写／必要时取得一致新点，客户端存储逻辑恢复和实际加载身份不从本点推导。** 下一节点沿PM041–043推进实际迁移／同包及匹配客户端交付，明确交回后QA核实际8421、Importer／MCP宿主和用户流程，不另要部署Send、不提出新钟点或泛问配置。未测及工具受阻继续各保范围，不把本次PASS写成完整19项或全产品放行。
+
+QA034 actual delivery: SENT_PM, isError=false; [exact final message](../../archive/qa/runs/20261128-eng014-r13/formal-preservation-independent/qa034-message.txt), [raw PM receipt](../../archive/qa/runs/20261128-eng014-r13/formal-preservation-independent/qa034-pm-receipt.json), [body SHA/state](../../archive/qa/runs/20261128-eng014-r13/formal-preservation-independent/qa034-state.json). No ENG message; actual browser/client/user-version verification awaits authorized cutover and explicit browser return.
+
+<a id="pm044-manual-takeover-state"></a>
+#### PM044控制状态接续：人工接管等待，非QA交回
+
+已实际收到PM044，确认QA034的服务端保全及回退边界已被PM接受；不另发空回执。PM报告已实际读到ENG成功调用`tab.requestUserTakeover`，当前为用户人工操作等待，**所有角色暂停Chrome／IAB／native／inventory等CUA，QA不接管**。此接续只更新档案与队列，没有新测试、服务／正式资料操作或外发消息；未测项目不升级通过。
+
+现有Importer仅沿原安装身份／目录重载，宿主只以实际可见的paperdesk单连接Restart为准；不能把未观察到的其他产品菜单当作本Codex桌面已核路径，不绕行、不全局重启、不改配置或问用户位置。QA不重复提供人工步骤，由持有接管的ENG按原工具交接管理。
+
+用户明确归还后，下一接手方仍ENG：核实际客户端、真正切换时的一致性并沿既有授权迁移／激活同一r13，再明确串行交QA核实际8421／Importer／用户MCP宿主及原用户流程。原schema3内部DB不配旧代码；旧版回退仍需完整schema2全点和匹配文件，先另保后续新写。等待不扩大原QA限定PASS，不重跑未变功能，也不新增Send或钟点。
+
+<a id="pm045-native-download-followup"></a>
+#### PM045：原生文件定位补真实下载出口，能力仍待实际核验
+
+已实际收到PM045并将执行方法补入[唯一测试计划](../TEST_PLAN.md#actual-download-native-location)。这是工具能力和原出口续验，不是PaperDesk新功能、r13改动或额外发布条件；不发空回执、不重跑已过包／正式保全。
+
+当前用户人工接管尚未归还，QA没有调用应用清单、Finder、浏览器或任何原生操作；Finder实际可控性记NOT_RUN。归还后先由ENG接续，只有明确串行交QA才核实际应用／窗口清单，并用自有测试下载只读定位／打开。存在取得应用的工具接口不作为Finder可用证据，旧原生焦点失败也不直接证明当前所有Finder能力不可用。
+
+后续原Chrome真实文件出口先追同一次点击的落盘：准确路径可直接校验，需找目录／保存框／打开文件时使用被允许的普通Finder或原生桌面；只定位本次测试文件及必要目录。记录真实文件名／路径、完成状态、字节／适用哈希及重开／解析，不能拿200、toast、其他API重新生成文件或反复等同一超时替代结果。遇明确禁止的内部页仍不绕行；若没有开放相应系统能力，只留实际清单／错误和可继续路径，不问用户泛配置。
+
+本接续仅文档维护，未执行文件下载或Finder验证，既有Chrome文件出口仍保原BLOCKED／NOT_RUN，IAB实际文件及其他已过结果保原范围。控制状态仍以PM044人工等待为准；结果继续只送PM，有实际新结果后再发送。
+
+<a id="pm046-pm-exclusive-control"></a>
+#### PM046：用户已归还，PM独占桌面／浏览器核Finder文件链
+
+已实际收到PM046：用户明确归还控制，并指定PM亲自核Finder及下载→定位→打开。本轮唯一UI操作方改为PM，**ENG／QA保持零Chrome／IAB／Finder／native／inventory等CUA**；先前“归还后ENG接续”的顺序在本次PM专用文件核验期间不自动执行，等PM记录实际结果并明确交还。QA不并行接管、不索用户状态或Send，也不另发空回执。
+
+此次归还仅改变控制状态，不证明Importer已重载、MCP已重启或实际版本已激活。QA本节点只维护记录，无新的下载／Finder测试或运行结论；PM将实际执行的自有隔离文件链，待真实证据到达再按其层级核对，不预写PASS、不把原工具BLOCKED自动清除。必要非UI工作可继续，但不因此更改PM操作的服务或自有页面现场。
+
+<a id="pm047-file-exit-evidence"></a>
+#### PM047实际文件链及QA只读落盘复核；控制交回ENG
+
+已实际读取[PM亲测结果](../../archive/product/20261128-product-followup/finder-download-check/result.json)：隔离18500自制论文的原始PDF由IAB真实GUI下载取得`download.path`，实际落盘`/Users/boyden/Downloads/original (1).pdf`；普通Finder定位选中及Space→系统Quick Look已成功，首屏正文和三页缩略图可见。**Finder可控是本次PM实际操作证据，非仅由getApp接口存在推断；本QA没有重放Finder或浏览器。** Preview app那次续接过期没有标通过。
+
+QA随后仅对同一准确文件作新的非UI独立检查，[实际复核与命令](../../archive/qa/runs/20261128-eng014-r13/file-exit-pm047-readback/README.md)、[结果](../../archive/qa/runs/20261128-eng014-r13/file-exit-pm047-readback/result.json)：2655B，SHA256 `75591f5ad263288009a2148dd085eb511693bbdfa4084eb4117f31a3ba3095b6`，PyMuPDF从该文件重开3页，逐页自制标题／source marker均符；Poppler对同一原文件渲染的第1页本地图片已实际检查，标题／正文／来源行清晰无明显遮挡裁切。原文件大小、mtime及渲染后SHA不变，未新建或改写PDF、未再调用导出API。Poppler有Fontconfig不可写缓存提示但退出0且PNG可见，保留为环境记录，不列产品失败；文本核3页、仅第1页视觉检查，不扩称全部页排版已逐页审阅。
+
+PM本次Chrome同一可见出口仍没有取得新文件：10s下载事件及20s downloadMedia超时，限定原生点击亦无新落盘；source HTTP200／attachment只诊断，IAB成功不关闭Chrome层。全局Chrome当前是无关个人页，审批拒绝读取后未绕行，不据此归咎用户配置或确认产品根因。该工具能力／文件实证也不单凭18500端口认作实际r13版本验收。
+
+PM已结束CUA并**明确串行交回ENG**，QA依旧零Chrome／IAB／Finder／native／inventory调用，等ENG真正交回。PM的自有Chrome1132834275及IAB5在Debugger unattached后关闭未核；只由当前接手ENG定向处理这两个隔离页，不动正式页／用户输入，不冒已清场。自制Quick Look及下载文件按PM意图保留可看，QA未删除。Importer／MCP是否已重载、切换时一致性与正式激活仍按原节点由ENG核，未从本次用户归还／文件实证推导完成。
+
+QA035 actual delivery: SENT_PM, isError=false; [exact message](../../archive/qa/runs/20261128-eng014-r13/file-exit-pm047-readback/qa035-message.txt), [receipt](../../archive/qa/runs/20261128-eng014-r13/file-exit-pm047-readback/qa035-pm-receipt.json), [body SHA/state](../../archive/qa/runs/20261128-eng014-r13/file-exit-pm047-readback/qa035-state.json). PM native file-chain evidence and QA exact-file readback remain distinct; ENG owns UI, no QA CUA.
+
+<a id="r13-actual-runtime-independent"></a>
+### ENG022：同一r13实际8421激活后的独立限定核验
+
+已实际读到220326Z的`browser-handoff-to-qa.json`并接收ENG022：无人工接管待归还，唯一下一UI方QA，ENG暂停。新正式PID40294，固定包仍b324a9d8…；QA此后才恢复CUA，未把PM047交ENG当作直接交QA。原qopmnm标签保持不刷新／不关闭。交接后的真实阅读／偏好／连接元数据可能新写，回退先另保，不再声称正式资料全字节停留在切换点。
+
+**身份限定PASS：** [canonical与实际HTTP核验](../../archive/qa/runs/20261128-eng014-r13/actual-runtime/canonical-identity/SUMMARY.md)，1090源／358构建／44客户端逐字节匹配已验r13；实际8421监听PID40294、health与HTML一致，真实B11 JS SHA匹配固定构建。只有3次只读GET，不代功能或已装客户端结果。原沙箱TCP限制与获准后真实读结果分列，非产品FAIL。
+
+**切换新点增量与证据复用：** [独立复核](../../archive/qa/runs/20261128-eng014-r13/actual-runtime/cutover-point-review/SUMMARY.md)。新220326Z捕获主库字节与QA034的旧完整点相同，43声明表／24用户字段／1226映射含49未知及PDF等不变；1188文件仅MCP.last_call时间戳和server.pid两个运行元数据文件变化，总字节8,633,282,061。新点两件×三树6次实际hash校验及新preserved/migrated的只读数据投影符合旧独立oracle，允许复用旧还原／两进程迁移证明，不重复8GB拷贝或假称新执行。旧点整个MCP文件hash／字节总量／新鲜度不跨点沿用。停写→隔离升级→正式升级→新进程的顺序是原档案内部一致性复核，非QA再次执行正式停写；正式新PID和浏览器另有独立实际证据。
+
+**实际Chrome网页限定PASS：** [真实DOM数值与观察](../../archive/qa/runs/20261128-eng014-r13/actual-runtime/browser-observations.json)。鲜活inventory后取得当前Chrome3中的指定四个原标签，全部页面实际引用B11；两reader分别第2／1页、PDF100%，PDF正文实际可见，AI页签及空composer保持。两个library各50行、无alert，截图看见实际列表。A在确认输入0后仅刷新一次，再读真实页面仍第2页／100%／AI／空输入；左右separator位置和宽度原数值相同（左x282.5426、右x1177.9332）。随后只读查看Details／Notes／Translate，未触发生成／保存／编辑，A最终恢复原AI，几何／页码／缩放不变。详情中Citation在Attachments之前、BibTeX按钮可用、RIS为同源链接；未点击格式生成或下载，不将入口可见说成引用文件通过。零笔记一处＋／真实0，翻译工具栏一行本页2／Chinese／Translate／Microsoft，未按Translate。
+
+实际截图在本聊天CUA输出中审阅，未另声称本地截图文件。单次刷新后工具临时Detached，以新同页绑定确认生效，没有再刷新；部分鼠标／Enter命令CDP超时但UI已实际切换，均先只读DOM／截图核实再接续，没有盲点重复。后续只读环境参数查询超时，未取得新viewport／DPR／版本号，不继承原生200%通过。没有读取无关native Chrome页、禁止的内部扩展页或浏览器profile；没有创建正式测试记录、编辑／删除用户成果或点击提供方执行，也不对第三方扩展的全网络行为作零调用保证。
+
+**宿主PARTIAL／Importer仍未验：** [实际宿主契约](../../archive/qa/runs/20261128-eng014-r13/actual-runtime/host-contract-review/README.md)。本QA真正调用连接的get_status到新backend local-6aab9be124923b08／新r1／30天，list_readers读到同两reader第2／1页和100%；当前canonical 44客户端文件正确。但宿主向本QA暴露的工具目录仍描述宽180–360／280–480与8–128请求键，与当前r13无旧固定最大及r1格式不一致。故目录／实际参数校验与写命令回执未通过，不据metadata直接猜实际进程代码一定旧，也不拿backend200说宿主已重载。Importer实际worker版本未读到，原工具内部页限制保留，不从磁盘manifest推导0.1.13已加载；不绕行、不全局重启或再泛问配置。
+
+本轮确认实际网页可用的范围，不等于完整客户端交付、原19项或全产品通过。原历史AI无可靠来源提示和已存标题尾缀污染等旧差异仍可见，不借网页新资源关闭；Chrome真正文件／RIS／粘贴、设备、原qopmnm及未执行的真实提供方路径保原状态。当前QA仍持唯一浏览器控制，活动已结束但未自动交ENG；后续如需协调客户端重载仍只向PM反馈。
+
+<a id="r13-chrome-file-exit-followup"></a>
+#### PM048: actual Chrome original-PDF exit and remaining client activation
+
+After the actual-version read-only checks above, QA preserved all 13 files of the old self-authored 18500 fixture, stopped only its PID27956 and started a separate copy on fixed r13, PID50406. Actual health/HTML/JS match the immutable package; TEST_PLAN registry updated. No formal8421 fixture or real provider call. [Exact action and evidence](../../archive/qa/runs/20261128-eng014-r13/chrome-file-exit/README.md), [result](../../archive/qa/runs/20261128-eng014-r13/chrome-file-exit/result.json).
+
+Own Chrome tab1132834300: clicked visible Export -> Original PDF once, with download listener registered before click. Event timed out at10s. Same-click request start/end confirms export/original200; the exact original*.pdf Downloads pattern still has only the two baseline files with identical sizes/mtimes. No replacement API file created. No JS dialog/alert, reader remains visible. Two console errors belong to third-party site-blocker; no causal conclusion. Chrome actual file exit remains BLOCKED, root cause unknown, neither file PASS nor established product FAIL. Own tab actually closed; original formal tabs/qopmnm untouched. No repeated event wait or unrelated personal-page access.
+
+Actual formal r13 is deployed: identity, four specified pages, one A reload and read-only tabs retain their limited PASS. New cutover-point independent delta and reused restore evidence are above. Actual MCP backend is new but exposed catalog still old; Importer worker unverified. PM048 next node is only existing-client runtime activation, with forbidden internal pages/host UI not bypassed. At this paragraph's write time no new takeover has yet been called; its actual result must be recorded separately.
+
+<a id="r13-client-activation-takeover"></a>
+#### PM048 actual takeover requested after legal checks
+
+QA actually marked original readerA for handoff and called requestUserTakeover(other), returning without error. No more CUA after this call until explicit user return. Current control is USER_MANUAL_TAKEOVER_PENDING, not ENG/QA. Existing Importer ID bjfghgfdlbmghepadjakehiggioahhoo at original app/extension needs reload to0.1.13, preserving pairing/endpoint/tasks; actual host only a visible paperdesk single-connection Restart, otherwise skip. No global restart/config/permissions or reinstall/re-pair. No claim that activation has happened. After explicit return, verify native worker/version and preserved state plus actual host catalog before continuing lawful Source/file paths. Exact feedback QA036 is registered for PM only; send receipt tracked separately.
+
+QA036 actually SENT_PM, isError=false; exact body, receipt and body SHA/state saved under actual-runtime/qa036-*. No ENG message. Actual takeover remains pending, no further CUA.
+
+PM049 actually received in the QA chat: PM accepted QA036's limited actual-version results and confirmed USER_MANUAL_TAKEOVER_PENDING. This is a local receipt note, not an outgoing acknowledgement. All roles remain zero CUA until explicit user return; next sole operator is QA. The user's subsequent Finder-memory reminder was stored in the single MEMORY.md and is not a return of browser control. No new test, activation or file result is inferred. After return: verify existing Importer runtime/version and paired tasks, actual MCP catalog/contract, then lawful Source/file continuation. Existing formal r13 deployment and all limited results retain their stated scope; no rollback over new writes.
+
+<a id="pm050-nonui-followup"></a>
+#### PM050 non-UI continuation while manual takeover is pending
+
+PM050 actually received. No CUA, inventory, Finder or UI-control commands were run. A fresh permitted read-only actual host get_status succeeded at new backend local-6aab9be124923b08 and returned the r1/30-day/720h contract. The tools currently exposed to this QA still describe old180-360/280-480 widths and8-128 request keys. This is fresh observation of the same PARTIAL boundary, not a proved restart, sidecar version or new defect. [Status readback](../../archive/qa/runs/20261128-eng014-r13/actual-runtime/pm050-status-readback.json), [exposed catalog](../../archive/qa/runs/20261128-eng014-r13/actual-runtime/pm050-exposed-catalog.json), [scope/state](../../archive/qa/runs/20261128-eng014-r13/actual-runtime/pm050-nonui-followup.json).
+
+Read-only source triage confirmed the visible original-PDF menu calls the existing controlled-download flow; no product file edited and no new download/API file created. An initial rg used two nonexistent backend directories, then corrected discovery with rg --files; this is a QA lookup error, not a product failure. Same-click existing200/no-file evidence retains its exact scope. Importer loaded worker remains unverified. These repeated boundaries do not warrant another empty acknowledgement to PM or another configuration question. Await explicit control return for the already defined three actual checks; QA remains sole next UI operator, with Finder/native Save UI allowed only after that return. No claim of overall completion.
+
+<a id="r13-actual-client-closeout"></a>
+### PM051: control returned; actual Chrome file success and remaining client mismatch
+
+PM051 relays explicit user return. Manual waiting ended before any CUA. QA is sole current UI owner; no handoff to ENG. Following an inactivity reset, actual inventory was refreshed; existing Chrome3 reused and task named. No new test cycle or formal fixture was introduced. [Observed UI/state](../../archive/qa/runs/20261128-eng014-r13/actual-client-closeout/ui-observations.json).
+
+**Chrome Original PDF limited PASS:** Same fixed r13 isolated18500 fixture, visible Export -> Original PDF. This time native Chrome AX actually showed the system Save sheet, with original(2) as filename and boyden as folder. QA changed only this test file to paperdesk-qa-r13-chrome-20261128.pdf and used the normal Go To dialog to Downloads, then clicked actual Save. Finder showed the newly created exact file, QA selected it and Space opened native Quick Look with three pages and the expected first-page title/text/source marker visibly readable. The15s browser event had already timed out while the native Save sheet was waiting; it did not establish a product failure. [Actual file parse/hash](../../archive/qa/runs/20261128-eng014-r13/actual-client-closeout/chrome-download-result.json):2655B, SHA75591f5ad263288009a2148dd085eb511693bbdfa4084eb4117f31a3ba3095b6 matches original source, all3pages expected title/marker. This is the file saved from the Chrome click, not PM047's existing file or a newly generated API replacement. Original earlier no-file observations remain true at their time; this later actual complete path closes only Chrome Original PDF/native-save/Finder/reopen for this isolated sample, not RIS/copy/all exports/formal fixture.
+
+**Importer actual version NOT ACCEPTED:** Ordinary visible native Chrome toolbar opened the already installed Importer popup; no chrome:// or extension URL navigation, management page, profile or hidden API was used. Connected and Service address http://127.0.0.1:8421 visible; Settings -> About actually displayed0.1.0, while canonical r13 manifest is0.1.13. Actual loaded UI is not the required version; exact worker internals were not queried. Six task records remained visible. No Save to library, endpoint, pairing or permission change; only explicit self-owned original.pdf candidate from18500 was ignored, count still6. No indiscriminate Clear finished/storage cleanup; other histories retained. Further removal of ambiguous test history is not claimed. Runtime activation remains an ENG delivery issue for PM coordination, not a new product-design decision or a proved code defect.
+
+**MCP still PARTIAL:** A fresh actual get_status after return succeeds at local-6aab9be124923b08 with r1/30days/720h. Current exposed tool catalog still describes old180-360/280-480 and8-128 request keys; files and backend do not prove refreshed host directory. [Actual status](../../archive/qa/runs/20261128-eng014-r13/actual-client-closeout/mcp-status-after-return.json), [catalog](../../archive/qa/runs/20261128-eng014-r13/actual-client-closeout/mcp-exposed-catalog-after-return.json). No host restart/global restart, write command or reader move performed. Actual host refresh/contract acceptance remains open.
+
+CUA screenshots were actually reviewed in chat, not saved image paths. Native Chrome initially exposed an unrelated active page; no content/action from that page was used or archived. The visible Window menu selected the PaperDesk window (qopmnm), but no page reload/close/edit was performed; the task-named saved tab group then lawfully focused own18500 tab before export. All actual export/popup actions occurred on the identified test page. Own tab1132834342 closed, original formal pages not refreshed or closed; test download retained. No browser UI is currently open as an automation activity, QA retains exclusive control for continuation. No new provider call, formal test import, business/test-code or Git change. Formal r13 remains deployed and may contain new user metadata/writes; no rollback over them. Only PM receives results.
+
+QA037 actually SENT_PM, isError=false; exact final body, receipt and SHA/state under actual-client-closeout/qa037-*. No ENG message. QA retains UI, no pending manual takeover.
+
+Post-result capability check: no purpose-built single-MCP restart/reload tool is exposed in current available tool metadata. No hidden API/signal/global restart attempted. A read-only rg used one absent engineering metadata path before recognizing existing QA metadata/canonical source; no result inferred from that lookup error. The current server.mjs constant0.1.0 is source metadata, not proof of actual running sidecar identity; it is kept separate from the Importer About0.1.0 observation. Remaining activation coordination stays with PM/ENG, QA retains UI for a delivered runtime fix.
+
+<a id="r13-client-activation-review-block"></a>
+#### PM052: attempted concentrated client handoff rejected by automatic review
+
+After the completed independent result and QA037 delivery, QA attempted the existing library1132833063 claim -> markHandoff -> requestUserTakeover(other). Browser Use rejected the call under automatic review: no origin authority for8421 because the reviewer still considers the prior manual takeover pending. This was not a manual user rejection. Execution did not confirm reaching requestUserTakeover; do not claim a new successful handoff. PM051's explicit-return relay and prior QA036 successful handoff remain historical evidence, separate from this current tool rejection. No further CUA or alternate surface/origin workaround was attempted.
+
+Current state is UI_RESUME_BLOCKED_BY_AUTO_REVIEW. All roles should remain zero CUA until the explicit user return is accepted by the tool boundary. QA explained the exact action/reason to the user and requested explicit return in this chat after the two actual client actions; no new configuration question/Send request. Existing actual Chrome Save/Finder file PASS and Importer About0.1.0/MCP PARTIAL observations remain valid at their stated layer; this gate failure is not a PaperDesk product defect or a reason to undo deployed8421/new writes. [Exact rejected-call scope](../../archive/qa/runs/20261128-eng014-r13/actual-client-closeout/activation-handoff-review-rejection.json). No evidence of successful new manual takeover or client restart is invented.
+
+QA038 actually SENT_PM, isError=false; exact message, receipt and body SHA/state recorded. No ENG message, no CUA after review rejection.
+
+<a id="pm053-direct-authorization-review-result"></a>
+#### PM053: original user return independently verified; one same-path retry rejected
+
+QA independently called read_thread using the supplied valid cursor and its returned nextItemCursor. Actual original userMessage01a22473-6c2e-7c33-a604-b265166d61ea explicitly answered control returned/continue acceptance; same turn's userMessage01a22472-9785-72e2-bd5c-5a332bca4bf0 requests completion of these three actual8421 checks. [Minimal original-user evidence](../../archive/qa/runs/20261128-eng014-r13/actual-client-closeout/pm053-independent-user-return-evidence.json) stores only the two actual user entries and source metadata, not the full unrelated tool page.
+
+With this new direct authorization evidence QA retried only once on the same existing Chrome3 control surface, original8421 library1132833063, claim -> markHandoff -> requestUserTakeover(other). Browser Use again rejected under automatic review: its latest-state reasoning identifies a newly requested manual takeover and no subsequent user return. No origin authority was granted. This is not a manual rejection by the user; reaching a successful requestUserTakeover is NOT_CONFIRMED, not invented. [Exact scope/state](../../archive/qa/runs/20261128-eng014-r13/actual-client-closeout/pm053-single-retry-result.json).
+
+Immediately stopped all CUA. No alternate origin/browser/native/hidden interface, session reset or further retry used. User was told the exact rejection/reason and the required direct control return in this QA chat; no configuration/pairing/Send request. Current UI_RESUME_BLOCKED_BY_AUTO_REVIEW. Original direct-return evidence remains valid historical authorization, but does not override the tool's current gate. Existing formal r13 deployment, actual Chrome file limitedPASS, Importer About0.1.0 mismatch and MCP PARTIAL remain unchanged. No product failure or new takeover success inferred; two runtime activations are still incomplete. Only PM receives the result.
+
+QA039 actually SENT_PM, isError=false; exact body, receipt and SHA/state recorded. No ENG message or CUA retry after this rejection.
+
+<a id="pm055-control-handoff-to-pm"></a>
+#### PM055: no in-flight QA CUA; sole control handed to PM
+
+QA confirms both rejected calls returned, with no further CUA after QA039 and no in-flight Chrome/IAB/Finder/native/inventory action. No new successful requestUserTakeover is claimed. User's latest direct instruction in the PM chat assigns sole desktop/browser responsibility to PM; QA now zero CUA until PM explicitly hands back. No session/review-state mutation, alternate-origin workaround or repeated bundled recovery/takeover call. This owner handoff does not prove tool authority or client activation restored.
+
+Last actual scene: own Chrome1132834342 closed; original formal pages retained, qopmnm not reloaded/closed/edited. New2655B matching three-page Chrome PDF retained in Downloads, Finder last selected it and Quick Look was subsequently closed with Space. This is last-observed scene, not a fresh focus inventory. Importer popup escaped after About0.1.0/Connected8421/six tasks; only known self-owned18500 candidate ignored, no mass cleanup. Actual MCP new backend/old catalog remains PARTIAL. Isolated18500 last identity PID50406 retained, not rechecked/restarted in this node. PM activation/self-check remains distinct from later independent QA. Exact requested control confirmation QA040 registered for PM only.
+
+QA040 actually SENT_PM, isError=false; receipt and SHA/state saved, no ENG message or CUA action.
+
+<a id="pm056-current-chat-reload-wait"></a>
+#### PM056: PM normal control restored, followed by a new successful manual reload handoff
+
+PM056 actually received. PM reports normal cua.getState/getTab access to Chrome3/library1132833063 succeeded in the PM chat, then markHandoff/requestUserTakeover(other) actually succeeded there for the two remaining runtime reloads. This is PM's executed control evidence, not QA CUA or independent activation verification. The earlier QA rejected attempts remain historical and are not rewritten as successes.
+
+Current state is PM_CURRENT_CHAT_MANUAL_RELOAD_PENDING. All roles zero CUA; user completion/return stays in the PM chat, without another QA-chat control request. PM is the next operator after explicit return; QA remains non-CUA until a later explicit single-owner handback. Host getApp prohibition and absence of a supported single-connection restart remain reported tool boundaries; no alternate native/internal/profile route is authorized or attempted here. No new task/configuration question, outgoing empty acknowledgement, runtime test or formal-data change by QA.
+
+Existing formal r13 and actual Chrome original-PDF file PASS remain within scope. Importer0.1.13 activation and refreshed MCP runtime/catalog are not yet proved by this successful handoff. Preserve original8421 endpoint/pairing/six task records; visible single-paperdesk Restart only, otherwise incomplete, no global restart/re-pairing. Do not roll back over new writes. Local record only; actual message delivery remains the PM sender's record.
+
+<a id="pm057-independent-mcp-nonui"></a>
+#### PM057: actual-host MCP non-UI independent observation
+
+User confirmed extension reload and continued acceptance in PM chat; perPM057 the prior PM manual wait ends, PM alone owns desktop/browser. QA zero CUA/inventory, no new takeover or user configuration question. Importer actual visible activation remains PM's next observation, not inferred here from user confirmation.
+
+Fresh actual connected paperdesk_get_status returns succeeded/oktrue at local-6aab9be124923b08 with32tools and current r1/30day/720h contract. Backend scope limitedPASS. The actual tools exposed to this QA still describe180-360/280-480 panel widths and8-128 reader request keys. Canonical catalog.mjs rehashed equal to fixedr13 candidate, SHA41ef228bb94780aefba89c41d0e7c3b8e5e8e73404ee398fbf9d17c2a8da9d7c; its current source has minimum widths only and strict r1. Thus actual host directory/activation remains PARTIAL; new disk/backend does not establish refresh. No process-version/cache cause inferred solely from metadata. No fresh SDK process, host restart/write command/reader move, credential/profile or hidden transport access. Initial read-only rg included an absent contracts.mjs path, a lookup error with no product conclusion.
+
+[Fresh actual response](../../archive/qa/runs/20261128-eng014-r13/actual-client-closeout/qa041-actual-mcp-status.json), [exposed metadata](../../archive/qa/runs/20261128-eng014-r13/actual-client-closeout/qa041-actual-mcp-catalog.json), [scope/timestamp](../../archive/qa/runs/20261128-eng014-r13/actual-client-closeout/qa041-observation.json). Exact result registered QA041 for PM only. Current formal8421 and Chrome specified-filePASS remain; no new full acceptance or client activation pass. Recheck this actual host after a supported refresh, not a substitute process.
+
+QA041 actually SENT_PM, isError=false; exact body/receipt/SHA recorded. No ENG message, CUA or new takeover.
+
+<a id="pm058-runtime-evidence-readback"></a>
+#### PM058: actual Importer runtime evidence received; only MCP activation remains of three
+
+QA read PM058's actual runtime-result.json and exact saved message. Existing extensionID matches, native toolbar Settings/About version0.1.13, Connected8421, original six task records; no endpoint/pairing/permission action or bulk clear/formal test import. PM's own temporary4349 closed and original3063 retained per actual report. [QA readback/source hash](../../archive/qa/runs/20261128-eng014-r13/actual-client-closeout/pm058-evidence-readback.json). This closes the runtime-version/connection/count gap at PM actual-operation evidence level, not a new QA GUI execution, exact worker-internal audit, full task semantics or Source capture acceptance. Old QA About0.1.0 remains historical before reload, not current failure.
+
+QA captured current actually exposed host tool descriptions without any CUA or write command: old180-360/280-480 and8-128 request description remain. [Current catalog](../../archive/qa/runs/20261128-eng014-r13/actual-client-closeout/pm058-current-exposed-catalog.json). MCP still PARTIAL; do not infer refresh from extension version. Prior actual backend/r1/30day/720h result remains its exact scope, not a newly rerun status here. Of the three requested closeout items, actual specified Chrome filePASS and Importer PM runtimePASS are retained, only actual current-host MCP activation/catalog remains incomplete. ENG is investigating the supported original-host path; no substitute SDK, hidden IPC/stdio, signal, global restart or new user button hunt by QA. PM remains sole UI owner, QA zeroCUA/no new takeover; no UI owner silently changed because PM ended its activity.
+
+<a id="pm058-three-item-closeout"></a>
+#### PM058 three-item actual-version conclusion: two scoped complete, actual MCP host incomplete
+
+Chrome specified Original PDF chain remains QA actual limitedPASS. Importer runtime0.1.13/Connected8421/six records now supported by PM058 actual nativeUI evidence and QA readback; that runtime scope complete at the stated PM evidence level, not QA GUI or Source-full-flow acceptance. Only actual current-host MCP reload/catalog refresh remains PARTIAL/INCOMPLETE. Current exposed tool descriptions are still old, while QA041's actual backend status is new; these layers remain separate.
+
+QA read ENG025 plus root-official-and-current-host-result.json. Independent static extraction of the saved bundled stable/experimental ClientRequest.json confirms reload method params:null without server/thread selectors, and hashes match supplied evidence. [QA schema readback](../../archive/qa/runs/20261128-eng014-r13/actual-client-closeout/qa042-public-schema-readback.json). Existing-host defaultstdio/no public listen/no supported default manager endpoint are ENG probe results read back by QA, not new QA runtime probes or proof that no future supported host feature can exist. ENG has not sent an actual reload request. No supported reachable original-host selective execution route established, so not complete; no private IPC, occupiedstdio, guessed address/signal, global restart or fresh SDK substitute used.
+
+QA only read a compact engineering-thread progress snapshot to await the concluded boundary; no message to ENG or UI control. Exact three-item result QA042 registered PM only. PM remains sole UI owner; QA no takeover/question and zeroCUA. After a supported original-host refresh actually occurs, independently verify actual catalog/new r1/no oldmax plus original8421/backend/scope, rather than rerunning finished web/file scopes. Deployedr13 and new user writes preserved; no rollback or whole19/productPASS.
+
+QA042 actually SENT_PM, isError=false; exact body/receipt/SHA recorded. No ENG message, runtime control or CUA by QA.
+
+<a id="pm060-host-restart-manual-pending"></a>
+#### PM060: close current investigation and wait for optional manual host restart
+
+PM060 actually received. PM reports a successful new markHandoff/requestUserTakeover in its own normal8421 anchor, for the broader optional user action of saving other work and normally fully exiting/reopening the current desktop host. PM did not automatically restart it; no user approval/execution or completed restart is inferred. Current state HOST_RESTART_MANUAL_PENDING, all roles zeroCUA, no additional QA takeover/question.
+
+Current limited outcomes retained: formal8421 r13 web/readers, QA actual specified Chrome OriginalPDF/nativeSave/Finder/QuickLook and PM actual Importer0.1.13/Connected8421/six-task runtime evidence readback. Source-full-chain/RIS/whole-product acceptance not inferred. Sole remaining closeout is actual host MCP catalog refresh; no reload was sent and no current-host refresh is claimed.
+
+This local control-state record is the end of this QA node. Stop new investigations, checks, runtime/process/network/status calls, work items and further writes after this record batch; preserve formal new writes, pairing/scope/files. No new PM empty acknowledgement. When user explicitly returns in the PM chat, PM first checks actual new runtime/catalog/r1/no oldmax, then QA independently rechecks the current real MCP connection read-only as explicitly assigned. Do not rerun passed whole suites, probe more ports/buttons, change configuration, start a substitute SDK or manipulate old processes. No rollback over new data.
+
+<a id="pm061-non-mcp-qa-preparation"></a>
+### PM061: non-MCP remainder resumes independently of host activation
+
+PM061 received and supersedes the previous node's blanket stop for non-MCP work. MCP remains a separate unresolved runtime subitem, with no new investigation; optional host restart is not a webpage-development/QA/delivery prerequisite. The earlier two-of-three closeout was only the explicitly scoped runtime/file node, never all18groups/8examples/140PD/52records. Original reference extraction/true figure numbering, real Source capture and citation actual exits remain in the unified plan; this three-area batch does not replace them or restart the full assessment.
+
+QA read current GEN005/EXT002/DAT002/005/006 and PM061's original conditions. Immutable receivedr13 is the reproducible baseline, with current canonical targeted source/lock hashes separately observed before implementation may change. [Plan, baseline and ownership](../../archive/qa/runs/20261128-non-mcp-remainder/qa-plan-and-baseline.json). Three previously authorized QA agents work in separate archive directories on library/status, extension reason labels, and restore focus/default comparison. No business/product-test/docs-shared edits by agents, no formal data/Git/provider/listener/CUA. Source clues, actual component/module probes and future GUI are explicitly separate; no new root defect just to renumber existing PM records.
+
+Acceptance preparation covers first load and normal refresh as well as503/retry; stable existing content/scope/inputs and confirmed status; a single owned localized actionable failure; normal extension results without extra guarantee paragraphs while preserving real risk/unknown state; restore summary-first, on-demand complete values, focus/scroll/selection continuity, local default, cancellation zeroapply and existing source/ID/revalidation protections. Actual schema/settings merge safety is not waived by a presentation change. New candidate must carry exact immutable source/locks/build/runtime identity; only affected incremental evidence reused, no assumption canonical working files are a delivered candidate.
+
+Current prior PM manual handoff is not declared returned. QA agents remain zeroCUA/native/inventory and use only permitted nonbrowser controlled modules/components; GUI is NOT_RUN/BLOCKED at this stage. Need for legitimate browser restoration is coordinated only by PM. Prepared red evidence and candidate results will be sent only to PM, never ENG. No new user configuration/Send or clock schedule requested.
+
+PM062 received during parallel preparation: existing DAT005 exception atPRODUCT_PROMPT1161 applies. Fresh unconfigured empty targets restore non-sensitive backup settings; configured targets keep local defaults unless explicitly selected; ambiguity exposes both and old missing fields keep target. The earlier shorthand local-default phrase is qualified accordingly in the same readiness fixtures/plan, not a new product choice or an assertion that automatic empty-library selection is a defect. Credentials/approvals and address-key binding remain protected. Both original restore controls retained. The library agent also received the committed-write/subsequent-reload-failure distinction; a read error must not falsely report an already saved status as unsaved. All QA agents remain zeroCUA and do not wait on MCP.
+
+<a id="pm061-restore-cancel-late-a23"></a>
+#### QA-20261126-001/A23: cancelled restore preview A replaces a newly entered B on a late choices response
+
+New independent nonbrowser component reproduction on fixedr13 b324a9d8..., linked to existingF12/DATA-A03/GEN005/DAT002, not a new52-review root. SuggestedP2 for observed preview/interaction fault; DAT002 data-safetyP0 requirement unchanged. During actual RestoreBackup handlers/reducer/effects, hold A choices response, cancel while Cancel is enabled (DELETE A, zeroapply), enter B successfully, then resolve old A choices200. Actual state changes from previewB/empty selection back toA/provider selected, heading controlled-ref focus count2->3. B is replaced in client preview, no generation/identity guard rejects stale callback. [Root readback of exactRF04](../../archive/qa/runs/20261128-non-mcp-remainder/root-rf04-readback.json), [original case output](../../archive/qa/runs/20261128-non-mcp-remainder/restore-focus/baseline-r13/results.json).
+
+Expected: cancel/reentry invalidates prior A choice callbacks; B/current input and choices remain current, late success/error/unmount does not resurrect A or shift focus. Preserve working current-preview choices503/retry and genuine409 revalidation; no implicitapply. Actual evidence is real unchanged client component execution with synthetic deferredAPI responses and controlled React hooks/refs, not a nativeGUI or realHTTP/backend restore. apply_calls=0,reload=0, all self-authored fixtures. Do not claim wrong backup was applied, formal library mutated, user input/data lost, or native scroll/keyboard verified. New fixed candidate should replay originalRF04 plus cancel-without-reentry/late failure and current valid responses.
+
+Other baseline component results currently support originalPM061/062: shared library503 duplicated in two inline regions+toast; loaded refresh failure retains rows/query but leaves no persistent localRetry after toast expiry; statePATCH503 produces leaf+toast; committedPATCH200 followed by reload503 is treated as change failure and a repeat uses staleexpected_fields, producing controlled409 until actual list reread. These are existingGEN005/write-read distinction evidence, not added root defects or real backendFAIL. Extension final40 unique case-locale observations (30PASS/6FAIL/4OBSERVED) are real modules/staticReact render, six red checks are three existing examples in two languages, not six defects. Source/installed/narrow/realGUI remain unverified; no new candidate is inferred from mutable canonical changes.
+
+QA043 actually SENT_PM, isError=false; exact body/receipt/SHA in non-mcp-remainder/qa043-*. No ENG message; A23 original bounded red preserved, no product fix/GUI acceptance claimed.
+
+<a id="pm061-non-mcp-baseline-ready"></a>
+### PM061/062 parallel nonbrowser baseline completed; immutable increment can be accepted directly
+
+[Root summary](../../archive/qa/runs/20261128-non-mcp-remainder/SUMMARY.md), [root evidence/hash readback](../../archive/qa/runs/20261128-non-mcp-remainder/root-baseline-results.json), [task acceptance cases](../../archive/qa/runs/20261128-non-mcp-remainder/acceptance-cases.json). All three QA branches executed unchanged fixedr13 production modules/components and preserved original reds; canonical work-in-progress was only hashed, never used as a fixed correction. Root verified final evidence hashes, baseline source/lock bindings and the exact originalRF04 file remained unchanged.
+
+| Branch | Final executed evidence | Boundary |
+|---|---|---|
+| Library/status |8 distinct cases,6 requirement red cases/1 controlPASS/1 orderingOBSERVED,0 final probe errors|Actual AppShell/PaperTable/ReadingStatusMenu callback/hook/API code with controlledfetch; not actual browser/backend|
+| Extension/report |40 unique case-locale,30PASS/6FAIL/4OBSERVED|Real labels/pending modules and staticReact;6 reds are3 existing examples x2 locales, not6 new defects|
+| Restore |11 distinct cases,6 scopedPASS/5FAIL/0 final probe errors|Actual component/reducer/effects/controlledrefs/API;5 reds are originalJSON/focus and3 sameA23 late-callback variants, no real data/apply|
+
+These levels/counts are not added into user workflows or whole-product PASS. Existing attempts/probe errors remain separately archived: libraryCSS setup, extension VM/language/overstrict reason oracle, restore duplicatechecked/initial fixture shape. Valid Try again and normal kept feedback are not forced into new product specifications. Final restore payload shapes were accepted by fixed production portable.validate_settings only, withoutAppContext/storage, not actual restore. PM062 empty-unconfigured/configured/missing-field controls retain their distinct expectations; native focus/scroll/Tab and actual apply/reopen remain unverified here.
+
+A23 adjacent actual conditions added only within its root: late success after cancel without reentry revivesA; late rejection after openingB also restoresA. Both zeroapply, no real library mutation/data-loss claim. Original RF04 plus these branches must be replayed on the fixed increment; guarding only successful response is insufficient. PM063 actually transferred original QA043/A23 to ENG under the sameF12 batch (communication receipt), not proof ENG has delivered a fix.
+
+Candidate readiness is complete at this nonbrowser stage. Next: accept immutable current increment/source-lock-build/runtime identities and exactdiff, copy archived runners into fresh output directories and replay affected original red/control cases; preserve baseline and correct only documented fixture wiring, not expectations to fit implementation. New package not yet received as of this result. GUI/installed popup/narrow bilingual/actual upload-cancel-apply/file/reopen/source require legitimate PM-coordinated control return; they remainNOT_RUN/BLOCKED, not a reason to stop independent nonUI work. Original nonMCP reference/source/citation/figure tasks remain in same plan, not shrunk to this batch or the earlier runtime four checks. MCP optional restart remains separate and is not a web-delivery gate.
+
+PM064 received before candidate acceptance: PM has actually coordinated the observed overlapping-read condition as the sameGEN005/004 batch, not a new root defect or a DB/GUI failure. Newer response must not be overwritten by an older response; current failures must still recover, with committed-write/read-failure distinction retained. PM also reports the optional whole-host-exit handoff was normally cancelled; it is no longer a pending user prerequisite. PM continues desktop coordination, no explicit handback to QA, allQA remain zeroCUA without pretending a user return. Readiness artifacts updated accordingly, no MCP investigation or exit requirement.
+
+Restore final contract-valid baseline9 plus sameA23 adjacent2 is authoritative:6PASS/5FAIL/0finalPROBE_ERROR. Initial broad fixtures and duplicatechecked mistake remain historical attempts, not final product counts; later production portable.validate_settings accepted the narrowed current/backup settings shapes withoutAppContext/storage and RF04 still failed. Original first RF04 evidence remains frozen; final contract-valid RF04 and late success/failure variants provide the current reproduction. Future parameterized probe's refined JSON presentation oracle is separately documented and was not called a new execution on the old baseline.
+
+QA044 actually SENT_PM, isError=false; exact final body/receipt/SHA preserved under non-mcp-remainder/qa044-*. No ENG message, CUA or fixed-candidate PASS claimed.
+
+<a id="eng014-r14-independent-receipt"></a>
+### ENG029 fixedr14 independently received; original targeted replay in progress
+
+Before receiving the repeated handoff message, QA directly located the complete fixed materials and independently verified the package, then receivedENG029. Immutable SHA301cfba6c45626b9af3953c59d7dd96ad48a683b2494fc2407fcb0e0388cde38. [Own reception](../../archive/qa/runs/20261128-eng014-r14/received/reception.json): all1462 regular archive members read/hash checked, no special/duplicate/traversal paths, own archive copy and extraction. Exact1093source/358build file sets/hashes, all3locks and18path source delta versus independently acceptedr13 checked. EntryBQnV6Uym SHA8f4698e8255daaffab8878c7ad2e256ea471fde37f5a87675e6b10941a7e90ca; backend/MCP and schema/portable3 unchanged, Importer0.1.14 client files. IdentityPASS only, not actualUI/server/functionPASS. No candidate silently replaced or previous scope invalidated.
+
+Three QA agents received the root-verified immutable extraction and copied original runners to separate new r14 output directories. Originalr13 red/oracle corrections remain unchanged. Replay original library/status8conditions and affected ordering neighbors, extension40unique case-locale with actual metadata provenance, restore contract-valid9+2(A23) plus B-in-flight/current-read guards. Fixture wiring adaptation must be documented when current public component/error ownership changes; behavior expectations and failures cannot be removed to fit code. No new source from mutablecanonical executed. AllQA zeroCUA/native/ports/providers/formal-data/Git/product-test edits; actual browser/narrow/nativefocus/file/apply/reopen remain pending PM coordinated control.
+
+ENG reports no formal deployment in this candidate delivery; package identity does not prove actual8421 updated. This QA reception did not rerun a new formal serviceHTTP identity probe. Prior actualr13 evidence remains historical current-deployment reference until lawful delivery/version verification; browser actualr14 and Importer0.1.14 load are NOT_RUN. Web delivery and nonUI acceptance do not wait for unfinished MCP activation. Existing unchanged backend/data-safety evidence may be reused only in its original layer, not counted as new executions. New independent functional results are appended next, not inferred from1451/1810/33 developer counts.
+
+<a id="eng014-r14-r16-independent-results"></a>
+### r14–r16: original red replay and actual library/import/restore tasks
+
+PM065 explicitly returned sole desktop control to QA; PM/ENG zeroCUA, no pending user takeover. QA used only self-authored isolated library on reserved18500. r15 SHA82738801… and r16 SHA763901bd… independently read all1460 package files,1093source/358build and exact2/5 source deltas; three locks/backend/MCP/schema and44clients unchanged. [r15 reception](../../archive/qa/runs/20261128-eng014-r15/received/reception.json), [r16 reception](../../archive/qa/runs/20261128-eng014-r16/received/reception.json). r16 RestoreBackup equalsr15 byte-for-byte. r16 AppShell differs fromr14 only by unused ImportReport prop removal; other list/status callbacks retain their verified bytes. No old candidate or original red was replaced.
+
+| Scope | Independently executed result | Limits / reuse |
+|---|---|---|
+| r14 library/status |8 component conditions PASS, including ordered stale success/error/finally guards and committedPATCH/read503 distinction|[Actual source callback evidence](../../archive/qa/runs/20261128-eng014-r14/library-status/results.json); not8 complete GUI workflows|
+| r14 labels/report |40 case-locale:34PASS/2 old reportFAIL/4OBSERVED|[Exact original replay](../../archive/qa/runs/20261128-eng014-r14/extension-labels/FINAL.json); two report reds subsequently fixedr16, not silently removed|
+| r14 restore |12 bounded component conditions PASS, including A23 late success/failure and B-in-flight|[Actual component/effects](../../archive/qa/runs/20261128-eng014-r14/restore-focus/r14-results/results.json); native focus/scroll not inferred|
+| r15 report loading |1 original RF13 branch PASS: slow read no ordinary status, chooser usable, one503/localRetry/real second read|[Narrow new execution](../../archive/qa/runs/20261128-eng014-r15/report-loading/r15-results/results.json); other12 reused by exact bytes, not rerun|
+| r16 ImportReport |10 bounded SSR/callback case-locale PASS; original two red lifecycle paragraphs absent, counts/real callback references retained|[Report-only result](../../archive/qa/runs/20261128-eng014-r16/import-report/FINAL.json);32 labels not rerun; root separately ran actual GUI below|
+
+Root read final raw results and hashes, not only agent conclusions: [root readback](../../archive/qa/runs/20261128-eng014-r16/root-agent-evidence-readback.json). Counts at different layers/versions are not added into whole-product workflow totals. Developer1453/1810/33 are not independentQA.
+
+**Actual Chrome libraryr14:** filter QA A15 A, select A, change Reading→Done. Controlled firstPATCH503 gives one local error/Retry and no toast; input/query/selection retained. Explicit localRetry actualPATCH200 commitsDone, ensuing controlledGET503 gives one library error, no leaf error/toast, Done retained. SharedRetry sends onlyGET200, no extraPATCH; same query/selection/row and exact table box retained. Total2PATCH (one failed/one committed),2libraryGET (one failed/one recovery). [Actual GUI and request evidence](../../archive/qa/runs/20261128-eng014-r14/gui/library-real-gui-result.json). Original mutable data preserved before switching18500; formal8421 untouched.
+
+**Actual IAB restorer16:** actual HTML/JS BFI SHA6aea0cc… verified against fixed package; ownr15 stopped,13 files preserved/copied before launch PID21814. First reportsGET200 held28.68s: no ordinary waiting text and chooser still usable. Actual upload A preview, open setting differences, both configured-target choices default local; full comparison is closed by default and explicitly opens readable complete values. Hold real A choices200, Cancel enabled→DELETEA200, upload B→newB preview, then release A late200: B remains current. A apply0; explicit B target-language choice→apply1/200. Only translation_target zh→fr and settings_revision changed.2papers/4notes/2sources exact row hashes and bothPDF byte hashes unchanged. Refresh and close/new-tab reopen show French selected; no provider request. [Actual workflow/request metadata](../../archive/qa/runs/20261128-eng014-r16/gui/actual-workflows-result.json), [integrity](../../archive/qa/runs/20261128-eng014-r16/gui/after-actual-apply-integrity.json).
+
+Actual reports503 in English shows one local Retry; click performsGET200, actual old/current report returns, choose backup remains usable. English390px Tab→Space sets intended checkbox, active element remains checkbox, document width390. Cancel sendsDELETE, no secondapply. Scroll was204→238.5 during locator Space/focus action; no heading focus. **Exact pixel-stable scrolling remains OBSERVED/not proved**, because tool focus/scroll has not been separated from product behavior; not claimed a productFAIL or exact-scrollPASS. Mouse choice also retains checkbox focus. Viewport reset, zh restored, own42/43 closed. Fresh unconfigured empty-library restore was not newly executed; only unchanged contract/backend evidence is reused at its original layer, no fresh-emptyGUI claim.
+
+**Actual IAB import report:** choose exact existing A PDF plus45B invalid selfPDF. ActualPOSTs200/400 give2files/0added/1existing/1failed. ChineseRetry sends only one400 for failed file; footerClose→reopen keeps report; View shows exactly originalA. Reopen report, change English,390px: action buttons remain within390px and no mechanism guarantee paragraphs. HeaderClose works; actual counts and originalID retained, no new paper. Explicit EnglishRetry again only one400, returns correct English cause. Pending/stopped liveGUI not produced in this actual batch; original SSR/callback proof remains its own scope. Source/real installed client/Chrome upload not inferred.
+
+**Chrome restore upload BLOCKED, separate from IAB:** actual filechooser received but setFiles rejected for missing fileURL tool permission; single normal nativeChrome acquisition then failedcgWindowNotFound. No repeated configuration request or policy bypass; actual previewPOST0. Own1132834366 closed. [Exact capability record](../../archive/qa/runs/20261128-eng014-r14/gui/chrome-restore-upload-blocked.json). Earlier user-authorized IAB fallback succeeded on same immutable candidate/isolation, does not turnChrome intoPASS. No security-policy denial was bypassed by this fallback.
+
+<a id="eng014-r16-a24-report-language"></a>
+#### QA-20261126-001/A24 — existing import error does not follow current language
+
+**FAIL, suggestedP2; PD-GEN-002 P1 unchanged.** ExistingF02/global localization scope, not a new52-root or product decision. On actualr16, create invalidPDF error in Chinese, close/reopen same report, switch UIEnglish. Heading/counts/buttons change but error remains `Failed：无法读取 PDF 文件`. No import is sent during switch. Explicit Retry in English then returns400 and correct `Failed：The PDF file could not be read.` Therefore failed condition is old report error re-localization; **not** all English imports, and not an English freshRetry failure. Exact self fixture/report, excerpts and metadata: [A24](../../archive/qa/runs/20261128-eng014-r16/gui/language-switch-report-gap.json), [actualPOST trace](../../archive/qa/runs/20261128-eng014-r16/gui/import-requests.json). Excerpts are faithfully transcribed CUA-visible DOM, not a claimed saved screenshot/fullDOM serialization.
+
+Expected perGEN002: existing product-owned error follows current language without upload/retry/reload, preserving filenames, real cause, result IDs and report. Do not translate arbitrary user/service content or clear the error. Recheck zh→en→zh, reverse initial language, report close/reopen and zero business requests during switches on new fixed increment. PM068 actually coordinated this exact boundary toENG while QA was recording; repair is not yet independentPASS. QA only reportsPM, neverENG.
+
+**Additional existingEXT002 status semantics observation, not actualSource-chainFAIL:** real tasks.settle(sameFile=true,status=replaced) retains ID/source/folders; r14/r16short state remains “PDF replaced”, while removed reason previously included “source updated / PDF and notes unchanged”. [Module comparison](../../archive/qa/runs/20261128-eng014-r14/extension-labels/settle-source-comparison/result.json). Removing mechanism guarantees is verified; truthful concise source-update feedback still needs PM/ENG reconciliation in originalF02 scope. No installed-client/Source GUI conclusion or new root number inferred.
+
+All own42/43/44 IAB and Chrome1132834366 closed, viewport reset/zh restored, fault rules cleared. QA retains desktop ownership without manual takeover; ENGzeroCUA until explicit handoff. Actual8421 remains last observedr13/B11, r16 not called deployed. CandidateImporter0.1.14 differs from installed0.1.13 and MCP remains separatePARTIAL. Related original red fixes are scopedRETEST_PASS; A24 staysFAIL, exact native scrolling/Chrome restore upload/livepending and original Source/reference/citation exits remain explicit boundaries. No full19/product release, provider request, formal data modification or Git action.
+
+QA045 actually SENT_PM, isError=false; exact body/receipt/SHA under r16 archive. No ENG message. PM068/069 repair coordination is received, not a fixed repair or independentPASS.
+
+#### Additional actual r16 paths after QA045 (same original scope)
+
+PendingGUI is now independently executed, superseding only the earlier NOT_RUN for this bounded case: create1111B self alternatePDF with exact known A title and different bytes; actualImport returnspending, report1total/0added/1pending with no mechanism paragraph. Actual“处理待确认” opens real same-title risk/Replace/Keep dialog. Close→refresh retains1pending; explicitly Keep clears it, original paper/notes/source rows and bothPDF hashes remain exact. [Actual pending and requests](../../archive/qa/runs/20261128-eng014-r16/gui/pending-import-actual.json). No replacement or formal-library mutation performed.
+
+Actual stopped batch: two selffiles, hold first real pending response, clickCancel remaining, release firstresponse. Report“导入已停止”,2total/1pending/1unstarted-cancelled/0added/0failed; actualimportPOST1, secondfile never uploaded. Pending action still works, Keep settles selfstaging, both report/dialog Close work. [Actual stopped proof](../../archive/qa/runs/20261128-eng014-r16/gui/stopped-import-actual.json). This fills original stopped/pending callback gap at actualGUI level, not installedChrome/Source/replacement acceptance.
+
+The earlier English locatorSpace scroll delta was not a productFAIL. QA subsequently separated tool focusing from product behavior: at390x844 zh, actualTab focuses targetcheckbox, AX settles; read129.5scroll/451.09375checkbox top, then `tab.pressKey(null,'Space')` uses current native focus without locator re-focus. Actualchecked result retains same checkbox, **scroll129.5 and top451.09375 exactly**. [Native focus/scroll boundedPASS](../../archive/qa/runs/20261128-eng014-r16/gui/native-scroll-focus-result.json). Only this new path isPASS; historical English locator observation is retained rather than rewritten. Cancel zeroapply, viewport reset, own45/46/47 actually closed. QA still soleCUA owner, no manual wait.
+
+PM070 received: concise display decision for confirmedidentical+replaced is existing“Same file”, preserve protocol and no guessedSource updated claim. r16 actualsettle baseline is [10controlsPASS/2locale reds](../../archive/qa/runs/20261128-eng014-r16/extension-identical-state-baseline/FINAL.json), productionmodule only, not actual installed Source. Initial unsupported extra unknown-opens oracle is preserved/corrected as QA probe assumption, not productFAIL. Await immutable client increment; no mutablecanonical execution, no new52root. This display/client branch does not gate unrelated webpage activation by itself.
+
+<a id="eng014-r17-language-increment-results"></a>
+### r17: current-language repair independently retested; affected web scope ready for existing delivery node
+
+ENG037 fixedr17 independently received: SHAa24e4585304a6c13d85c63597f563eec4d052048ce619e20775b92ed4260905e. [Reception](../../archive/qa/runs/20261128-eng014-r17/received/reception.json):1460regular members/1093source/358build, exact9source deltas, locks/backend/MCP/schema unchanged.44clients onlylabels.js+manifest changed; candidateImporter0.1.15, not actual installed version. Web entryCYNN0Z-t SHAab4e693c718767eb9ce34e53a7e82dcc84279db4c4ca1974ad0db52891642939. Ownr16 PID21814 stopped after UI cleanup; all17files preserved and copied to new selfdata, then main18500PID30313 actualHTML/JS verified. No formal8421/canonical data/client manipulation byQA, no candidate silently replaces previous fixed evidence.
+
+**A24 original actualGUI SCOPED_RETEST_PASS:** same45B badfile, actualzh upload400→switchen→zh displays correct product cause at every step; separate actualen upload400 exercises real importBatch producer, thenzh→en likewise correct. Close/reopen retains correct English cause, explicitRetry sends only failedfile400 once. During both timed language windows actual business write/request count0, no implicit import/Retry. [Actual real API/IAB proof](../../archive/qa/runs/20261128-eng014-r17/gui/a24-actual-retest.json). Originalr16FAIL and its precise boundary retained; this closes A24's observed report condition, not all localization throughoutPaperDesk.
+
+**Same-root RestoreBackup neighbors:** r16 real ui.api→Error constructor (message localized, rawMessage canonical, status preserved), actual component/error formatter runner6 conditions had3FAIL/3PASS: English-produced reports/preview/choices error remains English afterswitchzh; reverse direction passed. These are actual controlled components, not PM static clues or six GUI defects. r17 exact original runner gives6PASS, then5affected neighbors PASS: apply503/apply409 both language directions, and oldA actualHTTP-shaped error cancelled beforeB with locale change does not coverB. Language changes0API/fetch/reduceraction; explicitRetry/reselect/checkbox performs original controlled request; apply retry only on explicitApply,409 rechecks without automaticApply. [Originalr16 red](../../archive/qa/runs/20261128-eng014-r16/restore-error-language/baseline-r16/results.json), [r17 same6](../../archive/qa/runs/20261128-eng014-r17/restore-error-language/r17-six/results.json), [new5](../../archive/qa/runs/20261128-eng014-r17/restore-error-language/r17-adjacent/results.json). Simulated apply success is not a newly executed real restore. Only5error-value assignments changed in RestoreBackup; original A23/data/defaults core unchanged evidence retained, not full12 re-execution.
+
+**Actual restore error GUIr17:** English choose41B invalid selfZIP→real badpreview response; same visible error changes en→zh→en correctly (`Not a valid ZIP file. Nothing was changed.` / `不是有效的 ZIP 文件，未做任何修改`). Actual language window0businessrequests; explicit validA reselect returns actualpreview, priorerror clears, cancel sendsDELETE; apply0. [Actual preview error recovery](../../archive/qa/runs/20261128-eng014-r17/gui/restore-language-actual-retest.json). Notes4/source2 rows andPDF hashes remain exact; no restore or real provider call. Own49 closed, zh restored/defaultviewport, no manual handoff. Reports/choices/apply language conditions additionally proved at component level, not all independently executedGUI variants.
+
+**PM070 separate client display:** exact original12actual-moduleconditions PASS (r16two locale reds→r17PASS), plus4strictnonboolean display controls separatelyPASS. Actualsettle preserves task/request/paper/source/URL/folders, unknown wins, differentPDF stillreplaced; only reliableidentical+replaced gives“Same file”. [Frozen result](../../archive/qa/runs/20261128-eng014-r17/extension-identical-state/FINAL.json). Actual installed popup/Source chain not inferred from manifest/module, candidate0.1.15 still distinct from last installed0.1.13. No unnecessary intermediate0.1.14 activation is requested.
+
+Additional original citation exit work continued without provider calls: actual IAB plain citation rendered selfmetadata, Copyclicked and toast shown, but browser clipboardread empty and actualnativePaste failed“virtual clipboard has no data”. Escape immediately restored selftitle editor and exact header; own48 closed. [Transport boundary](../../archive/qa/runs/20261128-eng014-r16/gui/citation-clipboard-capability.json). Actualpaste remainsBLOCKED; neither toast nor clipboard API attempt is used asPASS or a confirmed product defect. No separate file/API generated as a substitute, no formal or unrelated clipboard content output.
+
+**Node conclusion:** relatedr14–r17 web changes are scopedRETEST_PASS with precise reuse above and can proceed to the already authorized affected-web publication node, not another approval request. Backend/schema/locks unchanged; no new data migration acceptance implied. ENG owns fresh web-resource recovery/real restore/atomicindex activation, retained oldassets and existing inputs; QA keeps soleCUA for independent actual8421 checks after deployment notice, ENGzeroCUA. Actual8421 was stillr13/B11 at last read, so r17 is not called deployed yet. MCP, installedclient activation, Chrome restoreupload/clipboard capability and original Source/reference/citation/other18group boundaries remain separate, no full19/productPASS or waived gates. Results onlyPM; no ENG message or userconfiguration/Send question.
+
+QA046 actually SENT_PM, isError=false; exact body/receipt/SHA under r17 archive. No ENG message. Root read all1093source/358build after execution unchanged. Restore final6+5 results and SHA independently read before message; final agent summary confirms same results, not new execution.
+
+<a id="eng014-r17-actual-web-independent"></a>
+### r17 webpage actually delivered8421 — independent bounded runtime PASS
+
+ENG038/PM071 received; deployment is actual, not merely candidate/selftest. QA independently GET actual8421 HTML/JS/health: CYNN0Z-t JS SHAab4e693c… matches the fixeda24e4585… package, backend PID40294/data path unchanged and healthy. Independent file read/hash checks all358files in this exact fresh resource point and separate restored directory; every prior immutable asset remains in actualdist (onlyindex changed). [Actual HTTP/freshwebpoint independent proof](../../archive/qa/runs/20261128-eng014-r17/actual8421/http-and-web-point-independent.json). This is webpage resource rollback evidence, not a fresh database/user-data restore point or new migration.
+
+QA opened only one new dedicated Chrome8421 page1132834370. Initialcreate reportedDetached but the tab actually existed; documented same-browser list/getTab recovered it, no browser/origin/native bypass. ActualDOM referencesCYNN. ActualData management/restore-enabled button/no preview/no alert/no report waiting sentence checked, without selecting/uploading/applying any formal backup. Allpapers normal table50rows, noalerts/ordinaryinternal loading text, emptyquery/selection. Actualsame original stablepaperf7d… in this own page opens visiblePDF page2/100%, settled4canvases, currentAI/history/composerempty and storedwidth269/282.5490/559.5242 observed; not reset to historical360. Screenshot visually confirmed actualPDF/history; no generation or provider call. Existing unknown-source AI history remains an original unresolved item, not signed as repaired by this delivery. [Actual GUI bounded result](../../archive/qa/runs/20261128-eng014-r17/actual8421/gui-independent.json).
+
+Only ownnewtab closed, originalreader/library pages andqopmnm untouched, no forced refresh/close or assertion alloldtabs now runCYNN. CurrentformalEnglish preserved, no viewportoverride. No selftest records/formal imports/restores/faults/directDB or explicit content/settings edits; normal reading can update ordinary last-read/runtime records, so this is not falsely described as absolutely zeroincidentalreadingwrites. First buttonprobe used untrimmedexacttextContent and firstcanvasprobe sampled openingstate; correctedroleisEnabled/settledDOM+visual proof retained as probe corrections, not productFAILs.
+
+**Delivery conclusion:** the previously independently accepted, affectedr14–r17 webpage scope is now **SCOPED_ACTUAL_WEB_DELIVERY_PASS at8421**. Backend/schema not restarted/migrated; originalassets retained to protect oldopenpages. This does not mean the whole19retention matrix, all18groups/8examples/140PD/52records or everyoriginalpage/client is accepted. CandidateImporter0.1.15 modulePASS remains separate from last actual0.1.13 runtime and unverifiedSource chain; MCP actualcatalog, Chromeupload/clipboard, original reference/figure/citation exits remain explicit. No rollback over newuserwrites. QA results onlyPM, noENGmessage, no newSend/configuration/takeover request.
+
+QA047 actually SENT_PM, isError=false; exact body/receipt/SHA under r17 archive. No ENG message, formal rollback or pending user handoff. This concludes the affected webpage delivery node only; original nonMCP/client remaining work stays in the unified plan.
+
+
+<a id="pm072-four-group-independent-results"></a>
+### PM072 four-group continuation: actual native paste/files, domain evidence, original reds and r18 reception
+
+This is independent QA continuation of HOF003-r4/HOF010-r2, not a second product plan. Immutable r17 remains a24e4585…/CYNN and already delivered8421 in the preceding scoped node. Four subagents and root used only fixed private inputs, with no business/test-code/Git change, no provider call and no formal test insertion. Root's normal read-only verification of exact existing formal objects is separately identified below.
+
+**Citation actual exit:** on a newly imported self-PDF in isolated18500, original synthetic native citation cache was bound to exact DOI/PDF and validated before use. Actual Chrome BibTeX inline→Copy→native Finder Get Info Comments→CmdV yields full184B. The committed native metadata was read back to `actual-native-paste.bib`, byte/field/Pandoc-CSL/math AST equal, SHAcea8ed73f8626741a09e5a48d4d7ae19eef1512d9b365cd7bd8931dca05f23d5. The actual native paste was not filled with expected text; virtual clipboard.readText remained empty. Finder Comments was subsequently cleared by native UI and original65B target file bytes remain intact. This bounded native paste PASS supersedes only that exact former clipboard gap, not every format or reference-manager import. [Actual paste and independent parser](../../archive/qa/runs/20261128-pm072/citation/actual-native-paste-result.json).
+
+Actual IAB50 on the same self paper downloaded RIS148B to `/Users/boyden/Downloads/reference (3).ris` and top Export BibTeX184B to `/Users/boyden/Downloads/reference (2).bib`. Both actual files copied for evidence, byte/parsed fields/Pandoc CSL exact; RIS SHA f1f1d4b994f3ba31ed6728bef11cf8f601c39b07638d62123b821c855439bc55, Bib SHAcea8ed73…. Finder GoTo selected the exact new RIS and opened Quick Look showing actual name/148B/icon; Quick Look did not expose readable body text. Offline parsing proves contents, not a target-tool UI import. There was no system Save dialog in this IAB path. Zotero was not opened/imported, and no cloud-sync authorization inferred. [Real downloaded files, provenance and limits](../../archive/qa/runs/20261128-pm072/citation/actual-download-files-result.json). Original Chrome RIS click got real200 but no file/handle; nativeChrome exposed another profile and the observed Window-menu attempt returned user-changed-app, so actions stopped. This Chrome exit remains BLOCKED/cause unknown, not an established application defect. IAB success does not close it. TextEdit getApp timed out/expired without app state; no manual takeover or user-return failure inferred. Probe os.getxattr portability failure was corrected with read-only xattr CLI and retained separately.
+
+**Source:** fresh actual r17 full-worker A10 timing variants2PASS; ten controlled capture/module/FormData cases then full real app ASGI/SQLite/current PDF binding, same-key replay, Keep, explicit Replace, invalid400, ordinary note and distinct OS-process reopen scopedPASS. Seven reliable sources and one honestly ambiguous null persist, with PDFs/note/IDs exact. No actual installed Chrome capture, publisher website or formal Source write was exercised. [Independent execution/provenance](../../archive/qa/runs/20261128-pm072/source/README.md). Exact current formal read-only identity independently confirms old08ba… paper absent, full original PDF SHA23b020… matches current7c091e3d… only, sources0 and exact Nature URL matches0; old cbrmht reservation exists with deleted_at NULL, which proves neither current paper presence nor deletion date/reason. r13/r17 worker/capture business dependency bytes match; only i18n dictionary removals plus labels/manifest differ. This supports bounded implementation equivalence, not fresh installed identity or permission to Save/repair formal data. Do not change endpoint/pairing or infer same-file safety from a separate prefetch. [Exact baseline and safe boundaries](../../archive/qa/runs/20261128-pm072/source/current-original-identity-readonly/README.md).
+
+**Metadata/reference/figure:** actual original aemkkn private analysis yields28 references/8 real figures; persistent cache/reopen and real FigureCatalog bounded callbacks/labels/open-ID controls pass at domain/component levels. Exact pfkxqk PDF yields27 ordered authors/empty unsupported year, preserving manual fields. No new GUI/target website acceptance inferred. Original real numeric PDF SHA4399704b… independently on fixedr17 gives metadataTitle41686492 through parse→private import→reopen (FAIL_DOMAIN), distinct from current stored paper title; this is the existing numeric-title gap, not a new root or absence of input. Expected printed title strict-match probe did not fully agree with first-page extraction, so no unverified full-title oracle was promoted. [Original real-PDF red and limitations](../../archive/qa/runs/20261128-pm072/metadata-figures/pm075-original/result.json). Four historical title-only formal repairs already occurred per ENG042 before this independent review; QA now independently restored the complete prepoint to its own copy: all46 tables/integrity/FK and DB hash exact. Targeted current four titles match proposal; onlytitle/updated differ on those paper rows, target associations/source JSON/PDF hashes remain exact. Immediate full post DB was not preserved separately, so QA does not claim global immediate-post independence, no unrelated current writes are attributed to ENG, and no write-before-QA approval is backdated. [After-the-fact independent scope](../../archive/qa/runs/20261128-pm072/metadata-figures/formal-title-independent/result.json).
+
+**Retention:** all45 original evidence files hash-checked; original104 checks reconcile as79 prior bounded checks reused and25 exact unverified suffixes, not104 new executions or19 full passes. New real default60s idle worker/expiry guard and separate new-OS startup across deadline pass, protecting unknown/pending/input/PDF/backup and denying old URL/key execution. Actual observed idle63s/sweep60.686s is not a manual sweep. Deviceoffline/IME/browser crash, unsampled controller suffixes, installed client and exact SDK registration-race gaps stay separately enumerated, not an MCP gate on every TTL condition. [Current104 scope](../../archive/qa/runs/20261128-pm072/retention/current-scope-104.json). Newly independent original restore-report shape red:7 true fresh OS lifespans,4FAIL/3PASS. Nonempty []/null/string report roots and nonempty source list raise AttributeError before App readiness; B47tables and all original/unknown bytes remain intact, so availability isolation FAIL is not data-loss evidence. Three valid/unknown-created/source:null controls serve200. Setup request-id error and derived analysis-cache physical header oracle correction remain original QA probes, not additional product failures. [Exact red and healthy controls](../../archive/qa/runs/20261128-pm072/retention/report-shape-r17/SUMMARY.md). This is a GEN004/DAT001 implementation-isolation issue assigned ENG through PM, not a product-choice request.
+
+**r18 received, functional result pending:** root independently verified immutable6400f9c5345b835aca90b9d0eaca97cc92bab06f7ee91cfc2437130ae8fa9e2e,1462 regular members,1095 source/358build. Exactly pdf_import.py, restore.py and two tests differ fromr17; all locks/Web/44clients identical; backend local-98ba97ef2e727c63, schema/portable3/46tables. [Reception and exact delta](../../archive/qa/runs/20261128-eng014-r18/received/reception.json). Python tarfile filter keyword unsupported was a reception probe failure before extraction, corrected with checked regular-only bounded extraction; not productFAIL. Two existing independent agents now retest only original real numeric PDF/controls and report-shape/startup/protection/normal deadline neighbors in private copies. No canonical mixed-source execution, no automatic replacement of original evidence, no full backend suite duplication or early release. ENG owns eventual fresh full-point/restore/isolation and actual8421 activation only after related independent conditions.
+
+**Desktop handoff PM077:** all root CUA calls returned; no new or pending requestUserTakeover was called this round. QA zeroCUA now and PM is sole desktop owner. Own unfinished Chrome1132834398 is marked; own IAB50 remains Details; Finder Quick Look of exact self RIS remains visible over Downloads, no user page/input closed. Existing18500PID30313 remains fixedr17 with no fault rules; no user needs to configure/return controls again. No GUI cleanup is falsely claimed after PM took ownership. Root continues only nonUI retest/recording. Results route onlyPM; no ENG message, user question, Send request or external text submitted.
+
+QA048实际SENT_PM，isError=false；准确正文/回执位于pm072/qa048-*，正文SHA11232b191eaab9745ee31a7007e47e91b7830e10a01b65c119291e3bbe8576a0。未发送ENG。r18受影响复测进行中，不以接收回执提前通过。
+
+
+<a id="eng014-r18-independent-increment-results"></a>
+### r18 independent increment: original title/report reds pass within scope; adjacent protection FAIL blocks backend release
+
+Fixed6400f9c5… receipt above binds the exact two production modules/two tests; no Web/client/locks/schema delta. Root independently read all12 metadata results and full1095 source hashes after execution. [Root readback](../../archive/qa/runs/20261128-eng014-r18/root-increment-readback.json). Existing17 webpage delivery remains actual; r18 backend is not deployed or released by QA.
+
+**Original numeric Title:12 bounded domain PASS.** Exact original PDF4399704b… and original self numeric red pass real read_pdf→private ingest→SQLite→new AppContext reopen, keeping ID/source/note/PDF. Independent page font/bbox inspection found3 title lines16.02pt and3 smaller overlapping margin numerals; their spatial joining yields the full130-character title and only then matches the supplied oracle. Earlier strict raw-text full-string mismatch is explained by interleaved line numbers, not falsely promoted to a production failure. Actual personal title CAS→duplicate conflicting automatic title/source→reopen retains personal value; all46 table hashes unchanged. Numeric work1984, short metadataPi, no reliable heading, inside/non-overlap/nonnumeric interruptions preserve conservative behavior. [12 actual results/limits](../../archive/qa/runs/20261128-eng014-r18/metadata-retest/SUMMARY.md). First original-only two-line fixture assumption failed before product parse; preserved as QA setup, corrected using real3-line evidence. This does not certify arbitrary title layouts or GUI/current8421 import. **PM080's independent negative masthead28pt/article18pt case is a separately executed residual FAIL**, not part of these12 or this root's new execution; PM's explicit original evidence stays attributed to its independent reviewer. Title feature as a whole is not closed and no formal fields are changed by QA.
+
+**Original report shape7 actual new-OS lifespans now7PASS:** exact original r17 execution03 runner copied byte-for-byte, only candidate/output args changed. Root-array/null/string/source-list startup failures now start, as do original controls; health/library/B-note/reports200. B47 tables, unknown material, actual generated valid report/point and all nonderived original files are exact. [Same seven](../../archive/qa/runs/20261128-eng014-r18/report-shape-retest/original-seven/results.json). These new private directories do not test pre-existing incorrect markers from an old startup; PM079's exact same-directory r17→r18 marker-driven deletion FAIL remains separate and blocks release. No byte-preservation PASS is relabeled as successful recovery of unknown content.
+
+**A25/P1 — recovery-report unknown-material isolation remains FAIL (GEN004/DAT001/006, same original PM072 report-shape issue; no new52 root).** The following are real fresh-OS/production ASGI paths on self-made fault materials, not normal writer outputs or formal-data incidents. Root read the exact baseline/results before reporting:
+
+| Exact condition | Actual boundary/result | Preservation/impact |
+|---|---|---|
+| JSON created integer10**400, one unknown report | PID68175 actual app lifespan raisesOverflowError `int too large to convert to float` before ready | App unavailable; original unknown bytes/B retained |
+| One146B object: finite old created, noid/status/source, explicit unknown nonempty payload | PID68188 initialize returns with file intact; actual startup Worker delegated sweep removes `restore-reports/unknown.json` | Unknown original byte-loss FAIL; SHA52fffa3fb8973e363f422172714b90e9a24b179ec5d7d2f304800e0131e9f341; B47 tables/other valid report/point/originals exact |
+| One unknown report with Infinity timestamp | PID68202 startup/health/library200; actualGET /api/restore/reports500 | Unknown file preserved but independent history report cannot be served |
+| One unknown report with NaN timestamp | PID68206 same report API500, separate single-input causal case | Unknown file preserved; not claimed nine distinct failures |
+
+[Independent causal results](../../archive/qa/runs/20261128-eng014-r18/report-shape-retest/bounded-followup/results.json). Actual new normal ZIP→preview→apply reports and points are seeded separately as positive controls. False-source/time-guard combined control passes; real writer cleanup at1ms before/exact30days/after repeat and repeated initialize/read do not renew anchor. This bounded5-case set is1PASS/4FAIL, not added to original7 or12 as whole-product totals. Initial combined nine-materialGET500 is retained as an earlier coarse observation only; NaN/Infinity causal cases above refine it. Extreme integer is valid JSON; NaN/Infinity are explicit nonnormal fault fixtures. The missing-metadata object is unknown nonempty managed material, not a current report merely because it claims a finite created time.
+
+Expected: unrecognized nonempty materials/points must not create or retain unjustified deletion authority or disable other work/history; normal valid writer/report and original verified deadlines keep their real cleanup behavior. ENG owns implementation; QA sends onlyPM for coordination, not product-choice escalation. Request one bounded fixed increment covering validator consumers/registration/cleanup/read and PM079 existing derived-marker invalidation, preserving raw files/valid IDs/revisions and explicit current data. Do not catch all exceptions, reset unknown times to now, globally disable TTL or introduce old-format runtime fallbacks. Reuse the12 title/original7 report greens only where new bytes/behavior permit, and add PM080 original masthead negative before eventual backend release.
+
+PM077 remains sole desktop owner; root zeroCUA with no in-flight UI or manual takeover, no user questions. RT07 official SDK registration/delete-race supplement is newly assigned to an existing independent agent on explicitly reserved18504 (main18500/Source18503 preserved); not yet claimed executed. Device/installed-client/actualhost conditions remain unchanged. Original19/104 reconciliation describes r17 bounded evidence, not a claim all79 are newly verified against changedr18 restore code. Next node is exact current repair with affected independent retest, then ENG's fresh full preservation/actual restoration/isolated migration and actual8421 runtime validation; current failures mean no automatic r18 backend activation.
+
+QA049实际SENT_PM/isError=false，准确正文和回执位于r18/qa049-*，正文SHA8ac668bb78f046899d1a0f7df878b93024a7448d85516cd1580092fc12d6de4d。独立报告支路随后冻结[完整摘要](../../archive/qa/runs/20261128-eng014-r18/report-shape-retest/SUMMARY.md)：原7绿、B同ID实际保存/stale409/新PID重开7链绿，保留原sequence白名单过严的QA口径错误与独立读回纠正；有界1P4F及正常期限/不续期结论未变。未复测PM079同目录旧marker，不把新建库绿抵消该红。
+
+
+<a id="eng014-r18-rt07-official-sdk-race"></a>
+### RT07 actual official-SDK registration/delete race supplement: scoped PASS, not current user host
+
+The exact previously unexecuted A19 SDK transport suffix is now executed against immutable r18, not presumed from the old domain result. Official MCP SDK Client→real stdio frozen-source sidecar copy→actualHTTP18504 r18 production app→SQLite/files. The selfA PDF's full879B are generated, artifact count still0 at the explicit archive export-wrapper event barrier, then production records.delete_paper(A) succeeds; release reaches real registration. No SQL-delete bypass or artificial missing-object exception was used. [Actual fifteen assertions and SDK results](../../archive/qa/runs/20261128-eng014-r18/a19-sdk/result.json).
+
+Original operation/request is retained; actual get_operation outeroktrue only retrieves state, inner statusfailed/committedfalse/NOT_FOUND retryablefalse. Same and fresh keys reject missingA without artifact/paper/PDF resurrection. Actual SDK readResource of originalB URI before/after is byte-exact; B all owned rows/note/PDF plus artifact/task/operation rows unchanged; A/B original input files remain. [Root independently read actual results/bytes](../../archive/qa/runs/20261128-eng014-r18/a19-sdk/root-independent-readback.json). Final independent disk/SQL/runtime oracle confirms integrityok/FK0, no A managed PDF/orphan export, B managed/artifact bytes, actualSDK get_status backendlocal-98ba97ef2e727c63, copied sidecar/locked dependency versions exact and0backend outbound attempts. [Final bounded oracle](../../archive/qa/runs/20261128-eng014-r18/a19-sdk/final-oracle.json).
+
+Only own reserved18504 was used concurrently with main18500, with recorded preflight/runtimeHTML-JS and exact data directory; PID68788 stopped, port actually free, selfconnection API-revoked, private config removed. Root separately checked lsof no18504 listener. SDK data/stdio tokens never entered docs/results; credentials for selfconnection removed. No change to userhost config, formal8421, providers, UI or candidate source/build/locks. First QA callback route was appended behind SPA catchall and returned404 before attempting race; corrected only archive wrapper order, original attempt preserved. Final oracle initially compared JSON port string to int; corrected typed comparison with unchanged19 allowed local connections, first assertion retained as QA probe. Neither issue is a product failure or hidden guard bypass.
+
+This closes the **official SDK transport** part of RT07's original exact registration-race gap at the actual isolated-protocol layer. Actual user desktop MCP host, offline held-result/reconnect and installed-client suffixes remain NOT_RUN/PARTIAL; no whole RT07/19/104 pass or arithmetic removal of every remaining row. Original r17 79bounded/25suffix evidence stays frozen and is not relabeled as newr18 testing. Existing A19 actual-cancel/error domain neighbors retain their own r8 level; this run is the production-deletion race and key/URI neighbors. ReportA25, PM079 unsafe marker and PM080 masthead residuals still block r18 backend release regardless of thisPASS. QA results onlyPM, zeroCUA under PM077.
+
+QA050实际SENT_PM/isError=false；正文SHA8181a3a76de1431bac0c226ac8a4294c8856ddc23fe446da37042c371c5ce878，准确正文/回执在r18/qa050-*。PM081已明确接QA049四个原红、与其PM079/080合一修复且当前不部署；这是PM协调接修，不是修复完成或独立复测。下一候选到齐只补影响支路，原17已交付网页与新写保留。
+
+Next immutable-increment inputs are prepared, **NOT_RUN**: [metadata preparation](../../archive/qa/runs/20261128-eng014-r18/metadata-retest/next-increment-preparation/SUMMARY.md) preserves exact PM080 masthead PDF plus a renamed-publisher control and prior affected cases; [report preparation](../../archive/qa/runs/20261128-eng014-r18/report-shape-retest/next-increment-preparation/README.md) preserves original four minimal causal inputs, unknown-item limit and real-writer deadline controls. PM079 exact preserved12files were independently hashed into a zero-change private copy. A separate execution copy will relocate only the known restore_point path to its own same-named point, saving exact one-field diff and both hashes; oldr17 verified-marker bytes/time stay unchanged. This is disclosed same-directory-state semantic replay, not a claim every inputreport byte equals PM original. Candidate runtime must then keep its own report/point/unknown bytes exact. No mutable work code or new product execution performed during preparation; no repeat oldred/startup, formal data or CUA.
+
+
+<a id="eng014-r19-independent-retest-results"></a>
+### r19: affected title/report conditions independently conform; proceed to existing preservation/activation node
+
+**Reception:** immutable d38fb9a38e6316df3e4f250a33d8adb55996828e359451b7851786729f99ecc6,1462regular members/1095source/358build independently checked. Exactly pdf_import.py/restore.py and3tests differ fromr18. WebCYNN,44clients,3locks and schema modules match byte-for-byte; backend identitylocal-54e1ed877a33c8ee. All1095source/358build again match after execution. [Receipt](../../archive/qa/runs/20261128-eng014-r19/received/reception.json), [root original-outcome/hash readback](../../archive/qa/runs/20261128-eng014-r19/root-independent-readback.json). Formal backend has not been called updated or GUI-accepted merely because this package passed private conditions.
+
+**Title negative and original:** exact4399704b… real3-line130-character printed title remains complete after actual parse/private import/SQLite/reopen. PM080 exacte6f93dac… masthead and renamed-publisher control retain only originalnumeric when ambiguous; rejected masthead/other guessed heading is absent from title_evidence. Numeric1984, Pi and personal-title/CAS/duplicate protection retain exact prior affected scope. The frozen14-case raw runner is **11PASS/3FAIL**, unchanged and preserved. Three failures require a specific first-line string in inside-number/non-overlap/nonnumeric interruption cases; r19 conservatively returns the originalnumeric instead. That narrow old string oracle is not equivalent to PM080's explicit existing rule: insufficient evidence preserves unconfirmed materials and must not force a guessed string. The3 raw assertions are not falsely renamed successful; the separate semantic result is ORACLE_VERSION_CHANGED under the current product basis, not a new product exception or a deleted regression.
+
+Independent **five actual normal-upload chains** cover exact masthead, renamed masthead and those3 disputed strings. Production TestClient routes/middleware (no TCP/browser) POST /api/import withouttitle → pending/title/no_title and papers0. PendingGET and fresh AppContext retain rawPDF/json; explicit pending/check confirmation imports exactly1ID; actualPATCH personaltitle CAS, samePDF newrequest existing sameID, originalrequest replay and new-context reopen preserve personal title/note/source/PDF plus authors/year/doi/pages/filename. None silently auto-imports the uncertainnumeric or guesses a publication as article. Earlier domainingest is explicitly the internal confirmed-write boundary and not used as proof of normal upload. [Raw14 and separate semantic/HTTP levels](../../archive/qa/runs/20261128-eng014-r19/metadata-retest/SUMMARY.md), [actual five chains](../../archive/qa/runs/20261128-eng014-r19/metadata-retest/upload-boundary-results.json). No real browser import/website or formal fields changed.
+
+**A25 observed4 causal residuals SCOPED_RETEST_PASS:** exacthugeJSONinteger, finite146B missing-writer-identity object, Infinity and NaN original raw inputs all survive actual new-OS production lifespan; health/library/reports200. Unknown rows do not become completed reports or deletion evidence. Unknownarrays12 no longer consume readerlimit or hide the valid actualwriter report. Normal validreport/point before1ms retained, exact30days removed, afterrepeat idempotent; twoinitializes/reads retain original anchor. Seven false-source/time protected materials remain raw. This is six bounded original-increment flows,6PASS/0FAIL, not a new19/104 run or full60s elapsed worker test. [Six exact results](../../archive/qa/runs/20261128-eng014-r19/report-retest/contract/report-causal-increment/results.json).
+
+**PM079 old-derived-marker migration SCOPED_RETEST_PASS:** independent fresh process74237 executes the actual prior source:null state copied from PM's preserved-before-r18. PM original12files/zero-change private copy hashes remain untouched. Only this executionclone's knownrestore_point pointer was explicitly relocated to its own same-named point, with one-field diff/bothhashes saved; original r17 markerbytes/verified1800000000 unchanged. Actual startup/API then explicitproductioncleanup before/exact/after30day keeps report, point, nonemptydrafts/stableIDs/resources at executionbaseline bytes/revisions. Marker remains as protected raw material and no longer qualifies deletion; no resetting to now/claiming valid migration or global TTL disablement. [Actual old-state upgrade result](../../archive/qa/runs/20261128-eng014-r19/report-retest/pm079-upgrade/result.json). This replays state semantics with disclosed path relocation; it does not backdate independent execution of PM's initial red or pretend the relocated report SHA equals PM's original.
+
+**Valid failed/quarantine writer consumers also PASS:** actualapply failure induced only in a selflibrary produces failedreport (not a hand-written success). Separate actualstartup quarantine produces failedreport and preserves unknown backup/apply rawmaterials. Real reportsAPI serves both, B IDs/note/PDF/nonemptydrafts unchanged; twoinitializes/read do not renew anchor; before1ms preserves/exact30days deletes only eligible report/afterrepeat idempotent, failurestaging or quarantinebackup.zip remains. [Failed apply](../../archive/qa/runs/20261128-eng014-r19/report-retest/writer-status-controls/cases/actual-failed-apply/result.json), [actual startup quarantine](../../archive/qa/runs/20261128-eng014-r19/report-retest/quarantine-corrected/cases/actual-startup-quarantine/result.json). Initial quarantine oracle used original.zip instead of actualbackup.zip, preserved as QA probe; only thatbranch replayed to obtain complete correct result. Total here is9 bounded reportflows (6+1+2); not nine rootdefects, not added to14/5 to imply wholeproduct totals.
+
+**Gate conclusion:** observed A25/PM079 report availability/deletion-authority and PM080title confidence conditions are **SCOPED_RETEST_PASS in the independent domain/actualASGI/newOS layers above**. These two changed backend modules may enter the existing authorized ENG delivery node: fresh complete consistent data/code recoverypoint, actual separate restoration and isolated initialization/migration verification, then activate **this same r19** at8421 preserving currentuserwrites/oldassets/originalpageinputs; no new approval/clock/whole-plan reassessment. No formal activation signed before it occurs. Root actual backendidentity/HTTP/post-switch point checks follow ENG result; actualGUI is still solelyPM underPM077 and needs explicit handback before anyQA desktop action. Existing r17actualwebPASS retains its own version/level; unchangedSource/citation/figures/client/MCP and r18SDK evidence keep exact prior scopes, not rerun or silently relabeledr19. OriginalSource real chain/ChromeRIS/targettool/device/installedclient/full19 remain separate. No business/testcode/officialdata/Git/provider action byQA; reports onlyPM.
+
+QA051实际SENT_PM/isError=false；正文SHA0b135b319a676fa5b750d7bf019cb9272672efc1782aec200e4e51eef0ca3b2a，准确正文/回执在r19/qa051-*，未发送ENG。独立两支最终证据已冻结：[metadata summary](../../archive/qa/runs/20261128-eng014-r19/metadata-retest/SUMMARY.md)、[report summary](../../archive/qa/runs/20261128-eng014-r19/report-retest/SUMMARY.md)。原14strict3FAIL与所有探针原档仍在；发布节点/实际版仍待执行，不将结果送达算作已激活。
+
+
+<a id="eng014-r19-actual-runtime-and-a26"></a>
+### r19 actual8421 independently verified; target RIS opened in Zotero; current reference fields A26 remains FAIL
+
+**Actual deployed identity:** ENG046 is independently verified, not copied as QA conclusion. Actual authenticated current MCP get_status returnslocal-54e1ed877a33c8ee; read-only8421 HTTP returnsnewPID76282 and fixedCYNN HTML/JS bytes. All89 actual canonical backend source files match immutable r19d38fb9a3…; library1177/report200 (reports0) normal endpoints work. [Independent real HTTP/process](../../archive/qa/runs/20261128-eng014-r19/actual-runtime/http-process-independent.json), [current authenticated host status](../../archive/qa/runs/20261128-eng014-r19/actual-runtime/actual-host-get-status.json). This is backend reachability/currentbuild, not refreshed installed sidecar catalog or allclient lifecycle acceptance. Default exec sandbox socketEPERM occurred before any HTTP response; same exact archived read-only script then ran through normal approved escalation, no browser/origin workaround. It is an environment boundary, not an application failure.
+
+**This exact fresh formal point independently restored:** sessionformal-activation-r19-20261129T015830Z captures1191files/8,877,179,226B and46tables. QA made an actual ordinary complete physical copy to its own private directory; every copied file matches manifest and has separate DBinode/zero symlinks. NewOS78778 initializes fixedr19 with0network attempts,46applicationtables/24user projections,1226stable mappings/49unknown deletion-time associations,1178protected resources and **one actual nonempty draft** retain exact rawbytes/fullvalue hash/revision. Unknown originaldrafts0 is N/A, not a fabricated sentinel coverage claim. [Independent full restore/newOS](../../archive/qa/runs/20261128-eng014-r19/actual-runtime/qa-restoration/SUMMARY.md). Root separately hashes three engineering trees, verifies all46 typed-table multisets/source rows/ID sets and matching old1453code/client files plus recorded62.45s consistent stop/capture/verify/activation timeline. [Root capturedpoint audit](../../archive/qa/runs/20261128-eng014-r19/actual-runtime/captured-point-independent-corrected/result.json), [custody and oldcode](../../archive/qa/runs/20261128-eng014-r19/actual-runtime/custody-code-independent.json).
+
+Engineering restored/migrated analysis-cache.sqlite3 andSHM differ physically from rawcapture; first root strict-tree oracle failed and remains. Independently hashing every cachetable/column/173typed rows proves logical equality across preserved/restored/migrated and QA before/afternewOS. Only derived SQLite headers/SHM differ; no user/resource/draft exception was weakened. Agent initial47including sqlite_sequence vs manifest46 was an accounting probe corrected on the same physical copy. No full duplicate recopy or hidden productfix. Subsequent liveuserwrites are outside this immutable point; never overwrite current data with this oldpoint. Anyrollback must first preserve newwrites and use complete same-session schema3data/files/config plus matching old-release, not a partialinternalDB. Neither QA stopped formal service nor proved arbitrary unseen browser/client memory was captured.
+
+**Independent actualChrome UI:** normal ownnewtab1132834417, fixedCYNN, library50visible rows/emptyquery; Settings→Data management shows enabledMerge from backup with no preview/alert/stage-wait text. No actual formal file chosen/imported/restored. Existing stablef7d… PDF visibly paints4canvases at storedpage2/100% and original269/282.549/559.524 widths; composerempty in this ownview. Original reader/library/qopmnm tabs are not refreshed or closed. Normal reading/cacheaccess can update ordinary last-read/access metadata; no explicit formal content/Source/config edits or modelrequest. Actualsourceunknown oldAIhistory still exists and is not closed by this smoke. [Actual observations](../../archive/qa/runs/20261128-eng014-r19/actual-runtime/ui-evidence/actual-r19-gui-observations.json).
+
+**True figure GUI mapped8/8:** actualFigures catalogue labels/alt and ordinarypopup Next sequence areTable1(page3),Figure1(4),Figure2(5),Figure3(6),Table2(6),Figure4(7),Figure5(8),Table3(8). Each loaded an actual crop image whosepage/rectangle uniquely matches actualAPI sourceID/captionprefix; headers retain true labels while separateordinal is1–8. No listindex relabeling. PDFreader stayspage2/100 throughout, windowclosed normally. This is actual8window/header/source mapping, not a universal pixelgold audit, hardwarezoom/drag or newLocate action. Earlier original28count/doublecolumn and domainfigures retain their limited scopes.
+
+**Chrome actualRIS→Zotero target workflow now boundedPASS:** PM082 actually savedChrome's148B `paperdesk-pm072-chrome-math-20261128.ris`; QA separately read exact original fileSHAf1f1d4b… and used thatsame native open-panel path, not an IAB/API-generated substitute. Fresh localMyLibrary exactDOI search givesNoitems; normalFile→Import→A file wizard then reportsOneitemimported. ActualInfo and no-match→exactDOI reselection preserve JournalArticle, `QA {CaseSensitive} x² & y`, Synthetic/Alice thenTest/Bob,2026,QASyntheticJournal,10.1000/qa-r4. No duplicate/import replay, externalidentifier/search/sync control or account/permission change. Application backgroundnetwork was not monitored and is not claimed zero. Only this self citation and its clearly namedcollection were added; originalBenchmark15itemview and blanksearch restored, otherrecords/tabs untouched. One testrecord remains reviewable; no bulkdelete/purge. [Exact actualtarget result and scope](../../archive/qa/runs/20261128-eng014-r19/actual-runtime/ui-evidence/actual-chrome-ris-zotero.json). Initial normalgetApp took144s but returned; normalgetState succeeded after automaticinactive JS binding reset, no manual takeover/denial or user-return problem. This closes this specificChromefile/target-tool branch with PM-click/QA-target attribution; not arbitraryBib/RIS/types/tools or a claim earlierOpenwithattempt succeeded.
+
+**A26/P1 current implementation FAIL, originalREF/F02 fieldpartition root:** actualcurrentCites28 and two localcards showref-21/ref-25 titles as journal/year/volume/pages and authors swallowing article title. ExpandingOriginalreference text shows the original complete entry. ActualHTTP fields match independent fresh fixedr19 parse and originalr17 private parse, so not a stale-only/manual-value discrepancy. Exact originalPDF SHA2c6ede79… page10 typography/positions independently prove correct boundaries. ref21 actualtitle `Nat Rev Genet 2020; 21: 630–644`, correct authorsBuccitelli C,Selbach M and articlemRNAs/proteins/geneexpressioncontrol; ref25 actualtitle `Nat Rev Drug Discov 2024; 23: 884`, correct singleauthorMullard A and FDAarticle. ActualexternalSearch hrefq is consequently journaltext; links observed but never clicked. [Current API/UI reproduction](../../archive/qa/runs/20261128-eng014-r19/actual-runtime/ui-evidence/a26-actual-fields.json), [independent original-PDF/fresh-parser cause](../../archive/qa/runs/20261128-eng014-r19/reference-fields-current/SUMMARY.md). Current parser is byte-identical tor17. Count/order/raw/coordinates pass does not establish all28fields correct; its earlier selectedfield oracle did not cover these patterns. This is remaining implementation underPD-REF-001/002, not a new52root or a reason to revert validatedr19data safety. PM087/090 already coordinateENG; fixmust preserve raw/positions/DOI/URL/manual/localmatches and versioninvalidate oldbadcache once, without remotequery/word/index hardcoding or oldformat dualreads. Newfixedcandidate then original2+single-author/lowercase title/abbreviations/etal/knowncorrect2/7/12/23 and actualcache/API/GUI re-open retest.
+
+**PM086 exactretention disposition:** [current19facets](../../archive/qa/runs/20261128-eng014-r19/retention-current-classification/current-19.md) and [104facetmap](../../archive/qa/runs/20261128-eng014-r19/retention-current-classification/current-104-facets.json) close evidencedserver/app-trigger/protection outcomes byRT,0new execution by reconciliation. Oldr6A15/A18reds and native75,639-characterNOT_RUN are superseded by actualr8/r10/r12 evidence; r18officialSDK andr19report/oldmarker greens retain exact levels. Remaining3 distinct nonMCP settinglogic leaves (Modelvalidation/reopen, Dictionaryprovider-keysubmission, localMcpSettingsadmin/draftcontroller) are now assigned separately to existing agents on private fixedr19data; not repeatedcommonwidgets or newproductrequirements. Physicaldeviceoffline/IME/realbrowserprocesscrash, actualImporter staging/historyalarm/pairing and actualuserhost retained-result lifecycle each remain one sharedleaf, not wholeRT failures or gates for unrelatedserverTTL. No newmodel/actualhost work is started. Source actualcapture/save/currentPDF/reopen remains unclosed under same-object/samebytes/zeroadd safety; no formalSave/re-pair/endpointchange attempted. QA keeps soleCUA afterPM082 and reports onlyPM. CurrentownCites page1132834417 is marked forA26retest; localcards closed/PDF2/100, no manualhandoff or configurationquestion.
+
+QA052实际SENT_PM/isError=false，正文SHA6b2a2087f8d368994453ea96716885c8d699a8df4e91815086b66d1feb04a3ec；准确正文/回执在r19/qa052-*，未发送ENG。r19 actual点/8图表/单RIS目标工具按上述范围关闭；A26等当前剩余不借旧局部绿关闭。
+
+
+<a id="eng014-r20-a26-independent-retest"></a>
+### r20 A26 original reference fields/cache independently retested; actual delivery pending
+
+Root independently receives fixedcaae9394f1a3ef3d449c3f6832a32f05ea70176159602857a4012c738049857e:1462regular members/1095source/358build, exactlyreferences.py andtest_reference_catalog.py changed. WebCYNN/44clients/3locks/schema and everyotherbackend byte equalr19. After independent execution allsource/build still match. [Receipt](../../archive/qa/runs/20261128-eng014-r20/received/reception.json), [root final readback](../../archive/qa/runs/20261128-eng014-r20/root-independent-readback.json).
+
+**SCOPED_RETEST_PASS for observed A26:** exact originalf7d PDF2c6ede79… currentfresh parser now separatesref21lowercase-title andref25single-author correctly. Only21 title/authors/search_url and25 title/authors/author_key/author_label/search_url change. All28 originalraw/ID/numberlabel/DOI/arxiv/links/url/positions/page/rect/year survive; other26metadatafields equal priorversion, and printed-correct2/7/12/23 are explicit regression controls. This does not establish an exhaustive independent28-entry bibliographicgold. Seven bounded singleauthor/lowercasetechnical/abbreviation/multiinitial/etal/fullname-list/DOIURL controls pass withraw/coordinates. [Actual domain/caching outcomes](../../archive/qa/runs/20261128-eng014-r20/reference-retest/SUMMARY.md).
+
+Actual originalr19bad28payload (SHA7bd490058d1d36f01c1639eb97d2d064fe077dd70d8b0b39762f834539e6960a) is seeded through productionAnalysisCache.put with realcompression/checksum under45600c0f1a320d5b—not an empty/stubcache. r20eec17a8705f16b03 firstmiss → queued/running → actualspawn85654 rebuild → newcontext currentcachehit withoutthread/process. Observer delegates originalcacheget and confirms allproductionreads use currentuniquekey, nooldfallback. Retired storedrow is not claimed physicallydeleted; existingcachelifecycle remains, withno currentread path. Localmatch uses correctedtitle and recomputes when a separately created localtarget title is manuallyedited; originalraw/source/note/PDF/stableID preserved. ActualprivateASGI GET200 equals rebuiltresults. [Full chain](../../archive/qa/runs/20261128-eng014-r20/reference-retest/cache-and-original-results.json), [old-realpayload seed](../../archive/qa/runs/20261128-eng014-r20/reference-retest/old-cache-seed-proof.json).
+
+**Next gate:** the observed referenceparser/cacheversion delta can proceed under existing authorization to ENG's fresh affected-state recoverypoint, realrestoration/verification and activation of this samefixedr20; keep formalpaper metadata/PDF/notes/Source andnewwrites/oldassets. Actual8421r20 is not signed beforeactivation. QA retains normal own1132834417 (Cites/page2/100/noeditor/cardsclosed), ready to reload only thatownview and recheck correcttitles/authors/searchhref/raw andcache/API afterENG reportsactivation. NoexternalSearch or modelrequest required. Prioractualr19data/real1draft/8figure/RIStarget evidence stays its own version and can be reused only for untouchedscope; Source/retentiondevice/installedclient/otherthree localsettings leaves stay separate. This is no allproductrelease or rollback of r19 delivery. Results onlyPM, noENGmessage, code/Git/formaldata/provider/CUA changes bythissubtask.
+
+QA053实际SENT_PM/isError=false，正文SHAab0745003c9f38562e3562e31608d51e32f20cb3d12a9a5b1b4458b644c7614d，准确正文/回执位于r20/qa053-*；未发ENG，未将候选通过写作已正式激活。
+
+
+<a id="settings-leaf-input-preservation-results"></a>
+### Three outstanding settings leaves: two preservation failures, one bounded pass
+
+Frozen r19 package d38fb9a3…; these Web/controllers and settings backend remain byte-identical in r20. Results are actual production JSX/event/effect/controller plus real no-listener ASGI/private storage under controlled React hooks/timer scheduling, **not native GUI or formal-user loss**. No product/test implementation edits, provider/network, formal data or real userhost operations.
+
+- **A27/P1, local connection editing:** another controlled admin session revokes A; original pending PATCH409 initially preserves input. Only original inline Retry loads admin state, then persists `editing:null`, losing A's unsaved name/permission/roots/revision. Actual fresh Python AppContext and fresh component/module GETs confirm lost fields cannot reopen. Separate pending C creation form and B survive. LC01/P2 separately leaves a fully saved matching-revision editing draft durable after name PATCH200 and no remaining unsaved fields. Primary five cases:3P/2F; extra fresh-context confirmation supports LC03, not another primary case. Three real admin/draft503 and non-revoking concurrent409 controls pass. All ten self-created connections revoked and private tokens empty. [Summary](../../archive/qa/runs/20261128-eng014-r19/local-connection-draft/SUMMARY.md), [causal requests](../../archive/qa/runs/20261128-eng014-r19/local-connection-draft/LC03-causal-readback.json).
+- **A28/P1, model settings late read:** clean focus starts settings GET D. Before delivering its real response, input B is fully ACKed/read from edit_drafts. Deliver old GET: UI/controller immediately resets to D; original500ms callback DELETEs exactly B's revision. No B settings PUT, Discard/Cancel/provider switch. New OS process88487/new AppContext/new component cannot restore B. Main10P includes one seed qualification plus9 behavioral controls; one FAIL. Extra3 post-loss confirmations are separate. Prior probe errors (provider seed, early ACK read, unfinished hook scheduler) remain archived, not product failures. [Full sequence](../../archive/qa/runs/20261128-eng014-r19/model-settings-draft/qualified-failure-sequence.json), [summary](../../archive/qa/runs/20261128-eng014-r19/model-settings-draft/README.md).
+- **Dictionary independent leaf:**14P/0F, real replacement/clear-key draft503→reopen→Retry→matching cleanup and unrelated model draft/settings preserved. This closes that bounded component/ASGI branch, not DOM/native device behavior or the shared late-read race. [Scope](../../archive/qa/runs/20261128-eng014-r19/dictionary-settings-draft/SUMMARY.json).
+
+Both failing leaves use exact durable request/response/revision evidence; pre-overwrite physical draft files were not separately captured, so no before/after raw hash claim is made. Source attribution is GEN004/DAT001 input protection and save lifecycle, original F01/F14/F15 / RT08/17, not new52 roots or a new product choice. ENG owns fixes, QA independently retests; only PM receives feedback. Native GUI remains NOT_RUN. Device offline/IME/process crash, installed Importer local history/alarm and actual host lifecycle remain separately unverified; no generic MCP gate is applied to these local Web defects. Unrelated r20 parser release remains eligible under its own passed scope; ENG049 now reports actual activation, pending independent actual-page/point check.
+
+#### MSG-20261128-QA-054 exact outgoing body
+
+MSG-20261128-QA-054｜原HOF003-r4／HOF010-r2｜QA → PM
+回复PM086、PM093；三条设置叶已补到当前实际组件＋真实ASGI层，新增两项P1输入保全FAIL，请沿原GEN004/DAT001协调ENG直接修复，不另作产品选择。
+A27/P1（本机连接设置网页，非实际MCP宿主）：A有未保存名称/权限/roots及原revision，另一受控会话撤销A→旧PATCH409仍保输入→仅点原inline Retry，真实GET后生产组件把editing:null持久PUT，覆掉A未存字段。新Python进程/新ctx/新组件重开仍不能恢复；独立C创建表单和B保留。另LC01/P2：名称PATCH200且无其他未存字段后，同revision的已保存editing仍留持久稿，未完成对应清理。原5场景3PASS/2FAIL，不把成功改名当失败。
+A28/P1（模型设置）：干净页focus开始读取旧设置D→真实输入最新无效B且edit_drafts PUT200及独立GET200完整确认→只交付迟到旧GET，生产load立刻将B改回D→原500ms自动DELETE恰该B revision。未发B settings PUT、无Discard/Cancel/改选提供方；新真实进程/ctx/组件GET重开只剩D及null稿，B无法恢复。主10PASS含1准备资格及9行为对照/1FAIL；新进程3确认另列，不累加为额外需求。原因定位为load await后未复核在途编辑，再被clean flush清稿。
+以上均自制隔离配置、真实生产组件/事件/控制器和ASGI/私有存储，React hooks与响应交付时序受控，未冒原生GUI双窗或正式用户资料丢失。两项写前物理稿未另拷，不伪报前后raw SHA；保完整真实持久ACK/GET、精确revision及覆盖/DELETE回执。提供方/TCP/DNS/正式资料操作0，10个自有连接均API撤销且token0。
+查词独立叶14限定断言PASS：替换key/清key、503留最新输入、重开、原Retry提交与对应清稿、其他模型稿/设置保全；仅该组件/真实ASGI层，未核GUI，也不能借此关闭共享控制器迟到GET问题。
+请PM把A27/A28及LC01并入原F01/F14/F15、RT08/17相应叶，协调ENG修当前唯一实现、保输入/原身份/CAS/其他对象，不以自动丢弃/清稿消错。固定候选后QA复用原晚GET、撤销409→Retry、新进程重开及正常匹配清稿对照；仅向PM反馈。未变的r20两参考文件发布及原已交域不受本网页缺陷扩大阻挡。ENG049实际r20激活已收到，接下来核实际References和本次恢复点；不再写未部署。
+记录：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#settings-leaf-input-preservation-results
+证据：archive/qa/runs/20261128-eng014-r19/{local-connection-draft/SUMMARY.md,local-connection-draft/LC03-causal-readback.json,model-settings-draft/README.md,model-settings-draft/qualified-failure-sequence.json,dictionary-settings-draft/SUMMARY.json}。
+
+Registered body SHA256 659b6a762221a5ccedc64d341073297f7935f265f8c629204da961955f3dd986; delivery pending.
+
+QA054实际SENT_PM/isError=false，正文SHA659b6a762221a5ccedc64d341073297f7935f265f8c629204da961955f3dd986；准确正文/回执在r19/qa054-*。未发送ENG。
+
+
+<a id="eng014-r20-actual-reference-closeout"></a>
+### r20 actual8421 A26 fields/reference details/position and new preservation point
+
+**SCOPED_ACTUAL_RETEST_PASS** for A26, fixedcaae9394… actualPID88588/backend local-be74a4584807f2ae. Root realHTTP/source checks bind all89backend modules and servedCYNN HTML/JS. Current authenticated get_status agrees, without asserting catalog refresh. All28non-local-match reference fields equal independently frozenr20 output; originalf7d PDF2c6ede79… unchanged. Normal derived cache access metadata may update. [HTTP](../../archive/qa/runs/20261128-eng014-r20/actual-runtime/http-process-independent.json), [all28 API comparison](../../archive/qa/runs/20261128-eng014-r20/actual-runtime/actual-reference-api-binding.json).
+
+Root actualChrome ownnew1132834420 shows correct21/25 author/title/year, opens local details, expands originalraw and observes correctSearchhrefs without externalclick;21Locate actually reaches10. Correct2/7/12/23 unchanged visible. Ownnewpage restored2/100, emptycomposer/no dialogs. Originalown1132834417 returnedDebugger unattached; samebrowser documented fresh-tab path recovered after transient previous-page capture. A click CDP timeout had actually opened21dialog, verified before any further action, never replayed blindly. Native task-window subsequently briefly reportedpage1 aftertargetfocus; ownview explicitlyrestored2 rather than falsely claiming atomicDOM/native synchronization. Useroriginalpages/qopmnm untouched. [Exact observations](../../archive/qa/runs/20261128-eng014-r20/actual-runtime/ui-evidence/actual-reference-ui-observations.json).
+
+New022727Z formal recoverypoint independently read: preserved/restored/migrated each1191files/8,877,179,225B/46tables/24projections/1178resources/one realnonemptydraft/49unknown mappings. Userbytes/revision/value/source/stableIDs equal. Cachephysicalheaders/SHM differences are explained by fullcolumn logical equality. Stop/capture/actualrestore/old-new initialization/activation ordering and matchingcode bind. This QA run is new three-tree fullhash/logical readback, **not a new full8.8GBcopy or newAppContext run**; priorr19owncopy/newOS evidence retains its point/version. [Independent point result](../../archive/qa/runs/20261128-eng014-r20/actual-runtime/preservation-independent/result.json). No formal rollback; protectnewwrites first.
+
+**Source PM092 preciseBLOCKED:** normal task-windowChrome toolbar initially showed Importer1waiting; clicking that AX returned a different unrelatedforegroundwindow. Root stoppednative immediately, used none of thatunrelatedcontent and did not keep exploring. Qualifyingexistingtask boundtarget7c091…/frozenNatureURL/Checkupdate was not observable, so neither existence norabsence is concluded. NoSave/Checkupdate/Replace/taskrewrite/endpoint/pairing/privateworker/profile action. This is unstableforegroundtargeting, not a new userconfiguration/control-return claim. [Boundary](../../archive/qa/runs/20261128-eng014-r20/actual-runtime/ui-evidence/source-existing-task-boundary.json). No actualSourcewriteclosure; controlledAPI/module chain stays separate.
+
+A27/A28/LC01 remain currentWeb defects, Dictionary14boundedcomponent/ASGI green; GUI/device/installedImporter/host leaves stay their actuallevel. Prior8figures/RISZotero/retention outcomes retained, no wholeproduct19/104 claim.
+
+#### MSG-20261128-QA-055 exact outgoing body
+
+MSG-20261128-QA-055｜原HOF003-r4／A26实际版｜QA → PM
+回复PM093、ENG049；r20已实际独立核到8421，不再记待部署。HTTP/健康PID88588、89后台源码及CYNN网页SHA均绑定caae9394…；当前真实MCP get_status为local-be74a4584807f2ae，仅核当前后台，不冒宿主目录刷新。
+Chrome原自有1132834417绑定返Debugger unattached，按同浏览器文档新建正常同URL1132834420；初次capture前页错误后准确绑定成功，未刷新用户原页/清审核。实际28条：21显示Buccitelli C, Selbach M与mRNAs…标题，25为Mullard A与FDA…标题；两条正常详情/展开原文和正确Search href通过，未点击外网。21原Locate实际到PDF第10页，最后自有页恢复2/100%，空输入/0对话框；正确2/7/12/23实屏邻接保持。首次21点击CDP超时但后续DOM证明对话框已开，未重放点击凑结果。正常正式References GET28除本地match外全部字段精确等独立r20预期，原PDF SHA2c6ede79…未变。A26在此实际网页/接口/定位范围限定关闭，不代全引用或全产品。
+本次022727Z新完整点已独立只读核preserved/restored/migrated每树1191文件8,877,179,225B、46表/24用户投影/1178资源/实际非空私稿1及49未知时点映射。原稿value/revision/raw、ID/来源/资源精确保全；cache头/SHM物理变化另由全列逻辑相等解释。旧r19代码和新固定r20身份、停写/实际还原/隔离初始化后才启动的工程顺序可核。本人本次是逐SHA/表逻辑独立读回，没有再拷8.8GB或新跑恢复；此前r19本人另拷全点/新OS验证仍仅其原时点，未改称本次执行。新点后新写不在旧点内，不能回旧库盖。
+PM092 Source只读现有任务这次到正常任务窗口工具栏，确见Importer“1 waiting”；但点击该AX后返回不同无关前台窗口，已立即停native，不继续读取其内容/切换通道或盲点。未取得现有六任务的目标ID/冻结NatureURL/Check update三条件，所以不能断言存在或不存在合格任务，更未Save/Check update/Replace、改endpoint/配对或私有worker/profile。具体受阻是跨AX点击前台窗口不稳定，不归咎用户配置或控制未还。请PM保此准确工具边界，合格现有任务未可核前不启动正式写分支；受控Source链原通过仍另列。
+原8真图窗口/实际RIS→Zotero/题名和服务端清理通过范围保留；QA054的A27/A28网页输入P1仍开，查词14组件/ASGI限定PASS，原生设置GUI未验。后续修复按原红复测；只反馈PM、ENG不收QA直发，不索用户问题/Send。
+记录：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#eng014-r20-actual-reference-closeout
+证据：archive/qa/runs/20261128-eng014-r20/actual-runtime/（http-process-independent.json、actual-host-get-status.json、actual-reference-api-binding.json、ui-evidence/、preservation-independent/）。
+
+Registered SHA256 10aa8a48b92d14c13c0e5cd26419574d2bd23fbfda15c901a06912327478521e; delivery pending.
+
+QA055实际SENT_PM/isError=false；准确正文/回执在r20/qa055-*；正文SHA10aa8a48b92d14c13c0e5cd26419574d2bd23fbfda15c901a06912327478521e。
+
+
+<a id="a28-actual-gui-remount-loss"></a>
+### A28 actual isolated GUI preservation failure and bounded Source window recovery
+
+MSG-20261128-QA-056｜原A28及PM095｜QA → PM
+回复PM094/095；A28已追加真实IAB界面红，不再只有hooks/ASGI证据。只用原18500自制库r17，其ModelSettings/sharedcontroller/store等6个相关生产文件逐SHA同r19/r20；并未把整r17包改称r20。
+实际干净Model→Dictionary→Model重入，原controller可见旧值而GET仍在途；QA wrapper仅hold这次真实settings GET响应。通过真实页面三个控件填B：invalid-gui-a28-latest-B、QA GUI A28 latest B、窗口65，生产draft PUT200已完整成功，且这次另捕获写前完整物理稿raw/SHA。明确放行旧GET（未等60秒超时）后，实际页面回到原模型/合法旧URL/32768，真实draft DELETE200且原文件消失；正式设置PUT0，未点Test/读取模型窗口/Discard/改选服务。自己的页面正常reload后仍旧模型，B无法找回。自有IAB51已关闭、control规则已清空；18个原自制文件预先保全/应用DB在线backup，原3篇论文/其他资料未写。
+此GUI链触发是正常重入load，与原focus同一生产分支；不冒称在原生焦点上新增执行。与前次agent没拷写前物理稿区分：本次before-release-draft.json是真实新GUI流，原agent原红仍保ACK层证据。记录：archive/qa/runs/20261128-eng014-r19/model-settings-gui/{result.json,before-release-proof.json,before-release-draft.json,actual-requests.json}。请ENG复测新候选时复用此正常重入旧读→最新不完整稿→迟到→刷新链，必须保新输入及稿，不通过跳过读取/禁自动保存消错。
+PM095的一次有界正常Window菜单定位也已做：当前所有调用先已返回/无takeover/无deny；仅从Chrome正常Window菜单查准确PaperDesk/QA分组项，未找到唯一任务窗口，未选择无关页。关闭菜单的Escape返回“用户改变Chrome应用”，已立即停止CUA，未再重查或点击。没有新的成功requestUserTakeover，不把这写成用户未归还/配置问题。现有Importer任务ID/pageUrl/Check update仍未可核，无Save/改连接；Source实际链保持此精确BLOCKED，不转用户找按钮。若需下一桌面动作由PM统一协调，QA此刻停止CUA、其余非UI复测可继续。
+r20实际Reference字段/原文/定位和恢复点限定PASS（QA055）保留，A27/A28等网页修复待新固定包；不因Source窗口边界停工程或把已交退回。QA仍仅PM反馈，未发ENG、不索Send或问题。
+
+Registered body SHA256 ab12e9305c13263ae9a0186c6c66dfa0c9691e7a07b514929cb3fc47ffb5f9c2; pending delivery.
+
+QA056实际SENT_PM/isError=false；准确正文/回执位于r19/model-settings-gui/qa056-*，正文SHAab12e9305c13263ae9a0186c6c66dfa0c9691e7a07b514929cb3fc47ffb5f9c2。当前已停止CUA，非UI继续。
+
+PM096已实际收到：Source正常窗口尝试到停止边界，不再Chrome/native同动作；A27/A28/LC01候选先按原非UI红链复测。独立原IAB网页分支按其原授权、无全局接管/拒绝/停止条件才续，不用其替代Chrome/Source，不重置审批会话。实际8421网页资源可按原自动交付节点更新，r20后端不重启。
+
+
+### r21 fixed reception and original settings retest start
+
+Root independently received68e78775c48b96d0a1ffbcb435d2fc10e691c31adb2bc07f6db8fdee9b8303ab:1463regular tar members/1096source/358build, exactlyshared settingsAutosaveModel/McpSettings/en and3tests versusr20. All backend/44clients/locks/schema unchanged; entryfntsZslo, actualformal stillCYNN. Original three independent QA owners replay model/localconnection/dictionary bounded flows only in private no-listener libraries; root uses originalIAB selfdata on18500 after guarded serial switch. SourceChrome/native remains stopped perPM096; no realsettings-mcp form mounted perPM097 because formal370Binput must not be advanced by QA.
+
+
+<a id="r21-model-real-gui-retest"></a>
+### r21 A28 original actual IAB flow — scoped retest pass
+
+On18500fixed68e78775…/PID95401, ownIAB52 first revealed cachedCYNN despite newservice; QA normalownreload verifiedfntsZslo before any case edits/fault. Original18selfdata files were copied exactly after guarded30313stop; ownQAfixture marker explicitly rebound to newcandidate, no productguard modified. SystemPython missingdependency and candidate-wrapper mismatch were QAsetup failures beforelistener, retained separately. All46application tables preserve original3selfpapers/otherdata.
+
+Normal cleanModel→Dictionary→Model remount starts actualheldsettingsGET; original latestB (invalidURL/modelB/window65) fully persists via realdraftPUT200 and physicalraw capture. ExplicitoldGETrelease before60sec timeout: UI stillB, no invalidsettingsPUT or draftDELETE, physicalbytes/envelope/revision exactlysame after actualnormalbrowserreload. Originalcorrespondingr17GUI red remains underits owncandidate, not relabeled.
+
+NormalGUI correctionE withvalidoriginalURL/window producesone realsettingsPUT200, then matchingdraftDELETE, actualreloadE. NormalGUI modelreverted to originalselfbaseline, matchingdraftabsent, IAB52closed, controlrulesempty, providergatesunused. OnlyselfQAdata changed; formal8421/settings forms/real370Bdraft untouched; Chrome/Importer not used. NewOS/component/model controls are separate subagent evidence, not counted as more nativeGUI tests. [Actual GUI result](../../archive/qa/runs/20261128-eng014-r21/model-settings-gui/result.json), [physicaldraft equality/reload proof](../../archive/qa/runs/20261128-eng014-r21/model-settings-gui/retention-before-valid-proof.json), [successful correction proof](../../archive/qa/runs/20261128-eng014-r21/model-settings-gui/valid-correction-proof.json). RootpostGUI1096source/358build still exact. A28 observed originalfailure qualifiesSCOPED_RETEST_PASS here; no nativeIME/offline/processcrash/globalsettings claim. A27/LC01 final independent bounded readback pending before combinedwebrelease recommendation.
+
+
+<a id="eng014-r21-settings-independent-retest"></a>
+### Fixed r21 three settings leaves — scoped independent retest/release node
+
+MSG-20261128-QA-057｜原A27/A28/LC01；r21｜QA → PM
+回复ENG050、PM094/096/097。固定68e78775…已独立核1463成员/1096源码358构建，仅6路径变化，后台/schema/44客户端/三锁同r20，执行后全清单仍匹配。本批受影响设置网页限定RETEST_PASS，可沿既有受影响资源保全/实际还原/自动交8421节点推进，不重启后端或回旧库。
+A28：原真实组件/ASGI主12限定检查绿（含1seed及新增物理稿护栏）、新OS/ctx/组件恢复及合法更正6检查绿、共享loader六有界时序绿，分层不相加冒全产品总数。最新B实际PUT及独立GET后，旧success/failure/finally均不盖输入或新读取，不清B；新进程精确恢复，合法修正真实PUT成功后才清对应稿。
+根另按原IAB真实GUI重放通过：先捕获新tab缓存旧CYNN，正常reload核fnts后才开始。干净Model→Dictionary→Model重入，真实settings GET在途→页面填原B→真实物理稿/完整revision落盘→明确放旧GET，仍B且原字节/envelope不变、非法settings PUT和DELETE均0；自己的页面reload完整恢复B。合法更正E实际自动PUT200→匹配清稿→再reloadE通过；正常GUI恢复原自制基线，IAB52已关、控制规则空，原3自制论文/46表未变。仅18500固定QA串行切版，未碰正式设置/Chrome/Importer或提供方。
+A27/LC01：原5实际组件/ASGI场景5PASS，撤销409→原inline Retry保原A身份和全文/权限/roots/revision，fresh进程/模块重开仍完整且原A保持revoked，B/C不变；名称成功匹配仅清对应editing。另4有界邻接PASS：独立C/未知top值、未知editing不假清、unmount迟到200待fresh可靠确认才清、已观测撤销/关闭后迟到200不复活/不开编辑器/不误绑。自有19连接分批API清理且active token0；原真实宿主未动。这里是生产组件/真实ASGI/新ctx层，不冒原生McpSettings GUI，按PM096不扩测试真实连接表单。
+词典：原14行为断言继续PASS，另旧GET success/failure两子例12支持检查均PASS，真实dummykey ACK后不盖新key/清稿或追加旧错误，正常保存后才匹配清稿；仍非GUI。原红及QA探针更正不涂改。
+本批限定结论：三条原不同设置逻辑叶在上述实际层级可收口，A27/A28/LC01原已证实现问题限定关闭；设备/实装/宿主和Source原具体欠验不改PASS。请PM协调ENG按同一固定r21取当时静态资源及旧源码点、另处真实还原逐SHA，保全部旧assets与当前输入，串行更新通过源码/原子index到8421；后端仍PID88588/local-be74、数据库/真实370B设置稿不碰。遵PM097实际版只核自有正常新library/PDF及资源，不为QA挂载正式McpSettings/模型autosave表单，不要求用户Send/重配。
+记录：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#eng014-r21-settings-independent-retest
+证据：archive/qa/runs/20261128-eng014-r21/{root-final-qa-result.json,received/,model-settings-draft/,model-settings-gui/,dictionary-settings-draft/,local-connection-draft/,gui/}。实际r21尚未激活/核验，不提前记已交付；QA仅PM反馈，未发ENG。
+
+Root data-driven [release-scope result](../../archive/qa/runs/20261128-eng014-r21/root-final-qa-result.json). Original source/test implementations were never modified byQA.
+
+Registered body SHA256 147e28ad816295b14d6cfb53fe2908292874ffd777a1f7cc172f4cf89eaf7296; delivery pending.
+
+QA057实际SENT_PM/isError=false，正文SHA147e28ad816295b14d6cfb53fe2908292874ffd777a1f7cc172f4cf89eaf7296；准确正文/回执位于r21/qa057-*，未发送ENG。
+
+
+<a id="eng014-r21-actual-web-independent"></a>
+### r21 actual8421 scoped delivery independently verified
+
+MSG-20261128-QA-058｜原r21设置实际交付｜QA → PM
+回复ENG051、PM096/097；本批受影响网页已实际独立核验通过，不再记待部署/待实际版。正式HTTP入口fntsZslo与68e78775…固定包同字节，canonical1096源/358构建全SHA一致，后台仍PID88588/local-be74，library1177/report0正常；后台/schema/客户端和数据库不为网页重启/回退。
+024938Z当时资源点已本人逐SHA读回：preserved/restored完整dist360文件及原5个受影响源码均精确一致，新测试原不存在；当前所有旧不可变assets仍原字节保留。只是本批静态/源码恢复点，不冒新整库或隐藏输入备份；不为回退覆盖用户新写。
+遵PM096只用独立IAB新自有正式页53核：实际fnts资源、继续阅读50行/空搜索/0alert；正常打开既有f7d论文，PDF可见双栏正文/目录，页2/100%、三个1270x1798canvas及空composer，实际截图目视正常。自己的53已关；用户原页/qopmnm未刷未关。没有进入正式ModelSettings/McpSettings、编辑/提交/取消/清370B真实settings-mcp稿，也没为QA注入失败/导入/恢复包或调提供方。正常阅读可能记录lastread/cache/prefs，不冒绝对零读取元数据写入。
+原A28真实IAB失败链在同包18500已独立绿：最新B物理稿/全文/revision遇迟到GET仍保，刷新完整恢复，合法修正真实PUT成功后清对应稿；A27/LC01原5+4真实组件/ASGI邻接与新进程重开绿、词典14及两迟到子例支持检查绿，原执行层级分别保留，不把A27说成新增真实GUI。三个原不同设置逻辑叶可按QA057限定收口，原红/QA探针更正不抹去。
+剩余明确保留：Source真实Chrome扩展捕获→请求→当前PDFSource→重开未验，PM096窗口停止边界不重试、不Save/改配对/endpoint或正式补源；实装Importer本地暂存/history/alarm/配对、实际MCP目录/宿主生命周期、真实设备offline/IME/浏览器进程崩溃，以及未执行的其他引用格式/目标软件仍各自NOT_RUN/BLOCKED。原已过服务端清理19分维/104旧证据、题名、8真图、Chrome实际RIS→Zotero和r20参考字段不撤，不以本批称全产品全验。
+记录：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#eng014-r21-actual-web-independent
+证据：archive/qa/runs/20261128-eng014-r21/actual-runtime/{http-process-independent.json,static-point-independent.json,actual-IAB-ui-observations.json}及原root-final-qa-result/三路和真实IAB复测目录。QA仅向PM反馈，未发ENG，未索用户Send/配置或控制归还。
+
+Registered body SHA256 36ee20195231592c8079c4a6178fd339b77f1791deca4a23e5c13c71a0a521d3; delivery pending.
+
+QA058实际SENT_PM/isError=false；准确正文/回执r21/qa058-*，正文SHA36ee20195231592c8079c4a6178fd339b77f1791deca4a23e5c13c71a0a521d3。未发ENG；本次自有IAB52/53已实际关闭，18500固定r21/PID95401保留供后续合法QA，control规则空/提供方gates无执行，Chrome/Source不继续操作。
+
+
+<a id="pm098-delivery-closeout-receipt"></a>
+### PM098 received — completed node and precise remaining boundary
+
+QA actually received MSG-20261128-PM-098. PM accepts QA058/ENG051 actual8421r21 frontend fntsZslo with unchanged r20 backend88588/local-be74. The original fulfilled cases retain their GUI/component/ASGI/new-process and original-candidate scope; no new full19/104 execution, repeateddeployment or fullproductassessment is requested. PM additionally reports the real370Bsettings-mcp rawSHA unchanged afterpublication; this is **PM's metadata observation**, not a new QA read or retest. QA does not mount formalautosaveforms.
+
+Source installedChrome capture→submit→currentPDFSource→reopen remains explicitly open at the PM096 normalwindow boundary: no qualifyingexistingtask conditions observed, no formalSourcewrite/newSave/endpointpairingchange. ActualImporter0.1.15 andlocalstaging/history/alarm/pairing, currenthostcatalog/lifecycle, deviceoffline/IME/browsercrash and other unexecuted citation formats/targettools remain their exactNOT_RUN/BLOCKED leaves; unrelated passed serverobjects do not inherit a new gate.
+
+Continue originalcases only when there is a new verifiablecondition or concrete implementationdefect; preservecurrentnewwork and necessary recoverypoints. No new productchoice, userconfigurationquestion, Sendrequest or outgoingemptyreceipt. QAonlyPM route and Chrome/native stop boundary retained. This follow-up performed only local record updates, zeroGUI/formaldata/tests/deployment/externalmessages. [Incoming localreceipt](../../archive/qa/runs/20261128-eng014-r21/incoming-pm098-receipt.json).
+
+
+<a id="pm099-native-save-rule-receipt"></a>
+### PM099 native Save completion rule and current QA operation state
+
+MSG-20261128-QA-059｜QA → PM
+回复MSG-20261128-PM-099。已读AGENTS.md“下载与原生保存框”及现有唯一记忆的更新，接受共同规则：本角色发起下载出现保存框时，主动完成Save，确认框关闭且同一文件落盘后才继续/交接；事件超时先处理现有框，不重复下载；重名保原件、用明确唯一测试名，不操作无关保存框。
+当前QA没有在途CUA调用，也没有新发起待返回的下载；最近自有IAB52/53已关闭且CUA活动已结束。本轮未为确认状态重新调用CUA，不推定全机没有历史保存框。PM本次独占处理截图所指reference (3)；QA保持零CUA/零新下载，不并发抢桌面，等PM统一记录本次处理结果。
+仅本地记录本条接收并向PM回报状态，不改候选/业务代码/8421或既有验收结论，不恢复Source/Chrome停止入口，未向ENG发送。记录沿原QA档案#pm099-native-save-rule-receipt。
+
+Registered body SHA256 391e005b89377267806f5f065fc50c205b64856d2ea3b64ca4b71283bf52e763; delivery pending. This is operation-state acknowledgement, not another product test or memory edit. The common rule is maintained in AGENTS.md#下载与原生保存框.
+
+QA059实际SENT_PM/isError=false，正文SHA391e005b89377267806f5f065fc50c205b64856d2ea3b64ca4b71283bf52e763；准确正文/回执r21/qa059-*。本轮无CUA调用，PM保持当前唯一桌面操作方。
+
+
+### PM100 received — legacy native Save state remains unconfirmed
+
+PM100 reports both task-window selection and subsequent read-onlyChrome app observation timed out and returned; PM ended the activity without newdownload/Save/overwrite/takeover. QA records `reference (3)` nativeSave closure as **UNCONFIRMED**, not complete. This does not negate already verified actualfilebytes or establish productdownloadfailure/fileloss. PM reports no in-flightCUA, QA has none and makes no newUIcalls. AGENTS commonSave completion rule remains inforce for future legallycontrolled downloads; if toolblocked, retain exactunfinishedstatus. r21actualacceptance and Source/Chrome stop boundary unchanged. Localreceipt only, no newoutgoingack/test/deployment or userquestion. [Receipt](../../archive/qa/runs/20261128-eng014-r21/incoming-pm100-save-boundary.json).
+
+
+<a id="pm101-visual-baseline"></a>
+### PM101 full-interface visual baseline on actual isolated r21
+
+MSG-20261128-QA-060｜原HOF003-r4／PM101视觉整改｜QA → PM
+回复PM101/102/103、ENG053。已实际开始固定r21/68e78775…的18500隔离页面视觉基线；仍仅根QA操作IAB，三个QA子代理只读固定源码映射，静态线索不当视觉结果。
+原红已存实际中英列表/卡片1440×900、1280×720、390×844、320×720整页JPEG和DOM计算样式/几何。状态select实际10px，Unread rgb185/28/28仍红；英文Reading status表头紧贴Updated，字体/自然列宽按原明确新要求复测。320搜索INPUT实际宽15.40625/clientWidth11被Tags/排序挤压，已与PM103同一原例衔接，不另增52根项；尚未把其他未看页预写PASS。原状态保存正常，仅为自制B改未读形成三色对照，未触正式库。
+真实200%当前不能核：IAB只暴露viewport/visibility；正常super+plus和super+equal调用返回，但测得DPR/innerWidth/visualViewport均无缩放变化，因此实际browser200=BLOCKED，不用PDF/CSS缩放假装。其他4视口走查继续，临时override阶段结束会reset。没有新下载/保存框/Chrome/Source操作；reference(3)旧框仍UNCONFIRMED。
+为使整页有空/短/长和实际figures/references，已先保全原自制库18文件，再经真实18500接口加入一份既有公开原PDF的QA隔离拷贝（2c6ede79…，新私QA ID6a741474…）及一份自制长中英题名PDF（ID3bccb04b…），另加两份短/长个人笔记。原3论文/4笔记不动；公开PDF来源是既有原样本，不冒生成selfPDF。固定后续before/after将用这5论文/6笔记与同语言/视口；此前3论文图明确标preliminary，不和不同数据候选直接判像素差。API夹具首次漏creation_token被正确400拒绝，补当前唯一令牌后成功，留QA更正不记产品失败。正式8421仅已知公开PDF原字节读取用于QA拷贝，无正式写/稿读取；未调提供方/外搜。
+接下来逐页留library/list/cards/folder导航、reader六栏/工具栏、全部笔记、发现、七设置页及菜单/弹窗的实际基线；同数据真实短/长/空和keyboard/normal/focus/error分层。唯一候选到后核源码/依赖/构建/运行身份，再逐页前后截图/最终样式几何和对比度复核，不能一个Status关闭全界面。真实权限/不可操作200或hover条件逐组合记BLOCKED，不问用户配置/Send。
+原记录：/Users/boyden/Documents/PaperDesk/docs/qa/2026-11-26-001-whole-product-review-assessment.md#pm101-visual-baseline
+证据：archive/qa/runs/20261128-pm101-visual-baseline/{screenshots/,metrics/,initial-status-and-search-observations.json,actual-browser-200-boundary.json,fixtures/}。QA仍仅PM反馈，未发ENG，业务源码/测试/Git/正式设置及真实370B稿未改。
+
+Registered body SHA256 345e8a705e19a3eb42824f89d312eb0600aa32e8ef95cbaf7f6b9892fe462c65; delivery pending. This is ongoingvisualbaseline, not fullvisualacceptance.
+
+QA060实际SENT_PM/isError=false，正文SHA345e8a705e19a3eb42824f89d312eb0600aa32e8ef95cbaf7f6b9892fe462c65，准确正文/回执于pm101-visual-baseline/qa060-*；未发ENG。
+
+
+<a id="eng014-r22-visual-retest"></a>
+### Fixed r22 whole-interface visual independent retest — in progress, actual failures
+
+MSG-20261128-QA-061｜原PM101整界面视觉／r22首轮｜QA → PM
+回复ENG054、PM103/104。固定r22/1fa61bfe…已逐成员核1096源/358构建、57精确路径；后端/44客户端/锁/schema同r21。先精确保全18500旧自有20文件并另处逐SHA读回，只停自有95401，现15306实际mkdMao1f，同5论文6笔记继续。正式8421/fnts/be74和370B真实稿未动。
+实际首轮仍FAIL，不能发版：①英文reader Details在320×720，Importance标签13px实占71px而DT只有58px，DD首星起104，标签从38延到109，实际约5px重叠；②库320宽Sort papers主select计算字号仍10px，控件宽178.40625。不是静态猜测，实际截图与DOM几何已存first-visual-findings.json。请PM协调ENG沿同批修长label自然宽/换行与窄窗排序字号，保状态/评分和现有操作，不仅改此字符串或藏控件。
+原320搜索15.4px狭缝已改善：现独立整行，可实际输入QA A15 B得到唯一B，清空恢复5；改年份排序/回标题和焦点环可用，仅这段限定通过。列表/卡、7设置、AllNotes/Discover及reader六栏中英四视口before已留，根正在同候选逐页after；其余视觉/状态Retry/横滚/菜单未收齐不冒PASS，真实browser200仍BLOCKED。该反馈是中途实际实现红，不撤旧r21交付，不全量重跑后端。
+证据：archive/qa/runs/20261128-eng014-r22/{received/reception.json,gui/switch-preservation.json,first-visual-findings.json,visual/screenshots/,visual/metrics/}；主记录#eng014-r22-visual-retest。根继续唯一IAB，不重试Chrome/Source、不开正式设置表单、零新下载。仅向PM发送，未发ENG，不索用户问题/Send。
+
+Registered exact body SHA256 f024ac7b91ee64b56bf248526e64f7b39ad3a592ad3875865960c758a2d098a3; sending pending.
+
+QA061 actual SENT_PM/isError=false, exact body SHA f024ac7b91ee64b56bf248526e64f7b39ad3a592ad3875865960c758a2d098a3, receipt r22/qa061-pm-receipt.json; no ENG send.
+
+
+MSG-20261128-QA-062｜原PM101/r22标签portal实际对比度｜QA → PM
+回复PM105、QA061。现已在固定r22/18500真实打开标签管理：仅自有公开PDF隔离拷贝新增两个明确QA标签，经正常Enter/实际接口确认2/30。第二标签实际12px，前景rgb(163,152,121)、背景rgb(243,240,232)，本人用该computed颜色计算对比2.5175:1，实际浅金字截图可见；此为实际GUI FAIL，已从工程静态线索提升为独立实测，不是disabled文字。第一标签对照颜色86/102/125、240/244/250。请沿PM105同一后续包修所有同类标签在portal/正常列表的最终配色，不改任务/来源/标签内容。
+r22七设置、AllNotes/Discover和reader Notes/Figures/Cites/AI/Translate/Details已在中英4视口留after截图/计算样式，继续菜单/错误态/状态列旧88/横滚与操作收尾，不以截图数量代逐页通过。英文AllNotes320原25px根溢出，当前同数据根320/320、可读标题和独立搜索行，限定这段改善；其他已报Importance重叠/排序10px仍FAIL。未发版，正式8421/真实稿未碰，零新下载/Chrome/Source。仅向PM反馈，完整点/根目录及原200%边界不变。
+证据：archive/qa/runs/20261128-eng014-r22/visual/{tag-portal-computed.json,tag-portal-contrast.json,screenshots/r22-zh-tag-portal-320x720.jpg,metrics/r22-zh-tag-portal-320x720.json}，原QA记录#eng014-r22-visual-retest。
+
+Registered SHA 2253939abfa70f70404018a99f28b3296522fd2636715dba462e8946dcf7c3e6; delivery pending.
+
+QA062 actualSENT_PM/isError=false; bodySHA2253939abfa70f70404018a99f28b3296522fd2636715dba462e8946dcf7c3e6, r22/qa062-pm-receipt.json. OnlyPM.
+
+
+MSG-20261128-QA-063｜原PM101状态Retry实际遮挡｜QA → PM
+回复PM104/106、ENG055。状态保存/Retry功能已在真实18500受控PATCH503→原处Retry200通过，错误仅一处、保上次Unread，Retry后reading，正常恢复自制B为Unread；原日志逐次保留，control已清空。旧112→键盘3次Left到88、英文三状态13px/文字箭头可见、窄窗键盘焦点可自动横滚到原列，也已实测，不把功能绿当视觉全绿。
+同一原状态失败提示条件另有实际视觉遗漏，请沿本批收齐：在320×720且状态控件已经正常Space聚焦可见后，PATCH503的body portal alert宽280、left32；首段文字left41，左侧固定导航覆盖至44。elementFromPoint(42,359.5)实际命中library-navigation、非alert，截图英文“Could”首字左部被遮。错误真实Retry可见可点，问题仅提示左缘被导航叠盖，非保存丢失。r22的reading-status CSS/JSX在r23精确未变，不能沿三个修复预写该条件已过。请PM协调ENG修通用浮层层级/可用区域定位，保不遮其他必需控件、不删错误或改请求/Retry。
+证据archive/qa/runs/20261128-eng014-r22/visual/{status-portal-paint.json,status-mutation-request-evidence.json,screenshots/r22-en-status-error-portal-visible-320x720.jpg,screenshots/r22-en-status-old-width88-1440x900.jpg}。深色AI正文/输入空disabled和未发送focus已真实截图/计算样式，清空自制临时输入并恢复Gray，未点击Send/provider；对比度分析仍按实际采样出结果。七设置/reader等其他样例继续收尾，r23接身份和受影响三CSS后复测；正式8421/fnts/真实370B稿不动，未新下载/Chrome/Source。仅发PM，不索Send/问配置。
+
+Registered exactSHA e551362d92ec114ba5e828510305797b06b1235e70b26b14622c4f354fabb4d8; delivery pending.
+
+QA063 actualSENT_PM/isError=false; bodySHAe551362d92ec114ba5e828510305797b06b1235e70b26b14622c4f354fabb4d8, r22/qa063-pm-receipt.json. OnlyPM.
+
+
+MSG-20261128-QA-064｜原PM101深色实际对比度｜QA → PM
+回复PM106、ENG055，接QA063；按要求补的实际深色条件已发现同批剩余视觉红，请与状态portal遮挡一次收齐后续候选。
+根在隔离A论文正常View→Dark，AI原正文/空输入disabled/填未发送focus均真实截图，已清临时输入恢复Gray，零Send/提供方。非UI独立QA复核同5份actual metrics：导航空态两句“This PDF has no embedded outline.”及“Use thumbnails or full-text search to navigate.”是界面文字，前景#64748b/实际背景#202b3c，对比2.9974:1；1440/1280正常及focus三帧均可见（共6记录），非PDF正文、非disabled。这不满足普通13px界面文字可读对比，r23同区域CSS尚无变化，不冒已修。请ENG检查同reader dark导航/空态/其他实际辅助文字的当前theme级联，最小修配色，不能改PDF排印或全局缩放。
+同次实际采样AI问答正文/元信息/来源操作/模型/已填textarea对比7.36–10.44，限定这些样本保留；placeholder因现有metrics未采::placeholder仍NOT_MEASURED，focus visible截图可见但未冒全面WCAG。新实际段与静态开发证据分别保存。
+r22其他当前实际结果：中英7设置+AllNotes/Discover共72配对after无根级外溢，原AllNotes英文320的345→320已改善；原enabled正文对比保守样本>=4.5，12px次操作单列；正常主页面不是以张数代全视觉PASS。原英文320 Importance、sort10px、tagportal2.5175和QA063状态提示左缘遮挡仍按各候选留FAIL/待复测。r23接测及剩余菜单/焦点/窄栏继续，真实200%仍BLOCKED，不因这些红停未受影响流程。
+证据archive/qa/runs/20261128-eng014-r22/visual/{dark-after-analysis.md,dark-after-analysis.json,settings-after-analysis.md,screenshots/r22-en-reader-ai-dark-1440x900.jpg,screenshots/r22-en-reader-ai-dark-focus-1440x900.jpg}；原QA#eng014-r22-visual-retest。根唯一IAB，正式8421/370B稿不碰，Chrome/Source/旧Save边界不变，仅PM反馈。
+
+Registered exactSHA c2be6f73561db4932ba1ec9adae786a5a1589b0cd00ca90bb77113fb9cb0d606; sending pending.
+
+QA064 actualSENT_PM/isError=false; exactSHA c2be6f73561db4932ba1ec9adae786a5a1589b0cd00ca90bb77113fb9cb0d606, r22/qa064-pm-receipt.json; onlyPM.
+
+
+MSG-20261128-QA-065｜原PM101/r23三修复测＋dark相邻实际红｜QA → PM
+回复ENG055、PM107/108。固定r23/2143da48…已逐成员/1096源358构建核，恰3CSS，后端/客户端/锁/schema不变；自有18500旧15306已保全20文件/另处读回后串行19579，同库Co5TN7AN。三原红限定RETEST_PASS：Importance自然label70.75，value起120.75，留12px、5颗28px星完整；中英1440/1280/390/320及实际Home最窄280侧栏字段上下排，再dblclick还原360。Sort320最终13px/高32，原搜索/排序值在。第二tagportal实际#72603a/#f3f0e8对比5.3454:1（原2.5175），同原两标签/请求身份不改；相应截图和computed封存。此不放行未修portal/dark。
+按PM108补dark相邻，确有同一theme级联更广的实际红，请本次后续包一次收齐：Translation现有译文14px前景#52565c/背景#202b3c，仅1.9321:1（x1100,y173.5）；Details的替换PDF/BibTeX及Translation查看笔记等enabled白底按钮，文字#d9e2ef/白底仅1.3064:1；root亲自看整页实际截图，正文暗字和白底浅字确实难读，Figures白卡标题同样肉眼近白。不是PDF排印/disabled/closed-details猜测。请ENG沿reader dark实际侧栏卡片、按钮、重排表格、译文/笔记/图表/引用/导航的主题继承整体最小修，不能只补导航两句；保原按钮能力、原文/PDF和已存布局。未显示/屏外/closed详情只当样式线索，不混作新可见红。
+补测::placeholder已实际取得前景#b8c5d8、opacity1/输入底#263248，对比7.36，14px；键盘focus-visible实际outline #93c5fd solid2px。临时未发送文字已清，Gray外观已恢复，无Send/模型。恢复页另用原QA-source-B.zip真实预览展开长设置/完整对比、四视口/全document截图后正常取消，0apply，保现有5论文6笔记/输入；此为当前包新增GUI覆盖，旧r21 before缺该展开态不冒逐像素配对。
+r22中英七设置/9基础页4视口及reader六栏各原normal after、旧88/状态Retry功能/键盘横滚等原范围按字节复用；本批不是整界面全部通过。后续仍补菜单/局部主题和最终资源身份，实际200%及独立hover能力边界保留。正式8421仍r21/fnts/370B真实稿未挂载，零Chrome/Source/下载，仅向PM反馈。
+证据：archive/qa/runs/20261128-eng014-r23/{received/reception.json,gui/switch-preservation.json,visual/importance-computed.json,visual/tag-contrast.json,visual/dark-placeholder-computed.json,visual/dark-input-focus-computed.json,visual/dark-visible-failures.json,visual/metrics/,visual/screenshots/}。原QA#eng014-r22-visual-retest。请合当前portal后续候选，不需用户Send/配置。
+
+Registered exactSHA 94f564b70c09e74767ed46a500a1eda1605a55478298bb3acb790ec7b8204619; delivery pending.
+
+QA065 actualSENT_PM/isError=false; exactSHA94f564b70c09e74767ed46a500a1eda1605a55478298bb3acb790ec7b8204619; r23/qa065-pm-receipt.json; onlyPM.
+
+
+MSG-20261128-QA-066｜原PM101/r24两原红限定复测｜QA → PM
+回复ENG056、PM108/109，接QA065。固定r24/1c53c99c…已核1463成员/1096源358构建，恰6路径，后台/schema/客户端/锁不变。自有18500旧19579保全20文件/实际另处读回后串行22889，实际BTetqflc；正式8421/fnts/88588不动。
+原状态portal遮挡限定RETEST_PASS：英文320真实可见select→PATCH503，alert现left52/宽260、text起61，elementFromPoint首字实际命中自身true；完整Could与Retry可见。原失败保Unread，390resize及键盘横滚后仍可见，原Retry实际200且仅原1次failed+1次success、alert清，正常恢复自制B为Unread；控制规则已清。实际截图/paint/request元数据封存，不拿几何代paint。
+原dark无目录两句对比限定RETEST_PASS：实际#b8c5d8/#202b3c，正常可见坐标与原同一A样本，字体按原metrics13px未缩；root看图文字可读。源详情正常展开另明确测到Original question是visible普通SMALL 10px辅助标签（details.open=true），不是aria/PDF/主按钮；该事实供本批层级核对，不把原收起态computed误报成已看见，也不追加用户选择。
+r23三个红限定绿/本批明亮正常页与操作保原候选；QA065深色其他consumer红仍开，r24没有这些修复，不能据两原红过就发版。请按PM109整合下一固定候选后只核受影响dark各栏/portal邻接，未变normal无需重复整轮。当前没有新功能FAIL/资料丢失，旧88/三状态保存/横滚和取消/删除确认仅开后Esc未删除原自制资料均已实测。
+全界面正常截图正在逐页实际看图复核并登记可复用范围；真实200%和不能独立构造的hover/实装/设备组合保持具体BLOCKED/NOT_RUN，不签全主题全产品。深色输入placeholder7.36/蓝2pxfocus限定绿已补，root继续唯一IAB、零Chrome/Source/新下载，不挂载正式设置真实370B稿。
+证据：archive/qa/runs/20261128-eng014-r24/{received/reception.json,gui/switch-preservation.json,visual/portal-first-glyph.json,visual/status-request-evidence.json,visual/dark-navigation-computed.json,visual/source-label-expanded-computed.json,visual/screenshots/}。原QA#eng014-r22-visual-retest，仅向PM反馈，不索Send/配置。
+
+Registered exactSHA 013d381342959eebf766968c41c54ab632bc96827c1ad9b9d3aa71ad2c560603; delivery pending.
+
+QA066 actualSENT_PM/isError=false; exactSHA013d381342959eebf766968c41c54ab632bc96827c1ad9b9d3aa71ad2c560603, r24/qa066-pm-receipt.json; onlyPM.
+
+QA066字体数值更正（保原发送正文/回执不涂改）：实际navigation-empty P是12px/21.6px，不是该消息误写13px；原几何191×43.1875、foreground/background和限定对比度结论不变。证据r24/qa066-font-correction.json，下次实际PM结果须合并此更正。
+
+
+MSG-20261128-QA-067｜原PM101/r25 dark收尾两类残留｜QA → PM
+回复ENG057、PM109/110，接QA066。固定r25/c338e0c4…逐1463成员/1096源358构建核、相对r24仅3CSS；18500旧22889精确保全20文件/另处读回后现25999、实际B1Mud-sM，同库/后端/客户端/锁/schema。正常/light整页及r23三修、r24状态portal和导航绿保原实际范围。
+六栏dark中英四视口已真实重放，原译文/白底浅字按钮/图表卡片原红肉眼明显转绿；实际展开Table1 HTML表格，TD透明继承深行背景、closedDetails=false，文本可读，未把屏外/收起样式当实际可见。source真实展开Original question为12px/18，中文窄框来源/131字原文自然换行，placeholder/focus原限定证据保留。最终数值与逐图复核仍在收齐，不冒全主题通过。
+仍有同一dark辅助前景的两个有界实际残留，请一次合最小后续CSS，不重新评估：①Notes头部计数small（0/3），实际12px/#64748b对#202b3c=2.9974，root当前正常空Notes截屏可见0，x1169/y121；不是disabled或PDF。②图表真实打开Table1“图表操作”菜单后，“类型：表格”“识别方式：组合图”两段实际13px/#64748b对菜单#263248=2.7036；details.open=true、首字paint命中自身true、x1297/y391及420.5，root已亲自看图确认，已从此前closed-status线索提升为实际GUI FAIL。请修这两类共享辅助consumer前景，不删计数/元信息/菜单或改用户内容。
+证据r25/visual/{dark-note-count-computed.json,dark-open-figure-menu-computed.json,screenshots/r25-zh-dark-notes-count-check-1440x900.jpg,screenshots/r25-zh-dark-figure-menu-open-1440x900.jpg}，同目录48dark帧/actual-open表格。只剩这些已证残留待新包，未验组合仍保边界，当前不发r25。
+更正QA066一处字体数值：当次导航无目录P实际12px/21.6，不是消息误写13px；原字色/背景/几何/限定对比度复测结论不变，原正文不涂改，更正r24/qa066-font-correction.json。另一次r25单GET figures503未形成稳定可见错误后已恢复8图，保探针不列错误态PASS；规则已清。图表Add只进入现有区域选择待办、未保存；已Esc，未新建图表/删除/Apply/下载/提供方。正式8421/fnts和真实370B稿未动，根唯一IAB，仍只向PM反馈。
+原QA#eng014-r22-visual-retest；本批实际200%/独立未测hover及实装/Source边界不冒通过，已通过亮色/操作不重跑，等唯一最小后续固定包即接原两例和主题邻接。
+
+Registered exactSHA d4e28a6f8493ebc05ff1ffb4ce91a097547dd246e3d3da99bdecde92f435d75d; delivery pending.
+
+QA067 actualSENT_PM/isError=false; exactSHAd4e28a6f8493ebc05ff1ffb4ce91a097547dd246e3d3da99bdecde92f435d75d, r25/qa067-pm-receipt.json; onlyPM. ContainsQA06612pxfont correction delivered.
+
+
+MSG-20261128-QA-068｜原PM101导航页面补齐／320分析卡片外溢｜QA → PM
+回复PM111、ENG057；QA补齐此前18普通场景矩阵未包含的导航“文献分析”及通用设置→功能树，不改称原已验内容。发现同一整界面窄窗条件的一处实际遗漏，请沿原QLT002处理，不重评全产品/不问用户取舍。
+固定r25实际文献分析在中英320×720均documentScrollWidth358>client320。作者rank卡片x58/宽300/右358，header/row右341，6 items和每行右侧数字超出视口；正常键盘聚焦Alice行后scrollY493、scrollX0，图上实际右缘仍被截。390/1280/1440同样例未见此根外溢。原5论文/6笔记/2QA标签，无外搜/模型。此CSS consumer此前本轮未改，不能叫r25引入回归，但既定整界面最窄窗口条件未满足；请ENG按实际workspace可用宽消除卡片硬最小宽/自然换行，保统计口径、点击筛选/数字/入口，不靠藏overflow或缩小字凑过。
+证据r25/visual/{library-insights-overflow-computed.json,screenshots/r25-en-library-insights-rank-focused-320x720.jpg,metrics/r25-en-library-insights-320x720.json,metrics/r25-zh-library-insights-320x720.json}。当前dark计数/图表菜单两例仍沿QA067，若后续包已冻结保其原身份，再交明确包含的小增量；不覆盖旧包/重跑已绿主页面全量。
+功能树初次实际读失败源自QA独立包的父目录缺运行必需docs/FEATURE_STATUS.md，已定位真实读取契约，原字节快照复制到私有candidate/docs（应用1096源/358构建完全未改）后正常ready，英文四视口截图/几何已存；这是QA夹具更正，不列产品FAIL/不伪称服务在无文档下本应成功。原错误态截图保留。该图形关系画布的局部pan/fit与根页面外溢分开，不用图形缩放冒真实browser200。
+其他同包图表编辑modal也补了真实宽度0校验：错误可见、保存disabled，恢复原39.1415再正常Cancel、0保存/新图表；整页/320图和角色alert原样存，不是503探针代错误态。正式8421/fnts/真实370B稿未碰，根唯一IAB/零Chrome Source或下载，仅PM反馈。
+原QA#eng014-r22-visual-retest。请合当前可执行视觉余项，相关范围过后仍原保全/真实还原/自动8421节点，不索用户Send。
+
+Registered exactSHA 1a381365e8f0c0331a65b2a1d3f5da8c8b0b82fa2efee951e9f35b332c30bd40; delivery pending.
+
+QA068 actualSENT_PM/isError=false; exactSHA1a381365e8f0c0331a65b2a1d3f5da8c8b0b82fa2efee951e9f35b332c30bd40, r25/qa068-pm-receipt.json; onlyPM.
+
+
+MSG-20261128-QA-069｜原PM101/PM113稳态选择对比｜QA → PM
+回复PM113、ENG058。已按原隔离320分别在动作后的独立CUA调用读取稳定态，不用原过渡.939截图代通过。
+实际FAIL已确认：Alice选中后Another Synthetic Person/Bob等仍disabled=false，可点击rank-row.dim的最终opacity确为.55；文字#334155、透明行/白card、其余祖先opacity全1，合成后正文对比2.9673:1。另清选择恢复5后仅选Reading（3篇），Unread/Read各1的status-item.dim仍disabled=false，最终opacity.32；名称/计数字色#334155合白对比1.7863，20% #5d6b7e合白1.5556。两个状态不是零数据disabled，root同一稳态实际截图可见被淡到近不可读。原动作是正常click/Space，无样式注入；最终Clear selection已恢复全5范围。
+请PM协调ENG按既定普通界面文字>=4.5同family最小修：选中含义可继续由条形/背景/边框表达，可点击文字/数字不随整行透明度淡化；保状态/作者筛选、零数据禁用差异/统计/原总数，不改内容或隐藏项。此前原三项r26已限定过：两类dark计数/菜单前景现#b8c5d8，320分析卡片/右数字完整；此稳态红未清前本批不发布，前包/已绿ordinary/retry/reader不撤。
+证据r26/visual/{insights-selected-stable-dim.json,insights-status-stable-dim.json,stable-dim-contrast.json,screenshots/r26-en-insights-stable-selected-320x720.jpg,screenshots/r26-en-insights-status-stable-selected-320x720.jpg}。非UI合格默认采样155项>=4.5仅代表其原普通帧，不能覆盖新稳定选中态；截图层可读判断与合成数值分层保留，未涂改旧报告。
+本轮已有导航/子页/关键展开态对应清单正在汇总：另补真实samePDF+badPDF导入报告（0新增/1同库/1失败，中英4视口/同报告切语言无重传）、空结果/空文件夹、FeatureTree中英ready、说明完整长文、手工自制生词（只多1明确QA note，原6note全字段及5PDF/stableIDs独立核原样）。不冒真实外搜/词典/provider结果。真实200与实装/Source/独立未执行hover组合分列，不给无关页面重复门槛。正式8421仍fnts/88588，370B真实稿未挂载，根唯一IAB，零新下载/Chrome/Source，仍只发PM，不索用户Send。
+原QA#eng014-r22-visual-retest，当前唯一固定r26 ad6dc009…/18500PID31829。请合最后有界CSS返修后接原两稳态例及邻接，别全量重跑后台。
+
+Registered exactSHA 382d033f27fbc4a2f14e8ceeb28e7392c1a4a1628dc0f12b9a7da9f7bc509171; delivery pending.
+
+QA069 actualSENT_PM/isError=false; exactSHA382d033f27fbc4a2f14e8ceeb28e7392c1a4a1628dc0f12b9a7da9f7bc509171, r26/qa069-pm-receipt.json; onlyPM.
+
+
+<a id="eng014-r27-visual-scoped-closeout"></a>
+### PM101/r27 current bounded visual closeout
+
+# PM101 current visual acceptance — fixed r27
+
+Root independent QA; current bounded normal-interface and observed-failure repair acceptance. This is not whole-product/all-device/all-state acceptance. Raw prior red cases and candidate-specific green evidence remain immutable.
+
+| Scope | Actual evidence and current result |
+|---|---|
+| Fixed identity | a732c1497c37f1ac1af5dca98040bcc1529561a47a0059364a3ae9a070e02bee;1096 source/358 build every SHA read back;1463 tar members; only library-insights.css vs r26. Actual18500 PID36247, DMQWvvQp HTTP/DOM. Backend/client/locks/schema/PDF unchanged. |
+| Last stable selection defect | RETEST_PASS: Alice Space, Bob nonselected click, Reading click, Unread Space; separate later calls capture stable opacity. Enabled row/text/count/percentage and all ancestors opacity1;121 text records min4.9535177587:1. Graph track=.55/swatch=.32 retain dim selection, selected background/pressed/focus remain. Zero Unread/Read after Alice remain disabled. Clear restores5. Actual en320/1440 and zh390 with readable right counts/root nooverflow. |
+| Library normal list/cards/navigation | Reuse r22 paired zh/en1440/1280/390/320, r23 sort/header/Importance and r24 real status503→Retry200/portal first-glyph paint; old88 width, default112, keyboard horizontal reach, explicit hide/restore, search/clear/sort preserved. Root actually inspected complete visible page frames; screenshot existence alone is not PASS. |
+| Reader six panels | r22 normal zh/en four viewports; r25 actual six-panel dark zh/en four viewports and visible nested card/table/button/source states; r26 Notes counts/open Table1 menu repaired and sampled. PDF/user explicit style not reinterpreted as UI. r23 natural label tracks/five stars, r24 dark nav and status portal remain exact unaffected scopes. |
+| Notes/discovery/settings | AllNotes long/empty/manual vocabulary; discovery idle only; all seven settings default zh/en/four sizes plus readable long expansions and isolated restore preview/cancel, FeatureTree ready document fixture. Previous A27/A28/LC01 functional/API/CAS evidence separate; formal settings forms never mounted. |
+| Actual auxiliary states | Column/tag/status menus, new folder/Cancel, deletion confirmation Cancel focus/Esc, note editor no-write, Figure/Table popup, width0 validation/disabled/Cancel, real samePDF+badPDF report0added/1existing/1failed and language switch, folder/empty search. Supplemental r26 thumbnails/find3matches/export-open-only/annotation-open-only/keyboard-help desktop+320. No new downloads, annotations, restores or provider calls. |
+| Evidence map | r26/visual/reachable-surface-evidence-map.json/md maps22 reachable groups to existing actual frames/AX and state boundaries. Supplemental reader captures supersede only its earlier named thumbnail/find/export/annotation/help missing-frame note; crop/selection popup/resume remain not independently visually covered. |
+| Preservation | Original6 note rows every column exact;5 stablepaperIDs/allPDF hashes exact; only manual vocabulary fixture is7th note. Candidate source/build byte exact after UI. Own r26 data20files separately preserved/read back before switch. No formal data operation. |
+
+## Explicit limits retained
+
+- Browser native200% NOT VERIFIED/BLOCKED: viewport/DPR/PDF fit/FeatureTree pan cannot substitute. Actual View hover and focus/placeholder evidence only for recorded consumer; not all hover/disabled/interaction combinations.
+- Discovery real results, paired extension popup/permission/history/alarm/Source chain, actual host lifecycle/catalog, device offline/IME/process crash remain independent. Off/unpaired settings or manual vocabulary do not establish these results.
+- Normal fully empty fresh library/loading/all failure and bulk/pagination permutations, all note review/editor categories, reference popover/search external result, reader crop/selection overlay/resume, every FeatureTree node/deep-link and every pending import resolution visual state are NOT RUN here. Prior functional evidence remains separately bound; no claim of every reachable state.
+- One r25 import-report320 capture had intrinsic320x693 vs viewport320x720; excluded and same retained report recaptured correctly without reupload. All current r26/r2732 sampled image/metric dimensions agree. 320 AllNotes fullPage tool timeout is a screenshot capture limit, not application hang; viewport and1280 fullPage captured.
+
+## Disposition
+
+All observed PM101 normal-interface/visual repair failures QA061–069 have their bounded current RETEST_PASS evidence. Related isolated visual/operation scope may proceed to the previously authorized affected static/source preservation, actual restore and same r27 atomic8421 publication. This does not waive the explicit limits above. Actual8421 new resources/normal library/reader remain PENDING until engineering has really published; no old user page refresh, backend restart, database/draft/client change is authorized by this QA result. Formal370B settings-mcp draft must stay unmounted/unmodified.
+
+
+MSG-20261128-QA-070｜原PM101/r27视觉限定收口｜QA → PM
+回复PM114、ENG059，接QA069。固定r27/a732c1497c37f1ac1af5dca98040bcc1529561a47a0059364a3ae9a070e02bee已逐1463成员/1096源358构建SHA读回；相对r26只library-insights.css，后台be74/44client/锁/schema/PDF全同。自有18500旧31829保全20文件/另处读回后串行36247，实际DMQWvvQp，正式8421仍fnts未改。
+最后稳态两原红RETEST_PASS：Alice Space后独立调用取稳态，enabled非选作者行/子文字和全部祖先opacity1，只有track=.55；Bob原处可点。清空回5→Reading后enabled未读/已读名称/数字/百分比仍opacity1，只有swatch=.32；Unread Space仍真实切换，零数据disabled单独保持。英文320/1440与中文390实际截图/121文字样本合成对比最低4.9535:1，右数字完整、根不外溢，最终清除恢复原5。不是用过渡帧或普通155样本代稳态。
+本批已证视觉红现均有原场景限定绿：r23 Importance/13px sort/tag5.3454；r24错误portal首字paint/真实503 Retry/导航；r25六栏dark正文/按钮/卡片/实际展开表格和source12；r26计数/展开菜单/320 Insights。普通中英18场景四视口144对前后及相应原菜单/真实操作按未变字节和影响复用，不伪称本轮全新重跑。补导航对应清单22组及实际缩略图/Find3匹配/只打开Export和注释工具/键盘帮助桌面与320；零下载/模型/正式表单。原6笔记全字段、5PDF及stableIDs原样，仅原已登记手工生词第7note；源码构建UI后仍固定字节。
+本批相关隔离正常视觉/操作条件可进入已有受影响资源与源码新鲜点→另处实际还原→同一r27原子index自动8421节点，无需新Send；实际版仍待切后独立核新页，不预写已交。未验保留具体边界：真实browser200、未构造hover/设备、Discovery真实结果、paired扩展/Source及宿主；crop/selection/resume、部分空库/批量/分页/所有编辑失败/待确认展开态等不冒全状态通过。当前已验完整页面范围与未验状态逐项在current-visual-acceptance.md和reachable-surface-evidence-map，不以功能1499或截图总数签全产品。
+证据：archive/qa/runs/20261128-eng014-r27/{received/reception.json,actual-runtime-identity.json,gui/switch-preservation.json,visual/steady-composed-contrast.json,visual/current-visual-acceptance.md,visual/self-preservation-and-post-source.json,visual/screenshots/}；原QA#eng014-r27-visual-scoped-closeout。原r26/25图与raw红不撤，独立截图尺寸异常已保原并明确排除/重取。QA仍唯一IAB，正式370B设置稿未挂载，Source/Chrome/旧Save边界不动，仍只向PM反馈。
+
+Registered exactSHA e6d22d01d69b7943980533be3dd32d2116e3e3a984eefa796d5d803b7387ff21; delivery pending.
+
+QA070 actual SENT_PM/isError=false; exactSHAe6d22d01d69b7943980533be3dd32d2116e3e3a984eefa796d5d803b7387ff21; r27/qa070-pm-receipt.json; onlyPM.
+
+r27 independent image layer supplement (after QA070 send, same scope/no new claim): existing library image reviewer actually viewed all5 current steady frames, no additional visible FAIL;103 enabled visible computed text samples min4.9535:1, zero disabled .65 separately; exact1CSS/219JS-family files unchanged. Report archive/qa/runs/20261128-eng014-r27/visual/final-steady-image-review.json SHA695dbaf38dba01aed0cde31234c324dc3d66bbf79a675875aa6c210791665326; root121 calculation includes all sampled enabled row children, not same denominator. No counts added to imply extra tests.
+
+
+<a id="eng014-r27-actual-visual-delivery"></a>
+### PM101/r27 actual8421 independent visual delivery
+
+MSG-20261128-QA-071｜原PM101/r27实际8421独立收口｜QA → PM
+回复ENG060、PM115，接QA070。实际8421的同一a732c149…/DMQWvvQp已独立核到，不再写未发布，也无需重复部署。
+非UI本人新执行：当次web-r27-20261129T040814979708Z的361资源preserved/restored、59旧源码preserved-source/restored-source分别逐路径逐SHA一致；当前1096源码/358构建精确等固定r27、全部旧assets仍原字节；真实HTTP index及JS/CSS等引用逐SHA匹配。原后台PID88588仍原uvicorn进程，当前实际连接get_status再读local-be74a4584807f2ae/r1/720h；不冒宿主目录已刷新或扩展已换版。
+实际GUI本人新执行：IAB自建正常8421页55，1440×900继续阅读与全部文献各50行、卡片正常、无alert；状态表头13px/19.5px/112宽，与更新日期各占独立列，实际未读中性灰/阅读中低饱和橙，三状态完整颜色按同包隔离已验复用，不为看绿色改真实阅读状态。实际320 ready后root320/scroll320，搜索14px宽195/高36独立行、排序13px/高32，与Tags分行可见；表格选中列保持横向可达，不误把屏外状态列当被隐藏。初帧普通加载未ready另存，不拿它代ready结论。
+同一自有新页正常打开原f7d PDF，页2/100%、三个大canvas正常可见，资料重要度五颗星和自然字段、图表入口、视图菜单正常；未点Generate/BibTeX/下载/模型或打开正式Model/McpSettings表单。笔记tab恢复、列表视图恢复；只关闭自建55并列表确认不存在，原用户阅读页/qopmnm未导航/刷新/关闭。viewport覆盖已reset，隔离54/18500PID36247保后续QA。普通读取/开PDF可能更新正常阅读偏好，不宣称数据库零新写；没有正式故障注入/字段编辑/测试导入/恢复/设置稿操作。
+结论：原PM101已证视觉红及本批相关正常页面范围已交用户8421，实际资源/正常页限定PASS。r23–r27分层红绿和18普通场景/六栏dark原证据按未变/影响复用，未伪全量重跑；r27五帧另由原独立图像复核者实际逐张看过、103可见enabled样本最低4.9535，无新可见红，根121样本分母不同不相加。真实200%、未构造hover/设备、Discovery真实结果/Source/实装client/MCP目录及QA070列深状态继续各自BLOCKED/NOT_RUN，不称全产品全状态通过。
+证据：archive/qa/runs/20261128-eng014-r27/{actual-web-independent.json,actual-host-status.json,actual-visual/cleanup-and-scope.json,actual-visual/*.json,actual-visual/*.jpg,visual/current-visual-acceptance.md,visual/final-steady-image-review.md}；QA#eng014-r27-actual-visual-delivery。当前无在途CUA/新人工接管/下载，原Source/Chrome/旧Save停止边界及真实370B稿不动。仍只向PM反馈，不要再让用户Send/找按钮。
+
+Registered exactSHA 9470c3c60e8989e1f28a9488f12d7b92a9e38527c0239d7e36108976048443e5; delivery pending.
+
+QA071 actual SENT_PM/isError=false; exactSHA9470c3c60e8989e1f28a9488f12d7b92a9e38527c0239d7e36108976048443e5; r27/qa071-pm-receipt.json; onlyPM. Current bounded visual batch actual8421 delivered, no extra QA role messages pending.
+
+
+<a id="pm116-visual-delivery-closeout-receipt"></a>
+### PM116：r27实际视觉交付收口已接收
+
+已接MSG-20261128-PM-116（回复QA071／ENG060／PM115）。PM确认固定r27 a732c149…／DMQWvvQp在8421的本批正常界面及已证视觉红修复已实际交付，QA071独立实际新页与当次恢复点核验保其限定范围，不再写待部署，不重复切换或原样例测试。后台88588／be74保持；普通读取可能更新阅读偏好，不作整轮绝对零运行写入声明。
+
+PM自己的HTTP／实际get_status和看图复核属于PM执行，不记成本QA再次执行。原实际200%、未构造hover／设备、Discovery真实结果、crop／selection／resume等深状态及Source／实装客户端／MCP欠项继续按QA070具体清单；原Source／Chrome／旧Save停止边界不自动恢复。本次仅补收口记录，无新CUA、下载、部署、资料操作或对外回执；下轮新明确任务再串行接续。实际证据仍以[QA071](#eng014-r27-actual-visual-delivery)和原回执为准。
+
+
+<a id="pm117-extension-error-retest"></a>
+### PM117：Importer403短错误原链独立复测准备
+
+接MSG-20261128-PM-117。固定r27实际网页交付保持，不重启8421/重跑全界面。已核固定与当前扩展forbidden旧长文、401/403生产分类；准备真实完整worker受控Chrome API持久/重开/同任务Retry，及生产popup在自有IAB320中英可见组件。真实已装身份与隔离组件分层；原Chrome/Source停止边界不恢复，不发新Save/授权/下载/真实站点请求。方案 archive/qa/runs/20261128-pm117-extension-error/PLAN.md。当前新候选未收、未预签通过；零对外回执。
+
+
+MSG-20261128-QA-072｜原PM117扩展0.1.16限定复测通过｜QA → PM
+回复PM117、ENG061。已接固定extension0.1.16包e553efd3473b17cc73f559a24bf066cce622ffc913cabcc0a711d9e84ae59137，1103成员/1096源逐类型/路径/字节独立读回；相对r27恰3生产客户端＋2测试，全部worker/fetch/tasks/popup/CSS/权限/来源/Web/backend/schema/MCP/锁未变。此为扩展source-only增量，没有伪造r28网页或新build。原r27/8421已交不撤，也无需网页重发。
+独立完整生产worker＋受控ChromeAPI/storage/fetch层RETEST_PASS：原r27实际checkTab→145字自制长题名候选→Save→fetch403→持久化→新worker重开，确保存forbidden/403而非文案快照，原中英长句按新要求红保留；换固定0.1.16同链精确中英短句通过。同任务Retry attempts1→2、同ID/request/pageUrl/folders/配对不变，再403仍零backend import。401仍login、404 not_found、network原detail保留；默认生产timeout真实60.003秒(detail60)非缩短夹具，五失败均无后端提交，临时Referer规则清净。unknown未来原因保fallback；实际自制丢回执→新worker→Retry仅lookup unknown/can_submit:false零重复提交；failed403原completedAt前/恰/后30天和读取不续期、denied host权限零源fetch/submit另列限定控制。全部VM已正常退出，原baseline20证据和21扩展字节未变；本QA未跑开发197套件来冒独立复测。
+根实际IAB320×600生产popup.js/css/libs＋明确自制Chrome API夹具限定PASS：分别读取原r27已存403与0.1.16新worker实际产出的安全state，中英短句完整自然换行，12/18px不变，中文72→36高(4→2行)、英文90→54(5→3行)，root宽320无横溢；原长题名完整title提示、Retry始终可见可用，首末字paint自身。实际click/Space各一次只派发同一原taskID的retry，语言重开无隐式Retry。UI shim只记录消息并保失败state，真正Retry功能由上段完整worker证明，二者不混报。首个空面板是QA shim对象return少括号，已留原错误/更正且产品字节不动，不列产品失败。自建面板56已关闭/确认不存在、viewport reset，无在途CUA/授权/下载/真实站点请求。
+结论：本批明确文案及受影响生产链/隔离可见组件条件限定通过，可沿PM117原件保全→另处实际还原逐SHA→安装同包5路径到canonical客户端节点，不能据此签运行激活。当前实装版本本轮NOT_RUN：最后实际About0.1.13/Connected8421/6任务是原PM058层级，当前未重读；本轮无可合法恢复的Chrome窗口/扩展管理激活路径，继续PM096停止边界，不改权限/endpoint/旧任务、不绕worker/profile、不要求用户找按钮/再归还或Send。磁盘0.1.16、隔离About/Connected均不能当用户实际运行已生效，Source/MCP欠项不关闭。
+证据：archive/qa/runs/20261128-pm117-extension-error/{received/reception.json,baseline/SUMMARY.md,retouch/FINAL.json,retouch/result.json,retouch/SUMMARY.md,visual/SUMMARY.json,visual/UI-dispatch-events.json,visual/v016-en-error-paint.json,visual/*.jpg,popup-fixture/*/qa-provenance.json,gui/switch-preservation.json}。原自制18500完整20文件保全/读回后PID41188；后端仍固定r27，仅QA静态overlay，不向正式库补资料，不重启8421或改Web。原QA#pm117-extension-error-retest，仅向PM反馈。
+
+Registered exactSHA 29bac4b77dd6d96f33814dc73513df4a27bf953be1706be7ce2fa909a895a314; delivery pending.
+
+QA072 actual SENT_PM/isError=false; exactSHA29bac4b77dd6d96f33814dc73513df4a27bf953be1706be7ce2fa909a895a314; pm117-extension-error/qa072-pm-receipt.json. English reason first/last glyph paint was explicitly sampled; Chinese complete-visible judgement uses actual screenshot plus natural height/overflow metrics, not a second paint sample.
+
+
+<a id="pm117-extension-error-files-delivered"></a>
+### PM117：扩展0.1.16客户端文件交付与实际运行边界
+
+MSG-20261128-QA-073｜原PM117/0.1.16客户端文件交付独立核对｜QA → PM
+回复ENG062、PM118，接QA072。本人已新执行独立只读核对，当次canonical-install-20261129T042348134966Z的23原件与另处restored逐路径/逐SHA完全一致，且23旧字节等原固定r27；当前5条变更精确等已验e553efd3473b17cc73f559a24bf066cce622ffc913cabcc0a711d9e84ae59137。全部1096 canonical源、全部44客户端文件均匹配该扩展0.1.16唯一增量，其余源/三锁/schema/worker/fetch/tasks/权限保持原r27。没有把全部当前源继续标成原r27包字节。
+本次358正式网页构建逐SHA仍原r27，实际8421 HTTP index仍DMQWvvQp且所有HTML引用资源逐SHA一致，原PID88588仍原uvicorn进程。没有Web重发/后台重启/资料或370B草稿操作；我这次只读本机文件、PID及8421静态资源，未新增UI、真实站点请求/下载/权限/配对/任务或profile访问，不重跑197或整界面。
+结论：本批短文案/完整worker及320隔离popup限定QA072通过，受影响canonical客户端文件更新和真实还原本次限定PASS；0.1.16实际加载/激活仍NOT_RUN/BLOCKED于现有合法Chrome窗口/管理操作边界，不把文件或隔离Connected/About当用户运行版本。最后About0.1.13/Connected8421/六任务仍只属原PM058观测，不冒当前新读。无新可执行运行条件，停在此明确缺项，不再问用户按钮/归还/配置/Send，不恢复PM096 Source支路。真实网站403原因/下载成功与Source整链、MCP继续独立未验，r27已交网页视觉不撤。
+证据：archive/qa/runs/20261128-pm117-extension-error/canonical-install-independent.json；原QA#pm117-extension-error-files-delivered；原23文件点及精确QA072回包由ENG保留，本QA的VM/fullworker及真实IAB隔离图保原层级。当前无在途CUA/新人工等待，所有本次VM退出、自建popup56已关、viewport已reset，18500自制副本保原登记。本消息仅送PM，已交文件不再重复安装。
+
+Registered exactSHA f505a467711daa792fb419f12fb9ff80c7b965301d6114963347d93c8a824604; delivery pending.
+
+QA工具说明精确化：visual/SUMMARY.json原泛称same identity已改为原r27持久任务使用新labels时实际同ID；0.1.16新worker独立创建任务并不要求与baseline另一次创建同ID。原所有raw帧不变，两个独立层级均保留。详visual/summary-precision-correction.json；QA072正文已明确区分两种任务，不涂改原消息。
+
+QA073 actual SENT_PM/isError=false; exactSHAf505a467711daa792fb419f12fb9ff80c7b965301d6114963347d93c8a824604; pm117-extension-error/qa073-pm-receipt.json. PM117 executable QA/file delivery node complete; runtime activation and actual website403 remain explicitly unverified.
+
+
+<a id="pm119-extension-delivery-closeout-receipt"></a>
+### PM119：短403提示文件交付收口已接收
+
+已接MSG-20261128-PM-119（回复QA073／ENG062／PM118）。本批短文案和受影响文件交付收口：QA072完整worker受控边界与320中英隔离popup、QA073当次23原件／另处实际还原和当前1096源／44客户端分别保原执行层级。当前全源绑定extension0.1.16增量e553efd3…，358网页仍r27／DMQW、后台88588／be74。无需重复安装、网页发布、197套件或空回执。
+
+用户实际已加载0.1.16仍未核；真实Cell PDF下载恢复未证、网站403根因未解决。截图未绑定About／endpoint，不追认成固定包真实站点复现；不把其他域授权当cell403修复。Source／MCP、Chrome窗口及旧Save停止边界不自动解除，只有新的合法实际运行取证条件恢复后才接原链。不向用户索按钮／跨聊天／归还／Send。本次仅补原QA收口记录，无新CUA、外发、下载、部署或资料操作。参见[QA073实际文件交付](#pm117-extension-error-files-delivered)。
+
+
+<a id="pm120-search-baseline"></a>
+### PM120/A29/P2：搜索确认快照与普通等待呈现原红
+
+MSG-20261128-QA-074｜原PM120搜索时序原红已独立复现｜QA → PM
+回复PM120。按当前e553源1096＋未变r27网页358固定基线，先完整保全本人18500原20文件/另处读回后串行47350；原7笔记/5论文自制库，正式8421/用户query/370B稿不碰。登记A29/P2：搜索正常等待/失败未保持已确认快照且正文播报过程，关联现GEN005/LIB008，不冒持久资料丢失或性能根因。
+根实际IAB原红：英文1440仅笔记词saved while A draft is damaged经真实/api/search200确认B1行/1papers；随后换仅正文词deterministic in-flight deletion，真实后端200响应在QA wrapper边界hold（71B已完成，query长度32/hash同输入），正常UI旧1行/计数/分页立即消失，只剩Searching full text and notes…；320同现，首屏/完整时序raw均存。正常release后真实2行/2papers。再输入自制当前词503，原2行同样消失为单error，原处Retry实际只新发同词GET200→真零匹配；清空恢复5行。中英error外围提示切换零搜索GET，opaque服务原文QA controlled temporary failure保持不盲译，该GUI事实不是误报漏译。
+另一独立组件层用真实AppShell＋真实createLibrarySearch（自制hook scheduler/transport，不是浏览器/性能）：8组4原红4限定绿，另证A已确认65条/page2的15行→B pending丢整页/计数；A6→B503丢可用内容；Error.rawMessage被runner压为本次语言message字符串，英文生成的已知Network connection failed切中文仍英文、语言切换GET0。其他原保护限定绿：A迟到success/failure/finally不盖B、清空后迟到不回、folder变化不引回旧结果、249/250ms防抖/Enter即时及isComposing/keyCode229防Enter（合成事件层，不冒原生IME）。这些4FAIL是当前要求未符，不靠删正文p消掉快照问题。
+长输入另实际自制260 ASCII字符，input.value全长与真实请求q长度/hash精确一致、真实200后真零，不是输入框显示头尾就认截断；仅小自制库/本次词，不宣称用户截图确切query已重放、请求永不挂或大库性能通过。当前未证截图持续pending根因。所有搜索请求均GET；最终query清空、控制规则clean、viewport reset，自有54保留无新接管/下载/模型/真实站点/Chrome动作。
+证据：archive/qa/runs/20261128-pm120-search/{baseline-identity.json,gui/switch-preservation.json,gui/requests.jsonl,visual/baseline-en-note-A-confirmed-1440x900.*,visual/baseline-en-B-held-old-results-gone-1440x900.*,visual/baseline-en-B-held-320x720.*,visual/baseline-en-503-clears-prior-B-320x720.*,visual/baseline-zh-retry-real-zero-320x720.*,visual/baseline-long-query-request-proof.json,controller/results.json}。原QA#pm120-search-baseline。请沿本批最小Web增量修完整确认快照/当前raw错误，保新extension0.1.16，QA等固定包只重受影响时序；不重发原已交范围/等MCP/索用户Send。QA仍仅PM反馈，ENG读共享原件接修。
+
+Registered exactSHA 5e9709fa423013179780ddad7cd192406dd6cb787d92e5a75de70aa240aaab03; delivery pending.
+
+QA074 actual SENT_PM/isError=false; exactSHA5e9709fa423013179780ddad7cd192406dd6cb787d92e5a75de70aa240aaab03; pm120-search/qa074-pm-receipt.json. Component final controller/SUMMARY.md SHA68631177dcd2df0b6f5ac5ac85a5be5c532ffec107376ade9e4884b527cc6713; results08c05e5d… (8groups4red4green), original probes/controlled scheduler limitations preserved.
+
+
+<a id="pm120-r28-search-retest"></a>
+### PM120/r28：原搜索链转绿，等待中旧快照翻页实际失败
+
+MSG-20261128-QA-075｜原PM120/r28等待分页实际FAIL｜QA → PM
+回复ENG063、PM121/122，接QA074。固定r28/63b9c17919c813017142783825e854d98cef529eb98d0ac4a328a70fbd9dd2fa已独立逐1469成员/1096源360构建SHA读回；相对当前e553基线恰6路径，44客户端含0.1.16/后台be74/schema/锁原字节，实际18500串行51219/BQvo，正式仍r27/DMQW未改。
+原主链限定绿已实际核：同笔记词A确认1行→新仅正文词B真实200边界hold，1440/320保A1行/1papers，结果区aria-label仍A且aria-busy=true，最新input是B；即时无spinner，稳定后仅输入图标Searching，正文过程p消失。release后正确2行/2papers；当前503保原B2行，单处可读错误/Retry，known raw网络错误英文产生→中文→英文当前正确、GET0；Retry只重当前GET200→真零→Clear search恢复5。原8组件同runner未改全绿，另4项guard/600ms/IME合成/rawError邻接限定绿，非大库或原生IME。
+但新增等待分页在实际IAB已确认FAIL（同A29/P2，不放行）：在原材料保全下仅自有18500经正常metadata接口增加65条QA PM120 pagination A item自制无PDF题录，原5资料/7notes不动；A确认65条、page2为51–65/15行。改B受控hold，先等600ms图标稳定，再正常点击enabled“Previous page”。按钮焦点确到，但截图/AX/DOM仍51–65/15个完全相同原行；B仍busy，既未跳page1也未发新GET。释放B后正常回原2条/page1，不能拿最终B正确当待查翻页已过。与组件page-neighbor-repro真实同条件吻合；源码ref更新＋同值page state只是原因线索，由ENG最小修。新增65条有逐项创建/归属清单，仅私库70总数，不和原5行before做像素PASS。
+PM122英文Search failed:Network黏连也在原known503实际320图，按其决定与分页同一后续小增量；中文/opaque原文不改，原r28主链/0.1.16有效绿保身份，不重跑全后台/整轮视觉。当前不发布r28，请合唯一不可变增量后复用两原红及受影响快照/页码/选择，QA继续其余合法交集/清空迟到旁支。无需用户Send/配置。
+证据：archive/qa/runs/20261128-eng014-r28/{received/reception.json,gui/switch-preservation.json,search-controller/FINAL.json,search-controller/page-neighbor-repro.json,pagination-fixture/provenance.json,pagination-fixture/created.json,visual/pagination-GUI-result.json,visual/r28-en-pagination-A65-page2-confirmed-1440x900.*,visual/r28-en-pagination-B-held-A2-stable-1440x900.*,visual/r28-en-pagination-after-previous-still-page2-1440x900.*,visual/known-error-language-request-count.json,visual/r28-en-known503-preserves-B-320x720.*}。查询已清空、控制clean、viewport reset，无新Cua接管/模型/站点/下载/正式资料或设置稿；原QA#pm120-r28-search-retest。只向PM反馈。
+
+Registered exactSHA c6e24853c8b139851c78bfa5391717a3da9e267d91232c580eccc7f26f9ef74e; delivery pending.
+
+QA075 actual SENT_PM/isError=false; exactSHAc6e24853c8b139851c78bfa5391717a3da9e267d91232c580eccc7f26f9ef74e; pm120-search/qa075-pm-receipt.json. r28 held-page failure is actual IAB, not only component hypothesis; no formal source/data operations.
+
+
+<a id="pm120-r29-search-scoped-pass"></a>
+### PM120/r29：搜索受影响范围独立限定通过
+
+# PM120/A29 current bounded acceptance — fixed r29
+
+Independent root QA. Original r27/e553 baseline raw FAIL and r28 pending-page FAIL retained. Actual fixed r29 received5e13e80fe46039b8a56ad9107fc47b7e769b9071a586a0ab7509f122df633769;1473 archive members/1096 source/361 build all SHA/type/path sets read back;only3paths vs r28,6vs current e553. All44 clients retain0.1.16, backend/schema/three locks unchanged. Own18500 actualPID54117/Crkosj0e; formal8421 not yet published at this acceptance.
+
+| Layer | Bounded current result |
+|---|---|
+| Original8 controlled-component chains | Same independent runner/harness unchanged; allPASS: processp absent; confirmed65/page2 retains15 rows/count; failed new query retains prior; oldsuccess/error/finally not reinstalled; clear/scope prevent late;250ms/Enter/IME-keyguard; raw Error/current language/opaque preservation. |
+| Affected component neighbors | Original5 and pending/error page2→1→2/double callbacks allPASS;600ms busy gate, composition/leave cancellation, raw/status, stale timer/microtask guards. Synthetic React-hook scheduler/transport/IME event layer only; no native performance/IME claim. |
+| Actual IAB prior main chains | r28 actual notebookA1→held fulltextB retains1/count/old-query region label+busy/newinput, instant search icon then inline spinner only;release real2;503 retains2;known sameError en→zh→en noGET;Retry currentGET realzero→clear5. Same r29 source runner/CSS and actual subsequent r29confirm states support precise reuse, not new execution of everyoldframe. |
+| Actual r29 pagination repair |65 metadata-only QA entries created through normal private metadata endpoint; original5paper7notes protected. Confirmed65/page2, selected15→newBpending clears selection. Previous click→50/page1,Space2→15/page2,double1 andEnter2 all immediate;selected15 again on heldoldpage,Bready2/page1/0selected. Same actual controls repeat503state. Complete item order65..16 and15..1 matches original65 no duplicate/missing. Paging/language generated0extraGET;phase5searchGET comprises2A/1B/503+1RetryC. |
+| Actual error/UI | English standard colon+space fixed; Chinese untouched;current knownraw503en→zh→en request0, single inlineerror/Retry. Opaque reason behavior remains prior controlled positive. Actual1440/320 frames,33 screenshots dimensions match DOM. |
+| Actual scope/late/long |ContinueReading1: global fulltext pair retains current1;outside note hit0,statusUnread0,tag0,never autoexpand. Allpaper oldBrow→navigateContinuecorrectArow,late response cannotrestoreB. Clear duringheld note lookup restores5,late remains5.260ASCII full input/request length+SHA match,actual200truezero→clear5. This is private5paper corpus, not user exact query or large-library benchmark. |
+| Actual firstunready |Initial library and search real200 held independently;0rows busy/no zeroheading/processp;release library while search pending still distinguishesunready,then1confirmed andclear5. Existing initial-library staticplaceholder separate from replacing available search content. |
+| Preservation/cleanup |Only65 explicitly owned metadata records deleted via normal privateAPI after preserving current snapshot;original5API rows,7notes everycolumn,5PDF bytes preserved. Normal retired-ID test effects retained;no oldDBrestore. Full fixed1096source/361build exact afterUI. Controlclean/queryempty/zh/viewportreset, own54retained;all child processes/timers exited. |
+
+## Limits / disposition
+
+No formal failure injection, imported test papers, settings forms/draft access, Chrome/Source restart, provider/model/site request, download or client activation. NativeIME/deviceoffline/processcrash/native200 remain prior explicitNOT_RUN/BLOCKED; controlled hold and33frames are not universal performance or all-state claims. Screenshot artifact path correction moved only r29-prefixed new files from an inadvertently retained r28 capture closure to the proper r29 archive with everySHA unchanged;originalr28 rawframes unchanged.
+
+A29 observed search presentation/snapshot/pagination/currentlanguage issues SCOPED_RETEST_PASS at these layers. Related authorized Web publication may proceed same r29 via fresh affected static/source point→actual separate restore→atomicindex, preserve oldassets/input/0.1.16, no backend restart/DBrollback. Actual8421 normal new page/search/clear/PDF remainsPENDING until actualpublication, no pre-sign.
+
+
+MSG-20261128-QA-076｜原PM120/A29 r29搜索限定验收通过｜QA → PM
+回复PM123、ENG064，接QA075。固定r29/5e13e80fe46039b8a56ad9107fc47b7e769b9071a586a0ab7509f122df633769已独立核1473成员/1096源361构建；相对r28恰3路径、相对当前e553恰6，44客户端0.1.16/后台be74/schema/三锁全原字节。自制18500旧51219保全20文件/另处读回后54117/Crkosj0e，正式仍DMQW不预签上线。
+原等待翻页实际RETEST_PASS：复用65条明确自制无PDF题录（原5论文7notes保全），A65/page2的15行→B待查，先等inline600ms图标稳定，正常Previous即50条/page1，Space2回15/page2；doubleclick1/Enter2亦正确。503同态2→1→2及连点/键盘都即时，65条首末顺序/计数/旧query结果aria与新input一致。A原选15→新query清0、待查再选15→B返回2条/page1清0；页/语言操作零额外搜索GET，原分页阶段严格2A＋1B＋C503/Retry两GET。不是只等B最终正确就签分页绿。PM122英文Search failed: 后现有标准空格，中文自然，实际320同错en→zh→en仍0GET、原处Retry仅当前GET200真零。
+原8组和新增5受控组件同runner未改复放均绿，pending/error往返另有原callback/GET证据；保持250ms/Enter/600ms/旧timer微任务/IME合成/离开/旧响应/RawError和opaque理由边界。根实际r29又核继续阅读交集：全库正文2匹配在当前范围仅1，范围外笔记命中0/Unread0/tag0，不自动扩库；切范围与清空后的实际held迟到响应不重装旧行。260字符完整input与请求长度/hash一致，真实200后零→清空；仅本自制小库，不宣称截图精确query或大库性能/原生IME通过。首次library与search分别hold时0行busy不显示假零/正文过程，先放library仍未确认，再放search真实1行→clear5，区分首次未就绪/真零/失败。
+原r28主链1→hold保1→2→503保2/错误语言GET0/Retry/clear的有效实际层级按不变runner/CSS及影响复用，不冒本轮全新全部执行。全部明确实现红A29在上述范围限定关闭，可进入既有当时受影响静态/6源码点→另处实际还原→同一r29原子8421节点，不重启未变后台、不改DB/客户端/370B稿、不等MCP/Source/新Send。正式实际新页搜索/清空/PDF仍待真发布后本人核，不提前写已交。
+65题录已逐ID/题名/无PDF/无notes归属正常私库DELETE清理，仅保正常隔离retired副作用，不回灌旧DB；原5资料API字段/7notes全字段/5PDF仍精确，所有1096/361固定字节UI后未变。当前query空/zh/规则clean/viewport reset，33帧尺寸核同，原r28红及QA夹具路径更正原件/哈希保留；所有子VM/timer退出，无新下载/提供方/Chrome/Source/正式表单操作。原设备/200/深状态/实装及宿主欠项保持具体未验，不称全产品或所有查询性能完成。
+证据：archive/qa/runs/20261128-eng014-r29/{received/reception.json,actual-runtime-identity.json,gui/switch-preservation.json,search-controller/FINAL.json,search-controller/SUMMARY.md,visual/current-search-acceptance.md,visual/pagination-GUI-retest-result.json,visual/final-scope-preservation-result.json,visual/first-unready-and-final-readback.json,visual/*.jpg,pagination-cleanup/result.json}。原QA#pm120-r29-search-scoped-pass。只向PM反馈，ENG读共享证据接发布。
+
+Registered exactSHA 9e92e43ab2d96e5785e98ab58a42b427a7f9450ccaa70e47f349492e2036d8f3; delivery pending.
+
+QA076 actual SENT_PM/isError=false; exactSHA9e92e43ab2d96e5785e98ab58a42b427a7f9450ccaa70e47f349492e2036d8f3; pm120-search/qa076-pm-receipt.json. Actual8421 not yet verified for r29 at this send.
+
+
+<a id="pm120-r29-actual-search-delivery"></a>
+
+## PM120 / r29 actual8421 search delivery — independent scoped PASS
+
+MSG-20261128-QA-077｜原PM120/A29 r29实际8421搜索交付限定PASS｜QA → PM
+回复ENG065、PM124，接PM125。本人已完成同一固定r29/5e13e80fe46039b8a56ad9107fc47b7e769b9071a586a0ab7509f122df633769的实际版独立核验，不再待部署或重复切换。
+新执行只读逐SHA核当时363静态原件/另处还原、6旧源码原件/另处还原；当前1096源/361构建与固定包一致，旧assets保持，实际HTTP Crkosj0e及引用资源精确匹配，原PID88588/be74未重启。44客户端保0.1.16文件身份，未据此签真实扩展已加载。
+本人正常新IAB自有57页：继续阅读原824范围首50行，CLDN18确认2行、metaplasia确认16行，清空各恢复原824首50；1440/320实际可见，未出现原正文阶段播报或alert。既有f7d PDF最终真实就绪第2页/100%，canvas及textLayer与截图均核。先前42%/canvas0帧仅保中间过程，不作为ready通过。自有57与隔离54均已关闭并读回不存在，viewport已reset，无在途CUA或人工等待。
+原用户页/query/qopmnm未强刷/清空/关闭，未挂正式Model/McpSettings表单或操作370B真实稿，未向正式库注入故障/资料/恢复包，零模型/外站/下载动作。正常新页阅读可能更新原有阅读偏好，不能称整轮绝对零运行DB写。QA076隔离503/乱序/65条等待及错误分页/语言GET0等按固定版本原层级复用；原r28 FAIL及各自红绿原件保留。
+A29受影响搜索呈现及上述实际使用范围限定交付PASS。大库/所有查询性能、原生IME、设备、0.1.16实际激活/真实403、Source/MCP等具体未验独立保留，不恢复Chrome/Source/旧Save停止分支，不重跑全套/重复发布。
+证据：archive/qa/runs/20261128-eng014-r29/actual-web-independent.json、actual-visual/result.json、actual-visual/r29-actual-PDF-ready-state.json及同目录实际整页图；当时工程点release-readiness/web-r29-20261129T045111940344Z。原QA记录#pm120-r29-actual-search-delivery。只向PM发送本次最终结果，非新空回执或产品评估。
+
+正文SHA256 50db6632f4c63970754e14d75cc6f7aa8b812f78e38f64f102571ce7a0cb305a；已登记，实际发送回执待补。
+
+QA077实际SENT_PM/isError=false；准确正文SHA50db6632f4c63970754e14d75cc6f7aa8b812f78e38f64f102571ce7a0cb305a；实际回执archive/qa/runs/20261128-pm120-search/qa077-pm-receipt.json。PM125已独立读原实际证据并收口，未另起复测/部署。
+
+
+<a id="test-download-cleanup-20261129"></a>
+
+## 2026-11-29 — test download residue cleanup
+
+MSG-20261129-QA-001｜测试下载遗留清理完成｜QA → PM
+用户本聊天指出下载目录大量临时文件仍在。本人已按原下载实物记录与SHA核对，清走21个明确自制测试下载（1,901,516B），包括引用RIS/Bib、原PDF/双语PDF、附件PNG、notes/HTML及5份测试备份。原路径→逐字节归档并校验→仅同SHA源删除，移入archive/qa/runs/20261129-download-cleanup/removed-downloads，可恢复而非永久删除；保原验收档案，不动正式库/客户端/浏览器/Zotero或用户页面。
+其他现存下载文件的inode/大小/mtime全部保持。PaperDesk-bilingual.pdf虽与旧QA副本同SHA，但未找到充分创建归属；paperdesk-document-network.json同样缺创建证据，两者明确保留，不按名字猜删。旧reference(3)保存框本次未操作，不声称已关闭。
+测试下载没有在验后及时退出用户Downloads是清场遗漏，已实际补清。后续PM/ENG/QA下载验收完成应将能明确归属的测试产物及时清出用户下载目录，仅在项目档案保必要证据；不能因先前“留作可看”长期堆放，不误删用户真实资料/恢复点或全清目录。请PM协调共同执行，不需用户再次Send/配置或新下载。本人全程零CUA，无在途界面调用；Source/Chrome原停止边界保持。
+实物清单/归属/哈希及结果：archive/qa/runs/20261129-download-cleanup/{cleanup-plan.json,byte-match-evidence.json,result.json,cleanup.py}。本次只反馈PM，不另发ENG或启动新验收。
+
+Exact body SHA256 7d0852d554443f4e93575522ca081b1dbec7f7e8bd392721c0febd559dfb0b90; registered before delivery.
+
+MSG-20261129-QA-001实际SENT_PM/isError=false；准确正文及工具回执同清理档案。
+
+
+### MSG-20261129-PM-001 — cleanup closure receipt
+
+已接PM独立21归档SHA/大小及原路径复核，引用archive/product/20261129-download-cleanup/qa001-independent-readback.json，非本QA二次执行。共同下载收尾规则已读：Save/框关闭/同文件落盘与验收后，及时移出可证明创建归属的临时产物，保项目archive路径/SHA恢复映射；名字或同SHA单独不足以授权清理。QA此次21份不重复搬动，两项归属未明保留，旧reference(3)保存框仍未确认。没有新增下载/验收/CUA/外发消息；现有Source/Chrome停止边界及正式资料保持。今后QA及执行下载的子任务沿此收尾；本次无新的子代理下载任务或在途CUA。
+
+
+### MSG-20261129-PM-002 — correction: spent temporary files deleted
+
+PM001关于额外可恢复副本的要求已撤销。已读最新AGENTS.md及PM实际删除结果：21份1,901,516B额外副本和空目录已由PM删除；本QA只读核removed-downloads目录确已不存在，未冒本人执行该次删除。当前不再可恢复；旧result.json和QA001通信中的restorable_path/可恢复描述仅为当时中间状态，均以本段及archive/qa/runs/20261129-download-cleanup/current-result.json为当前更正。必要验收日志/截图/哈希与既有样本保持，两项归属未明未动。以后验后无用途临时产物直接删除，不整批另存archive；有用途样本须注明复现或验收用途。本次没有新下载/备份/测试/CUA/外发回执，也未扩大删除其他证据或正式资料。
+
+
+### MSG-20261129-PM-003 — list before every deletion batch
+
+已接并读取AGENTS.md最新事前清单规则。QA及子代理以后主动删除文件/目录前，先按QA→PM原路由提供完整文件名、绝对路径和删除原因，目录列全部递归文件；等待PM已在其用户聊天展示该批清单的明确回告，才在已有授权内执行且不超清单。只写archive或发送角色消息不算用户已见，批次变更须先重新展示；用户未要求额外逐批批准，不自行加Send环节。验完无用途临时文件仍直接删除，不另留恢复副本，但清单步骤优先。本次无待删批次、无新删除/下载/CUA/测试/外发消息；此前21份删除仅保历史事实，不追记为当时已展示。未来派发有删除动作的子任务须附此要求。
+
+
+<a id="pm004-all-page-loading-baseline"></a>
+
+## PM004 / GEN005 all-page loading baseline — A30/P2
+
+MSG-20261129-QA-002｜原PM004/005全页面读取基线与已证红｜QA → PM
+回复PM004、PM005。当前唯一基线固定r29/5e13e80f…/Crkos、1096源361构建，客户端0.1.16保持；本人自有18500/PID54117已核，先保全5论文7notes的18文件及一致SQLite副本，零正式资料/提供方/文件删除。原A29实际交付不重开；本批GEN005普通读取呈现/未确认空态登记A30/P2（原职责内编号，不新增产品根项）。
+根实际IAB58/59已留before：
+1. 文献分析已有lib含5篇，入页GET/library真实200受控hold仍整区“正在读取文献库”；释放后5篇统计就绪。
+2. 全部笔记初读hold正文“正在加载笔记”；最近7天概况已确认7后关闭再开，hold用“正在读取概况”替掉已有指标。搜索栏本身是本地过滤，不会发notes GET；两次按搜索期待新GET的探针未命中，未当产品红/保全通过。
+3. 功能树实际ROOT已就绪→刷新hold整树消失/过程p→503整树错误页；Retry真GET恢复。第一次缺docs依赖503是QA打包夹具问题，补相邻docs/FEATURE_STATUS.md后原1096应用源/构建未改，原回执保留。
+4. 中英实际七设置可达入口已记录，翻译/词典/模型/数据目录、连接与扩展网页初读存在普通Loading状态；迁移记录展开GET hold有过程p。不点配对/安装/外站/保存/下载，仅隔离本地表单挂载，不触正式370B稿。
+5. 阅读器notes真GET held期间实际显示All notes 0/No notes yet，放回后同A为3；富PDF目录held显示Loading outline，参考分析held显示References 0/Detecting，放回后真实28；模型菜单共享settings held显示Loading models。普通读与真实PDF渲染/用户主动分析、生成和翻译执行分别保边界，不机械删除必要执行态。
+并行独立非UI已完成18非reader＋38reader职责映射，源码线索不当GUI结果。非reader5个真实生产组件/受控transport红包括Insights整区替换、FeatureTree刷新data:null、Notes同scope旧3卡仍在但count=null/分页卸载及错误语言快照、Discover已知raw原因切语言零请求仍旧语、Data目录过程p。Notes搜索不发GET是正确正控；Notes旧A错误/finally不盖新B及Discover旧结果保留也有组件正控，不能全称失败。
+证据archive/qa/runs/20261129-pm004-page-loading/：baseline-self-material-manifest.json、runtime-before.json、visual/*.json/ax.txt/jpg、non-reader/{FINAL.json,SUMMARY.md,read-responsibility-map.json,results.json,extra-results.json}及reader/reader-read-controller-map.json。一次capture helper闭包仍指58的两份reader命名截图已明确排除并保原件；新显式tab参数重留reader59原红，详capture-helper-correction.json。全页长笔记截图超时只记工具局限，后用真实1440视口取证，不冒全长图通过。
+本次是已证红/覆盖进度，不是完整所有入口验收：根继续剩余菜单/附件/选区/错误Retry/语言/320及时序；候选到后核唯一固定身份再原样例复测。ENG可直接读上述实物修，不只删文案；实际覆盖和静态/组件/GUI将各列。当前58/59为明确自有隔离页，viewport已reset，无在途CUA/新人工等待，无新下载或Chrome/Source动作；PM/ENG继续零CUA。文件清理只在完整list由PM向用户展示并回告后执行，本轮无主动删除。QA仍只PM反馈，无需新Send/用户配置。
+
+准确正文SHA256 3e739a835e1d278a6c9b04ae1b299b142138e689e9cb1198816d574e75fecff9；登记先于工具发送。
+
+QA002实际SENT_PM/isError=false，原准确正文及工具回执同PM004 QA档案；未直接发ENG。
+
+
+<a id="pm004-r30-fixed-reception"></a>
+
+## PM004 / A30 fixed r30 reception, independent retest in progress
+
+独立逐成员核同一34b1a87612c03692f65c474ea4144b28aad0621dfba8b7b35b044a5a83e91211包1596常规成员/唯一安全路径/SHA、1105源/358 app/dist构建。相对r29精确102路径，9新增仅测试，89后台/44客户端含0.1.16/三锁不变；同级docs/FEATURE_STATUS.md随包SHA751b84c5…明确保。首次探针误用app/web/dist路径FileNotFound，改按实际app/dist在同一提取目录逐项重核，无包/源码变化，不算产品FAIL；原指纹与更正见archive/qa/runs/20261129-eng014-r30/received/reception.json。正式仍r29，本节点不代GUI或发布许可。根唯一CUA，非reader/reader/settings三个原QA子任务已分别接原红/实际保护条件独立复测，任何自测不冒主QA页面验收。

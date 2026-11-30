@@ -1,3 +1,4 @@
+from request_key_helpers import request_key
 """Venue recognition at import and replacement (PD-LIB-003 Venue 识别, PD-REF-003 替换时的 Venue; HOF-20261121-003 r1/r2).
 
 One rule for the local upload and the browser extension: trusted, paper-matched structured evidence only, no network,
@@ -39,11 +40,11 @@ def venue_pdf(title, header='', footer='', stamp='', body='We study the problem 
 def test_pdf_venue_reads_only_trusted_structured_evidence():
     assert rules.pdf_venue(lines=['Published as a conference paper at ICLR 2020']) == 'ICLR'
     assert rules.pdf_venue(lines=['Published in: IEEE Transactions on Medical Imaging ( Volume: 39, Issue: 3, March 2020)']) == 'IEEE Transactions on Medical Imaging'
-    assert rules.pdf_venue(lines=['Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics, pages 1–10']) == \
+    assert rules.pdf_venue(lines=['Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics, pages 1–10']) ==\
         'Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics'
     assert rules.pdf_venue(lines=['Journal of Hydrology 590 (2020) 125376']) == 'Journal of Hydrology'
     assert rules.pdf_venue(lines=['NATURE COMMUNICATIONS | (2020) 11:1234 | https://doi.org/10.1038/s41467-020-1']) == 'NATURE COMMUNICATIONS'
-    assert rules.pdf_venue(lines=['IEEE TRANSACTIONS ON PATTERN ANALYSIS AND MACHINE INTELLIGENCE, VOL. 40, NO. 3, MARCH 2018']) == \
+    assert rules.pdf_venue(lines=['IEEE TRANSACTIONS ON PATTERN ANALYSIS AND MACHINE INTELLIGENCE, VOL. 40, NO. 3, MARCH 2018']) ==\
         'IEEE TRANSACTIONS ON PATTERN ANALYSIS AND MACHINE INTELLIGENCE'
     assert rules.pdf_venue(lines=['Cite This: J. Am. Chem. Soc. 2020, 142, 1234−1240']) == 'J. Am. Chem. Soc.'
     assert rules.pdf_venue(lines=['PLOS ONE | https://doi.org/10.1371/journal.pone.0123456 March 1, 2020']) == 'PLOS ONE'
@@ -207,7 +208,7 @@ def test_extension_uses_the_matched_page_venue(server):
     secret = pair(server)['secret']
     headers = {'Origin': EXT, 'Authorization': 'Bearer ' + secret}
     raw = titled_pdf('Structured Page Paper Title', 'body', meta_title='Structured Page Paper Title')
-    response = server.post('/api/extension/v1/imports', data={'request_id': 'req-venue-0001', 'page_title': 'Structured Page Paper Title',
+    response = server.post('/api/extension/v1/imports', data={'request_id': request_key('req-venue-0001'), 'page_title': 'Structured Page Paper Title',
                                                               'page_venue': 'Cell Reports', 'page_url': 'https://journal.example/a'},
                            files={'file': ('paper.pdf', raw, 'application/pdf')}, headers=headers)
     assert response.status_code == 200, response.text
@@ -219,7 +220,7 @@ def test_extension_uses_the_matched_page_venue(server):
                    page_title='Another Plain Paper Title')
     assert paper_row(server, plain['paper']['id'])['journal'] == ''
     # A publisher name is not a venue; nothing is recorded and the import still succeeds.
-    response = server.post('/api/extension/v1/imports', data={'request_id': 'req-venue-0003', 'page_title': 'Publisher Named Paper Title',
+    response = server.post('/api/extension/v1/imports', data={'request_id': request_key('req-venue-0003'), 'page_title': 'Publisher Named Paper Title',
                                                               'page_venue': 'ScienceDirect'},
                            files={'file': ('paper.pdf', titled_pdf('Publisher Named Paper Title', 'y', meta_title='Publisher Named Paper Title'),
                                            'application/pdf')}, headers=headers)
@@ -231,11 +232,11 @@ def test_extension_ignores_the_venue_of_a_page_that_is_not_this_paper(server):
     secret = pair(server)['secret']
     headers = {'Origin': EXT, 'Authorization': 'Bearer ' + secret}
     raw = titled_pdf('The Actual Paper Heading Here', 'body', meta_title='The Actual Paper Heading Here')
-    response = server.post('/api/extension/v1/imports', data={'request_id': 'req-venue-0004', 'page_title': 'Some Other Article Entirely',
+    response = server.post('/api/extension/v1/imports', data={'request_id': request_key('req-venue-0004'), 'page_title': 'Some Other Article Entirely',
                                                               'page_venue': 'Cell Reports'},
                            files={'file': ('paper.pdf', raw, 'application/pdf')}, headers=headers)
     assert response.status_code == 200 and response.json()['status'] == 'pending'
-    done = resolve(server, secret, 'req-venue-0004', 'check', title='The Actual Paper Heading Here')
+    done = resolve(server, secret, request_key('req-venue-0004'), 'check', title='The Actual Paper Heading Here')
     assert done['status'] == 'imported'
     assert paper_row(server, done['paper']['id'])['journal'] == ''
 
@@ -248,14 +249,14 @@ def test_extension_replace_offers_the_page_venue_against_a_manual_value(server):
                    'req-venue-0005', page_title='Replaced Through Extension Title')['paper']
     with server.ctx.connect() as c:
         c.execute("UPDATE papers SET journal='Typed By Me', journal_provenance='manual' WHERE id=?", (first['id'],))
-    response = server.post('/api/extension/v1/imports', data={'request_id': 'req-venue-0006', 'page_title': 'Replaced Through Extension Title',
+    response = server.post('/api/extension/v1/imports', data={'request_id': request_key('req-venue-0006'), 'page_title': 'Replaced Through Extension Title',
                                                               'page_venue': 'Nature Medicine'},
                            files={'file': ('paper.pdf', titled_pdf('Replaced Through Extension Title', 'new', meta_title='Replaced Through Extension Title'),
                                            'application/pdf')}, headers=headers)
     held = response.json()
     assert held['status'] == 'pending'
     [candidate] = held['pending']['papers']
-    done = resolve(server, secret, 'req-venue-0006', 'replace', paper_id=first['id'], revision=candidate['revision'])
+    done = resolve(server, secret, request_key('req-venue-0006'), 'replace', paper_id=first['id'], revision=candidate['revision'])
     assert done['status'] == 'replaced'
     row = paper_row(server, first['id'])
     assert (row['journal'], row['journal_provenance'], row['journal_candidate']) == ('Typed By Me', 'manual', 'Nature Medicine')

@@ -25,8 +25,8 @@ export function ActionHint({label,reason='',disabled=false,placement='above',chi
   const name=tr(label),explanation=reason?tr(reason):'',description=[name,explanation].filter(Boolean).join(' · ');
   function cancelTimer(){if(timer.current!==null){clearTimeout(timer.current);timer.current=null;}}
   function hide(){cancelTimer();setOpen(false);setPosition(null);}
-  function show(){cancelTimer();setOpen(true);}
-  function hover(event){if(event.pointerType==='touch')return;cancelTimer();timer.current=setTimeout(()=>{timer.current=null;setOpen(true);},400);}
+  // Only pointer movement starts a hover. Mounting or moving a panel beneath a stationary pointer must not open help.
+  function hover(event){if(event.buttons){hide();return;}if(event.pointerType==='touch'||open||timer.current!==null)return;timer.current=setTimeout(()=>{timer.current=null;setOpen(true);},400);}
   useEffect(()=>()=>cancelTimer(),[]);
   useEffect(()=>{
     if(!open)return;
@@ -46,10 +46,12 @@ export function ActionHint({label,reason='',disabled=false,placement='above',chi
     window.visualViewport?.addEventListener('resize',update);window.visualViewport?.addEventListener('scroll',update);
     return()=>{window.removeEventListener('resize',update);window.removeEventListener('scroll',update,true);window.visualViewport?.removeEventListener('resize',update);window.visualViewport?.removeEventListener('scroll',update);};
   },[open,description]);
-  const describedBy=[child.props['aria-describedby'],open?id:null].filter(Boolean).join(' ')||undefined;
+  const descriptionId=explanation&&!disabled?id+'-description':undefined;
+  const describedBy=[child.props['aria-describedby'],descriptionId].filter(Boolean).join(' ')||undefined;
   const button=cloneElement(child,{'aria-label':child.props['aria-label']||name,title:undefined,...(disabled?{disabled:true,tabIndex:-1,'aria-hidden':true}:{'aria-describedby':describedBy})});
-  return <span ref={anchor} className={'action-hint-anchor'+(disabled?' is-disabled':'')} tabIndex={disabled?0:undefined} role={disabled?'button':undefined} aria-disabled={disabled?true:undefined} aria-label={disabled?description:undefined} aria-describedby={disabled&&open?id:undefined} onPointerEnter={hover} onPointerLeave={hide} onFocus={show} onBlur={hide} onClickCapture={hide}>
+  return <span ref={anchor} className={'action-hint-anchor'+(disabled?' is-disabled':'')} tabIndex={disabled?0:undefined} role={disabled?'button':undefined} aria-disabled={disabled?true:undefined} aria-label={disabled?description:undefined} onPointerMove={hover} onPointerLeave={hide} onPointerDownCapture={hide} onBlur={hide} onClickCapture={hide}>
     {button}
+    {descriptionId&&<span id={descriptionId} className="action-hint-description">{explanation}</span>}
     {open&&createPortal(<span ref={tooltip} role="tooltip" id={id} className="action-hint-tooltip" data-action-hint-open="true" style={position?{...position,visibility:'visible'}:{left:0,top:0,visibility:'hidden'}}>{name}{explanation&&<span className="action-hint-reason">{explanation}</span>}</span>,portalHost)}
   </span>;
 }

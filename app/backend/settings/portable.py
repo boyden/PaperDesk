@@ -15,9 +15,9 @@ from backend.translation import service as translation_service
 from backend.translation import chat_records
 from backend.notes import service as notes_service
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 SCHEMA_VERSION = library_identity.SCHEMA_VERSION
-TABLES = ('papers', 'paper_short_ids', 'folders', 'folder_order', 'paper_folders', 'sidebar_order',
+TABLES = ('papers', 'folders', 'folder_order', 'paper_folders', 'sidebar_order',
           'readpaper_sources', 'readpaper_migrations', 'page_text', 'notes', 'note_origins',
           'translation_task_notes', 'translation_task_note_members',
           'chats', 'translations', 'translation_batches', 'attachments', 'reading_activity',
@@ -26,14 +26,14 @@ TABLES = ('papers', 'paper_short_ids', 'folders', 'folder_order', 'paper_folders
 # Reviewed columns, not SELECT * of whatever a future runtime happens to add.
 # A new column blocks export until its owner classifies it; no user field is silently dropped.
 COLUMNS = {table: fields.split() for table, fields in {
-    'papers': 'id title authors year journal doi abstract filename sha256 pages tags status page created updated fulltext demo takeaway last_read_at reading_progress remarks importance impact_factor quartile metric_year read_offset version_group read_position_known read_position_evidence short_id keywords affiliations journal_provenance journal_candidate folder_id',
-    'paper_short_ids': 'short_id paper_id', 'folders': 'id name parent_id', 'folder_order': 'folder_id sort_order',
+    'papers': 'id title authors year journal doi abstract filename sha256 pages tags status page created updated fulltext demo takeaway last_read_at reading_progress remarks importance impact_factor quartile metric_year read_offset version_group read_position_known read_position_evidence keywords affiliations journal_provenance journal_candidate folder_id',
+    'folders': 'id name parent_id', 'folder_order': 'folder_id sort_order',
     'paper_folders': 'paper_id folder_id', 'sidebar_order': 'scope paper_id position',
     'readpaper_sources': 'source_id paper_id source_json', 'readpaper_migrations': 'source_id paper_id report_json',
     'page_text': 'paper_id page text',
     'notes': 'id paper_id page kind content quote rects color tags created updated segments geometry sort_order anchor_sha',
     'note_origins': 'source_library_id source_note_id variant local_note_id paper_id provenance',
-    'translation_task_notes': 'task_token paper_id note_id provider target model created result_id',
+    'translation_task_notes': 'task_token paper_id note_id provider target model created result_id source_json',
     'translation_task_note_members': 'task_token paper_id note_id result_id',
     'chats': 'id paper_id role content created kind',
     'translations': 'id paper_id page original translated provider batch created anchor_sha',

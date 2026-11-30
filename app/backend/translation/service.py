@@ -96,7 +96,7 @@ def history(c, pid, maximum):
             results.append({**row, **{key: meta[key] for key in ('mode', 'source_pages', 'source_segments', 'skipped_pages', 'missing_pages', 'source_provider', 'provider_label', 'model', 'target', 'partial', 'completed', 'total', 'completeness_known', 'classification_basis')},
                             'page': row['page'] if type(row['page']) is int and 1 <= row['page'] <= limit else None,
                             'raw_page': row['page'], 'note_id': binding['note_id'] if exists else None,
-                            'note_deleted': bool(binding and not exists)})
+                            'note_deleted': bool(binding and not exists), 'deleted_note_id': binding['note_id'] if binding and not exists else None})
     return results
 
 

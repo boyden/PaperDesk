@@ -23,8 +23,8 @@ from backend.reading.rules import rects, segments
 from backend.translation import service as translation_service
 
 
-def completed_translation_chain(c, p, values, tokens):
-    batches, completed = [], []
+def translation_note_source(c, p, values, tokens):
+    batches, completed, whole_rows = [], [], []
     for token in tokens:
         batch = c.execute('SELECT * FROM translation_batches WHERE batch=? AND paper_id=?', (token, p['id'])).fetchone()
         rows = c.execute('SELECT * FROM translations WHERE batch=? AND paper_id=? ORDER BY created,id', (token, p['id'])).fetchall()
@@ -33,14 +33,14 @@ def completed_translation_chain(c, p, values, tokens):
         if batch['mode'] not in {'translate_selection', 'dictionary'} or not batch['source_quote'] or batch['source_page'] < 1:
             raise InvalidInput('这批译文没有可验证的选区来源，请重新准备选区翻译')
         batches.append(batch)
-        # A truncated model row is incomplete. An API batch may contain fully
-        # returned chunks before a later chunk failed; those can be used on retry.
-        if batch['partial'] and batch['model']:
-            continue
-        if batch['total'] < 1 or batch['completed'] != len(rows) or len(rows) > batch['total']:
+        if batch['total'] < 1 or len(rows) > batch['total'] or (not (batch['partial'] and batch['model']) and batch['completed'] != len(rows)):
             raise Conflict('翻译任务仍在处理中，请完成后再保存摘录')
         completed.extend(rows)
-    first = batches[0]
+        if not (batch['partial'] and batch['model']):
+            whole_rows.extend(rows)
+    if not any(str(row['translated'] or '').strip() for row in completed):
+        raise InvalidInput('还没有可保存的结果')
+    first = dict(batches[0])
     if any((b['provider'], b['target'], b['model'], b['mode']) !=
            (first['provider'], first['target'], first['model'], first['mode']) for b in batches):
         raise InvalidInput('重试任务的服务、语言或类型不同，请分别保存')
@@ -72,19 +72,35 @@ def completed_translation_chain(c, p, values, tokens):
             (len(expected) == 1 and row['page'] == first['source_page']) or (bool(first['model']) and row['page'] == 0))
     if any(not whole_selection(row) and not any(row['page'] == s['page'] and row['original'] in comparable(s['quote']) for s in expected) for row in completed):
         raise InvalidInput('重试结果包含其他来源，不能合并保存')
-    if any(whole_selection(r) for r in completed):
-        return first
-    unused = list(completed)
+    first['saved_result_ids'] = [row['id'] for row in completed]
+    first['task_tokens'] = tokens
+    if any(whole_selection(r) for r in whole_rows):
+        return {**first, 'partial': False, 'completeness_known': True}
+    unused = list(whole_rows)
     for segment in expected:
         remaining = comparable(segment['quote'])
         while remaining:
             candidates = [r for r in unused if r['page'] == segment['page'] and r['original'] and remaining.startswith(r['original'])]
             if not candidates:
-                raise Conflict('译文尚未覆盖完整选区，请重试未完成部分后再保存')
+                return {**first, 'partial': True, 'completeness_known': True}
             row = max(candidates, key=lambda r: len(r['original']))
             unused.remove(row)
             remaining = remaining[len(row['original']):]
-    return first
+    return {**first, 'partial': False, 'completeness_known': True}
+
+
+def translation_source_snapshot(provenance, tokens, result_id):
+    # Save-time facts, independent of later task progress and user body edits.
+    def array(value):
+        return json.loads(value) if isinstance(value, str) else value or []
+    return json.dumps({
+        'mode': provenance.get('mode') or 'unknown',
+        'partial': bool(provenance.get('partial')),
+        'completeness_known': bool(provenance.get('completeness_known')),
+        'source_pages': array(provenance.get('source_pages')),
+        'task_tokens': tokens,
+        'result_ids': provenance.get('saved_result_ids') or ([result_id] if result_id else []),
+    }, ensure_ascii=False)
 
 
 def record(c, pid, before, after):
@@ -114,8 +130,6 @@ def history_note_source(c, p, body):
     kind = body.get('kind')
     if kind not in {'vocabulary', 'excerpt', 'summary'}:
         raise InvalidInput('请选择单词、摘录或普通总结笔记')
-    if kind == 'excerpt' and (meta['partial'] or not meta['completeness_known']):
-        raise Conflict('部分结果或完整性未确认，请保存为明确标记的普通总结')
     page = row['page'] if row['page'] in meta['source_pages'] else 0
     parts = []
     source_quote = meta.get('source_quote')
@@ -144,11 +158,9 @@ def history_note_source(c, p, body):
     for key, expected in source.items():
         if key in body and body[key] != expected:
             raise InvalidInput('历史笔记来源与服务端保存的结果不一致：' + key)
+    if not str(row['translated'] or '').strip():
+        raise InvalidInput('还没有可保存的结果')
     content = note_content(body.get('content', ''))
-    if kind == 'summary' and not page:
-        content = '> 人工总结；来源页码未知，未关联 PDF 原文位置。\n\n' + content
-    if kind == 'summary' and (meta['partial'] or not meta['completeness_known'] or meta['mode'] == 'unknown'):
-        content = '> 人工总结；来源任务类型或完整性未确认，不能视为完整译文。\n\n' + content
     return {**body, **source, 'content': content}, meta
 
 
@@ -199,6 +211,10 @@ def create_note(ctx, body, c=None):
     if historical and (len(tokens) != 1 or 'task_tokens' in body):
         raise InvalidInput('历史笔记只能关联当前结果所属的一个批次')
     result_id = body['history_result_id'] if historical else ''
+    recreate = body.get('recreate', False)
+    deleted_note_id = body.get('deleted_note_id')
+    if type(recreate) is not bool or (recreate and (not tokens or not isinstance(deleted_note_id, str) or not deleted_note_id)) or (deleted_note_id is not None and not recreate):
+        raise InvalidInput('重新保存的笔记编号无效')
     creation_token = body.get('creation_token')
     # The reader sends the SHA-256 of the PDF it has open; a reader still showing a replaced PDF must not anchor a
     # note into the new file (PD-REF-003). Entries without it (MCP, history saves) take their source from the server.
@@ -214,11 +230,46 @@ def create_note(ctx, body, c=None):
     if c is None:
         with ctx.lock, ctx.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            return store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id, pdf_sha256)
-    return store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id, pdf_sha256)
+            return store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id, pdf_sha256, recreate, deleted_note_id)
+    return store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id, pdf_sha256, recreate, deleted_note_id)
 
 
-def store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id, pdf_sha256=None):
+def selection_note_members(c, pid, tokens):
+    marks = ','.join('?' for _ in tokens)
+    prior = c.execute("SELECT * FROM translation_task_note_members WHERE task_token IN (" + marks + ") AND result_id=''", tokens).fetchall()
+    for token in tokens:
+        rows = c.execute('SELECT id FROM translations WHERE batch=? AND paper_id=?', (token,pid)).fetchall()
+        if len(rows) == 1:
+            prior.extend(c.execute('SELECT * FROM translation_task_note_members WHERE task_token=? AND result_id=?', (token,rows[0]['id'])).fetchall())
+    return prior
+
+
+def link_translation_tasks(ctx, nid, body):
+    """Associate retry results with an existing note, never create or rewrite saved content."""
+    tokens = body.get('task_tokens')
+    if (set(body) - {'task_tokens','pdf_sha256'} or not isinstance(tokens,list) or not 1 <= len(tokens) <= 100
+            or any(not isinstance(t,str) or not re.fullmatch(r'[A-Za-z0-9_-]{16,128}',t) for t in tokens)):
+        raise InvalidInput('翻译任务编号无效，请重新打开已完成的译文')
+    tokens = list(dict.fromkeys(tokens))
+    with ctx.lock, ctx.connect() as c:
+        c.execute('BEGIN IMMEDIATE')
+        saved = c.execute('SELECT * FROM notes WHERE id=?', (nid,)).fetchone()
+        if not saved:
+            raise NotFound('笔记已删除，不能关联新的译文')
+        p = c.execute('SELECT * FROM papers WHERE id=?', (saved['paper_id'],)).fetchone()
+        if body.get('pdf_sha256') != p['sha256'] or saved['anchor_sha'] and saved['anchor_sha'] != p['sha256']:
+            raise Conflict(PDF_REPLACED)
+        prior = selection_note_members(c,p['id'],tokens)
+        if not prior or any(r['note_id'] != nid or r['paper_id'] != p['id'] for r in prior):
+            raise Conflict('已保存笔记的关联已变化，请重新读取结果')
+        translation_note_source(c,p,dict(saved),tokens)
+        bound = {r[0] for r in c.execute('SELECT task_token FROM translation_task_note_members WHERE note_id=?',(nid,))}
+        c.executemany("INSERT INTO translation_task_note_members(task_token,paper_id,note_id,result_id) VALUES(?,?,?,'')",
+                      [(t,p['id'],nid) for t in tokens if t not in bound])
+        return {'id':nid,'reused':True}
+
+
+def store_note(c, p, values, tokens, creation_token, payload_hash, historical, provenance, result_id, pdf_sha256=None, recreate=False, deleted_note_id=None):
     if pdf_sha256 is not None:
         current = c.execute('SELECT sha256 FROM papers WHERE id=?', (p['id'],)).fetchone()
         if current is None or (current['sha256'] or '') != pdf_sha256:
@@ -231,11 +282,12 @@ def store_note(c, p, values, tokens, creation_token, payload_hash, historical, p
             if not c.execute('SELECT 1 FROM notes WHERE id=? AND paper_id=?', (receipt['note_id'], p['id'])).fetchone():
                 raise Conflict('该草稿保存的笔记已删除，不会重复创建')
             return {'id': receipt['note_id'], 'reused': True}
+    replacing = None
     if tokens:
         # Keep identities independent of notes: deletion must not make a
         # repeated or delayed save recreate this logical translation task.
         placeholders = ','.join('?' for _ in tokens)
-        prior = c.execute('SELECT * FROM translation_task_note_members WHERE task_token IN (' + placeholders + ') AND result_id=?', tokens + [result_id]).fetchall()
+        prior = c.execute('SELECT * FROM translation_task_note_members WHERE task_token IN (' + placeholders + ') AND result_id=?', tokens + [result_id]).fetchall() if historical else selection_note_members(c,p['id'],tokens)
         if historical and not prior:
             # The live selection card may already have saved this task as
             # one note. History must reopen that identity, not duplicate it.
@@ -247,14 +299,21 @@ def store_note(c, p, values, tokens, creation_token, payload_hash, historical, p
             if len(note_ids) != 1:
                 raise Conflict('这些翻译任务已经分别保存为笔记，不能重新合并')
             note_id = next(iter(note_ids))
-            if not c.execute('SELECT 1 FROM notes WHERE id=? AND paper_id=?', (note_id, p['id'])).fetchone():
-                raise Conflict('该任务保存的笔记已删除，不会重复创建；可重新翻译后保存')
-            bound = {row[0] for row in c.execute('SELECT task_token FROM translation_task_note_members WHERE note_id=?', (note_id,))}
-            if not set(tokens).issubset(bound):
-                raise Conflict('该任务已保存，新增任务不能覆盖原笔记')
-            return {'id': note_id, 'reused': True}
+            if c.execute('SELECT 1 FROM notes WHERE id=? AND paper_id=?', (note_id, p['id'])).fetchone():
+                bound = {row[0] for row in c.execute('SELECT task_token FROM translation_task_note_members WHERE note_id=?', (note_id,))}
+                if not set(tokens).issubset(bound):
+                    if historical:
+                        raise Conflict('该任务已保存，新增任务不能覆盖原笔记')
+                    translation_note_source(c, p, values, tokens)
+                    c.executemany('INSERT INTO translation_task_note_members(task_token,paper_id,note_id,result_id) VALUES(?,?,?,?)', [(token,p['id'],note_id,result_id) for token in tokens if token not in bound])
+                return {'id': note_id, 'reused': True}
+            if not recreate or deleted_note_id != note_id:
+                raise Conflict('该任务保存的笔记已删除，请主动存为笔记')
+            replacing = note_id
+        elif recreate:
+            raise Conflict('已删除笔记的关联已变化，请重新读取结果')
         if not historical:
-            provenance = completed_translation_chain(c, p, values, tokens)
+            provenance = translation_note_source(c, p, values, tokens)
     if historical and values.get('page') and values.get('anchor_sha') != translation_service.result_anchor(c, p['id'], result_id):
         # The PDF was replaced between reading the history result and this write: its file is no longer the one read.
         raise Conflict(PDF_REPLACED)
@@ -263,9 +322,23 @@ def store_note(c, p, values, tokens, creation_token, payload_hash, historical, p
         c.execute('INSERT INTO note_creation_receipts VALUES(?,?,?,?,?)',
                   (creation_token, p['id'], values['id'], payload_hash, values['created']))
     if provenance:
-        c.execute('INSERT INTO translation_task_notes(task_token,paper_id,note_id,provider,target,model,created,result_id) VALUES(?,?,?,?,?,?,?,?)',
-                  (tokens[0], p['id'], values['id'], provenance.get('source_provider', provenance.get('provider', '')) if historical else provenance['provider'], provenance['target'], provenance['model'], time.time(), result_id))
-        c.executemany('INSERT INTO translation_task_note_members(task_token,paper_id,note_id,result_id) VALUES(?,?,?,?)', [(token, p['id'], values['id'], result_id) for token in tokens])
+        source_json = translation_source_snapshot(provenance, tokens, result_id)
+        if replacing:
+            # Rebind the existing logical result, including selection retry aliases.
+            owner = c.execute('SELECT task_token,result_id FROM translation_task_notes WHERE note_id=? AND paper_id=?', (replacing,p['id'])).fetchone()
+            if owner:
+                c.execute('UPDATE translation_task_notes SET note_id=?,provider=?,target=?,model=?,created=?,source_json=? WHERE note_id=? AND paper_id=?',
+                    (values['id'],provenance.get('source_provider', provenance.get('provider','')),provenance['target'],provenance['model'],time.time(),source_json,replacing,p['id']))
+                c.execute('UPDATE translation_task_note_members SET note_id=? WHERE note_id=? AND paper_id=?', (values['id'],replacing,p['id']))
+                bound={r[0] for r in c.execute('SELECT task_token FROM translation_task_note_members WHERE note_id=?',(values['id'],))}
+                c.executemany('INSERT INTO translation_task_note_members(task_token,paper_id,note_id,result_id) VALUES(?,?,?,?)',
+                              [(t,p['id'],values['id'],result_id) for t in tokens if t not in bound])
+            else:
+                raise Conflict('已删除笔记的关联已变化，请重新读取结果')
+        else:
+            c.execute('INSERT INTO translation_task_notes(task_token,paper_id,note_id,provider,target,model,created,result_id,source_json) VALUES(?,?,?,?,?,?,?,?,?)',
+                      (tokens[0], p['id'], values['id'], provenance.get('source_provider', provenance.get('provider', '')), provenance['target'], provenance['model'], time.time(), result_id,source_json))
+            c.executemany('INSERT INTO translation_task_note_members(task_token,paper_id,note_id,result_id) VALUES(?,?,?,?)', [(token, p['id'], values['id'], result_id) for token in tokens])
     record(c, p['id'], [], snapshot(c, [values['id']]))
     return {'id': values['id']}
 
@@ -438,6 +511,9 @@ def add_attachment(ctx, pid, filename, content):
     name = (filename or 'attachment').replace('\\', '/').split('/')[-1][:200]
     with ctx.lock, ctx.connect() as c:
         c.execute('BEGIN IMMEDIATE')
+        # Reading the multipart body can outlive the route's initial paper check.
+        if c.execute('SELECT 1 FROM papers WHERE id=?', (pid,)).fetchone() is None:
+            raise NotFound('文献不存在')
         c.execute('INSERT INTO attachments VALUES(?,?,?,?,?,?)', (aid, pid, name, len(content), content, time.time()))
     return {'id': aid}
 
@@ -496,7 +572,7 @@ def recent_organized_count(c, start, end, excluded):
 NOTE_VIEW = '''SELECT n.*,p.title paper_title,COALESCE(t.task_token,'') task_token,
     (n.anchor_sha IS NOT NULL AND n.anchor_sha IS NOT p.sha256) old_file_anchor,
     COALESCE(t.provider,'') source_provider,COALESCE(t.target,'') translation_target,
-    COALESCE(t.model,'') translation_model FROM notes n JOIN papers p ON p.id=n.paper_id
+    COALESCE(t.model,'') translation_model,COALESCE(t.source_json,'{}') translation_source FROM notes n JOIN papers p ON p.id=n.paper_id
     LEFT JOIN translation_task_notes t ON t.note_id=n.id AND t.paper_id=n.paper_id'''
 HISTORY_VIEW = 'SELECT seq,paper_id,before_json,after_json,undone FROM note_history'
 
@@ -723,6 +799,21 @@ def merge_backup_rows(c, table, cols, rows, source=None):
         return ai_results.merge_backup_rows(c, table, cols, rows, (source or {}).get('note_ids'))
     counts = {'new': 0, 'existing': 0}
     for d in rows:
+        if table == 'translation_task_notes' and 'source_json' in d:
+            try:
+                saved = json.loads(d['source_json'])
+                if (not isinstance(saved, dict) or set(saved) - {'mode','partial','completeness_known','source_pages','task_tokens','result_ids'}
+                        or any(key in saved and type(saved[key]) is not bool for key in ('partial','completeness_known'))
+                        or 'mode' in saved and saved['mode'] not in translation_service.MODES | {'unknown'}):
+                    raise ValueError()
+                for key in ('source_pages','task_tokens','result_ids'):
+                    if key not in saved:continue
+                    if not isinstance(saved[key],list) or len(saved[key]) > 2000:raise ValueError()
+                    if key=='source_pages':
+                        if any(type(value) is not int or not 1<=value<=1500 for value in saved[key]):raise ValueError()
+                    elif any(not isinstance(value,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}',value) for value in saved[key]):raise ValueError()
+            except (ValueError,TypeError):
+                raise InvalidInput('备份中的译文笔记来源无效')
         counts['new' if _insert(c, table, cols, d) else 'existing'] += 1
     return counts
 

@@ -5,14 +5,19 @@ export function createLibrarySearch({search, onChange, delay=250, setTimer=setTi
   function publish(next) { state=next; if (!disposed) onChange(next); }
   function cancel() { if(timer!==null) clearTimer(timer); timer=null; active?.controller.abort(); active=null; }
   function run(query, token) {
+    if(disposed||generation!==token)return Promise.resolve();
     timer=null;
     const controller=new AbortController();
-    const promise=Promise.resolve().then(()=>search(query, controller.signal)).then(matches=>{
+    const promise=Promise.resolve().then(()=>{
+      if(disposed||generation!==token)return;
+      return search(query, controller.signal);
+    }).then(matches=>{
       if(disposed||generation!==token)return;
       publish({query,status:'ready',matches:Array.isArray(matches)?matches:[],error:''});
     }).catch(error=>{
-      if(disposed||generation!==token||error.name==='AbortError')return;
-      publish({query,status:'error',matches:[],error:error.message||'全文搜索失败，请重试'});
+      if(disposed||generation!==token||error?.name==='AbortError')return;
+      // Keep canonical rawMessage/status so the UI can change language without another search.
+      publish({query,status:'error',matches:[],error:error||new Error('全文搜索失败，请重试')});
     }).finally(()=>{if(active?.token===token)active=null;});
     active={controller,promise,token};return promise;
   }

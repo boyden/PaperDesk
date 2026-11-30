@@ -35,11 +35,14 @@ test('the local-save footer shows only on the notes tab (simplicity review P3)',
   assert.match(page,/\{tab==='notes'&&<footer className="reader-side-footer">/);
 });
 
-test('notes and attachment empty states keep one entry and a short drop hint',async()=>{
+test('notes and attachment empty states keep the normal entry; drop guidance appears only during drag (PD-NTE-004/REF-004)',async()=>{
   const notes=await source('notes/NotesPanel.jsx'),attachments=await source('notes/AttachmentManager.jsx'),css=await source('reader/reader.css');
   assert.doesNotMatch(notes,/note-blank|双击此处新建笔记/,'no permanent double-click placeholder');
   assert.match(notes,/className="notes-panel" onDoubleClick=/,'the double-click shortcut stays');
   assert.doesNotMatch(css,/\.note-blank/);
-  assert.match(attachments,/attachment-empty">\{tr\('可拖入文件'\)\}/);
+  assert.doesNotMatch(attachments,/attachment-empty|可拖入文件/,'empty attachments occupy only their heading and Add entry');
+  assert.match(attachments,/onDrop=\{drop\}/,'the drop action remains available');
+  assert.match(attachments,/\{dropping&&<div className="attachment-drop-hint"/,'active drag has guidance');
+  assert.match(attachments,/type="file" multiple aria-label=\{tr\('添加附件'\)\}/,'one normal file-selection entry remains');
   assert.doesNotMatch(attachments,/把文件拖到这里/);
 });

@@ -1,3 +1,18 @@
-.discover-status{margin:12px 0;color:#64748b;font-size:13px;overflow-wrap:anywhere}
+.discover-status{margin:12px 0;color:#64748b;font-size:var(--ui-font-size,14px);overflow-wrap:anywhere}
 .discover-error{margin:12px 0;padding:12px;border:1px solid #fecaca;border-radius:8px;color:#991b1b;background:#fff7f7;overflow-wrap:anywhere}
-.discover-error p{margin:6px 0;font-size:13px}
+.discover-error p{margin:6px 0;font-size:var(--ui-font-size,14px)}
+form.discover-search{min-width:0;gap:12px;align-items:center}
+form.discover-search>input{min-width:0;font-size:var(--ui-font-size,14px);line-height:var(--ui-line-height,1.5)}
+form.discover-search>.btn{min-height:var(--ui-control-height,32px);font-size:var(--ui-font-size,14px);line-height:var(--ui-line-height,1.5);white-space:normal}
+.discover-search:focus-within{outline:2px solid var(--brand-focus);outline-offset:2px}
+.discover-status,.discover-error{line-height:var(--ui-line-height,1.5)}
+.discover-error>.btn{max-width:100%;white-space:normal}
+.discovery-result{min-width:0;overflow-wrap:anywhere}
+.discovery-result>.paper-source{font-size:var(--ui-font-small,12px);line-height:var(--ui-line-height,1.5);flex-wrap:wrap}
+.discovery-result>h3{font-size:16px;line-height:1.5;font-weight:600;overflow-wrap:anywhere}
+.discovery-result>p{font-size:var(--ui-font-dense,13px);line-height:1.6;white-space:normal;overflow-wrap:anywhere}
+.discovery-result>div:last-child{min-width:0;flex-wrap:wrap;gap:10px}
+.discovery-result>div:last-child>a{min-width:0;font-size:var(--ui-font-dense,13px);line-height:var(--ui-line-height,1.5);overflow-wrap:anywhere}
+.discovery-result>div:last-child>.btn{max-width:100%;min-height:32px;white-space:normal;font-size:var(--ui-font-size,14px);line-height:var(--ui-line-height,1.5)}
+.discovery-result>div:last-child>a:focus-visible{outline:2px solid var(--brand-focus);outline-offset:2px;border-radius:3px}
+@media(max-width:480px){form.discover-search{flex-wrap:wrap;padding:12px}form.discover-search>input{flex:1 1 160px;width:auto}form.discover-search>.btn{flex:1 1 100%}.discovery-result>div:last-child{align-items:flex-start}}

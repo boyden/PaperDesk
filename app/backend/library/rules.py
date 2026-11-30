@@ -1,4 +1,4 @@
-"""Pure library rules: the author-list and keyword/affiliation codecs and the public short-ID format. Values in,
+"""Pure library rules: the author-list and keyword/affiliation codecs. Values in,
 decisions out; nothing here opens the database or a file, or reads the clock.
 
 Authors (PD-LIB-016). The only stored form is papers.authors = JSON array of name strings. Names keep the user's
@@ -273,7 +273,7 @@ MAX_TITLE = 600
 # Words a page or PDF shows in a title's place that are not a paper's title (compared as title keys).
 NOT_TITLES = frozenset({
     'author information', 'authors', 'author', 'abstract', 'article', 'articles', 'full text', 'full article', 'pdf',
-    'download pdf', 'view pdf', 'download', 'untitled', 'untitled document', 'title', 'document', 'manuscript',
+    'download pdf', 'view pdf', 'download', 'check for updates', 'untitled', 'untitled document', 'title', 'document', 'manuscript',
     'sign in', 'log in', 'login', 'access denied', 'page not found', 'not found', 'error', 'just a moment...',
     'supplementary information', 'supplementary material', 'supplementary data', 'references', 'contents',
     'table of contents', 'cookies', 'home', 'research article', 'original article', 'review', 'letter',
@@ -303,7 +303,17 @@ def pdf_year(page_text, lines=()):
                 return date.group(0)
             if 1 <= int(stamp.group(2)) <= 12:
                 return str(2000 + int(stamp.group(1)))
-    year = YEAR.search(ARXIV_ID.sub(' ', page_text if isinstance(page_text, str) else ''))
+    text = page_text if isinstance(page_text, str) else ''
+    publication = re.search(r'\bPublished\s+online\s*:?\s*([^\r\n]*)', text, re.I)
+    if publication:
+        # Early-view PDFs may have only Received/Accepted dates and an explicit
+        # publication placeholder. Those dates are not a publication year.
+        if re.match(r'(?:x{2,}|to\s+be\s+confirmed|pending)\b', publication.group(1), re.I):
+            return ''
+        published_year = YEAR.search(publication.group(1))
+        if published_year:
+            return published_year.group(0)
+    year = YEAR.search(ARXIV_ID.sub(' ', text))
     return year.group(0) if year else ''
 
 
@@ -328,19 +338,34 @@ def usable_title(value, filename=''):
     return not stem or key != stem
 
 
+def automatic_title(value):
+    """Remove only the exact trailing UI badges confirmed in automatic source titles.
+
+    Manual titles do not pass through here. Preserve original spelling, spacing and length outside the badge;
+    a badge by itself or in the middle of a title is not enough evidence to rewrite anything.
+    """
+    text=value.strip() if isinstance(value,str) else ''
+    suffix=re.search(r'\s+(?:[|\u2013\u2014-]\s+)?(?:Check for updates|Author Information)$',text)
+    if suffix:
+        candidate=text[:suffix.start()].rstrip()
+        if usable_title(candidate):
+            return candidate
+    return text
+
+
 def page_title(value):
     """The page's structured title without a leading or trailing boilerplate segment ("Title | Author Information")."""
     text = re.sub(r'\s+', ' ', unicodedata.normalize('NFKC', value if isinstance(value, str) else '')).strip()[:MAX_TITLE * 2]
     while True:
         parts = TITLE_SEPARATORS.split(text)
         if len(parts) < 2:
-            return text
+            return automatic_title(text)
         if title_key(parts[-1]) in NOT_TITLES:
             text = text[:[m.start() for m in TITLE_SEPARATORS.finditer(text)][-1]].strip()
         elif title_key(parts[0]) in NOT_TITLES:
             text = text[TITLE_SEPARATORS.search(text).end():].strip()
         else:
-            return text
+            return automatic_title(text)
 
 
 def _agree(a, b):
@@ -529,12 +554,6 @@ def venue_change(journal, provenance, candidate, new):
     return ({'journal_candidate': new} if candidate != new else {}), 'candidate'
 
 
-# ---------------------------------------------------------------- short IDs
-
-def valid_short_id(value):
-    return isinstance(value, str) and re.fullmatch(r'[a-z]{6}', value) is not None
-
-
 # Authors of an imported PDF ---------------------------------------------------------------------------------------
 # A PDF's Author metadata often holds only the first author (Elsevier sets it so) or a whole list in one string
 # (HOF-20261122-023: a one-name value is never taken as the complete list when the PDF says more). In order:
@@ -675,7 +694,15 @@ def pdf_authors(meta_author, page_texts, creators=()):
     meta = ' '.join(str(meta_author or '').split())
     listed = _creator_list(creators, meta)
     if listed:
-        return listed
+        printed = unicodedata.normalize('NFC', ' '.join(' '.join(page_texts or ()).split()))
+        def verified_name(name):
+            # Some publisher XMP contains a broken numeric entity, e.g. amp#x00E8;.
+            # Repair only with this PDF's printed name as independent evidence;
+            # never reinterpret existing user-edited author fields or guess a name.
+            decoded = html.unescape(re.sub(r'(?<!&)amp(?=\#(?:[xX][0-9a-fA-F]{1,8}|[0-9]{1,8});)', '&', name))
+            matched = re.search(r'(?<![^\W\d_])' + re.escape(unicodedata.normalize('NFC', decoded)) + r'(?![^\W\d_])', printed)
+            return decoded if decoded != name and matched else name
+        return [verified_name(name) for name in listed]
     if not meta:
         return []
     listed = _metadata_list(meta)

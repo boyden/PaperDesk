@@ -401,7 +401,7 @@ def test_backup_cleanup_failure_is_reported_and_can_be_retried(library, monkeypa
     pid = paper['id']
     backup = legacy_backup(ctx, pid)
     # A paper still in the library keeps its backups: the cleanup route refuses it.
-    assert client.delete(f'/api/papers/{pid}/replaced-pdfs').status_code == 409 and backup.is_dir()
+    assert client.post(f'/api/papers/{pid}/cleanup').status_code == 409 and backup.is_dir()
 
     def broken(path, *args, **kwargs):
         raise PermissionError('read-only')
@@ -409,17 +409,17 @@ def test_backup_cleanup_failure_is_reported_and_can_be_retried(library, monkeypa
     answer = client.delete('/api/papers/' + pid)
     assert answer.status_code == 200
     body = answer.json()
-    assert body['ok'] is False and body['deleted'] is True and body['cleanup_failed'] == 'replaced_pdfs'
-    assert '旧 PDF 备份未能删除' in body['detail'] and 'PermissionError' in body['detail']
+    assert body['ok'] is False and body['deleted'] is True and body['cleanup_failed'] == 'paper_content'
+    assert '部分文件或分析缓存未能清理' in body['detail'] and 'PermissionError' in body['detail']
     assert client.get(f'/api/papers/{pid}').status_code == 404 and backup.is_dir()
-    retry = client.delete(f'/api/papers/{pid}/replaced-pdfs')
-    assert retry.status_code == 500 and '仍未能删除' in retry.json()['detail']
+    retry = client.post(f'/api/papers/{pid}/cleanup')
+    assert retry.status_code == 500 and '仍未能清理' in retry.json()['detail']
     monkeypatch.undo()
-    assert client.delete(f'/api/papers/{pid}/replaced-pdfs').json() == {'ok': True, 'removed': True}
+    assert client.post(f'/api/papers/{pid}/cleanup').json() == {'ok': True, 'removed': True}
     assert not (ctx.data / 'replaced-pdfs' / pid).exists()
-    assert client.delete(f'/api/papers/{pid}/replaced-pdfs').json() == {'ok': True, 'removed': False}
-    assert client.delete('/api/papers/../replaced-pdfs').status_code in (400, 404, 405)
-    assert client.delete('/api/papers/NOT-AN-ID/replaced-pdfs').status_code == 400
+    assert client.post(f'/api/papers/{pid}/cleanup').json() == {'ok': True, 'removed': False}
+    assert client.post('/api/papers/../cleanup').status_code in (400, 404, 405)
+    assert client.post('/api/papers/NOT-AN-ID/cleanup').status_code == 400
 
 
 def test_a_symbolic_link_in_place_of_the_backup_folder_is_never_followed(library, tmp_path):

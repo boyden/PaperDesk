@@ -199,14 +199,14 @@ def test_routes_import_only_the_web_framework_and_their_own_domain():
 # records where a paper's PDF came from) and the analysis cache tables results/quarantine (analysis-cache.sqlite3).
 # storage's one-time upgrades may write any table (architecture 05 section 1); adapter ledgers are ALLOWED_ADAPTER_TABLES.
 TABLE_OWNERS = {
-    'library': {'papers', 'folders', 'folder_order', 'paper_folders', 'paper_short_ids', 'sidebar_order', 'page_text',
+    'library': {'papers', 'folders', 'folder_order', 'paper_folders', 'paper_number_reservations', 'library_uploads', 'sidebar_order', 'page_text',
                 'readpaper_sources', 'readpaper_migrations', 'paper_sources', 'paper_citations'},
     'reading': {'reading_activity'},
     'notes': {'notes', 'note_history', 'note_creation_receipts', 'attachments', 'translation_task_notes', 'translation_task_note_members', 'note_origins', 'ai_answer_notes', 'ai_note_sources'},
     'translation': {'translations', 'translation_batches', 'translation_jobs', 'translation_job_units', 'translation_history_upgrades', 'chats',
                     'ai_context_snapshots', 'ai_paper_summaries', 'ai_turns', 'remote_translation_tasks', 'remote_translation_units'},
-    'analysis': {'figure_regions', 'results', 'quarantine'},
-    'storage': {'schema_upgrades', 'library_identity', 'restore_source_bindings'},
+    'analysis': {'figure_regions', 'results', 'analysis_deletions', 'quarantine'},
+    'storage': {'schema_upgrades', 'library_identity', 'restore_source_bindings', 'retention_files'},
     'settings': {'restore_operations'},
     **ALLOWED_ADAPTER_TABLES,
 }

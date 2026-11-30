@@ -333,3 +333,11 @@ class BrowserAdmin:
         supplied = request.headers.get('x-paperdesk-csrf', '')
         if not session or session[1] < time.time() or not hmac.compare_digest(session[0].encode(), supplied.encode()):
             raise PreconditionFailed(self.expired)
+
+
+def register_retention(ctx):
+    return restore_library.register_retention(ctx)
+
+
+def cleanup_retention(ctx, now):
+    return restore_library.cleanup_retention(ctx, now)

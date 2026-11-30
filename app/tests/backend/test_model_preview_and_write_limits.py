@@ -100,7 +100,7 @@ def test_model_selection_click_exact_scope_and_persisted_completeness(paper, ser
       assert.equal(calls.length,2);
       assert.equal(value.partial,input.partial);
       const selection={page:1,quote:input.selected,rects:[]};
-      if(input.partial)assert.throws(()=>selectionNote(selection,value),/尚未完整/);
+      if(input.partial){assert.equal(selectionNote(selection,value).content,value.content);assert.equal(value.partial,true);}
       else assert.equal(selectionNote(selection,value).quote,input.selected);
     '''
     checked = subprocess.run(['node', '--input-type=module', '-e', probe, adapter.as_uri(), json.dumps({
@@ -214,7 +214,7 @@ def test_single_paper_metadata_matches_library_without_fulltext(paper):
     create_note(client, {'paper_id': paper['id'], 'kind': 'highlight', 'quote': 'Annotated highlight', 'content': 'A thought'})
     create_note(client, {'paper_id': paper['id'], 'kind': 'summary', 'content': 'A summary'})
     expected = next(row for row in client.get('/api/library').json()['papers'] if row['id'] == paper['id'])
-    for identifier in [paper['id'], updated['short_id']]:
+    for identifier in [paper['id'], updated['id']]:
         response = client.get('/api/papers/' + identifier)
         assert response.status_code == 200, response.text
         metadata=response.json()

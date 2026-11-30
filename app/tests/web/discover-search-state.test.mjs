@@ -4,65 +4,63 @@ import {createDiscoverSearch,initialDiscoverSearchState} from '../../web/src/lib
 
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 function fixture(){
-  let state=initialDiscoverSearchState();const calls=[],notifications=[],states=[];
-  const model=createDiscoverSearch({request:(path,body)=>{const d=deferred();calls.push({path,body,...d});return d.promise;},onChange:next=>{state=next;states.push(next);},onError:error=>notifications.push(error.message)});
-  return {model,calls,notifications,states,get state(){return state;}};
+  let state=initialDiscoverSearchState();const calls=[],states=[];
+  const model=createDiscoverSearch({request:(path,body)=>{const d=deferred();calls.push({path,body,...d});return d.promise;},onChange:next=>{state=next;states.push(next);}});
+  return {model,calls,states,get state(){return state;}};
 }
-async function preview(f,query,token){const preparing=f.model.prepare(query);f.calls.at(-1).resolve({query,token});await preparing;}
+async function succeed(f,query,rows){const running=f.model.search(query);f.calls.at(-1).resolve(rows);await running;}
 
-test('idle, preview preparation, reviewed send and successful empty are distinct; each token is sent only once',async()=>{
-  const f=fixture();assert.equal(f.state.status,'idle');await f.model.send();assert.equal(f.calls.length,0);
-  const preparing=f.model.prepare('  sample query  ');assert.equal(f.state.status,'loading-preview');
-  assert.deepEqual(f.calls[0].body,{query:'sample query'});assert.equal(f.calls[0].path,'/discover/preview');
-  f.calls[0].resolve({query:'sample query',token:'first'});await preparing;
-  assert.equal(f.state.status,'preview');assert.equal(f.calls.length,1,'preview does not submit externally');
-  const sending=f.model.send();assert.equal(f.state.status,'loading-results');assert.equal(f.state.preview,null);
-  await f.model.send();assert.equal(f.calls.length,2,'double click cannot consume the same token twice');
-  assert.deepEqual(f.calls[1].body,{token:'first',approval:'Send'});
-  f.calls[1].resolve([]);await sending;assert.equal(f.state.status,'success-empty');assert.deepEqual(f.state.rows,[]);
+test('one explicit search submits only the frozen query once and true empty results remain distinct',async()=>{
+  const f=fixture();assert.equal(f.state.status,'idle');await f.model.search(' ');assert.equal(f.calls.length,0);
+  const running=f.model.search('  sample query  ');assert.equal(f.state.status,'loading');
+  assert.deepEqual(f.calls[0].body,{query:'sample query'});assert.equal(f.calls[0].path,'/discover');
+  await f.model.search('sample query');assert.equal(f.calls.length,1,'double click does not submit twice');
+  assert.ok(!f.states.some(state=>state.status.includes('preview')));
+  f.calls[0].resolve([]);await running;assert.equal(f.state.status,'success-empty');assert.deepEqual(f.state.rows,[]);
 });
 
-test('repeated 503/offline errors remain failure with submitted query after notification dismissal; retry prepares a fresh review',async()=>{
+test('503/offline are persistent in-place failures; explicit retry sends the original query directly',async()=>{
   const f=fixture();
-  for(const [index,message] of ['Crossref temporarily unavailable (503)','Failed to fetch'].entries()){
-    await preview(f,'original query','review-'+index);
-    const sending=f.model.send();f.calls.at(-1).reject(new Error(message));await sending;
+  for(const message of ['Crossref temporarily unavailable (503)','Failed to fetch']){
+    const running=f.model.search('original query');f.calls.at(-1).reject(new Error(message));await running;
     assert.equal(f.state.status,'error');assert.equal(f.state.query,'original query');assert.equal(f.state.error,message);assert.deepEqual(f.state.rows,[]);
-    f.notifications.length=0;
-    assert.equal(f.state.error,message,'toast lifetime does not own the main failure');
-    if(index===0){
-      const before=f.calls.length,preparing=f.model.prepare(f.state.query);
-      assert.equal(f.calls.length,before+1);assert.equal(f.calls.at(-1).path,'/discover/preview');
-      f.calls.at(-1).resolve({query:'original query',token:'fresh'});await preparing;
-      assert.equal(f.state.status,'preview');assert.equal(f.state.preview.token,'fresh');
-      assert.equal(f.calls.filter(c=>c.path==='/discover/run').length,1,'retry does not reuse the consumed approval');
-      f.model.cancelPreview();assert.equal(f.state.status,'idle');
-    }
+    assert.equal(f.state.status,'error','failure is not tied to a transient toast or reclassified as empty');
   }
+  assert.equal(f.calls.length,2);assert.ok(f.calls.every(call=>call.path==='/discover'));
+  const retry=f.model.search(f.state.query);f.calls.at(-1).resolve([{title:'recovered'}]);await retry;
+  assert.equal(f.state.status,'success');assert.equal(f.state.rows[0].title,'recovered');
 });
 
-test('a later failing query never shows successful rows from an earlier query',async()=>{
-  const f=fixture();await preview(f,'first','one');const first=f.model.send();f.calls.at(-1).resolve([{title:'first result'}]);await first;
-  assert.equal(f.state.status,'success');assert.equal(f.state.query,'first');assert.equal(f.state.rows.length,1);
-  await preview(f,'second','two');assert.deepEqual(f.state.rows,[]);
-  const second=f.model.send();f.calls.at(-1).reject(new Error('503'));await second;
-  assert.equal(f.state.status,'error');assert.equal(f.state.query,'second');assert.deepEqual(f.state.rows,[]);
+test('pending and failed queries retain old rows with their real owning query; success replaces them',async()=>{
+  const f=fixture();await succeed(f,'first',[{title:'first result'}]);
+  const second=f.model.search('second');assert.equal(f.state.query,'second');assert.equal(f.state.resultsQuery,'first');assert.equal(f.state.rows[0].title,'first result');
+  f.calls.at(-1).reject(new Error('503'));await second;
+  assert.equal(f.state.status,'error');assert.equal(f.state.query,'second');assert.equal(f.state.resultsQuery,'first');assert.equal(f.state.rows[0].title,'first result');
+  await succeed(f,'second',[]);assert.equal(f.state.status,'success-empty');assert.equal(f.state.resultsQuery,'second');assert.deepEqual(f.state.rows,[]);
 });
 
-test('edits and concurrent searches isolate late previews, results and failures without another external request',async()=>{
-  const f=fixture();const oldPreview=f.model.prepare('old');f.model.invalidate();await preview(f,'new','new-token');
-  f.calls[0].resolve({query:'old',token:'old-token'});await oldPreview;assert.equal(f.state.preview.token,'new-token');
-  const oldRun=f.model.send(),oldCall=f.calls.at(-1);f.model.invalidate();await preview(f,'latest','latest-token');
-  const newRun=f.model.send();f.calls.at(-1).resolve([{title:'latest answer'}]);await newRun;
-  oldCall.resolve([{title:'stale answer'}]);await oldRun;assert.equal(f.state.rows[0].title,'latest answer');
-  const obsolete=f.model.prepare('obsolete'),obsoleteCall=f.calls.at(-1);f.model.invalidate();
-  obsoleteCall.reject(new Error('old error'));await obsolete;assert.equal(f.state.status,'idle');assert.deepEqual(f.notifications,[]);
-  assert.equal(f.calls.filter(call=>call.path==='/discover/run').length,2);
+test('edits isolate late responses/failures and only a new click sends changed words',async()=>{
+  const f=fixture();const old=f.model.search('old'),oldCall=f.calls[0];f.model.invalidate();assert.equal(f.calls.length,1);assert.equal(f.state.status,'idle');
+  await succeed(f,'new',[{title:'new result'}]);oldCall.resolve([{title:'stale result'}]);await old;
+  assert.equal(f.state.rows[0].title,'new result');assert.equal(f.state.resultsQuery,'new');
+  const obsolete=f.model.search('obsolete'),obsoleteCall=f.calls.at(-1);f.model.invalidate();obsoleteCall.reject(new Error('old error'));await obsolete;
+  assert.equal(f.state.status,'success');assert.equal(f.state.resultsQuery,'new');assert.equal(f.state.error,'');assert.equal(f.calls.length,3);
 });
 
-test('unmount drops pending state/notifications; effect remount accepts only a new generation',async()=>{
-  const f=fixture(),old=f.model.prepare('old'),oldCall=f.calls.at(-1);f.model.dispose();f.model.activate();
-  await preview(f,'after remount','new');oldCall.reject(new Error('unmounted'));await old;
-  assert.equal(f.state.preview.token,'new');assert.deepEqual(f.notifications,[]);
-  f.model.dispose();const before=f.calls.length;await f.model.prepare('disposed');await f.model.send();assert.equal(f.calls.length,before);
+test('a newer submitted query wins out-of-order responses without replacing input-bound results',async()=>{
+  const f=fixture(),first=f.model.search('one'),a=f.calls[0],second=f.model.search('two'),b=f.calls[1];
+  b.resolve([{title:'two'}]);await second;a.resolve([{title:'one'}]);await first;
+  assert.equal(f.state.query,'two');assert.equal(f.state.resultsQuery,'two');assert.equal(f.state.rows[0].title,'two');
+});
+
+test('unmount ignores pending completion and remount permits the same query again',async()=>{
+  const f=fixture(),old=f.model.search('same'),oldCall=f.calls.at(-1);f.model.dispose();f.model.activate();
+  const latest=f.model.search('same');assert.equal(f.calls.length,2);f.calls.at(-1).resolve([{title:'after remount'}]);await latest;
+  oldCall.reject(new Error('unmounted'));await old;assert.equal(f.state.rows[0].title,'after remount');assert.equal(f.state.error,'');
+  f.model.dispose();const before=f.calls.length;await f.model.search('disposed');assert.equal(f.calls.length,before);
+});
+
+test('malformed remote data is a retryable failure rather than a false empty/success result',async()=>{
+  const f=fixture(),running=f.model.search('query');f.calls[0].resolve({items:[]});await running;
+  assert.equal(f.state.status,'error');assert.equal(f.state.error,'搜索结果无法读取，请重试');
 });

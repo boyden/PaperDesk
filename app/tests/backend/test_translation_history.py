@@ -133,25 +133,27 @@ def test_unknown_invalid_page_is_preserved_unlocated_summary_only(paper, page):
     assert row['provider_label'] == '有道词典'  # service identity never guesses task type
     body = {'paper_id':paper['id'],'task_token':batch,'history_result_id':rid,'content':'my thought'}
     assert client.post('/api/notes',json=body).status_code == 400
-    assert client.post('/api/notes',json={**body,'kind':'excerpt'}).status_code == 409
+    assert client.post('/api/notes',json={**body,'kind':'excerpt'}).status_code == 400
     assert client.post('/api/notes',json={**body,'kind':'vocabulary'}).status_code == 400
     response = client.post('/api/notes',json={**body,'kind':'summary'})
     assert response.status_code == 200, response.text
     note = client.get('/api/notes',params={'paper_id':paper['id']}).json()[0]
     assert note['page'] == 0 and note['rects'] == [] and note['segments'] == []
-    assert '人工总结' in note['content'] and '完整性未确认' in note['content']
+    assert note['content'] == 'my thought'
+    assert note['translation_source']['completeness_known'] is False
     assert '未关联页码' in markdown_text(client.get(f"/api/papers/{paper['id']}/export/md"))
     with fitz.open(stream=client.get(f"/api/papers/{paper['id']}/export/pdf").content, filetype='pdf') as doc:
         assert not any(list(p.annots() or []) for p in doc)
 
 
-def test_partial_can_only_save_marked_summary(paper):
+def test_partial_saves_excerpt_without_rewriting_user_content(paper):
     row = saved(paper, 'translate_page', partial=True)
-    body = {'paper_id':paper['id'],'task_token':row['batch'],'history_result_id':row['id'],'content':'saved incomplete'}
-    assert client.post('/api/notes',json={**body,'kind':'excerpt'}).status_code == 409
-    r = client.post('/api/notes',json={**body,'kind':'summary'})
-    assert r.status_code == 200, r.text
-    assert '人工总结' in client.get('/api/notes',params={'paper_id':paper['id']}).json()[0]['content']
+    body = {'paper_id':paper['id'],'task_token':row['batch'],'history_result_id':row['id'],'content':'saved incomplete','kind':'excerpt'}
+    response = client.post('/api/notes',json=body)
+    assert response.status_code == 200, response.text
+    note=client.get('/api/notes',params={'paper_id':paper['id']}).json()[0]
+    assert note['kind']=='excerpt' and note['content']=='saved incomplete'
+    assert note['translation_source']['partial'] is True
 
 
 def test_history_reopens_live_selection_note_and_keeps_deleted_tombstone(paper, services):
@@ -196,7 +198,7 @@ def test_cross_paper_batch_never_falls_back(paper):
     row = saved(paper,'translate_page')
     with connect() as c:
         other = dict(c.execute('SELECT * FROM papers WHERE id=?',(paper['id'],)).fetchone())
-        other['id'] = uuid.uuid4().hex; other['short_id'] = ''; other['sha256'] = None; other['filename'] = ''
+        other['id'] = uuid.uuid4().hex; other['sha256'] = None; other['filename'] = ''
         c.execute('INSERT INTO papers('+','.join(other)+') VALUES('+','.join('?' for _ in other)+')',list(other.values()))
     assert client.get(f"/api/papers/{other['id']}/bilingual",params={'batch':row['batch']}).status_code == 400
     assert client.get(f"/api/papers/{paper['id']}/bilingual",params={'batch':'missing'}).status_code == 404

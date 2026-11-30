@@ -47,13 +47,13 @@ test('A08: a card without a PDF draws a small icon, no grey box, and a single �
   assert.equal(en['待添加 PDF'],undefined);
 });
 
-test('A09: folder rows are tighter (4 px base, 10 px per level, 14 px toggle, 5 px gap); the unfiled section keeps PD-FLD-002',()=>{
+test('A09: folder rows retain indentation with a reachable 24 by 28 toggle; the unfiled section keeps PD-FLD-002',()=>{
   const tree=read('library/FolderTree.jsx'),css=read('library/library-sidebar.css');
   assert.match(tree,/const FOLDER_INDENT=4,PAPER_INDENT=18,TREE_STEP=10;/);
   assert.match(tree,/style=\{\{paddingLeft:FOLDER_INDENT\+ancestors\.length\*TREE_STEP\}\}/);
   assert.match(tree,/'--indent':\(FOLDER_INDENT\+depth\*TREE_STEP\)\+'px'/,'the insert line follows the same indent');
   assert.doesNotMatch(tree,/\*12\b/);
-  assert.match(css,/\.folder-toggle\{flex:0 0 14px;width:14px;/);assert.match(css,/\.folder-link\{display:flex;align-items:center;gap:5px;/);
+  assert.match(css,/\.folder-toggle\{flex:0 0 24px;width:24px;min-height:28px;/);assert.match(css,/\.folder-link\{display:flex;align-items:center;gap:5px;/);
   // PD-FLD-002: unfiled papers stay listed under a caption that does not navigate or collapse.
   assert.match(tree,/<div className="unfiled-caption">\{tr\('未分类文献'\)\}<small>\{unfiled\.length\}<\/small><\/div>\{paperRows\('',0\)\}/);
 });
@@ -151,14 +151,12 @@ test('A29: no notes at all is one line; a filter without results keeps its own e
   assert.ok(en['在论文里选中文字即可保存笔记']);
 });
 
-test('A30: a narrow library row is the title over "first author +N · year · status"',()=>{
-  assert.equal(narrowPaperLine({authors:['Ada','Bo','Cy'],year:2021},'已读'),'Ada +2 · 2021 · 已读');
-  assert.equal(narrowPaperLine({authors:[],year:''},'未读'),'未读');
-  assert.equal(narrowPaperLine({authors:[' Ada '],year:null}),'Ada');
-  assert.match(read('library/PaperTable.jsx'),/<div className="pt-narrow-line">\{narrowPaperLine\(p,statusNames\[p\.status\]\|\|''\)\}<\/div><\/td>/);
-  const css=read('library/paper-table.css');
-  assert.match(css,/\.pt-narrow-line\{display:none;/);
-  assert.match(css,/@container \(max-width:489px\)\{\.paper-table:not\(\.custom-widths\) \.pt-narrow-line\{display:block\}\}/,'shown once year and the other columns have folded away');
+test('PM101: narrow library keeps actual author/year/status fields reachable by table scrolling, without a repeated summary',async()=>{
+  const source=read('library/PaperTable.jsx'),css=read('library/paper-table.css');
+  assert.doesNotMatch(source,/pt-narrow-line|narrowPaperLine/);
+  assert.doesNotMatch(css,/\.pt-narrow-line/);
+  assert.match(css,/overflow-x:auto/);assert.match(source,/role="region" aria-label=\{tr\('文献列表'\)\} tabIndex=\{0\}/);
+  for(const column of ['authors','year','state'])assert.ok(source.includes('<td className="pt-'+column+'">'));
 });
 
 test('A32: one name each — 编辑信息, 全部文献; the reader notes filter is 筛选, all-notes (which also orders) 筛选与排序',()=>{
@@ -172,7 +170,7 @@ test('A32: one name each — 编辑信息, 全部文献; the reader notes filter
   assert.equal(en['我的文献库'],undefined);assert.equal(en['文献信息'],undefined);
 });
 
-test('A34: a discover result names only the fields it has; the confirm button is 发送 · Send',async()=>{
+test('A34: a discover result names only the fields it has; search is one explicit action',async()=>{
   const {discoverSource}=await component('library/Discover.jsx');
   assert.equal(discoverSource({journal:'Nature',year:2020}),'Nature · 2020');
   assert.equal(discoverSource({journal:'',year:2020}),'2020');
@@ -180,7 +178,8 @@ test('A34: a discover result names only the fields it has; the confirm button is
   assert.equal(discoverSource({}),'');
   const src=read('library/Discover.jsx');
   assert.doesNotMatch(src,/Research article|>Send<\/button>/);
-  assert.match(src,/onClick=\{sendSearch\}><Send size=\{15\}\/>\{tr\('发送 · Send'\)\}<\/button>/);
+  assert.doesNotMatch(src,/sendSearch|cancelPreview|预览文献搜索|发送 · Send/);
+  assert.match(src,/searchModel\.search\(/);
   assert.match(src,/\{p\.doi\?<a href=\{'https:\/\/doi\.org\/'/,'no doi.org link without a DOI');
   assert.match(src,/搜索词会发送到 Crossref/,'the one line near the search box stays (PD-NET-005)');
 });
@@ -197,7 +196,7 @@ test('A35: data management has no slogan and puts export and restore side by sid
 test('A36: dialogs use 16 px padding, 12 px under the title and 12 px above and inside the footer',()=>{
   const css=read('app/style.css');
   assert.match(css,/box-shadow:0 24px 100px #1a1b1c40;padding:16px;color:var\(--ink\)\}/);
-  assert.match(css,/\.modal>header\{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px\}/);
-  assert.match(css,/\.modal footer\{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:12px;border-top:1px solid #e4e5e7;padding-top:12px\}/);
+  assert.match(css,/\.modal>header\{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12px;gap:12px\}/);
+  assert.match(css,/\.modal footer\{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:12px;border-top:1px solid #e4e5e7;padding-top:12px;flex-wrap:wrap\}/);
   assert.match(css,/\.modal\{padding:16px\}\.modal-backdrop/,'narrow screens too');
 });

@@ -14,6 +14,5 @@ export function selectionSaveReason({working,text='',partial,saving}){
   if(saving)return '正在保存…';
   if(working)return '请等待查询完成后保存';
   if(!text.trim())return '还没有可保存的结果';
-  if(partial)return '译文不完整，请重新翻译后保存';
   return '';
 }

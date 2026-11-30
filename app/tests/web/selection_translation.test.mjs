@@ -84,7 +84,7 @@ test('timeout aborts and ignores a late response',async()=>{
 });
 test('partial or missing persisted chunks cannot be saved as a complete result',async()=>{
  for(const overrides of [{response:{partial:true,completed:1,total:2},rows:[rows[2]]},{rows:[rows[2]]}]){
-  const fake=fakeRequest(overrides),result=await runSelectionRequest('paper',preview,fake.request,{approval:'Send'});assert.equal(result.partial,true);assert.throws(()=>selectionNote(selection,result));
+  const fake=fakeRequest(overrides),result=await runSelectionRequest('paper',preview,fake.request,{approval:'Send'});assert.equal(result.partial,true);assert.equal(selectionNote(selection,result).content,result.content);assert.equal(result.partial,true);
  }
  const fake=fakeRequest({rows:[rows[0]]});await assert.rejects(runSelectionRequest('paper',preview,fake.request,{approval:'Send'}));
 });

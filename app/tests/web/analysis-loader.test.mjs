@@ -261,3 +261,38 @@ test('the reader no longer requests figures or references when it mounts', () =>
   assert.ok(!/loadFigures|references/.test(mount), mount);
   assert.match(source, /analysis\.current\?\.afterReady\(\)/);
 });
+
+test('refresh replaces a completed result, coalesces in-flight requests and keeps usable data', async () => {
+  const {loader,runs}=deferredLoader('figures');
+  const initial=loader.ensure('figures');await settle();runs[0].resolve(['old']);await initial;
+  const refreshed=loader.ensure('figures',{refresh:true});
+  assert.notEqual(refreshed,initial);
+  assert.equal(loader.ensure('figures',{refresh:true}),refreshed,'repeated refresh shares its actual GET');
+  assert.equal(loader.ensure('figures'),refreshed);
+  assert.equal(loader.isLoaded('figures'),true,'the old usable snapshot stays openable');
+  const states=[],wait=createAnalysisWait({loader,onChange:state=>states.push(state)});
+  assert.deepEqual(await wait.run({kind:'figures',context:{type:'figure',label:'7'},current:['old']}),{status:'ready',data:['old']});
+  assert.deepEqual(states,[],'a refresh does not block opening the existing figure');
+  await settle();assert.equal(runs.length,2);runs[1].resolve(['new']);
+  assert.deepEqual(await refreshed,['new']);assert.equal(loader.ensure('figures'),refreshed);
+});
+
+test('failed refresh preserves the usable snapshot and next explicit retry starts a real request', async () => {
+  let calls=0,release;const errors=[];
+  const loader=createAnalysisLoader({loaders:{references:async()=>{calls++;if(calls===1)return {items:['original']};if(calls===2)throw new Error('503');return new Promise(resolve=>release=resolve);}},onError:error=>errors.push(error.message)});
+  await loader.ensure('references');
+  const failed=loader.ensure('references',{refresh:true});
+  assert.equal(loader.ensure('references',{refresh:true}),failed);
+  await assert.rejects(failed,/503/);assert.deepEqual(errors,['503']);
+  assert.equal(loader.isLoaded('references'),true);
+  const retry=loader.ensure('references',{priority:true,refresh:true});
+  await settle();assert.equal(calls,3);assert.equal(loader.ensure('references',{refresh:true}),retry);
+  release({items:['replacement']});assert.deepEqual(await retry,{items:['replacement']});
+});
+
+test('refresh on the first in-flight analysis does not create duplicate work', async () => {
+  const {loader,runs}=deferredLoader();
+  const first=loader.ensure('figures');assert.equal(loader.ensure('figures',{refresh:true}),first);
+  await settle();assert.equal(runs.length,1);assert.equal(loader.isLoaded('figures'),false);
+  runs[0].resolve(['f']);await first;
+});

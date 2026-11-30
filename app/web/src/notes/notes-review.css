@@ -1,15 +1,15 @@
 /* All-notes cards (PD-NTE-004, HOF-20261120-015, QA A03): 12 px padding; line 1 "type · paper · page" with the edit and
    delete icons shown on hover or keyboard focus (always on touch); the body shows at most three lines until 展开全文. */
 .note-card.review-note-card{padding:12px;display:flex;flex-direction:column;gap:4px}
-.review-note-head{display:flex;align-items:center;gap:6px;min-width:0;min-height:24px;font-size:12px;color:#64748b}
-.review-note-kind{flex:none;padding:1px 6px;border-radius:4px;background:#edeeef;font-size:11px}
+.review-note-head{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;min-width:0;min-height:28px;line-height:var(--ui-line-height,1.5);font-size:var(--ui-font-dense,13px);color:#64748b}
+.review-note-kind{flex:none;padding:1px 6px;border-radius:4px;background:#edeeef;font-size:var(--ui-font-small,12px)}
 .review-note-paper{flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#475569;text-decoration:none}
 a.review-note-paper:hover,a.review-note-paper:focus-visible{color:var(--brand);text-decoration:underline}
 .review-note-head>a:not(.review-note-paper),.review-note-head>span:not([class]):not([aria-hidden]){flex:none;display:inline-flex;align-items:center;gap:2px;white-space:nowrap;color:#64748b}
 .review-note-actions{flex:none;display:flex;gap:2px;margin-left:auto;opacity:0;transition:opacity .12s}
 .review-note-card:hover .review-note-actions,.review-note-card:focus-within .review-note-actions{opacity:1}
 @media (hover:none){.review-note-actions{opacity:1}}
-.review-note-actions .icon-btn{width:24px;height:24px;min-width:24px;padding:0;color:#64748b}
+.review-note-actions .icon-btn{width:28px;height:28px;min-width:28px;padding:0;color:#64748b}
 .review-note-actions .icon-btn:hover{color:#2563eb;background:#eef2ff}
 .review-note-actions .icon-btn:focus-visible{outline:2px solid var(--brand-focus);outline-offset:-2px}
 .note-card.review-note-card blockquote{margin:0;padding:4px 0 4px 10px;line-height:1.6}
@@ -20,8 +20,11 @@ a.review-note-paper:hover,a.review-note-paper:focus-visible{color:var(--brand);t
 .note-summary.collapsed blockquote,.note-summary.collapsed .markdown{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .note-summary.collapsed .markdown{max-height:calc(3 * 1.7em)}
 .note-summary.collapsed img{max-height:120px;object-fit:contain;object-position:left top}
-.note-summary-toggle{align-self:flex-start;margin:4px 0;padding:2px 0;font-size:12px;color:var(--accent);background:none}
+.note-summary-toggle{align-self:flex-start;margin:4px 0;padding:4px 0;min-height:var(--ui-control-compact,28px);font-size:var(--ui-font-dense,13px);color:var(--accent);background:none}
 .note-summary-toggle:hover{text-decoration:underline}
 .note-summary-toggle:focus-visible{outline:2px solid var(--brand-focus);outline-offset:2px;border-radius:3px}
 /* QA A29: no notes at all is one grey line, apart from "no match for these filters". */
-.notes-review-empty{margin:18px 0 0;color:#64748b;font-size:13px}
+.notes-review-empty{margin:18px 0 0;color:#64748b;font-size:var(--ui-font-size,14px)}
+
+a.review-note-paper:focus-visible{white-space:normal;overflow:visible;overflow-wrap:anywhere;outline:2px solid var(--brand-focus);outline-offset:2px}
+.review-note-kind{max-width:100%;overflow-wrap:anywhere}

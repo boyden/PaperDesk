@@ -61,26 +61,33 @@ export function createAnalysisLoader({loaders, prioritize = async () => {}, onEr
   let scheduled = false, cancel = null;
   const disposed = () => controller.signal.aborted;
   function start(kind, ready) {
+    const entry = {promise: null, settled: false};
     const promise = ready.then(() => loaders[kind]({signal: controller.signal})).then(value => {
+      entry.settled = true;
       loaded.add(kind);
       return value;
     }, error => {
+      entry.settled = true;
       // A failed request may be retried by the next trigger; report it once.
       pending.delete(kind);
       if (!disposed() && error.name !== 'AbortError') onError(error);
       throw error;
     });
-    pending.set(kind, promise);
+    entry.promise = promise;
+    pending.set(kind, entry);
     return promise;
   }
   // `priority` marks an explicit need (panel, pinned figure, click): the server moves it
   // ahead of other analyses and retries it if it had failed.
-  function ensure(kind, {priority = false} = {}) {
+  function ensure(kind, {priority = false, refresh = false} = {}) {
     if (typeof loaders[kind] !== 'function') return Promise.reject(new Error('Unknown analysis kind: ' + kind));
     if (disposed()) return Promise.reject(abortError());
+    // Refresh only a settled cache entry. Concurrent needs share the request and
+    // the last usable snapshot remains available to figure/citation clicks.
+    if (refresh && pending.get(kind)?.settled) pending.delete(kind);
     if (pending.has(kind)) {
       if (priority && !loaded.has(kind)) prioritize(kind).catch(() => {});
-      return pending.get(kind);
+      return pending.get(kind).promise;
     }
     // A retry must reach the server before the next poll, or it would read the old failure.
     return start(kind, priority ? prioritize(kind).catch(() => {}) : Promise.resolve());
@@ -142,7 +149,7 @@ export function createAnalysisWait({loader, onChange = () => {}}) {
         return {status: 'ready', data};
       } catch (error) {
         if (id !== token || loader.signal.aborted || error.name === 'AbortError') return {status: 'stale'};
-        set({id, kind, context, status: 'failed', error: error.message, retryable: error.analysisFailed ? !!error.retryable : true});
+        set({id, kind, context, status: 'failed', error: error.rawMessage||error.message, retryable: error.analysisFailed ? !!error.retryable : true});
         return {status: 'failed'};
       }
     },

@@ -120,3 +120,10 @@ test('a missing or empty translator return cannot erase an actual error',()=>{
 test('undo and redo errors remain distinct exact messages',()=>{
   assert.equal(apiErrorMessage('没有可撤销的操作',english),'There is no operation to undo.');assert.equal(apiErrorMessage('没有可重做的操作',english),'There is no operation to redo.');
 });
+
+test('deleted-content cleanup errors use the selected language and retain the actual failure type',()=>{
+ setLanguage('en');try{
+  assert.equal(apiErrorMessage('文献已删除，但部分文件或分析缓存未能清理（PermissionError）；可重试清理'),'The paper was deleted, but some files or analysis cache could not be removed (PermissionError). Retry cleanup.');
+  assert.equal(apiErrorMessage('部分文件或分析缓存仍未能清理（OperationalError），请检查文件权限后重试'),'Some files or analysis cache could not be removed (OperationalError). Check file permissions and retry.');
+ }finally{setLanguage('zh');}
+});

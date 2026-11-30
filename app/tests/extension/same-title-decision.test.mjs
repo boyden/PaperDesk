@@ -10,7 +10,7 @@ import {pendingText} from '../../extension/lib/labels.js';
 import {t} from '../../extension/lib/i18n.js';
 
 const TITLE = 'Decoding neutrophil spatial heterogeneity and clinical implications in breast cancer';
-const paper = (id, extra = {}) => ({id, short_id: 'abc' + id, title: TITLE, authors: ['Wang L', 'Chen Y'], year: '2025', has_pdf: true, revision: 'r1', ...extra});
+const paper = (id, extra = {}) => ({id,  title: TITLE, authors: ['Wang L', 'Chen Y'], year: '2025', has_pdf: true, revision: 'r1', ...extra});
 const waiting = (pending, extra = {}) => ({id: 't1', status: 'pending', url: 'https://www.cell.com/x.pdf', filename: 'showPdf.pdf', title: '', created: 1, reason: '', paper: null,
   pending: {kind: 'same_title', title: TITLE, ...pending}, ...extra});
 

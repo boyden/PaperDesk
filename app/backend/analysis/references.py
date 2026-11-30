@@ -9,7 +9,7 @@ import pymupdf as fitz
 from backend.reading.pdf import normalized_rect
 
 HEADING = re.compile(r'^(?:\d+[.\s]+)?(?:references|bibliography|参考文献)\s*$', re.I)
-STOP = re.compile(r'^(?:[A-Z][.\s]+)?(?:appendix|appendices|acknowledg(?:e)?ments|author contributions|competing interests|additional information|supplementary information|supplementary materials?|data availability|code availability|publisher[’\']s note|open access|参考文献附录)\b', re.I)
+STOP = re.compile(r'^(?:[A-Z][.\s]+)?(?:appendix|appendices|acknowledg(?:e)?ments|author contributions|competing interests|additional information|supporting information|supplementary information|supplementary materials?|data availability|code availability|publisher[’\']s note|open access|参考文献附录)\b', re.I)
 NUMBER = re.compile(r'^\s*(?:\[(\d{1,3})\]|(\d{1,3})[.)](?=\s|$))\s*')
 # A bare leading number ("1 Locker GY, …", Lancet / Vancouver lists): an entry start only as the next number in
 # sequence and not indented under the current entry, so a wrapped line that begins with a number stays in its entry.
@@ -93,7 +93,7 @@ def _page_lines(page, number):
         rows=[]
         for band in bands:
             band.sort(key=lambda v:v['rect'].x0)
-            merged=dict(band[0]);merged['rect']=fitz.Rect(merged['rect'])
+            merged=dict(band[0]);merged['rect']=fitz.Rect(merged['rect']);merged['column']=column
             for line in band[1:]:
                 merged['text']+=' '+line['text'];merged['rect']|=line['rect']
             rows.append(merged)
@@ -102,29 +102,25 @@ def _page_lines(page, number):
 
 
 def _columns(lines, width):
-    """Left edges of the page's text columns (two, three or more; [-inf] for one): vertical gutters that no line of
-    ordinary width crosses. A strip narrower than 15% of the page (a column of entry labels) or holding fewer than
-    six lines (a stray note) joins its neighbour; columns that many lines span are read as one."""
+    """Repeated left edges identify columns even when a stray long line slightly overlaps the gutter.
+
+    Entry labels and hanging indents stay in one cluster. A candidate needs six ordinary lines; many lines spanning
+    its boundary reject the split, so a wide paragraph or table is not split merely because it has indented text.
+    """
     narrow=[v['rect'] for v in lines if v['rect'].width<=width*.55]
-    segments=[]
+    clusters=[]
     for rect in sorted(narrow,key=lambda r:r.x0):
-        if segments and rect.x0<=segments[-1]['x1']+3:
-            segments[-1]['x1']=max(segments[-1]['x1'],rect.x1);segments[-1]['count']+=1
-        else:segments.append({'x0':rect.x0,'x1':rect.x1,'count':1})
-    merged=[]
-    for segment in segments:
-        if merged and (merged[-1]['x1']-merged[-1]['x0']<width*.15 or merged[-1]['count']<6):
-            merged[-1]['x1']=segment['x1'];merged[-1]['count']+=segment['count']
-        else:merged.append(dict(segment))
-    if len(merged)>1 and (merged[-1]['x1']-merged[-1]['x0']<width*.15 or merged[-1]['count']<6):
-        last=merged.pop();merged[-1]['x1']=last['x1'];merged[-1]['count']+=last['count']
-    if len(merged)<2:
+        if clusters and rect.x0-clusters[-1]['last']<width*.12:
+            clusters[-1]['last']=rect.x0;clusters[-1]['count']+=1
+        else:clusters.append({'x0':rect.x0,'last':rect.x0,'count':1})
+    columns=[v for v in clusters if v['count']>=6]
+    if len(columns)<2:
         return [float('-inf')]
-    gutters=[(a['x1'],b['x0']) for a,b in zip(merged,merged[1:])]
-    crossing=sum(1 for v in lines if any(v['rect'].x0<g0 and v['rect'].x1>g1 for g0,g1 in gutters))
-    if crossing>=min(v['count'] for v in merged)*.25:
+    boundaries=[v['x0']-1 for v in columns[1:]]
+    crossing=sum(1 for v in lines if any(v['rect'].x0<x and v['rect'].x1>x+width*.015 for x in boundaries))
+    if crossing>=min(v['count'] for v in columns)*.25:
         return [float('-inf')]
-    return [float('-inf')]+[g1-1 for _,g1 in gutters]
+    return [float('-inf')]+boundaries
 
 
 def _uri_links(page):
@@ -137,13 +133,27 @@ def _uri_links(page):
         if rotation:page.set_rotation(rotation)
 
 
+def _vancouver_author_end(body):
+    # The validated surname/initial shape also covers a single author. Article
+    # titles may begin with a lower-case scientific name, e.g. "mRNAs".
+    match=re.match(r'^([^.!?]+)\.\s+(?=\S)',body)
+    if match and all(re.fullmatch(r"[^\W\d_][\w’'\-]*(?:\s+[^\W\d_][\w’'\-]*)*\s+[A-Z]{1,4}",part.strip()) for part in match[1].split(',')):
+        # "Ming Y. Lu, Bowen Chen, ..." continues a full-name list. A comma
+        # in a title ("mRNAs, proteins ...") alone is not author evidence.
+        full_name_tail=r"^[A-Z][\w’'\-]*(?:\s+et\s+al\.|\.\s+|,\s+(?:[A-Z][\w’'\-]*\.?\s+)+[A-Z][\w’'\-]*(?:,|\.\s+))"
+        if ',' not in match[1] and re.match(full_name_tail,body[match.end():]):
+            return None
+        return match.end()
+    return None
+
+
 def _metadata(text):
     body=NUMBER.sub('',text).strip()
     # Titles / authors are parsed conservatively; the exact original stays available.
-    author_end=None
+    author_end=_vancouver_author_end(body)
     match=re.search(r'\bet\s+al\.\s+',body)
-    if match:author_end=match.end()
-    else:
+    if match and (author_end is None or match.end()<author_end):author_end=match.end()
+    if author_end is None:
         surname_initials=bool(re.match(r'^[^\s,]+,\s+(?:[A-Z]\.)',body))
         for match in re.finditer(r'[.!?]\s+(?=[A-Z](?:[A-Za-z]+|\s))',body):
             before=body[:match.start()];last=re.search(r'([A-Za-z]+)$',before)
@@ -210,7 +220,7 @@ def parse(doc, progress=lambda done, total: None):
     for i,page in enumerate(doc):
         pages.append(_page_lines(page,i+1));uri_pages.append(_uri_links(page))
         progress(i+1,total)
-    started=False;current=[];entries=[];style=None;stopped=False;last=0
+    started=False;current=[];entries=[];style=None;stopped=None;last=0
     def finish():
         nonlocal current
         if current:
@@ -219,15 +229,26 @@ def parse(doc, progress=lambda done, total: None):
         for line in lines:
             text=line['text']
             if HEADING.match(text):
-                started=True;continue
+                started=True;stopped=None;continue
             if not started:continue
-            if len(text)<120 and STOP.match(text):
-                finish();stopped=True;break
             number=NUMBER.match(text)
             if not number and style in (None,'numbered'):
                 bare=BARE_NUMBER.match(text)
                 number=bare if bare and int(bare.group(1))==last+1 and not _hanging(line,current) else None
             author_start=_author_start(text)
+            column=(line['page'],line.get('column',0))
+            if stopped is not None:
+                body=text[number.end():].strip() if number else text
+                next_number=number and int(next(g for g in number.groups() if g))==last+1
+                author_lead=_vancouver_author_end(body) is not None or bool(re.match(r"^[^\W\d_][\w’'\-]+(?:,\s*|\s+)[A-Z]{1,4}(?:[.,]|\s)",body))
+                # Back matter may start below the left column while the references
+                # continue at the top of the right one. Resume only a credible
+                # continuation there, never a later numbered appendix in this column.
+                if column==stopped or not (next_number and author_lead or style=='author_year' and author_start):
+                    continue
+                stopped=None
+            if len(text)<120 and STOP.match(text):
+                finish();stopped=column;continue
             if number or author_start:
                 if style is None:style='numbered' if number else 'author_year'
                 if (style=='numbered' and number) or (style=='author_year' and author_start):
@@ -235,7 +256,6 @@ def parse(doc, progress=lambda done, total: None):
                     if number:last=int(next(g for g in number.groups() if g))
             if current or number or author_start:
                 current.append(line)
-        if stopped:break
     finish()
     items=[];seen=set()
     for lines in entries[:600]:

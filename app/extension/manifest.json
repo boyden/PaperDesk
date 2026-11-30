@@ -3,7 +3,7 @@
   "name": "PaperDesk Importer",
   "short_name": "PaperDesk Importer",
   "description": "PaperDesk Importer: detects PDFs you open or download in Chrome and imports them into your local PaperDesk library.",
-  "version": "0.1.0",
+  "version": "0.1.16",
   "minimum_chrome_version": "120",
   "background": {"service_worker": "background.js", "type": "module"},
   "action": {

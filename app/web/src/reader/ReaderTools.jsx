@@ -74,8 +74,8 @@ export function ReaderInfo({paper:p,folders,onUpdate,notify,onRegisterLeaveGuard
         <PaperConflictChoices conflicts={conflictState?.conflicts} choices={choices} onChoose={edit.choose} onResolve={edit.resolve} onCancel={edit.clearConflict} busy={edit.saving}/>
       </form>
     </>}
+  <CitationPanel key={`${viewPaper.id}:${viewPaper.doi||''}:${viewPaper.sha256||''}:${viewPaper.updated||''}`} paperId={viewPaper.id} notify={notify}/>
   <AttachmentManager paperId={p.id} notify={notify} leaveGuardRef={attachmentGuard}/>
-<CitationPanel key={`${viewPaper.id}:${viewPaper.doi||''}:${viewPaper.sha256||''}:${viewPaper.updated||''}`} paperId={viewPaper.id} notify={notify}/>
 
   </div>;
 }

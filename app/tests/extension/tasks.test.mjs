@@ -41,6 +41,67 @@ test('each URL is tried once; every candidate waits for the user and saving queu
   assert.equal(T.save(generated, []), null);
 });
 
+test('an explicit page check enriches the same unsent download without changing ID, position or choices', () => {
+  const pdf='https://www.nature.com/articles/synthetic.pdf',page='https://www.nature.com/articles/synthetic';
+  const download={...T.createTask(candidate(pdf,{source:'download'}),{id:'download-first',now:10}),folders:['chosen'],seen:false};
+  const older=T.createTask(candidate('https://a.example/older.pdf'),{id:'older',now:1});
+  const newer=T.createTask(candidate('https://a.example/newer.pdf'),{id:'newer',now:20});
+  const input=[newer,download,older],authors=['Solène Hervé','Jan Böhm'];
+  const checked=candidate(pdf,{source:'page',pageUrl:page,title:'Synthetic title',venue:'Nature',authors});
+  const result=add(input,checked,{activeTab:true});
+  assert.equal(result.added,null);assert.deepEqual(result.tasks.map(task=>task.id),['newer','download-first','older']);
+  const updated=result.tasks[1];
+  assert.equal(updated.source,'page');assert.equal(updated.pageUrl,page);assert.equal(updated.title,'Synthetic title');assert.equal(updated.venue,'Nature');
+  assert.deepEqual(updated.authors,authors);assert.notEqual(updated.authors,authors);assert.equal(updated.activeTab,true);assert.equal(updated.host,'www.nature.com');
+  for(const key of ['id','url','status','folders','created','updated','attempts','seen','filename'])assert.deepEqual(updated[key],download[key],key);
+  assert.equal(updated.status,'discovered');assert.deepEqual(download.authors,[]);assert.equal(download.pageUrl,'');
+  const saved=T.save(updated,updated.folders);assert.equal(saved.id,download.id);assert.deepEqual(saved.folders,['chosen']);
+});
+
+test('automatic rediscovery or another PDF cannot enrich a task or grant activeTab', () => {
+  const first=T.createTask(candidate('https://a.example/first.pdf',{source:'download'}),{id:'first',now:1});
+  const page=candidate(first.url,{source:'page',pageUrl:'https://a.example/article',authors:['Actual Author']});
+  assert.equal(add([first],page).tasks[0],first);
+  const unrelated=add([first],{...page,url:'https://a.example/other.pdf'},{activeTab:true});
+  assert.equal(unrelated.tasks.find(task=>task.id===first.id),first);
+  const invalid=add([first],{...page,pageUrl:'javascript:alert(1)'},{activeTab:true});assert.equal(invalid.tasks[0],first);
+});
+
+test('checking the PDF itself fills a missing page without downgrading a known article byline', () => {
+  const pdf='https://a.example/paper.pdf',first=T.createTask(candidate(pdf,{source:'download'}),{id:'download',now:1});
+  const response=candidate(pdf,{pageUrl:pdf});
+  const checked=add([first],response,{activeTab:true}).tasks[0];assert.equal(checked.pageUrl,pdf);assert.equal(checked.activeTab,true);assert.equal(checked.id,first.id);
+  const article={...first,source:'page',pageUrl:'https://a.example/article',title:'Original title',authors:['Original Author'],venue:'Original journal'};
+  const again=add([article],response,{activeTab:true}).tasks[0];
+  for(const key of ['source','pageUrl','title','authors','venue'])assert.deepEqual(again[key],article[key],key);
+});
+
+test('a later explicit page check fills missing article metadata and preserves every existing value', () => {
+  const pdf='https://a.example/paper.pdf',article='https://a.example/article';
+  const first=T.createTask(candidate(pdf,{source:'page',pageUrl:article}),{id:'known-page',now:1});
+  const checked=candidate(pdf,{source:'page',pageUrl:article,title:'Full article title',venue:'Nature',authors:['Solène Hervé','Jan Böhm']});
+  const filled=add([first],checked,{activeTab:true}).tasks[0];
+  assert.equal(filled.pageUrl,article);assert.equal(filled.title,checked.title);assert.equal(filled.venue,'Nature');assert.deepEqual(filled.authors,checked.authors);
+  assert.equal(filled.id,first.id);assert.equal(filled.status,'discovered');assert.equal(filled.created,first.created);
+  const another={...checked,pageUrl:'https://a.example/another-page',title:'Different title',venue:'Other venue',authors:['Other Author']};
+  const preserved=add([filled],another,{activeTab:true}).tasks[0];
+  for(const key of ['pageUrl','title','venue','authors'])assert.deepEqual(preserved[key],filled[key],key);
+  const partial={...first,title:'Already known title'};
+  const mixed=add([partial],checked,{activeTab:true}).tasks[0];assert.equal(mixed.title,partial.title);assert.equal(mixed.venue,checked.venue);assert.deepEqual(mixed.authors,checked.authors);
+});
+
+test('page checks cannot alter submitted, in-flight, reconciled or final request snapshots', () => {
+  const first=T.createTask(candidate('https://a.example/frozen.pdf',{source:'download'}),{id:'frozen',now:1});
+  const page=candidate(first.url,{source:'page',pageUrl:'https://a.example/article',title:'New title',authors:['New Author']});
+  for(const status of T.STATUSES.filter(status=>status!=='discovered')){
+    const frozen={...first,status,folders:['kept'],attempts:status==='queued'?0:1};
+    const result=add([frozen],page,{activeTab:true});assert.equal(result.added,null);assert.equal(result.tasks[0],frozen,status);
+  }
+  for(const extra of [{reconcile:true},{attempts:1},{update:{of:'existing-paper'}}]){
+    const frozen={...first,...extra};assert.equal(add([frozen],page,{activeTab:true}).tasks[0],frozen,JSON.stringify(extra));
+  }
+});
+
 test('the state machine allows only the documented moves', () => {
   const task = saved(candidate(), {id: 'r1', now: 1});
   const fetching = T.move(task, 'fetching');
@@ -49,9 +110,9 @@ test('the state machine allows only the documented moves', () => {
   assert.throws(() => T.move(importing, 'cancelled'));
   assert.throws(() => T.move(T.move(task, 'cancelled'), 'importing'));
   assert.throws(() => T.move(task, 'importing')); // bytes must be fetched first
-  const done = T.settle(importing, {status: 'existing', paper: {id: 'p', short_id: 'abcdef', title: 'T', pages: 3}});
+  const done = T.settle(importing, {status: 'existing', paper: {id: 'p',  title: 'T', pages: 3}});
   assert.equal(done.status, 'existing');
-  assert.deepEqual(done.paper, {id: 'p', short_id: 'abcdef', title: 'T'});
+  assert.deepEqual(done.paper, {id: 'p',  title: 'T'});
   assert.equal(done.reconcile, false);
   for (const to of T.STATUSES) assert.equal(T.canMove('imported', to), to === 'deleted');
   for (const to of T.STATUSES) assert.equal(T.canMove('deleted', to), false);
@@ -62,7 +123,7 @@ test('the state machine allows only the documented moves', () => {
 });
 
 test('a deleted paper is confirmed only by PaperDesk and is imported again under a new request id (r14)', () => {
-  const paper = {id: 'p1', short_id: 'abcdef', title: 'T'};
+  const paper = {id: 'p1',  title: 'T'};
   const done = T.settle(T.move(T.move(saved(candidate(), {id: 'old-req', now: 1}), 'fetching'), 'importing'), {status: 'imported', paper});
   // Offline or any answer other than `deleted` never makes it deleted.
   const offline = T.confirm(done, null);
@@ -98,15 +159,11 @@ test('restart recovery refetches and reconciles anything that may have been uplo
   assert.equal(T.nextRunnable([{...recovered[0], notBefore: 50}], 10), null);
 });
 
-test('the list is bounded and only final tasks are dropped', () => {
-  let tasks = [];
-  for (let i = 0; i < T.MAX_TASKS; i++) tasks = add(tasks, candidate('https://a.example/' + i + '.pdf')).tasks;
-  assert.equal(add(tasks, candidate('https://a.example/full.pdf')).added, null); // all unfinished: nothing dropped
-  tasks = tasks.map((task, i) => i === T.MAX_TASKS - 1 ? T.move(task, 'cancelled') : task);
-  const next = add(tasks, candidate('https://a.example/new.pdf'));
-  assert.equal(next.tasks.length, T.MAX_TASKS);
-  assert.equal(next.tasks.some(task => task.status === 'cancelled'), false);
-  assert.equal(next.tasks[0].url, 'https://a.example/new.pdf');
+test('finished history is time-bounded and never evicts unfinished work by row count',()=>{
+ const tasks=Array.from({length:120},(_,i)=>({...T.createTask(candidate('https://a.example/'+i+'.pdf'),{id:String(i),now:0}),status:'imported',completedAt:1000}));
+ const next=add(tasks,candidate('https://a.example/new.pdf'));assert.equal(next.tasks.length,121);
+ assert.equal(T.pruneHistory(next.tasks,1000+T.HISTORY_MS-1).length,121);
+ assert.equal(T.pruneHistory(next.tasks,1000+T.HISTORY_MS).length,1);
 });
 
 test('badge shows pending work first, then unseen failures', () => {
@@ -208,7 +265,7 @@ test('PaperDesk client: loopback addresses only, bearer only to PaperDesk, error
 
 test('same-title pending tasks: settled by the user, kept across restarts, shown first on the icon (PD-EXT-001 r15)', () => {
   const task = T.move(T.move(saved(candidate(), {id: 'p1', now: 1}), 'fetching'), 'importing', {reconcile: true});
-  const papers = [{id: 'a', short_id: 'aaaaaa', title: 'Same', authors: ['X'], year: '2020', has_pdf: true, revision: 'r1'}];
+  const papers = [{id: 'a',  title: 'Same', authors: ['X'], year: '2020', has_pdf: true, revision: 'r1'}];
   const pending = T.settle(task, {status: 'pending', pending: {kind: 'same_title', title: 'Same', papers}});
   assert.equal(pending.status, 'pending');
   assert.equal(pending.reconcile, false); // it reached PaperDesk: never sent again
@@ -219,26 +276,28 @@ test('same-title pending tasks: settled by the user, kept across restarts, shown
   const changed = T.resolved(pending, {status: 'pending', pending: {kind: 'same_title', papers: [], changed: true}}, 'replace');
   assert.equal(changed.pending.changed, true);
   assert.equal(changed.pending.papers.length, 0);
-  const replaced = T.resolved(pending, {status: 'replaced', paper: {id: 'a', short_id: 'aaaaaa', title: 'Same'}}, 'replace');
+  const replaced = T.resolved(pending, {status: 'replaced', paper: {id: 'a',  title: 'Same'}}, 'replace');
   assert.equal(replaced.status, 'replaced');
   assert.equal(replaced.pending, null);
   assert.equal(T.IN_LIBRARY.has('replaced') && T.IN_LIBRARY.has('attached'), true);
-  assert.equal(T.confirm(replaced, {status: 'replaced', paper: {id: 'a', short_id: 'aaaaaa', title: 'Same'}}).presence, '');
+  assert.equal(T.confirm(replaced, {status: 'replaced', paper: {id: 'a',  title: 'Same'}}).presence, '');
   // Keep existing ends as "kept" (nothing written); cancelling a title confirmation can be retried later.
   assert.equal(T.resolved(pending, {status: 'discarded'}, 'keep').status, 'kept');
   const titled = T.settle(task, {status: 'pending', pending: {kind: 'title', reason: 'no_title', suggestion: ''}});
   const cancelled = T.resolved(titled, {status: 'discarded'}, 'keep');
   assert.equal(cancelled.status, 'cancelled');
   assert.equal(T.canRetry(cancelled), true);
-  // PaperDesk no longer holds the file: fetch again under the same request.
+  // A missing receipt preserves its pending material and only retries the original request lookup.
   const again = T.resolved(pending, {status: 'unknown'}, 'replace');
   assert.equal(again.status, 'queued');
-  assert.equal(again.reason, 'restaged');
+  assert.equal(again.reason, 'no_receipt');
+  assert.equal(again.reconcile, true);
+  assert.deepEqual(again.pending, pending.pending);
   assert.equal(again.id, 'p1');
   assert.equal(T.resolved(replaced, {status: 'discarded'}, 'keep'), replaced, 'a settled task does not move');
   assert.equal(statusText(pending), t('待处理'));
   assert.equal(statusText(replaced), t('已替换 PDF'));
-  assert.equal(reasonText(T.resolved(pending, {status: 'discarded'}, 'keep')), t('保留了文献库中的原文献，此 PDF 未导入。'));
+  assert.equal(reasonText(T.resolved(pending, {status: 'discarded'}, 'keep')), '', 'the settled state already says Not imported');
 });
 
 test('the client sends the page title only when given and posts choices to resolve', async () => {

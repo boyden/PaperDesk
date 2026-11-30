@@ -36,7 +36,7 @@ test('a saved question is a compact bubble without a heading row; an answer keep
   assert.match(answer,/<div class="chat-message-head"><span>阅读助手<\/span><button[^>]*aria-label="删除这条回答"/);
   const css=read('reader/ai-chat.css');
   const bubble=css.match(/\.chat-message\.user\{([^}]*)\}/)[1];
-  assert.match(bubble,/width:fit-content/);assert.match(bubble,/max-width:88%/);assert.match(bubble,/padding:6px 10px/);assert.match(bubble,/overflow-wrap:anywhere/);
+  assert.match(bubble,/width:fit-content/);assert.match(bubble,/max-width:88%/);assert.match(bubble,/padding:6px 42px 6px 10px/);assert.match(bubble,/overflow-wrap:anywhere/);
   assert.match(bubble,/user-select:text/);assert.doesNotMatch(bubble,/(^|;)height:|overflow:hidden|text-overflow|nowrap/,'no fixed height or clipping');
   assert.match(css,/\.chat-message\.user\.is-failed\{width:auto;max-width:100%\}/,'a failure keeps room for its reason and actions');
 });

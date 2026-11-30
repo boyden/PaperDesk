@@ -6,9 +6,9 @@ import {build} from 'esbuild';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 const require=createRequire(new URL('../../package.json',import.meta.url));
-const output=await build({entryPoints:[fileURLToPath(new URL('../../web/src/reader/FigureCatalog.jsx',import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
+const output=await build({stdin:{contents:"export {FigureCatalog,FigureRegionEditor} from './reader/FigureCatalog.jsx';export {setLanguage} from './shared/i18n.js';",resolveDir:fileURLToPath(new URL('../../web/src/',import.meta.url))},bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});
 const module={exports:{}};Function('require','module','exports',output.outputFiles[0].text)(require,module,module.exports);
-const {FigureCatalog,FigureRegionEditor}=module.exports;
+const {FigureCatalog,FigureRegionEditor,setLanguage}=module.exports;
 const figure={id:'stable-figure',page:2,rect:[.1,.2,.5,.3],caption:'Table 2. Synthetic table',kind:'table',source:'grid',cells:[['Name','Value'],['=A1','5']]};
 const noop=()=>{},base={pid:'synthetic-paper',figures:[figure],onFigure:noop,onLocate:noop,onPin:noop,onCapture:noop,reload:noop,notify:noop};
 const render=(C,props)=>renderToStaticMarkup(React.createElement(C,props));
@@ -20,6 +20,33 @@ test('a card uses its source number and puts correction controls in the single c
   assert.ok(menu);for(const action of ['编辑图表','重新框选','隐藏','固定查看'])assert.ok(menu.includes(action));
   assert.equal((html.match(/图表操作/g)||[]).length,2);assert.doesNotMatch(html,/<details class="catalog-menu" open/);
   assert.equal((html.match(/>编辑图表</g)||[]).length,1);
+});
+test('source labels identify the same image in headings, accessible buttons and thumbnails regardless of list position',()=>{
+  const items=[{...figure,id:'t',page:2,caption:'Table 7. Earlier table'},
+    {...figure,id:'i',page:4,kind:'image',caption:'Figure 1. Original source figure'},
+    {...figure,id:'s',page:8,kind:'image',caption:'Figure S3. Supplement'}];
+  for(const language of ['zh','en']){
+    setLanguage(language);
+    try{
+      for(const figures of [items,items.filter(f=>f.kind==='image'),[items[2]]]){
+        const html=render(FigureCatalog,{...base,figures});
+        const buttons=[...html.matchAll(/class="figure-preview-button" aria-label="([^"]+)"[^]*?<img[^]*?alt="([^"]+)"/g)];
+        assert.equal(buttons.length,figures.length);
+        figures.forEach((item,i)=>{
+          const label=item.caption.split('. ')[0];
+          assert.equal(buttons[i][1],language==='en'?`Open page ${item.page} ${label}`:`打开第 ${item.page} 页 ${label}`);
+          assert.equal(buttons[i][2],label);
+          assert.ok(html.includes('catalog-label">'+label+'<'));
+        });
+      }
+    }finally{setLanguage('zh');}
+  }
+});
+test('unnumbered user figures retain the displayed manual or corrected name instead of inventing a number',()=>{
+  const html=render(FigureCatalog,{...base,figures:[{...figure,id:'m',page:3,caption:'My crop',manual:true},
+    {...figure,id:'c',page:6,caption:'Corrected crop',corrected:true}]});
+  assert.match(html,/aria-label="打开第 3 页 手动框选"/);assert.match(html,/alt="手动框选"/);
+  assert.match(html,/aria-label="打开第 6 页 已校正图表"/);assert.match(html,/alt="已校正图表"/);
 });
 test('cell actions and algorithm metadata each remain inside a closed details section',()=>{
   const html=render(FigureCatalog,base),table=html.match(/<details class="catalog-table">([\s\S]*?)<\/details>/)?.[1];

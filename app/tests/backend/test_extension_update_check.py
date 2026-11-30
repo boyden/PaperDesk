@@ -1,3 +1,4 @@
+from request_key_helpers import request_key
 """Extension "检查更新" on a paper already in the library (PD-EXT-001 同一网址再次检查更新, HOF-20261119-001 r25).
 
 The upload names the row's paper with `update_of` under a new request_id. Covers: identical bytes wait for Replace /
@@ -15,6 +16,7 @@ from test_extension_same_title import lookup, paper_row, resolve, staged, submit
 
 
 def check(client, secret, raw, request_id, update_of, status=200, page_url=None, **data):
+    request_id = request_key(request_id)
     form = {'request_id': request_id, 'update_of': update_of, **data}
     if page_url is not None:
         form['page_url'] = page_url
@@ -101,7 +103,7 @@ def test_unknown_foreign_or_deleted_paper_is_refused_and_nothing_is_written(serv
     assert check(server, secret, new, 'req-upd-0303', local, 404)
     # Another extension install cannot name this install's paper.
     other = pair(server, OTHER_EXT)['secret']
-    response = server.post('/api/extension/v1/imports', data={'request_id': 'req-upd-0304', 'update_of': pid},
+    response = server.post('/api/extension/v1/imports', data={'request_id': request_key('req-upd-0304'), 'update_of': pid},
                            files={'file': ('a.pdf', new, 'application/pdf')}, headers=ext(other, OTHER_EXT))
     assert response.status_code == 404
     # Folders are never changed by an update check.

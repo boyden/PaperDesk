@@ -41,7 +41,7 @@ export function PaperDeleteConfirm({paper,folder,lists,busy,error,cleanup=false,
     {error&&<p role="alert" className="paper-delete-error">{error}</p>}
     <footer>
       <button type="button" className="btn" disabled={!!busy} onClick={onCancel}>{tr('关闭')}</button>
-      <button type="button" className="btn danger" disabled={!!busy} onClick={onRetryCleanup}>{busy==='cleanup'?tr('删除中…'):tr('重试删除旧 PDF 备份')}</button>
+      <button type="button" className="btn danger" disabled={!!busy} onClick={onRetryCleanup}>{busy==='cleanup'?tr('删除中…'):tr('重试清理')}</button>
     </footer>
   </div>;
   return <div className="paper-delete">
@@ -51,7 +51,7 @@ export function PaperDeleteConfirm({paper,folder,lists,busy,error,cleanup=false,
     <p className="paper-delete-backup"><DownloadLink href="/api/backup" download file={exportFiles.backup}><Download size={13}/>{tr('先导出完整备份')}</DownloadLink></p>
     {error&&<p role="alert" className="paper-delete-error">{error}</p>}
     <footer>
-      <button type="button" className="btn" disabled={busy} onClick={onCancel}>{tr('取消')}</button>
+      <button type="button" className="btn" autoFocus disabled={busy} onClick={onCancel}>{tr('取消')}</button>
       {choices.includes('remove')&&<button type="button" className="btn" disabled={busy} onClick={onRemove}>{busy==='remove'?tr('处理中…'):tr('从此文件夹移除')}</button>}
       <button type="button" className="btn danger" disabled={busy||!lists} onClick={onDelete}>{busy==='delete'?tr('删除中…'):tr('从文献库删除')}</button>
     </footer>
@@ -76,15 +76,15 @@ export async function deleteFromLibraryChoice({paper,reload,request=api}){
   catch(failure){return {ok:false,message:tr`删除失败，文献已保留：${failure?.message||tr('请重试')}`};}
   const cleanup=result?.deleted===true&&result?.ok===false;
   try{await reload();}catch{if(!cleanup)return {ok:true,message:tr('文献已删除，但列表暂未刷新。请刷新页面。')};}
-  if(cleanup)return {ok:false,cleanup:true,message:result.detail?apiErrorMessage(result.detail):tr('文献已删除，但旧 PDF 备份未能删除；可重试清理')};
+  if(cleanup)return {ok:false,cleanup:true,message:result.detail?apiErrorMessage(result.detail):tr('文献已删除，但部分文件或分析缓存未能清理；可重试清理')};
   return {ok:true,message:tr('文献已删除')};
 }
 
 // Retry removing the old-PDF backups of a paper that is already deleted (DELETE /papers/{id}/replaced-pdfs).
 export async function retryCleanupChoice({paper,request=api}){
-  try{await request('/papers/'+encodeURIComponent(paper.id)+'/replaced-pdfs',{method:'DELETE'});}
-  catch(failure){return {ok:false,cleanup:true,message:failure?.message||tr('旧 PDF 备份仍未能删除，请重试')};}
-  return {ok:true,message:tr('文献及其旧 PDF 备份已删除')};
+  try{await request('/papers/'+encodeURIComponent(paper.id)+'/cleanup',{method:'POST'});}
+  catch(failure){return {ok:false,cleanup:true,message:failure?.message||tr('部分文件或分析缓存仍未能清理，请重试')};}
+  return {ok:true,message:tr('文献及相关文件已删除')};
 }
 
 // paper: the paper to delete (from the current list); scopeId: the folder whose list the delete started from, or ''.

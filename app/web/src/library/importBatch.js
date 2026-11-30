@@ -7,9 +7,8 @@
 // cancelled. A pending file never counts as added; it waits while the other files continue.
 
 const isPdf=file=>String(file?.name||'').toLowerCase().endsWith('.pdf');
-let sequence=0;
-// One request id per file, kept across retries, so a retry or a lost response never imports or stages a file twice.
-export function newRequestId(){sequence+=1;return 'local-'+Date.now().toString(36)+'-'+sequence.toString(36)+'-'+Math.random().toString(36).slice(2,10);}
+// An immutable identity for this file intent, retained through retry and response loss.
+export function newRequestId(){return `r1.${Date.now()}.${crypto.randomUUID().replaceAll('-', '')}`;}
 
 // Folder picks ignore non-PDF files (PD-LIB-002); explicitly chosen or dropped non-PDF files are reported as
 // failures with a reason, without blocking the PDFs next to them.
@@ -76,7 +75,7 @@ export async function runImport(report,{send,isCancelled=()=>false,onProgress=()
     if(isCancelled()){for(const rest of queue.slice(i))rest.status='cancelled';report.cancelled=true;break;}
     onProgress({index:i,total:queue.length,item});
     try{applyResult(item,await send(item));}
-    catch(error){item.status='failed';item.error=error?.message||String(error);}
+    catch(error){item.status='failed';item.error=typeof error?.rawMessage==='string'&&error.rawMessage.trim()?error.rawMessage:error?.message||String(error);}
   }
   report.running=false;
   return report;

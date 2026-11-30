@@ -1,3 +1,4 @@
+from request_key_helpers import request_key
 """HOF-20261120-016 r1 items 5-7 on an isolated temporary library (nothing touches app/data).
 
 - PD-LIB-004 文献标签统一 / PD-LIB-012 / PD-MCP-004: one tag rule for the single-paper edit, the bulk add and MCP
@@ -164,6 +165,7 @@ def test_mcp_update_paper_uses_the_same_rule(app):
     pid = add_paper(app)
 
     def update(tags, request_id):
+        request_id=request_key(request_id)
         current = app.get('/api/papers/' + pid).json()
         return app.post('/api/mcp/tools/update_paper', headers=auth, json={
             'request_id': request_id, 'paper_id': pid, 'patch': {'tags': tags}, 'expected_fields': {'tags': current['tags']}}).json()

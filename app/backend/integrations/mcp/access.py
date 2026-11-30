@@ -413,7 +413,7 @@ def build(ctx, save_settings):
     def papers(c, identifiers):
         rows = []
         for identifier in identifiers:
-            row = library_records.find(c, identifier, 'id,short_id,title,filename,authors,year,journal,doi')
+            row = library_records.find(c, identifier, 'id,title,filename,authors,year,journal,doi')
             if row is None:
                 raise ReadError('NOT_FOUND', 'Paper not found; nothing was started.', details={'object': 'paper', 'paper_id': identifier})
             rows.append(dict(row))

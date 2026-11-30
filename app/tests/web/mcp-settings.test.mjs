@@ -108,8 +108,8 @@ test('edit and revoke handlers submit their observed revision and the chosen per
     const values=[{enabled:true,available:true,node_available:true,connections:[{...initial}]},false,'','','','','read',editing,null,null],calls=[];
     let stateIndex=0,refIndex=0,tree;
     const api={request:async(path,options)=>{calls.push([path,options]);if(path.endsWith('/test')&&failTest)throw Error('MCP protocol test failed');if(path==='/mcp/admin')return values[0];return {...initial,name:'Renamed',scope_revision:'new-revision',revoked:path.endsWith('/revoke')};}};
-    const refs=[{current:api},{current:false},{current:true}];
-    const component=load({...React,useEffect(){},useRef:value=>{const at=refIndex++;if(!refs[at])refs[at]={current:at===4?{name:'',permission:'read',editing}:value};return refs[at];},useState:value=>{const index=stateIndex++;return [values[index],next=>{values[index]=typeof next==='function'?next(values[index]):next;}];}}).default;
+    const refs=[{current:api},{current:false},{current:true},{current:values[0].connections},{current:0}];
+    const component=load({...React,useEffect(){},useRef:value=>{const at=refIndex++;if(!refs[at])refs[at]={current:at===6?{name:'',permission:'read',editing}:value};return refs[at];},useState:value=>{const index=stateIndex++;return [values[index],next=>{values[index]=typeof next==='function'?next(values[index]):next;}];}}).default;
     const render=()=>{stateIndex=0;refIndex=0;tree=component();};
     const walk=(node,predicate)=>{if(!node||typeof node!=='object')return null;if(predicate(node))return node;if(typeof node.type==='function')return walk(node.type(node.props),predicate);for(const child of React.Children.toArray(node.props?.children)){const found=walk(child,predicate);if(found)return found;}return null;};
     render();return {calls,values,render,find:predicate=>walk(tree,predicate)};

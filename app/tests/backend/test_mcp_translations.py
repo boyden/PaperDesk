@@ -1,3 +1,4 @@
+from request_key_helpers import request_key
 """MCP translation tasks (PD-MCP-008/009 as corrected 2026-11-19) against an isolated synthetic library.
 
 Every provider is an in-process stand-in (httpx.MockTransport): the local model and the remote services are never
@@ -106,7 +107,7 @@ def test_translation_tools_need_organize_and_the_explicit_connection_setting(tx)
     assert not TRANSLATION_TOOLS & set(tools(mcp, mcp.auth))
     assert ok(mcp.call('get_status'))['limitations']['translation']['available'] is False
     failed(mcp.call('prepare_translation', {'paper_id': mcp.pid} | FULL), 'PERMISSION_DENIED')
-    failed(mcp.call('execute_translation', {'request_id': 'no-permission-1', 'snapshot_token': 'x'}), 'PERMISSION_DENIED')
+    failed(mcp.call('execute_translation', {'request_id': request_key('no-permission-1'), 'snapshot_token': 'x'}), 'PERMISSION_DENIED')
     # The setting is a strict boolean, kept when an edit does not send it, and only "organize" connections use it.
     assert tx.allow('yes').status_code == 400
     assert tx.allow(True).status_code == 200
@@ -143,7 +144,7 @@ def test_prepare_returns_the_complete_text_and_sends_nothing(tx):
     with mcp.backend.ctx.connect() as c:
         texts = {row['page']: row['text'] for row in c.execute('SELECT page,text FROM page_text WHERE paper_id=?', (mcp.pid,))}
     operations = mcp.count('mcp_operations')
-    page = ok(mcp.call('prepare_translation', {'paper_id': mcp.paper['short_id'], 'mode': 'translate_page', 'page_range': {'start': 2, 'end': 2}}))
+    page = ok(mcp.call('prepare_translation', {'paper_id': mcp.paper['id'], 'mode': 'translate_page', 'page_range': {'start': 2, 'end': 2}}))
     assert page['executed'] is False and page['service']['id'] == 'microsoft' and page['service']['remote'] is True
     assert page['source_pages'] == [2] and page['requests_total'] == 1 and page['requests'][0]['text'] == texts[2]
     assert page['target_language'] == 'zh' and page['instructions'] is None and page['snapshot_token']
@@ -207,7 +208,7 @@ def test_execute_runs_once_without_a_reader_page_or_send_and_lands_in_history(tx
     mcp = tx.mcp
     assert mcp.access.readers.readers == {}  # no reader page is open
     chats = mcp.count('chats')
-    prepared, started, task = tx.run(FULL, 'full-run-1')
+    prepared, started, task = tx.run(FULL, request_key('full-run-1'))
     assert prepared['service']['remote'] is True and task['status'] == 'succeeded'
     assert task['progress'] == {'done': 3, 'total': 3, 'cancel_requested': False} and tx.provider.count == 3
     assert [item['status'] for item in task['result']['items']] == ['succeeded'] * 3 and task['revision']
@@ -218,9 +219,9 @@ def test_execute_runs_once_without_a_reader_page_or_send_and_lands_in_history(tx
     assert {row['id'] for row in rows} == {item['result_id'] for item in task['result']['items']}
     assert mcp.count('chats') == chats + 2
     # Retrying the same request_id, re-executing the snapshot, listing and reading never call the service again.
-    replay = mcp.call('execute_translation', {'request_id': 'full-run-1', 'snapshot_token': prepared['snapshot_token']})
+    replay = mcp.call('execute_translation', {'request_id': request_key('full-run-1'), 'snapshot_token': prepared['snapshot_token']})
     assert replay['operation_id'] == started['operation_id'] and replay['data']['replayed'] is True
-    again = failed(mcp.call('execute_translation', {'request_id': 'full-run-2', 'snapshot_token': prepared['snapshot_token']}), 'CONFLICT')
+    again = failed(mcp.call('execute_translation', {'request_id': request_key('full-run-2'), 'snapshot_token': prepared['snapshot_token']}), 'CONFLICT')
     assert again['details']['reason'] == 'SNAPSHOT_ALREADY_EXECUTED' and again['details']['operation_id'] == started['operation_id']
     listed = ok(mcp.call('list_translations', {'paper_id': mcp.pid}))
     assert {item['batch'] for item in listed['items']} == {batch}
@@ -228,21 +229,21 @@ def test_execute_runs_once_without_a_reader_page_or_send_and_lands_in_history(tx
     ok(mcp.call('get_operation', {'operation_id': started['operation_id'], 'refresh': True}))
     assert tx.provider.count == 3
     # Unknown, foreign or expired snapshots never execute.
-    failed(mcp.call('execute_translation', {'request_id': 'full-run-3', 'snapshot_token': 'made-up-token'}), 'SNAPSHOT_EXPIRED')
+    failed(mcp.call('execute_translation', {'request_id': request_key('full-run-3'), 'snapshot_token': 'made-up-token'}), 'SNAPSHOT_EXPIRED')
     _, other = pair(mcp.client, 'organize', name='Other client', enable=False)
     other_id = next(c for c in mcp.access._load()['connections'] if c['name'] == 'Other client')
     assert tx.allow(True, target=other_id).status_code == 200
     token = ok(mcp.call('prepare_translation', {'paper_id': mcp.pid} | FULL))['snapshot_token']
-    failed(mcp.call('execute_translation', {'request_id': 'foreign-run-1', 'snapshot_token': token}, other), 'SNAPSHOT_EXPIRED')
+    failed(mcp.call('execute_translation', {'request_id': request_key('foreign-run-1'), 'snapshot_token': token}, other), 'SNAPSHOT_EXPIRED')
     tx.mcp.access.tasks.translations.snapshots[token]['item']['expires'] = time.time() - 1
-    failed(mcp.call('execute_translation', {'request_id': 'expired-run-1', 'snapshot_token': token}), 'SNAPSHOT_EXPIRED')
+    failed(mcp.call('execute_translation', {'request_id': request_key('expired-run-1'), 'snapshot_token': token}), 'SNAPSHOT_EXPIRED')
     assert tx.provider.count == 3
 
 
 def test_settings_changed_after_prepare_sends_nothing(tx):
     token = ok(tx.call('prepare_translation', {'paper_id': tx.mcp.pid} | FULL))['snapshot_token']
     tx.configure(translation_target='ja')
-    error = failed(tx.call('execute_translation', {'request_id': 'changed-run-1', 'snapshot_token': token}), 'CONFLICT')
+    error = failed(tx.call('execute_translation', {'request_id': request_key('changed-run-1'), 'snapshot_token': token}), 'CONFLICT')
     assert error['details']['reason'] == 'SERVICE_CHANGED' and tx.provider.count == 0
     tx.configure(translation_provider='deepl')
     error = failed(tx.call('prepare_translation', {'paper_id': tx.mcp.pid} | FULL), 'SERVICE_UNAVAILABLE')
@@ -259,9 +260,9 @@ def test_partial_failure_then_retry_failed_units_reuses_the_successful_unit(tx):
     batch = task['result']['batch']
     first = [row for row in tx.history() if row['batch'] == batch]
     assert len(first) == 1 and first[0]['partial'] is True and first[0]['completed'] == 1 and first[0]['total'] == 3
-    error = failed(mcp.call('retry_translation', {'request_id': 'partial-retry-0', 'operation_id': started['operation_id'], 'expected_revision': 'stale', 'scope': 'failed_units'}), 'CONFLICT')
+    error = failed(mcp.call('retry_translation', {'request_id': request_key('partial-retry-0'), 'operation_id': started['operation_id'], 'expected_revision': 'stale', 'scope': 'failed_units'}), 'CONFLICT')
     assert error['details']['latest_revision'] == task['revision'] and tx.provider.count == 2
-    args = {'request_id': 'partial-retry-1', 'operation_id': started['operation_id'], 'expected_revision': task['revision'], 'scope': 'failed_units'}
+    args = {'request_id': request_key('partial-retry-1'), 'operation_id': started['operation_id'], 'expected_revision': task['revision'], 'scope': 'failed_units'}
     retried = mcp.call('retry_translation', args)
     assert retried['operation_id'] != started['operation_id'] and retried['data']['retry_of'] == started['operation_id']
     assert retried.get('operation_id'), retried
@@ -275,18 +276,18 @@ def test_partial_failure_then_retry_failed_units_reuses_the_successful_unit(tx):
     assert mcp.call('retry_translation', args)['operation_id'] == retried['operation_id'] and tx.provider.count == 4
     old = tx.operation(started['operation_id'])
     assert old['result']['retried_by'] == retried['operation_id'] and old['revision'] != task['revision']
-    error = failed(mcp.call('retry_translation', args | {'request_id': 'partial-retry-2', 'expected_revision': old['revision']}), 'CONFLICT')
+    error = failed(mcp.call('retry_translation', args | {'request_id': request_key('partial-retry-2'), 'expected_revision': old['revision']}), 'CONFLICT')
     assert error['details']['reason'] == 'ALREADY_RETRIED'
-    error = failed(mcp.call('retry_translation', {'request_id': 'partial-retry-3', 'operation_id': retried['operation_id'], 'expected_revision': second['revision'], 'scope': 'failed_units'}), 'CONFLICT')
+    error = failed(mcp.call('retry_translation', {'request_id': request_key('partial-retry-3'), 'operation_id': retried['operation_id'], 'expected_revision': second['revision'], 'scope': 'failed_units'}), 'CONFLICT')
     assert error['details']['reason'] == 'NOTHING_TO_RETRY'
     # whole_request is an explicit new translation of the same snapshot into a new batch.
-    whole = mcp.call('retry_translation', {'request_id': 'partial-retry-4', 'operation_id': retried['operation_id'], 'expected_revision': second['revision'], 'scope': 'whole_request'})
+    whole = mcp.call('retry_translation', {'request_id': request_key('partial-retry-4'), 'operation_id': retried['operation_id'], 'expected_revision': second['revision'], 'scope': 'whole_request'})
     third = mcp.finished(whole['operation_id'])
     assert third['status'] == 'succeeded' and third['result']['batch'] != batch and third['result']['retry_of'] == retried['operation_id']
     assert tx.provider.count == 7
     # A retry never changes the service: changed settings refuse it before anything is sent.
     tx.configure(translation_target='ja')
-    error = failed(mcp.call('retry_translation', {'request_id': 'partial-retry-5', 'operation_id': whole['operation_id'], 'expected_revision': third['revision'], 'scope': 'whole_request'}), 'CONFLICT')
+    error = failed(mcp.call('retry_translation', {'request_id': request_key('partial-retry-5'), 'operation_id': whole['operation_id'], 'expected_revision': third['revision'], 'scope': 'whole_request'}), 'CONFLICT')
     assert error['details']['reason'] == 'SERVICE_CHANGED' and tx.provider.count == 7
 
 
@@ -298,16 +299,16 @@ def test_timeout_is_execution_unknown_and_never_resent_automatically(tx):
     assert [item['status'] for item in task['result']['items']] == ['succeeded', 'unknown', 'not_started']
     assert task['error']['code'] == 'EXECUTION_UNKNOWN' and task['error']['details'] == {'unknown_units': [1], 'cause': 'TIMEOUT'}
     assert tx.provider.count == 2
-    whole = failed(mcp.call('retry_translation', {'request_id': 'timeout-retry-1', 'operation_id': started['operation_id'], 'expected_revision': task['revision'], 'scope': 'whole_request'}), 'CONFIRMATION_REQUIRED')
+    whole = failed(mcp.call('retry_translation', {'request_id': request_key('timeout-retry-1'), 'operation_id': started['operation_id'], 'expected_revision': task['revision'], 'scope': 'whole_request'}), 'CONFIRMATION_REQUIRED')
     assert whole['details']['unknown_units'] == [1]
-    retried = mcp.call('retry_translation', {'request_id': 'timeout-retry-2', 'operation_id': started['operation_id'], 'expected_revision': task['revision'], 'scope': 'failed_units'})
+    retried = mcp.call('retry_translation', {'request_id': request_key('timeout-retry-2'), 'operation_id': started['operation_id'], 'expected_revision': task['revision'], 'scope': 'failed_units'})
     assert retried.get('operation_id'), retried
     second = mcp.finished(retried['operation_id'])
     assert [item['status'] for item in second['result']['items']] == ['reused', 'unknown', 'succeeded']
     assert second['status'] == 'execution_unknown' and tx.provider.count == 3  # the unknown unit was not sent again
-    only_unknown = failed(mcp.call('retry_translation', {'request_id': 'timeout-retry-3', 'operation_id': retried['operation_id'], 'expected_revision': second['revision'], 'scope': 'failed_units'}), 'EXECUTION_UNKNOWN')
+    only_unknown = failed(mcp.call('retry_translation', {'request_id': request_key('timeout-retry-3'), 'operation_id': retried['operation_id'], 'expected_revision': second['revision'], 'scope': 'failed_units'}), 'EXECUTION_UNKNOWN')
     assert only_unknown['details']['unknown_units'] == [1]
-    tool_view = mcp.call('retry_translation', {'request_id': 'timeout-retry-2', 'operation_id': started['operation_id'], 'expected_revision': task['revision'], 'scope': 'failed_units'})
+    tool_view = mcp.call('retry_translation', {'request_id': request_key('timeout-retry-2'), 'operation_id': started['operation_id'], 'expected_revision': task['revision'], 'scope': 'failed_units'})
     assert tool_view['ok'] is True and tool_view['status'] == 'execution_unknown' and tool_view['data']['unknown']['code'] == 'EXECUTION_UNKNOWN'
     cancel = ok(mcp.call('cancel_operation', {'operation_id': retried['operation_id']}))
     assert cancel['operation_status'] == 'execution_unknown' and not cancel['cancelled'] and 'not re-sent' in cancel['message']
@@ -331,7 +332,7 @@ def test_cancel_fences_late_inflight_success_and_failure(tx):
     mcp = tx.mcp
     entered, release = blocking(tx.provider, 2)
     prepared = ok(mcp.call('prepare_translation', {'paper_id': mcp.pid} | FULL))
-    started = mcp.call('execute_translation', {'request_id': 'cancel-run-1', 'snapshot_token': prepared['snapshot_token']})
+    started = mcp.call('execute_translation', {'request_id': request_key('cancel-run-1'), 'snapshot_token': prepared['snapshot_token']})
     assert entered.wait(5)
     cancel = ok(mcp.call('cancel_operation', {'operation_id': started['operation_id']}))
     assert cancel['operation_status'] == 'cancelling' and cancel['stopping'] and not cancel['cancelled']
@@ -351,7 +352,7 @@ def test_cancel_fences_late_inflight_success_and_failure(tx):
         return httpx.ReadTimeout('no answer', request=request)
     tx.provider.script = [stalled]
     prepared = ok(mcp.call('prepare_translation', {'paper_id': mcp.pid} | FULL))
-    started = mcp.call('execute_translation', {'request_id': 'cancel-run-2', 'snapshot_token': prepared['snapshot_token']})
+    started = mcp.call('execute_translation', {'request_id': request_key('cancel-run-2'), 'snapshot_token': prepared['snapshot_token']})
     assert entered.wait(5)
     ok(mcp.call('cancel_operation', {'operation_id': started['operation_id']}))
     release.set()
@@ -363,7 +364,7 @@ def test_narrowing_the_setting_stops_units_not_yet_started(tx):
     mcp = tx.mcp
     entered, release = blocking(tx.provider, 1)
     prepared = ok(mcp.call('prepare_translation', {'paper_id': mcp.pid} | FULL))
-    started = mcp.call('execute_translation', {'request_id': 'narrow-run-1', 'snapshot_token': prepared['snapshot_token']})
+    started = mcp.call('execute_translation', {'request_id': request_key('narrow-run-1'), 'snapshot_token': prepared['snapshot_token']})
     assert entered.wait(5)
     assert tx.allow(False).status_code == 200
     release.set()

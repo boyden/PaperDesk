@@ -1,3 +1,4 @@
+import {requestKey} from './requestKey.mjs';
 // Explicit integration runner (not part of npm test) for an already-running, isolated synthetic library and an
 // "organize" pairing created by the parent harness. It drives the real stdio adapter through the official SDK and
 // checks the MC02 loop: read page text -> excerpt from a real ref -> web sees it -> conflicting web edit -> AI
@@ -28,7 +29,7 @@ try {
   const paper = (await data('list_papers', {limit: 1})).data.items[0];
   const page = (await data('read_pages', {paper_id: paper.paper_id, start_page: 2})).data.pages[0];
   const end = Math.min(40, page.text.length);
-  const createArgs = {request_id: 'mc02-create-' + run, paper_id: paper.paper_id, kind: 'excerpt', content: 'AI explanation', source_refs: [{ref: page.ref, start: 0, end}]};
+  const createArgs = {request_id: requestKey('mc02-create-' + run), paper_id: paper.paper_id, kind: 'excerpt', content: 'AI explanation', source_refs: [{ref: page.ref, start: 0, end}]};
   const created = await data('create_note', createArgs);
   const retry = await data('create_note', createArgs);
   expect(retry.operation_id === created.operation_id && retry.data.replayed === true, 'RETRY_NOT_IDEMPOTENT');
@@ -37,20 +38,20 @@ try {
   const seenByWeb = webNotes.filter(note => note.id === noteId);
   expect(seenByWeb.length === 1 && seenByWeb[0].quote === [...page.text].slice(0, end).join('') && seenByWeb[0].page === 2, 'WEB_DOES_NOT_SEE_REAL_SOURCE');
   await web('/api/notes/' + noteId, {method: 'PATCH', body: JSON.stringify({content: 'web edit', expected_fields: {content: 'AI explanation'}})});
-  const stale = await call('update_note', {request_id: 'mc02-stale-' + run, note_id: noteId, patch: {content: 'AI v2'}, expected_revision: created.data.revision});
+  const stale = await call('update_note', {request_id: requestKey('mc02-stale-' + run), note_id: noteId, patch: {content: 'AI v2'}, expected_revision: created.data.revision});
   expect(stale.ok === false && stale.error.code === 'CONFLICT' && stale.error.details.conflict_fields.join() === 'content', 'STALE_EDIT_NOT_CONFLICT');
   const fresh = await data('get_note', {note_id: noteId});
-  const updated = await data('update_note', {request_id: 'mc02-update-' + run, note_id: noteId, patch: {content: 'AI v2'}, expected_revision: fresh.data.revision});
+  const updated = await data('update_note', {request_id: requestKey('mc02-update-' + run), note_id: noteId, patch: {content: 'AI v2'}, expected_revision: fresh.data.revision});
   expect(updated.data.note_id === noteId && (await data('get_note', {note_id: noteId})).data.note.content === 'AI v2', 'EDIT_NOT_SAME_ID');
-  const deleted = await data('delete_note', {request_id: 'mc02-delete-' + run, note_id: noteId, expected_revision: updated.data.revision});
-  const undone = await data('replay_note_change', {request_id: 'mc02-undo-' + run, paper_id: paper.paper_id, action: 'undo', expected_history_revision: deleted.data.history_revision});
+  const deleted = await data('delete_note', {request_id: requestKey('mc02-delete-' + run), note_id: noteId, expected_revision: updated.data.revision});
+  const undone = await data('replay_note_change', {request_id: requestKey('mc02-undo-' + run), paper_id: paper.paper_id, action: 'undo', expected_history_revision: deleted.data.history_revision});
   expect(undone.data.present_note_ids.includes(noteId) && (await data('get_note', {note_id: noteId})).data.note.content === 'AI v2', 'UNDO_NOT_SAME_ID');
   const current = (await data('get_paper', {paper_id: paper.paper_id})).data.paper;
-  const paperEdit = await data('update_paper', {request_id: 'mc02-paper-' + run, paper_id: paper.paper_id, patch: {takeaway: 'AI takeaway ' + run, importance: 3},
+  const paperEdit = await data('update_paper', {request_id: requestKey('mc02-paper-' + run), paper_id: paper.paper_id, patch: {takeaway: 'AI takeaway ' + run, importance: 3},
     expected_fields: {takeaway: current.takeaway, importance: current.importance}});
   expect((await web('/api/papers/' + paper.paper_id)).takeaway === 'AI takeaway ' + run, 'WEB_DOES_NOT_SEE_PAPER_EDIT');
-  const folder = await data('create_folder', {request_id: 'mc02-folder-' + run, name: 'MCP ' + run});
-  const member = await data('set_paper_folders', {request_id: 'mc02-member-' + run, paper_ids: [paper.paper_id], folder_ids: [folder.data.folder_id], mode: 'add',
+  const folder = await data('create_folder', {request_id: requestKey('mc02-folder-' + run), name: 'MCP ' + run});
+  const member = await data('set_paper_folders', {request_id: requestKey('mc02-member-' + run), paper_ids: [paper.paper_id], folder_ids: [folder.data.folder_id], mode: 'add',
     expected_revisions: {[paper.paper_id]: paperEdit.data.paper.folders_revision}});
   const operation = await data('get_operation', {operation_id: created.operation_id});
   expect(operation.data.result.note_id === noteId && operation.data.committed, 'OPERATION_NOT_RECORDED');

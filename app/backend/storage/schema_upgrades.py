@@ -184,3 +184,43 @@ def folder_single_source(db, data):
         return report
     finally:
         c.close()
+
+
+def stable_addresses(db, data):
+    """One-time exit of the six-letter address model. User object IDs and content never change."""
+    c = sqlite3.connect(db, isolation_level=None)
+    try:
+        if 'short_id' not in {r[1] for r in c.execute('PRAGMA table_info(papers)')}:
+            return None
+        recovery = _recovery_point(c, data, 'stable-addresses')
+        counts, content = _counts(c), _paper_digest(c, 'short_id')
+        c.execute('BEGIN IMMEDIATE')
+        try:
+            c.execute('''CREATE TABLE IF NOT EXISTS paper_number_reservations(
+                code TEXT PRIMARY KEY,paper_id TEXT NOT NULL UNIQUE,deleted_at REAL)''')
+            mappings = list(c.execute('SELECT code,paper_id FROM paper_number_reservations'))
+            if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='paper_short_ids'").fetchone():
+                mappings += list(c.execute('SELECT short_id,paper_id FROM paper_short_ids'))
+            mappings += list(c.execute('SELECT short_id,id FROM papers WHERE short_id IS NOT NULL'))
+            codes, papers = {}, {}
+            for code, pid in mappings:
+                if code in codes and codes[code] != pid or pid in papers and papers[pid] != code:
+                    raise UpgradeError('conflicting number reservations; original data preserved')
+                codes[code], papers[pid] = pid, code
+                c.execute('INSERT OR IGNORE INTO paper_number_reservations VALUES(?,?,NULL)', (code,pid))
+            c.execute('DROP TABLE IF EXISTS paper_short_ids')
+            c.execute('DROP INDEX IF EXISTS papers_short_id_unique')
+            c.execute('ALTER TABLE papers DROP COLUMN short_id')
+            if _counts(c) != counts or _paper_digest(c, 'short_id') != content:
+                raise UpgradeError('stable-address migration changed user data')
+            c.execute('CREATE TABLE IF NOT EXISTS schema_upgrades(id TEXT PRIMARY KEY, applied REAL NOT NULL, report TEXT NOT NULL)')
+            report = {'removed_field': 'papers.short_id', 'removed_table': 'paper_short_ids',
+                      'recovery_point': recovery.name, 'counts': counts, 'content_sha256': content}
+            c.execute('INSERT INTO schema_upgrades VALUES(?,?,?)', ('stable-addresses', time.time(), json.dumps(report)))
+            c.execute('COMMIT')
+        except BaseException:
+            c.execute('ROLLBACK')
+            raise
+        return report
+    finally:
+        c.close()

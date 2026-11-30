@@ -1,8 +1,8 @@
-// Six-letter public IDs are persisted separately from legacy database IDs.
-const PAPER_ID = /^(?:[a-z]{6}|[a-f0-9]{32})$/;
+// One current address: the paper’s existing stable ID.
+const PAPER_ID = /^[a-f0-9]{32}$/;
 
 export function paperPath(paper, page) {
-  const id = typeof paper === 'string' ? paper : paper?.short_id || paper?.id;
+  const id = typeof paper === 'string' ? paper : paper?.id;
   if (!PAPER_ID.test(id)) throw new Error('文献编号无效');
   const suffix = Number.isSafeInteger(page) && page > 0 ? `?page=${page}` : '';
   return `/papers/${id}${suffix}`;
@@ -10,7 +10,7 @@ export function paperPath(paper, page) {
 
 export function readPaperRoute(location) {
   if (location.pathname === '/' || location.pathname === '/index.html') return {kind: 'library'};
-  const match = location.pathname.match(/^\/papers\/([a-z]{6}|[a-f0-9]{32})\/?$/);
+  const match = location.pathname.match(/^\/papers\/([a-f0-9]{32})\/?$/);
   if (!match) return {kind: 'missing'};
   const rawPage = new URLSearchParams(location.search).get('page');
   const page = /^\d+$/.test(rawPage || '') ? Number(rawPage) : 0;
@@ -18,7 +18,7 @@ export function readPaperRoute(location) {
 }
 
 export function resolvePaperRoute(papers, route) {
-  return route.kind === 'paper' ? papers.find(paper => paper.short_id === route.id || paper.id === route.id) || null : null;
+  return route.kind === 'paper' ? papers.find(paper => paper.id === route.id) || null : null;
 }
 
 export function canonicalPaperPath(paper, route, hash='') {

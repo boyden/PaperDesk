@@ -126,7 +126,9 @@ def test_incomplete_unexecuted_wrong_scope_and_invalid_tokens_cannot_create_note
     partial, result = execute_selection(paper, services, finish='length')
     body = {'paper_id': paper['id'], 'task_token': partial['token'], 'page': 1,
             'kind': 'excerpt', 'quote': 'Selected evidence only.', 'content': result['content']}
-    assert client.post('/api/notes', json=body).status_code == 409
+    created = client.post('/api/notes', json=body)
+    assert created.status_code == 200, created.text
+    assert client.get('/api/notes',params={'paper_id':paper['id']}).json()[0]['translation_source']['partial'] is True
     unexecuted = client.post('/api/translation/preview', json={
         'paper_id': paper['id'], 'mode': 'translate_selection', 'selection': body['quote'], 'page': 1,
     }).json()
@@ -137,7 +139,7 @@ def test_incomplete_unexecuted_wrong_scope_and_invalid_tokens_cannot_create_note
         assert client.post('/api/notes', json={**body, 'task_token': complete['token'], **changed}).status_code == 400
     other = client.post('/api/metadata', json={'title': 'Another paper ' + uuid.uuid4().hex}).json()['paper']
     assert client.post('/api/notes', json={**body, 'task_token': complete['token'], 'paper_id': other['id']}).status_code == 400
-    assert client.get('/api/notes', params={'paper_id': paper['id']}).json() == []
+    assert len(client.get('/api/notes', params={'paper_id': paper['id']}).json()) == 1
 
 
 def test_translation_batch_upgrade_keeps_existing_rows_without_inventing_metadata():
@@ -178,7 +180,8 @@ def test_completed_retry_chain_covers_original_selection_and_has_one_deleted_ide
     body = {'paper_id': paper['id'], 'task_tokens': [first['token']], 'page': 1, 'kind': 'excerpt',
             'quote': original, 'content': 'Edited complete translation.', 'segments': original_segments,
             'rects': original_segments[0]['rects']}
-    assert client.post('/api/notes', json=body).status_code == 409
+    first_saved = client.post('/api/notes', json=body)
+    assert first_saved.status_code == 200, first_saved.text
     retry = prepared(missing, [{'page': 1, 'quote': missing, 'rects': original_segments[0]['rects']}])
     with patch.object(httpx, 'AsyncClient') as transport:
         session = AsyncMock()

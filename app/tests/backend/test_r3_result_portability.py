@@ -47,11 +47,11 @@ def test_saved_figure_and_note_link_survive_chat_deletion_and_repeated_restore(t
     saved = ai_results.save_answer(ctx, answer_id, {})
     with ctx.connect() as c:
         original = dict(c.execute('SELECT * FROM ai_note_sources WHERE note_id=?', (saved['id'],)).fetchone())
-    assistant.delete_answer(ctx, PAPER, answer_id)
+    assistant.delete_message(ctx, PAPER, answer_id)
     archive = backup_bytes(ctx)
     with zipfile.ZipFile(io.BytesIO(archive)) as z:
         manifest = json.loads(z.read('manifest.json'))
-        assert manifest['format_version'] == 2
+        assert manifest['format_version'] == 3
     target = AppContext(Path(__file__).resolve().parents[2], tmp_path / 'restored')
     target.initialize()
     for attempt in range(2):

@@ -27,11 +27,9 @@ def crossref(p, people=RELIABLE, doi=None, title=None):
 
 def check(p, response):
     with patch('httpx.AsyncClient.get', new_callable=AsyncMock) as get:
-        preview = client.post('/api/metadata-repair/preview', json={'ids': [p['id']]}).json()
-        assert get.await_count == 0  # nothing leaves before Send
-        assert client.post('/api/metadata-repair/run', json={'token': preview['token']}).status_code == 403
         get.return_value = response
-        result = client.post('/api/metadata-repair/run', json={'token': preview['token'], 'approval': 'Send'}).json()
+        result = client.post('/api/metadata-repair/query', json={'ids': [p['id']]}).json()
+        preview = result  # The one query returns the candidate's apply token and source summary.
         sent = [call.args[0] for call in get.call_args_list]
     return preview, result['results'][0], sent
 
@@ -48,13 +46,13 @@ def test_a_single_extracted_author_is_completed_in_order_after_review():
     p = paper(['A. Lee'])
     try:
         preview, result, sent = check(p, crossref(p))
-        assert preview['requests'] == [{'title': p['title'], 'source': 'Crossref（DOI 精确查询）', 'query': p['doi']}]
+        assert preview['requests'] == [{'paper_id':p['id'], 'title': p['title'], 'source': 'Crossref（DOI 精确查询）', 'query': p['doi']}]
         assert len(sent) == 1 and sent[0].endswith('/works/' + p['doi'].replace('/', '%2F'))
         candidate = result['author_candidate']
         assert result['authors_eligible'] and candidate['status'] == 'complete' and candidate['added'] == [1, 2, 3]
         assert candidate['proposed'] == ['A. Lee', 'Bo Chen', 'Cara Diaz', 'Dan Evans']  # the stored spelling is kept
         assert stored(p['id'])['authors'] == ['A. Lee']  # nothing written before the user's confirmation
-        assert apply(preview, p).json() == {'updated': 1, 'stale': 0}
+        assert apply(preview, p).json() == {'updated': 1, 'stale': 0, 'updated_ids':[p['id']], 'stale_ids':[], 'processed_ids':[p['id']]}
         assert stored(p['id'])['authors'] == ['A. Lee', 'Bo Chen', 'Cara Diaz', 'Dan Evans']
     finally:
         client.delete('/api/papers/' + p['id'])
@@ -86,7 +84,7 @@ def test_authors_changed_after_the_preview_are_not_overwritten():
         assert result['authors_eligible']
         with connect() as c:
             c.execute('UPDATE papers SET authors=? WHERE id=?', ('["Ann Lee", "Edited By Hand"]', p['id']))
-        assert apply(preview, p).json() == {'updated': 0, 'stale': 1} and stored(p['id'])['authors'] == ['Ann Lee', 'Edited By Hand']
+        assert apply(preview, p).json() == {'updated': 0, 'stale': 1, 'updated_ids':[], 'stale_ids':[p['id']], 'processed_ids':[p['id']]} and stored(p['id'])['authors'] == ['Ann Lee', 'Edited By Hand']
     finally:
         client.delete('/api/papers/' + p['id'])
 
@@ -95,9 +93,11 @@ def test_only_single_author_papers_with_a_doi_are_author_targets():
     single = paper(['Ann Lee'])
     complete = paper(['Ann Lee', 'Bo Chen'])
     try:
-        preview = client.post('/api/metadata-repair/preview', json={'ids': [single['id'], complete['id']]}).json()
-        assert preview['titles'] == [single['title']] and preview['count'] == 1
-        assert client.post('/api/metadata-repair/preview', json={'ids': [complete['id']]}).status_code == 400
+        with patch('httpx.AsyncClient.get', new_callable=AsyncMock, return_value=crossref(single)) as get:
+            preview = client.post('/api/metadata-repair/query', json={'ids': [single['id'], complete['id']]}).json()
+            assert preview['titles'] == [single['title']] and preview['count'] == 1
+            assert client.post('/api/metadata-repair/query', json={'ids': [complete['id']]}).status_code == 400
+            assert get.await_count == 1
     finally:
         client.delete('/api/papers/' + single['id'])
         client.delete('/api/papers/' + complete['id'])

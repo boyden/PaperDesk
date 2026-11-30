@@ -34,7 +34,7 @@ RETENTION_SECONDS = 30 * 86400
 RIGHT_TABS = ('notes', 'figures', 'references', 'ai', 'translation', 'info')
 LEFT_TABS = ('outline', 'pages', 'search')
 PANEL_MODES = ('docked', 'drawer', 'closed', 'hidden')
-ZOOM_RANGE, LEFT_WIDTH_RANGE, RIGHT_WIDTH_RANGE = (40, 400), (180, 360), (280, 480)
+ZOOM_RANGE = (40, 400)
 LAYOUT_PATCH = ('zoom', 'fit_width', 'left_open', 'right_open', 'left_width', 'right_width', 'right_tab')
 CONTEXT_FIELDS = ('paper_id', 'page', 'zoom', 'left_open', 'right_open', 'left_width', 'right_width', 'right_tab')
 SELECTION_SEGMENTS, SELECTION_CHARS = 50, 40000
@@ -78,9 +78,10 @@ def _failed(error, operation_id=None):
     return result
 
 
-def _number(value, field, low, high):
-    if type(value) not in (int, float) or value != value or not low <= value <= high:
-        raise _invalid(field, f'{field} must be a number from {low} to {high}.')
+def _number(value, field, low, high=None):
+    if type(value) not in (int, float) or not low <= value < float('inf') or high is not None and value > high:
+        limit = f'from {low} to {high}' if high is not None else f'at least {low}'
+        raise _invalid(field, f'{field} must be a finite number {limit}.')
     return round(value)
 
 
@@ -379,6 +380,9 @@ class ReaderHub:
             if status not in ('running', 'execution_unknown') or state is None:
                 raise HTTPException(409, 'Only a started command can report success.')
             data = self._result(reader_id, row, state)
+            if not self._achieved(row, state):
+                self._finish(c, row, 'failed', error=ReadError('UI_FAILED', 'The reader did not reach the requested layout or position.'))
+                return {'status': 'failed'}
             # A late receipt after execution_unknown reconciles the same operation; it never re-applies anything.
             self._finish(c, row, 'succeeded', receipt=data | ({'late_receipt': True} if status == 'execution_unknown' else {}))
             return {'status': 'succeeded', 'context_revision': data['context_revision']}
@@ -409,6 +413,7 @@ class ReaderHub:
 
     # ------------------------------------------------------------------ command lifecycle
     def _finish(self, c, row, status, *, error=None, receipt=None):
+        c.execute('UPDATE mcp_operations SET expires=? WHERE operation_id=?', (time.time() + 30 * 86400, row['operation_id']))
         error_json = json.dumps({'code': error.code, 'message': error.message}) if error else None
         c.execute('UPDATE mcp_reader_commands SET status=?,error_json=?,receipt_json=?,finished_at=?,launch_token=NULL WHERE operation_id=?',
                   (status, error_json, json.dumps(receipt) if receipt is not None else None, time.time(), row['operation_id']))
@@ -540,10 +545,10 @@ class ReaderHub:
 
     def _summary(self, reader_id, reader, paper):
         state = reader['state']
-        return {'reader_id': reader_id, 'paper_id': state['paper_id'], 'short_id': paper.get('short_id') or None, 'title': paper.get('title', ''),
+        return {'reader_id': reader_id, 'paper_id': state['paper_id'], 'title': paper.get('title', ''),
                 'page': state['page'], 'page_count': state['page_count'], 'zoom': state['zoom'], 'visible': state['visible'], 'focused': state['focused'],
                 'has_selection': reader['selection'] is not None, 'context_revision': context_revision(reader_id, state),
-                'reader_url': '/papers/' + quote(paper.get('short_id') or state['paper_id'], safe=''), 'registered_at': reader['registered']}
+                'reader_url': '/papers/' + quote(state['paper_id'], safe=''), 'registered_at': reader['registered']}
 
     def _list(self):
         now = time.time()
@@ -669,7 +674,7 @@ class ReaderHub:
     def _paper(self, c, identifier):
         if not isinstance(identifier, str) or not 1 <= len(identifier) <= 128:
             raise _invalid('paper_id', 'paper_id must be an ID returned by a PaperDesk read.')
-        row = library_records.find(c, identifier, 'id,short_id,title,pages,filename')
+        row = library_records.find(c, identifier, 'id,title,pages,filename')
         if row is None:
             raise ReadError('NOT_FOUND', 'Paper not found.', details={'object': 'paper', 'paper_id': identifier})
         return dict(row)
@@ -679,7 +684,7 @@ class ReaderHub:
         if not paper['filename']:
             raise ReadError('VALIDATION_ERROR', 'This paper has no PDF to open.', details={'field': 'paper_id'})
         target = self._target(c, paper, args)
-        reader_url = '/papers/' + quote(paper['short_id'] or paper['id'], safe='')
+        reader_url = '/papers/' + quote(paper['id'], safe='')
         # The opened address is always this PaperDesk origin + its own reader route; no caller URL is accepted.
         open_url = origin + reader_url + (f'?page={target["page"]}' if target else '')
         payload = {'target': target or {'page': None, 'fraction': 0, 'precision': 'opening_policy'}, 'reader_url': reader_url, 'open_url': open_url}
@@ -732,9 +737,9 @@ class ReaderHub:
                     raise _invalid(key, f'{key} must be a boolean.')
                 result[key] = patch[key]
         if 'left_width' in patch:
-            result['left_width'] = _number(patch['left_width'], 'left_width', *LEFT_WIDTH_RANGE)
+            result['left_width'] = _number(patch['left_width'], 'left_width', 180)
         if 'right_width' in patch:
-            result['right_width'] = _number(patch['right_width'], 'right_width', *RIGHT_WIDTH_RANGE)
+            result['right_width'] = _number(patch['right_width'], 'right_width', 280)
         if 'right_tab' in patch:
             if patch['right_tab'] not in RIGHT_TABS:
                 raise _invalid('right_tab', 'right_tab must be one of ' + ', '.join(RIGHT_TABS) + '.')

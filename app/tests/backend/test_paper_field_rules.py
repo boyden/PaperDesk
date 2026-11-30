@@ -43,7 +43,7 @@ def test_in_place_title_edit_keeps_id_reading_position_and_notes(paper):
     assert response.status_code == 200
     after = client.get('/api/papers/' + paper['id']).json()
     assert after['title'] == 'Edited in place'
-    for field in ('id', 'short_id', 'filename', 'page', 'read_offset', 'note_count', 'pages'):
+    for field in ('id', 'filename', 'page', 'read_offset', 'note_count', 'pages'):
         assert after[field] == before[field], field
     stale = patch(paper['id'], title='Stale write', expected_fields={'title': before['title']})
     assert stale.status_code == 409

@@ -87,3 +87,62 @@ test('a private draft clear conflict preserves the other pending input and can e
  const before=f.calls.length;assert.equal(await f.a.flush(),false);assert.equal(f.calls.length,before);assert.equal(f.draft().draft.name,'');
  assert.equal(await f.a.useStored(),true);assert.equal(f.a.snapshot().value.name,'');assert.equal(f.current().name,'saved A');assert.equal(f.draft().draft.name,'');
 });
+
+
+const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
+function delayedReloads(){
+ let current={name:'saved-D',target:'zh'},draft=null;
+ const reads=[],writes=[],clears=[];
+ const form=createSettingsAutosave({
+  store:{async load(){return clone(draft);},async write(next){draft=clone(next);},async clear(){clears.push(clone(draft));draft=null;}},
+  read(){const pending=deferred();reads.push(pending);return pending.promise;},fromSettings:clone,
+  submission:(base,value)=>Object.fromEntries(['name','target'].filter(key=>base[key]!==value[key]).map(key=>[key,value[key]])),
+  valid:value=>!!value.name.trim(),schedule:()=>0,cancel(){},
+  async write(patch){writes.push(clone(patch));current={...current,...patch};return clone(current);}
+ });
+ return {form,reads,writes,clears,draft:()=>draft,current:()=>current};
+}
+test('a delayed clean focus read cannot replace or clear the fully persisted later invalid draft',async()=>{
+ const f=delayedReloads();await f.form.load(f.current());const pending=f.form.load();
+ f.form.change({name:'',target:'latest-B'});await f.form.flush();assert.equal(f.draft().draft.target,'latest-B');
+ f.reads[0].resolve({name:'saved-D',target:'zh'});await pending;await f.form.flush();
+ assert.deepEqual(f.form.snapshot().value,{name:'',target:'latest-B'});
+ assert.deepEqual(f.draft().draft,{name:'',target:'latest-B'});assert.equal(f.writes.length,0);assert.equal(f.clears.length,0);
+});
+test('a failed obsolete focus read does not replace current draft state with a loading error',async()=>{
+ const f=delayedReloads();await f.form.load(f.current());const pending=f.form.load();
+ f.form.change({name:'',target:'latest-B'});await f.form.flush();f.reads[0].reject(Error('obsolete read503'));await pending;
+ assert.equal(f.form.snapshot().loadError,'');assert.equal(f.form.snapshot().value.target,'latest-B');assert.equal(f.draft().draft.target,'latest-B');
+});
+for(const oldFails of [false,true])test(`new clean reload after a write ACK owns its success/error/finally while older read ${oldFails?'fails':'succeeds'}`,async()=>{
+ const f=delayedReloads();await f.form.load(f.current());const old=f.form.load();
+ f.form.change({name:'saved-B',target:'de'});await f.form.flush();assert.equal(f.current().name,'saved-B');assert.equal(f.draft(),null);
+ const newer=f.form.load();assert.equal(f.reads.length,2,'a clean reload must not reuse the pre-edit read');
+ if(oldFails)f.reads[0].reject(Error('obsolete read503'));else f.reads[0].resolve({name:'saved-D',target:'zh'});
+ await old;assert.equal(f.form.snapshot().loading,true,'old finally cannot end the current reload');
+ assert.equal(f.form.snapshot().value.name,'saved-B');assert.equal(f.form.snapshot().loadError,'');
+ f.reads[1].resolve({name:'external-C',target:'en'});await newer;
+ assert.deepEqual(f.form.snapshot().value,{name:'external-C',target:'en'});assert.equal(f.form.snapshot().loading,false);
+});
+test('unchanged concurrent focus reads coalesce and clean focus still applies a real external update',async()=>{
+ const f=delayedReloads();await f.form.load(f.current());const one=f.form.load(),two=f.form.load();
+ assert.equal(f.reads.length,1);f.reads[0].resolve({name:'external-D',target:'en'});await Promise.all([one,two]);
+ assert.equal(f.form.snapshot().value.name,'external-D');assert.equal(f.form.snapshot().loading,false);assert.equal(f.writes.length,0);
+});
+
+test('an older read cannot erase a newer load failure, whose own retry remains usable',async()=>{
+ const f=delayedReloads();await f.form.load(f.current());const old=f.form.load();
+ f.form.change({name:'saved-B',target:'de'});await f.form.flush();const newer=f.form.load();
+ f.reads[1].reject(Error('current read503'));await newer;
+ f.reads[0].resolve({name:'saved-D',target:'zh'});await old;
+ assert.match(f.form.snapshot().loadError,/current read503/);assert.equal(f.form.snapshot().value.name,'saved-B');
+ const retry=f.form.load();assert.equal(f.reads.length,3);f.reads[2].resolve({name:'external-C',target:'en'});await retry;
+ assert.equal(f.form.snapshot().value.name,'external-C');assert.equal(f.form.snapshot().loadError,'');
+});
+
+test('a newer successful reload remains applied after an older read fails',async()=>{
+ const f=delayedReloads();await f.form.load(f.current());const old=f.form.load();
+ f.form.change({name:'saved-B',target:'de'});await f.form.flush();const newer=f.form.load();
+ f.reads[1].resolve({name:'external-C',target:'en'});await newer;f.reads[0].reject(Error('obsolete read503'));await old;
+ assert.equal(f.form.snapshot().value.name,'external-C');assert.equal(f.form.snapshot().loadError,'');assert.equal(f.form.snapshot().loading,false);
+});

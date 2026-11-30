@@ -572,7 +572,7 @@ function pendingBlock(task) {
         el('input', {type: 'radio', name: 'pick-' + task.id, checked: target?.id === paper.id, disabled: busy, 'data-focus': 'pick:' + task.id + ':' + paper.id,
           onchange: () => { chosen.set(task.id, paper.id); render(); }}),
         el('span', {class: 'cand-text'}, [candidateByline(paper) || paper.title, paper.has_pdf ? '' : t('无 PDF')].filter(Boolean).join(' · '))),
-      paper.short_id && openPaper(paper)))),
+      paper.id && openPaper(paper)))),
     ...notes,
     el('p', {class: 'fine effect'}, text.detail),
     el('div', {class: 'row'}, actions.map(name => buttons[name]())));

@@ -31,6 +31,7 @@ sections' content key. A failure or cancel saves nothing and leaves the earlier 
 import asyncio
 import re
 import time
+import uuid
 
 import httpx
 
@@ -55,8 +56,9 @@ class Run:
     """The state a run reports to the web (no question or paper text; the answer text received so far), and the sink
     of a streamed answer (streaming.py: on_text, on_thinking, on_search)."""
 
-    def __init__(self, paper_id, plan, question='', *, turn_id=None):
+    def __init__(self, paper_id, plan, question='', *, turn_id=None, kind='question'):
         self.paper_id, self.question, self.phase, self.done = paper_id, question, 'compact' if plan else 'answer', 0
+        self.kind = kind  # Inline translations share the lifetime registry, never the AI-question list or turns.
         self.turn_id = turn_id  # Existing immutable ai_turns identity, not a copy of the request payload.
         self.total = (plan['requests'] - 1) if plan else 0
         self.final_sent, self.retried, self.task, self.started = False, False, None, time.time()
@@ -96,7 +98,7 @@ def progress(ctx, run_id, start=0):
 def paper_runs(ctx, pid):
     """The paper's questions still being answered (a reader reopened mid-run shows and follows them)."""
     active = [(rid, run) for rid, run in list(ctx.ai_runs.items())
-              if run.paper_id == pid and run.task and not run.task.done()]
+              if run.kind == 'question' and run.paper_id == pid and run.task and not run.task.done()]
     sources = chat_records.turn_sources(ctx, pid, [run.turn_id for _, run in active if run.turn_id])
     return [{'run_id': rid, 'question': sources.get(run.turn_id, {}).get('question', run.question),
              'provenance': sources.get(run.turn_id, {'status': 'unknown', 'state': 'unknown'}), **run.view()}
@@ -112,20 +114,43 @@ def cancel(ctx, run_id):
     return run.view()
 
 
+async def run_inline_translation(ctx, item, token):
+    """Register the existing foreground selection executor until its result/history commit finishes."""
+    registry_id = uuid.uuid4().hex
+    with ctx.lock:
+        ctx.paper(item['pid'])
+        run = Run(item['pid'], None, kind='translation')
+        run.task = asyncio.current_task()
+        ctx.ai_runs[registry_id] = run
+    try:
+        return await service.run_model_single(ctx, item, token)
+    finally:
+        with ctx.lock:
+            ctx.ai_runs.pop(registry_id, None)
+
+
 async def run_question(ctx, item, token, run_id=None):
     """Run a prepared question, including one with an image (with `run_id`: reported and cancellable) and return the saved answer."""
-    if run_id and run_id in ctx.ai_runs:
-        raise InvalidInput('这个问题已在发送中')
-    turn_id = chat_records.begin_turn(ctx, item)
-    run = Run(item['pid'], item.get('compaction'), item.get('question', ''), turn_id=turn_id)
+    registry_id = run_id or uuid.uuid4().hex
+    # Registration and the paper check share deletion's write lock, including callers without a progress id.
+    with ctx.lock:
+        ctx.paper(item['pid'])
+        if registry_id in ctx.ai_runs:
+            raise InvalidInput('这个问题已在发送中')
+        turn_id = chat_records.begin_turn(ctx, item)
+        run = Run(item['pid'], item.get('compaction'), item.get('question', ''), turn_id=turn_id)
+        run.task = (asyncio.ensure_future(watched_answer(ctx, item, token, run))
+                    if run_id else asyncio.current_task())
+        ctx.ai_runs[registry_id] = run
     if not run_id:
         try:
             return await answer_question(ctx, item, token, run, stream=False)
         except (DomainError, asyncio.CancelledError):
             chat_records.finish_without_answer(ctx, item, 'failed')
             raise
-    run.task = asyncio.ensure_future(watched_answer(ctx, item, token, run))
-    ctx.ai_runs[run_id] = run
+        finally:
+            with ctx.lock:
+                ctx.ai_runs.pop(registry_id, None)
     try:
         # Shielded: only `cancel` stops the run; if this request itself goes away (the page was left), the run goes on
         # and saves its answer as usual.
@@ -140,11 +165,13 @@ async def run_question(ctx, item, token, run_id=None):
         raise Conflict('已取消：最终问题没有发送，没有保存回答%s。' % ('；已发出的整理请求可能已计费' if run.sent else ''))
     finally:
         if run.task.done():
-            ctx.ai_runs.pop(run_id, None)
+            with ctx.lock:
+                ctx.ai_runs.pop(registry_id, None)
         else:
             # The request went away first: the run finishes on its own (its answer or unfinished text is saved there).
             def forget(task):
-                ctx.ai_runs.pop(run_id, None)
+                with ctx.lock:
+                    ctx.ai_runs.pop(registry_id, None)
                 if not task.cancelled():
                     task.exception()
             run.task.add_done_callback(forget)

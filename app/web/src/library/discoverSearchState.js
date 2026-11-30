@@ -1,39 +1,28 @@
-// The preview request is local. Only send() consumes its reviewed token and may contact Crossref.
-// Query edits invalidate outstanding UI responses; they never repeat a previously approved submission.
-export const initialDiscoverSearchState=()=>({status:'idle',query:'',rows:[],preview:null,error:''});
+// One explicit action binds one query. Edits/unmount invalidate late responses;
+// existing results keep their own query when another search fails or is pending.
+export const initialDiscoverSearchState=()=>({status:'idle',query:'',rows:[],resultsQuery:'',error:''});
 
-export function createDiscoverSearch({request,onChange,onError=()=>{}}){
+export function createDiscoverSearch({request,onChange}){
   let state=initialDiscoverSearchState(),generation=0,disposed=false;
   const publish=next=>{state=next;if(!disposed)onChange(state);};
   const current=id=>!disposed&&id===generation;
-  async function prepare(query){
+  async function search(query){
     const submitted=String(query??'').trim();
-    if(!submitted||disposed)return;
+    if(!submitted||disposed||state.status==='loading'&&state.query===submitted)return;
     const id=++generation;
-    publish({status:'loading-preview',query:submitted,rows:[],preview:null,error:''});
+    publish({...state,status:'loading',query:submitted,error:''});
     try{
-      const preview=await request('/discover/preview',{query:submitted});
-      if(current(id))publish({...state,status:'preview',preview});
+      const rows=await request('/discover',{query:submitted});
+      if(!Array.isArray(rows))throw new Error('搜索结果无法读取，请重试');
+      if(current(id))publish({status:rows.length?'success':'success-empty',query:submitted,rows,resultsQuery:submitted,error:''});
     }catch(error){
-      if(current(id)){publish({...state,status:'error',error:error.message||String(error)});onError(error);}
-    }
-  }
-  async function send(){
-    if(disposed||state.status!=='preview'||!state.preview)return;
-    const reviewed=state.preview,id=++generation;
-    publish({...state,status:'loading-results',preview:null,error:''});
-    try{
-      const rows=await request('/discover/run',{token:reviewed.token,approval:'Send'});
-      if(current(id))publish({...state,status:rows.length?'success':'success-empty',rows});
-    }catch(error){
-      if(current(id)){publish({...state,status:'error',error:error.message||String(error)});onError(error);}
+      if(current(id))publish({...state,status:'error',error:error.message||String(error)});
     }
   }
   return {
-    prepare,send,
-    invalidate(){++generation;publish(initialDiscoverSearchState());},
-    cancelPreview(){if(state.status==='preview'){++generation;publish(initialDiscoverSearchState());}},
-    activate(){disposed=false;},
+    search,
+    invalidate(){++generation;publish({...state,status:state.rows.length?'success':'idle',query:state.resultsQuery,error:''});},
+    activate(){disposed=false;if(state.status==='loading')publish({...state,status:state.rows.length?'success':'idle',query:state.resultsQuery,error:''});},
     dispose(){disposed=true;++generation;},
   };
 }

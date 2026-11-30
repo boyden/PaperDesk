@@ -108,7 +108,7 @@ def test_s03_two_figures_same_page_keep_exact_distinct_images_and_question(ctx):
         shown = next(n for n in notes.paper_notes(ctx, PAPER_A) if n['id'] == saved['id'])
         assert shown['ai_source']['source']['figures'][0]['image'] == expected
         assert shown['ai_source']['question'] == 'Why this finding?'
-        assistant.delete_answer(ctx, PAPER_A, answer)
+        assistant.delete_message(ctx, PAPER_A, answer)
         assert row(ctx, saved['id'])['content'] == note['content']
         assert ai_results.save_answer(ctx, answer, {})['id'] == saved['id']
 
@@ -235,7 +235,7 @@ def test_s05_export_and_another_isolated_library_restore_keep_sources_and_identi
     aid = finish(ctx, prepare(ctx, figure={'page': 2, 'rect': [.48, .08, .3, .16], 'label': 'Figure 2'}))
     saved = ai_results.save_answer(ctx, aid, {})
     original_source = notes.paper_notes(ctx, PAPER_A)[0]['ai_source']
-    assistant.delete_answer(ctx, PAPER_A, aid)
+    assistant.delete_message(ctx, PAPER_A, aid)
     markdown = exports.notes_document(ctx, ctx.paper(PAPER_A), 'md')
     html = exports.notes_document(ctx, ctx.paper(PAPER_A), 'html')
     with zipfile.ZipFile(io.BytesIO(markdown.content)) as bundle:

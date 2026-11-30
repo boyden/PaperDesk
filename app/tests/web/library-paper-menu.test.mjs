@@ -32,7 +32,7 @@ function el(tag,attrs={},classes=[],children=[]){
   return node;
 }
 function row(){
-  const titleText=el('span'),title=el('a',{href:'/papers/abcdef','data-paper-menu-title':'p1'},[],[titleText]);
+  const titleText=el('span'),title=el('a',{href:'/papers/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','data-paper-menu-title':'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},[],[titleText]);
   const pencil=el('button',{type:'button'}),check=el('input',{type:'checkbox'}),textarea=el('textarea');
   const editing=el('span',{},['inline-edit','editing'],[textarea]),blank=el('td'),year=el('span');
   const yearCell=el('td',{},[],[year]),status=el('button',{type:'button'}),tagLink=el('a',{href:'https://example.org'});
@@ -55,14 +55,14 @@ test('right-click on the title or plain row space opens the paper menu; edit con
 
 test('row handlers open the menu for the hit paper and scope only, and leave other right-clicks alone',()=>{
   const r=row(),calls=[],menu={fromPointer:(event,paper,scope)=>calls.push(['pointer',paper.id,scope]),fromKey:(event,paper,scope)=>calls.push(['key',paper.id,scope])};
-  const props=paperMenuRowProps(menu,{id:'p1'},'fA');
+  const props=paperMenuRowProps(menu,{id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},'fA');
   props.onContextMenu({target:r.blank,currentTarget:r.tr});
   props.onContextMenu({target:r.pencil,currentTarget:r.tr});
   props.onKeyDown({key:'F10',shiftKey:true,target:r.title,currentTarget:r.tr});
   props.onKeyDown({key:'ContextMenu',target:r.pencil,currentTarget:r.tr});
   props.onKeyDown({key:'F10',shiftKey:false,target:r.title,currentTarget:r.tr});
-  assert.deepEqual(calls,[['pointer','p1','fA'],['key','p1','fA']]);
-  assert.deepEqual(paperMenuRowProps(null,{id:'p1'}),{},'no menu: native behaviour everywhere');
+  assert.deepEqual(calls,[['pointer','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','fA'],['key','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','fA']]);
+  assert.deepEqual(paperMenuRowProps(null,{id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}),{},'no menu: native behaviour everywhere');
   assert.equal(keyOpensPaperMenu({key:'ContextMenu',target:r.tr},r.tr),true,'focused row');
 });
 
@@ -79,15 +79,15 @@ test('the menu is the same in every scope; the list passes its folder id (or not
 });
 
 test('table and card titles are marked as menu titles, keep their new-tab link, and 重命名 edits in place',()=>{
-  const paper={id:'p1',short_id:'abcdef',title:'Synthetic paper',authors:[],folder_ids:[],filename:'x.pdf'};
+  const paper={id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',title:'Synthetic paper',authors:[],folder_ids:[],filename:'x.pdf'};
   const idle={isRenaming:()=>false,isOpen:()=>false};
   const table=renderToStaticMarkup(React.createElement(PaperTable,{rows:[paper],selected:[],setSelected(){},onSort(){},onEdit(){},onImportance(){},onTag(){},onSaveFields(){},paperMenu:idle}));
-  assert.match(table,/<a href="\/papers\/abcdef" target="_blank" rel="noopener noreferrer" data-paper-menu-title="p1" aria-haspopup="menu" title="Synthetic paper">/);
-  const renaming={isRenaming:id=>id==='p1',isOpen:()=>false,finishRename(){}};
+  assert.match(table,/<a href="\/papers\/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" target="_blank" rel="noopener noreferrer" data-paper-menu-title="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" aria-haspopup="menu" title="Synthetic paper">/);
+  const renaming={isRenaming:id=>id==='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',isOpen:()=>false,finishRename(){}};
   const editing=renderToStaticMarkup(React.createElement(PaperTable,{rows:[paper],selected:[],setSelected(){},onSort(){},onEdit(){},onImportance(){},onTag(){},onSaveFields(){},paperMenu:renaming}));
   assert.match(editing,/<textarea[^>]*aria-label="重命名"[^>]*>Synthetic paper<\/textarea>/);
   const card=renderToStaticMarkup(React.createElement(PaperCard,{paper,selected:false,selection:[],onSelect(){},onEdit(){},paperMenu:idle}));
-  assert.match(card,/class="paper-card-title" href="\/papers\/abcdef" target="_blank" rel="noopener noreferrer" data-paper-menu-title="p1" aria-haspopup="menu" title="Synthetic paper"/);
+  assert.match(card,/class="paper-card-title" href="\/papers\/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" target="_blank" rel="noopener noreferrer" data-paper-menu-title="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" aria-haspopup="menu" title="Synthetic paper"/);
 });
 
 test('the shared menu never touches the multi-selection; the sidebar and the list use the same hook',()=>{
@@ -130,10 +130,10 @@ test('the More button on a row or card opens the paper menu, which leads with �
   const {openPaperMenuFromButton}=await component('library/usePaperMenu.jsx');
   const opened=[],button={getBoundingClientRect:()=>({left:40,bottom:100})};
   let stopped=0;
-  openPaperMenuFromButton({open:(...args)=>opened.push(args)},{preventDefault(){stopped++;},stopPropagation(){stopped++;},currentTarget:button},{id:'p1'},'f1');
-  assert.deepEqual(opened,[[{id:'p1'},'f1',{x:40,y:102},button]]);
+  openPaperMenuFromButton({open:(...args)=>opened.push(args)},{preventDefault(){stopped++;},stopPropagation(){stopped++;},currentTarget:button},{id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},'f1');
+  assert.deepEqual(opened,[[{id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},'f1',{x:40,y:102},button]]);
   assert.equal(stopped,2,'the click never reaches the row or opens the paper');
-  const paper={id:'p1',short_id:'abcdef',title:'Synthetic paper',authors:[],folder_ids:[],filename:'x.pdf'};
+  const paper={id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',title:'Synthetic paper',authors:[],folder_ids:[],filename:'x.pdf'};
   const idle={isRenaming:()=>false,isOpen:()=>false};
   for(const html of [renderToStaticMarkup(React.createElement(PaperTable,{rows:[paper],selected:[],setSelected(){},onSort(){},onEdit(){},onImportance(){},onTag(){},paperMenu:idle})),renderToStaticMarkup(React.createElement(PaperCard,{paper,selected:false,selection:[],onSelect(){},onEdit(){},paperMenu:idle}))]){
     assert.match(html,/aria-label="更多操作：Synthetic paper" title="更多操作" aria-haspopup="menu" aria-expanded="false"/);

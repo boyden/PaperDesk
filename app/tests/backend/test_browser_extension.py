@@ -1,3 +1,4 @@
+from request_key_helpers import request_key
 """Browser-extension pairing and import (PD-EXT-001 to 003) on an isolated data directory.
 
 Covers: settings-only pairing with a one-time code, origin binding, bearer authentication, ordinary web pages and
@@ -82,12 +83,14 @@ def ext(secret, origin=EXT):
     return {'Origin': origin, 'Authorization': 'Bearer ' + secret}
 
 
-def submit(client, secret, raw, request_id='req-00000001', name='paper.pdf', origin=EXT):
+def submit(client, secret, raw, request_id=request_key('req-00000001'), name='paper.pdf', origin=EXT):
+    request_id = request_key(request_id)
     return client.post('/api/extension/v1/imports', data={'request_id': request_id},
                        files={'file': (name, raw, 'application/pdf')}, headers=ext(secret, origin))
 
 
 def decide(client, secret, request_id, action, **extra):
+    request_id = request_key(request_id)
     """The user's choice on a pending request (Replace PDF / Keep existing)."""
     response = client.post('/api/extension/v1/imports/resolve', json={'request_id': request_id, 'action': action, **extra}, headers=ext(secret))
     assert response.status_code == 200, response.text
@@ -95,6 +98,7 @@ def decide(client, secret, request_id, action, **extra):
 
 
 def replace_same(client, secret, request_id, held):
+    request_id = request_key(request_id)
     [candidate] = held['pending']['papers']
     return decide(client, secret, request_id, 'replace', paper_id=candidate['id'], revision=candidate['revision'])
 
@@ -152,12 +156,12 @@ def test_admin_endpoints_require_same_origin_session_and_csrf(server):
 def test_import_requires_paired_origin_and_secret(server):
     secret = pair(server)['secret']
     raw = pdf()
-    assert server.post('/api/extension/v1/imports', data={'request_id': 'req-00000001'}, files={'file': ('a.pdf', raw)},
+    assert server.post('/api/extension/v1/imports', data={'request_id': request_key('req-00000001')}, files={'file': ('a.pdf', raw)},
                        headers={'Origin': EXT}).status_code == 401
     assert submit(server, 'x' * 43, raw).status_code == 401
     assert submit(server, secret, raw, origin=OTHER_EXT).status_code == 403  # another extension holding the secret
     # A normal web page is stopped by the local-only middleware before any parsing.
-    page = server.post('/api/extension/v1/imports', data={'request_id': 'req-00000001'}, files={'file': ('a.pdf', raw)},
+    page = server.post('/api/extension/v1/imports', data={'request_id': request_key('req-00000001')}, files={'file': ('a.pdf', raw)},
                        headers={'Origin': 'https://evil.example', 'Authorization': 'Bearer ' + secret, 'Sec-Fetch-Site': 'cross-site'})
     assert page.status_code == 403 and page.json()['detail'] == '不允许跨站请求'
     assert 'access-control-allow-origin' not in page.headers
@@ -169,13 +173,13 @@ def test_import_requires_paired_origin_and_secret(server):
 def test_import_is_idempotent_by_request_id_and_deduplicates_bytes(server):
     secret = pair(server)['secret']
     raw = pdf('Same bytes')
-    first = submit(server, secret, raw, 'req-first-0001', 'from-url-a.pdf').json()
+    first = submit(server, secret, raw, request_key('req-first-0001'), 'from-url-a.pdf').json()
     assert first['status'] == 'imported' and first['replayed'] is False
-    assert len(first['paper']['short_id']) == 6 and first['paper']['pages'] == 1 and 'fulltext' not in first['paper']
+    assert len(first['paper']['id']) == 32 and first['paper']['pages'] == 1 and 'fulltext' not in first['paper']
     # Lost response: the extension asks first, then may resend the same request_id; neither imports again.
-    looked = server.post('/api/extension/v1/imports/lookup', json={'request_id': 'req-first-0001'}, headers=ext(secret)).json()
+    looked = server.post('/api/extension/v1/imports/lookup', json={'request_id': request_key('req-first-0001')}, headers=ext(secret)).json()
     assert looked['status'] == 'imported' and looked['paper']['id'] == first['paper']['id'] and looked['replayed']
-    replay = submit(server, secret, raw, 'req-first-0001').json()
+    replay = submit(server, secret, raw, request_key('req-first-0001')).json()
     assert replay['status'] == 'imported' and replay['replayed'] and replay['paper']['id'] == first['paper']['id']
     # The same bytes found under another URL become a new request: Replace / Keep on that paper, never a second paper.
     other = submit(server, secret, raw, 'req-second-002', 'from-url-b.pdf').json()
@@ -186,8 +190,8 @@ def test_import_is_idempotent_by_request_id_and_deduplicates_bytes(server):
     csrf = admin(server)
     [summary] = server.get('/api/extension/admin', headers=admin_headers(server, csrf)).json()['connections']
     assert summary['imported'] == 1 and summary['last_import'] and summary['last_error'] == ''
-    unknown = server.post('/api/extension/v1/imports/lookup', json={'request_id': 'req-never-sent'}, headers=ext(secret)).json()
-    assert unknown == {'request_id': 'req-never-sent', 'status': 'unknown'}
+    unknown = server.post('/api/extension/v1/imports/lookup', json={'request_id': request_key('req-never-sent')}, headers=ext(secret)).json()
+    assert unknown == {'request_id': request_key('req-never-sent'), 'status': 'unknown', 'can_submit': True}
     assert submit(server, secret, raw, 'bad id!').status_code == 400
 
 
@@ -206,7 +210,7 @@ def test_existing_paper_keeps_its_pdf_notes_progress_and_folders(server):
     held = submit(server, secret, raw).json()
     assert held['status'] == 'pending' and held['pending']['same_file'] and held['pending']['papers'][0]['id'] == manual['id']
     # "Replace PDF" on the identical file writes no bytes: file, row, notes and reading state stay as they were.
-    result = replace_same(server, secret, 'req-00000001', held)
+    result = replace_same(server, secret, request_key('req-00000001'), held)
     assert result['status'] == 'replaced' and result['paper']['id'] == manual['id']
     with server.ctx.connect() as c:
         after = dict(c.execute('SELECT * FROM papers WHERE id=?', (manual['id'],)).fetchone())
@@ -217,11 +221,13 @@ def test_existing_paper_keeps_its_pdf_notes_progress_and_folders(server):
     assert (server.ctx.files / manual['filename']).read_bytes() == stored
 
 
-def membership(client, secret, request_id='req-00000001', origin=EXT):
+def membership(client, secret, request_id=request_key('req-00000001'), origin=EXT):
+    request_id = request_key(request_id)
     return client.post('/api/extension/v1/imports/membership', json={'request_id': request_id}, headers=ext(secret, origin))
 
 
-def add_folders(client, secret, ids, request_id='req-00000001', origin=EXT):
+def add_folders(client, secret, ids, request_id=request_key('req-00000001'), origin=EXT):
+    request_id = request_key(request_id)
     return client.post('/api/extension/v1/imports/folders', json={'request_id': request_id, 'folder_ids': ids}, headers=ext(secret, origin))
 
 
@@ -245,7 +251,7 @@ def test_new_import_has_no_folder_and_membership_is_read_live(server):
     other = pair(server, OTHER_EXT)['secret']
     assert membership(server, other, origin=OTHER_EXT).status_code == 404
     assert membership(server, secret, origin=OTHER_EXT).status_code == 403
-    assert server.post('/api/extension/v1/imports/membership', json={'request_id': 'req-00000001'}, headers={'Origin': EXT}).status_code == 401
+    assert server.post('/api/extension/v1/imports/membership', json={'request_id': request_key('req-00000001')}, headers={'Origin': EXT}).status_code == 401
 
 
 def test_multi_add_is_atomic_add_only_idempotent_and_keeps_other_memberships(server):
@@ -279,8 +285,8 @@ def test_multi_add_only_for_own_papers_with_paired_origin(server):
     assert add_folders(server, other, [a['id']], origin=OTHER_EXT).status_code == 404
     assert add_folders(server, secret, [a['id']], 'req-unknown-1').status_code == 404
     assert add_folders(server, secret, [a['id']], origin=OTHER_EXT).status_code == 403
-    assert server.post('/api/extension/v1/imports/folders', json={'request_id': 'req-00000001', 'folder_ids': [a['id']]}, headers={'Origin': EXT}).status_code == 401
-    assert server.post('/api/extension/v1/imports/folders', json={'request_id': 'req-00000001', 'folder_ids': [a['id']], 'x': 1}, headers=ext(secret)).status_code == 400
+    assert server.post('/api/extension/v1/imports/folders', json={'request_id': request_key('req-00000001'), 'folder_ids': [a['id']]}, headers={'Origin': EXT}).status_code == 401
+    assert server.post('/api/extension/v1/imports/folders', json={'request_id': request_key('req-00000001'), 'folder_ids': [a['id']], 'x': 1}, headers=ext(secret)).status_code == 400
     assert count(server, 'paper_folders') == 0
 
 
@@ -305,7 +311,7 @@ def test_html_corrupt_and_encrypted_files_fail_without_creating_papers(server, r
     assert response.status_code == status and response.json()['detail'] == detail
     assert count(server) == 0 and count(server, 'extension_imports') == 0
     assert not list(server.ctx.files.iterdir())
-    lookup = server.post('/api/extension/v1/imports/lookup', json={'request_id': 'req-00000001'}, headers=ext(secret)).json()
+    lookup = server.post('/api/extension/v1/imports/lookup', json={'request_id': request_key('req-00000001')}, headers=ext(secret)).json()
     assert lookup['status'] == 'unknown'
     csrf = admin(server)
     assert server.get('/api/extension/admin', headers=admin_headers(server, csrf)).json()['connections'][0]['last_error'] == detail
@@ -333,7 +339,7 @@ def test_revocation_blocks_future_calls_but_keeps_imported_papers(server):
     assert revoked.status_code == 200 and revoked.json()['revoked'] is True
     for response in (submit(server, secret, pdf('After revoke'), 'req-after-0001'),
                      server.post('/api/extension/v1/connection', json={}, headers=ext(secret)),
-                     server.post('/api/extension/v1/imports/lookup', json={'request_id': 'req-00000001'}, headers=ext(secret))):
+                     server.post('/api/extension/v1/imports/lookup', json={'request_id': request_key('req-00000001')}, headers=ext(secret))):
         assert response.status_code == 403 and response.json()['detail'] == extension_access.REVOKED
     assert [p['id'] for p in server.get('/api/library').json()['papers']] == [first['paper']['id']]
 
@@ -347,7 +353,8 @@ def test_repairing_same_extension_retires_its_old_secret_but_other_extensions_st
     assert server.post('/api/extension/v1/connection', json={}, headers=ext(other, OTHER_EXT)).status_code == 200
 
 
-def lookup(client, secret, request_id='req-00000001', **extra):
+def lookup(client, secret, request_id=request_key('req-00000001'), **extra):
+    request_id = request_key(request_id)
     return client.post('/api/extension/v1/imports/lookup', json={'request_id': request_id, **extra}, headers=ext(secret)).json()
 
 
@@ -360,7 +367,7 @@ def test_deleted_paper_reports_deleted_and_a_new_request_imports_it_again(server
     assert add_folders(server, secret, [folder['id']]).status_code == 200
     assert server.delete('/api/papers/' + old).status_code == 200
     # The old request is confirmed deleted, never replayed as the old paper and never silently imported again.
-    assert lookup(server, secret) == {'request_id': 'req-00000001', 'status': 'deleted', 'paper': {'id': old}, 'replayed': True}
+    assert lookup(server, secret) == {'request_id': request_key('req-00000001'), 'status': 'deleted', 'paper': {'id': old}, 'replayed': True}
     replay = submit(server, secret, raw).json()
     assert replay['status'] == 'deleted' and replay['replayed'] and count(server) == 0
     assert membership(server, secret).status_code == 404
@@ -380,10 +387,10 @@ def test_lookup_confirms_deletion_by_paper_id_only_when_the_paper_is_gone(server
     secret = pair(server)['secret']
     present = submit(server, secret, pdf('Still here')).json()['paper']['id']
     # A ledger row lost with the old cascading ledger: only the paper id the extension kept can confirm a deletion.
-    assert lookup(server, secret, 'req-lost-row-1', paper_id='gone-paper-id') == {
-        'request_id': 'req-lost-row-1', 'status': 'deleted', 'paper': {'id': 'gone-paper-id'}, 'replayed': True}
-    assert lookup(server, secret, 'req-lost-row-1', paper_id=present)['status'] == 'unknown'
-    assert lookup(server, secret, 'req-lost-row-1')['status'] == 'unknown'
+    assert lookup(server, secret, request_key('req-lost-row-1'), paper_id='gone-paper-id') == {
+        'request_id': request_key('req-lost-row-1'), 'status': 'deleted', 'paper': {'id': 'gone-paper-id'}, 'replayed': True}
+    assert lookup(server, secret, request_key('req-lost-row-1'), paper_id=present)['status'] == 'unknown'
+    assert lookup(server, secret, request_key('req-lost-row-1'))['status'] == 'unknown'
 
 
 def test_old_cascading_ledger_is_rebuilt_once_keeping_outcomes(tmp_path):
@@ -401,7 +408,7 @@ def test_old_cascading_ledger_is_rebuilt_once_keeping_outcomes(tmp_path):
     with ctx.connect() as c:
         assert 'REFERENCES' not in c.execute("SELECT sql FROM sqlite_master WHERE name='extension_imports'").fetchone()[0]
         c.execute("DELETE FROM papers WHERE id='p-old'")
-        assert c.execute('SELECT request_id FROM extension_imports').fetchall()[0][0] == 'req-kept-0001'
+        assert c.execute('SELECT request_id FROM extension_imports').fetchall()[0][0] == __import__('backend.shared.request_identity',fromlist=['upgrade']).upgrade('req-kept-0001')
 
 
 def test_corrupt_connection_file_is_kept_and_reported(server):
@@ -432,6 +439,7 @@ def test_extension_origin_reaches_only_the_extension_api(server):
 
 
 def save(client, secret, raw, request_id, folder_ids=None, origin=EXT):
+    request_id = request_key(request_id)
     """The user's "保存到文献库" with the folders chosen first (PD-EXT-001 r18); None sends no choice (未分类)."""
     data = {'request_id': request_id} | ({'folder_ids': json.dumps(folder_ids)} if folder_ids is not None else {})
     return client.post('/api/extension/v1/imports', data=data, files={'file': ('paper.pdf', raw, 'application/pdf')}, headers=ext(secret, origin))
@@ -464,7 +472,7 @@ def test_save_with_none_one_or_several_folders_and_a_deleted_folder_writes_nothi
     # The same request can be retried once the user changed the choice; nothing was recorded for it.
     assert save(server, secret, pdf('Folder gone'), 'req-save-0004', [b['id']]).json()['status'] == 'imported'
     for bad in ('not json', '{"a": 1}', json.dumps([1]), json.dumps(['x' * 200])):
-        response = server.post('/api/extension/v1/imports', data={'request_id': 'req-save-bad1', 'folder_ids': bad},
+        response = server.post('/api/extension/v1/imports', data={'request_id': request_key('req-save-bad1'), 'folder_ids': bad},
                                files={'file': ('p.pdf', pdf('Bad'), 'application/pdf')}, headers=ext(secret))
         assert response.status_code == 400
 
@@ -501,7 +509,7 @@ def test_after_re_pairing_earlier_imports_still_read_folders_and_answer_lookups(
     read = membership(server, second)
     assert read.status_code == 200 and read.json()['paper']['id'] == pid
     assert add_folders(server, second, [a['id']]).json()['folder_ids'] == [a['id']]
-    found = server.post('/api/extension/v1/imports/lookup', json={'request_id': 'req-00000001'}, headers=ext(second)).json()
+    found = server.post('/api/extension/v1/imports/lookup', json={'request_id': request_key('req-00000001')}, headers=ext(second)).json()
     assert found['status'] == 'imported' and found['paper']['id'] == pid
     # A retry of that request under the new connection replays it instead of importing again.
     assert submit(server, second, pdf('Before re-pair')).json()['replayed'] is True and count(server) == 1

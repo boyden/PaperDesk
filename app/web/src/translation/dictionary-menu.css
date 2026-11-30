@@ -1,19 +1,19 @@
 .dictionary-menu{display:inline-flex;align-items:center;position:relative;max-width:100%;vertical-align:middle;flex-shrink:0}
-.dictionary-menu .dictionary-menu-source-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:28px;padding:5px 8px!important;border:0;background:transparent;color:inherit;font-size:11px;white-space:nowrap;border-radius:5px}
+.dictionary-menu .dictionary-menu-source-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:28px;padding:5px 8px!important;border:0;background:transparent;color:inherit;font-size:var(--ui-font-dense,13px);white-space:nowrap;border-radius:5px;line-height:var(--ui-line-height,1.5)}
 .dictionary-menu-source{min-width:0}.dictionary-menu-source>.action-hint-anchor{min-width:0;flex:1}
-.dictionary-menu .dictionary-menu-source-button{min-width:0;max-width:100%;color:var(--brand-ink,#1d4ed8);justify-content:flex-start;white-space:nowrap;text-align:left;font-size:11px}
+.dictionary-menu .dictionary-menu-source-button{min-width:0;max-width:100%;color:var(--brand-ink,#1d4ed8);justify-content:flex-start;white-space:nowrap;text-align:left;font-size:var(--ui-font-dense,13px);line-height:var(--ui-line-height,1.5)}
 .dictionary-menu .dictionary-menu-source-button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dictionary-menu-source button:not(:disabled):hover{background:var(--brand-soft,#eff6ff);color:var(--brand-ink,#1d4ed8)}
 .dictionary-menu button:disabled{cursor:not-allowed;color:#94a3b8;opacity:.65}
 .dictionary-menu button:focus-visible,.dictionary-menu-popup button:focus-visible{outline:2px solid var(--brand-focus,#2563eb);outline-offset:2px}
 /* HOF-20261122-022 (PD-STC-006): the menu is as wide as its names (up to 280), rows are 28 px hit targets. */
-.dictionary-menu-popup{position:fixed;z-index:1450;box-sizing:border-box;width:max-content;min-width:160px;max-width:min(280px,calc(100vw - 24px));max-height:min(320px,calc(100vh - 24px));overflow:auto;padding:4px;background:#fff;color:#334155;border:1px solid #d8e0eb;border-radius:9px;box-shadow:0 10px 30px #142d4d2b;font:12px/16px system-ui,sans-serif;overscroll-behavior:contain}
+.dictionary-menu-popup{position:fixed;z-index:1450;box-sizing:border-box;width:max-content;min-width:160px;max-width:min(280px,calc(100vw - 24px));max-height:min(320px,calc(100vh - 24px));overflow:auto;padding:4px;background:#fff;color:#334155;border:1px solid #d8e0eb;border-radius:9px;box-shadow:0 10px 30px #142d4d2b;font:var(--ui-font-dense,13px)/var(--ui-line-height,1.5) system-ui,sans-serif;overscroll-behavior:contain;line-height:var(--ui-line-height,1.5)}
 .dictionary-menu-popup .dictionary-menu-option{display:flex;align-items:center;gap:6px;width:100%;min-height:28px;padding:6px 8px 6px 6px;border:0;border-radius:5px;text-align:left;background:transparent;color:inherit;cursor:pointer;font:inherit}
 .dictionary-menu-option:hover,.dictionary-menu-option:focus-visible{background:#f1f5f9}
 .dictionary-menu-option[aria-checked="true"]{background:#eff6ff;color:#1d4ed8}
 .dictionary-menu-option[aria-disabled="true"]{color:#94a3b8;cursor:not-allowed}
 .dictionary-menu-check{display:flex;flex:0 0 14px;width:14px;align-items:center;justify-content:center}
-.dictionary-menu-copy{min-width:0;flex:1}.dictionary-menu-name{display:block;overflow-wrap:anywhere}.dictionary-menu-copy small{display:block;color:#64748b;font-size:10px;margin-top:1px;line-height:14px;overflow-wrap:anywhere}
+.dictionary-menu-copy{min-width:0;flex:1}.dictionary-menu-name{display:block;overflow-wrap:anywhere}.dictionary-menu-copy small{display:block;color:#64748b;font-size:var(--ui-font-dense,13px);margin-top:1px;line-height:var(--ui-line-height,1.5);overflow-wrap:anywhere}
 .dictionary-menu-empty{margin:0;padding:10px;color:#64748b}
 body:has(.reader-dark) .dictionary-menu-popup{background:#202b3c;border-color:#46556b;color:#e2e8f0}
 body:has(.reader-dark) .dictionary-menu-option:hover,body:has(.reader-dark) .dictionary-menu-option:focus-visible{background:#334155}

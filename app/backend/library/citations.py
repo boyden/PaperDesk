@@ -123,40 +123,62 @@ class _CitationMarkup(HTMLParser):
     handle_startendtag = handle_starttag
 
 
-def _clean_field(value, target):
-    value = re.sub(r'\s+', ' ', value).strip()
-    if not re.search(r'<[a-zA-Z][^>]*>|&(?:#[xX]?[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);', value):
+_TEXT_FIELDS = {'title', 'subtitle', 'booktitle', 'journal', 'journaltitle', 'shorttitle', 'author', 'editor',
+                'publisher', 'institution', 'school', 'abstract', 'note', 'keywords',
+                'TI', 'T1', 'T2', 'T3', 'ST', 'JO', 'JF', 'JA', 'AU', 'A1', 'A2', 'A3', 'A4', 'PB', 'AB', 'N1', 'KW'}
+
+
+def _clean_field(value, target, field):
+    # The BibTeX parser normalizes multiline indentation even in opaque fields.
+    if target == 'latex' and re.search(r'\\begin\{(?:verbatim\*?|Verbatim|lstlisting|minted)\}', value):
+        raise Unprocessable('引用含暂不支持的 TeX 字面块，原始响应已保留')
+    if field not in _TEXT_FIELDS:
+        # URLs, identifiers and opaque/custom values are not publisher prose.
         return value
-    _CitationMarkup(convert_charrefs=False).feed(value)
-    executable = shutil.which('pandoc')
-    if not executable:
-        raise Unprocessable('出版引用转换需要本机 Pandoc，原始响应已保留')
-    # Only protect existing TeX syntax. Pandoc owns HTML/entities/math conversion;
-    # BibTexWriter owns record syntax. Neither receives a shell or network access.
+    native_syntax = '\\' in value or '%' in value
     protected = []
     prefix = 'PAPERDESKTEX' + hashlib.sha256(value.encode()).hexdigest() + 'TOKEN'
     def protect(match):
         protected.append(match[0])
         return prefix + str(len(protected) - 1) + 'END'
+    def restore(output):
+        for index, token in enumerate(protected):
+            marker = prefix + str(index) + 'END'
+            if output.count(marker) != 1:
+                raise Unprocessable('出版引用字符校验失败，原始响应已保留')
+            output = output.replace(marker, token)
+        return output
     if target == 'latex':
-        value = re.sub(r'\\[a-zA-Z]+|\\[^a-zA-Z]|[{}]', protect, value)
+        # Inline literal TeX bodies are not HTML; spaces remain content.
+        value = re.sub(r'\\[Vv]erb\*?(?P<delimiter>[^A-Za-z\s])[^\r\n]*?(?P=delimiter)', protect, value)
+        # Let Pandoc's native math readers see delimiters. Other escapes and
+        # complete comment lines must survive HTML conversion unchanged.
+        value = re.sub(r'\\(?:[a-zA-Z]+|[^a-zA-Z()\[\]])|[{}]', protect, value)
+        value = re.sub(r'%[^\r\n]*(?:\r\n?|\n|$)', protect, value)
+    if not native_syntax:
+        # Known prose can contain provider line wrapping; opaque/custom values
+        # and other TeX retain their original whitespace instead of guessing.
+        value = re.sub(r'[ \t]*(?:\r\n?|\n)[ \t]*', ' ', value).strip()
+    if not re.search(r'<[a-zA-Z][^>]*>|&(?:#[xX]?[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);', value):
+        return restore(value)
+    _CitationMarkup(convert_charrefs=False).feed(value)
+    executable = shutil.which('pandoc')
+    if not executable:
+        raise Unprocessable('出版引用转换需要本机 Pandoc，原始响应已保留')
+    # Pandoc owns HTML/entities/math conversion; BibTexWriter owns record syntax.
+    # Neither receives a shell or network access.
     value = re.sub(r'<(?:scp|sc)\s*>', '<span class="smallcaps">', value, flags=re.I)
     value = re.sub(r'</(?:scp|sc)\s*>', '</span>', value, flags=re.I)
     try:
-        result = subprocess.run([executable, '--sandbox', '--from=html', '--to='+target,
+        result = subprocess.run([executable, '--sandbox', '--from=html+tex_math_dollars+tex_math_single_backslash', '--to='+target,
                                  '--wrap=none', '--fail-if-warnings'], input=value,
                                 text=True, capture_output=True, timeout=5, check=True)
     except (OSError, subprocess.SubprocessError) as error:
         raise Unprocessable('出版引用无法可靠转换，原始响应已保留') from error
     output = result.stdout.strip()
-    for index, token in enumerate(protected):
-        marker = prefix + str(index) + 'END'
-        if output.count(marker) != 1:
-            raise Unprocessable('出版引用字符校验失败，原始响应已保留')
-        output = output.replace(marker, token)
     if not output or re.search(r'</?(?:scp|sc|math)\b', output, re.I):
         raise Unprocessable('出版引用无法可靠转换，原始响应已保留')
-    return output
+    return restore(output)
 
 
 def format_bib(text):
@@ -164,7 +186,7 @@ def format_bib(text):
     entry = database.entries[0]
     for field, value in entry.items():
         if field not in {'ID', 'ENTRYTYPE'} and isinstance(value, str):
-            entry[field] = _clean_field(value, 'latex')
+            entry[field] = _clean_field(value, 'latex', field)
     writer = BibTexWriter()
     writer.indent = '  '
     # The parser inserts fields from the end; retain the provider's reading order.
@@ -178,7 +200,7 @@ def format_bib(text):
 def format_ris(text):
     fields = _ris_fields(text)
     # Keep record order, repeated authors, custom tags and continuation lines.
-    return '\n'.join(tag + '  - ' + _clean_field(value, 'plain')
+    return '\n'.join(tag + '  - ' + _clean_field(value, 'plain', tag)
                      for tag, values in fields.items() for value in values) + '\n'
 
 

@@ -86,5 +86,16 @@ test('manual changes store only the changed column; a first title change starts 
 test('keyboard steps are 8 px and 32 px with Shift; other keys are ignored', () => {
   assert.equal(keyboardWidth(100,'ArrowRight',false),108);assert.equal(keyboardWidth(100,'ArrowLeft',true),68);
   assert.equal(keyboardWidth(100,'Enter',false),null);
-  assert.deepEqual(RESIZABLE_COLUMNS,['title','tags','authors','year','journal','quartile','impact','importance','status','date']);
+  assert.deepEqual(RESIZABLE_COLUMNS,['title','authors','year','journal','status','date','tags','quartile','impact','importance']);
+});
+
+
+test('the roomier status default never invalidates or writes an existing 88px preference',()=>{
+ let writes=0;const original={title:360,status:88,authors:168};
+ const storage={getItem:()=>JSON.stringify(original),setItem(){writes++;},removeItem(){writes++;}};
+ const loaded=readColumnWidths(storage);assert.deepEqual(loaded,original);assert.equal(writes,0);
+ const visible=['title','authors','status','date'];const narrow=displayWidths(loaded,visible,320);
+ assert.equal(narrow.status,88);assert.equal(narrow.title,360);assert.equal(writes,0);
+ const reset=resetColumn(loaded,'status',320,visible);assert.equal(reset.status,112);assert.equal(loaded.status,88);
+ assert.equal(tableWidth(loaded,visible),360+168+88+104+34+40);
 });

@@ -1,3 +1,4 @@
+from request_key_helpers import request_key
 """Authors at import (PD-EXT-001, PD-LIB-016): the article page's author list sent by the extension is used for a new
 paper only when the page title matches the PDF; a metadata Author value with degrees still matches its XMP list; a
 metadata name the PDF never prints is not recorded. No network; nothing touches app/data."""
@@ -38,6 +39,7 @@ def test_a_metadata_name_the_pdf_never_prints_is_not_recorded():
 
 
 def post(server, secret, request_id, title, page_title, authors):
+    request_id = request_key(request_id)
     headers = {'Origin': EXT, 'Authorization': 'Bearer ' + secret}
     data = {'request_id': request_id, 'page_title': page_title}
     if authors is not None:

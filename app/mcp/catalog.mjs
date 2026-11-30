@@ -8,7 +8,7 @@ const paper = z.object({paper_id: id, title: z.string()}).passthrough();
 const noteSummary = z.object({note_id: id, paper_id: id, kind: z.string()}).passthrough();
 const note = noteSummary.extend({content: z.string()});
 const pageNumber = z.number().int().min(1);
-const paperIdentity = {paper_id: id, short_id: z.string().nullable(), title: z.string(), reader_url: z.string(), page_count: z.number().int().nonnegative()};
+const paperIdentity = {paper_id: id, title: z.string(), reader_url: z.string(), page_count: z.number().int().nonnegative()};
 const pageSlice = z.object({page: pageNumber, text: z.string(), start: z.number().int().nonnegative(), end: z.number().int().nonnegative(),
   page_length: z.number().int().nonnegative(), complete: z.boolean(), has_text: z.boolean(), ref: z.string(), precision: z.literal('text_offset'),
   notice: z.literal('NO_EXTRACTABLE_TEXT').optional(), page_image_available: z.boolean().optional()}).strict();
@@ -19,8 +19,8 @@ const list = (item, extra = {}) => z.object({
   items: z.array(item), next_cursor: z.string().nullable(), total: z.number().int().nonnegative(),
   filters: object, sort: z.string(), snapshot_revision: z.string(), ...extra,
 }).strict();
-const owner = {paper_id: id, short_id: z.string().nullable(), title: z.string()};
-const requestId = z.string().min(8).max(128).regex(/^[^\x00-\x20\x7f]+$/, 'request_id must be visible characters without spaces');
+const owner = {paper_id: id, title: z.string()};
+const requestId = z.string().regex(/^r1\.[0-9]{13}\.[a-f0-9]{32}$/, 'request_id: r1.<13-digit Unix milliseconds>.<32 lowercase random hex>, new execution valid for 30 days');
 const nonEmpty = schema => schema.refine(value => Object.keys(value).length > 0, 'patch must change at least one field');
 const uniqueIds = z.array(id).refine(values => new Set(values).size === values.length, 'Values must be unique');
 const sourceRef = z.union([z.string().min(1).max(512), z.object({ref: z.string().min(1).max(512), start: z.number().int().nonnegative(), end: z.number().int().positive()}).strict()]);
@@ -30,7 +30,7 @@ const READ = {readOnlyHint: true, destructiveHint: false, idempotentHint: true, 
 // Writes are idempotent per request_id: retrying the same request_id and arguments returns the stored operation.
 const ADD = {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false};
 const CHANGE = {readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false};
-const WRITE_NOTE = ' Needs the "read, control and organize" permission. Send a new request_id (8-128 visible characters) per intended write and reuse it only to retry the same call; a retry returns the stored operation and never writes twice.';
+const WRITE_NOTE = ' Needs the "read, control and organize" permission. Send a new request_id (r1.<13-digit Unix milliseconds>.<32 lowercase random hex>; valid for new execution for 30 days) per intended write and reuse it only to retry the same call; a retry returns the stored operation and never writes twice.';
 const error = z.object({code: z.string(), message: z.string(), details: z.unknown().optional(), retryable: z.boolean().optional()}).passthrough();
 // Reader commands answer with their current operation state; only failed/cancelled carry an error.
 const ENDED = ['failed', 'cancelled'];
@@ -46,11 +46,11 @@ const readerSummary = z.object({reader_id: readerId, paper_id: id, page: pageNum
 const command = z.object({kind: z.enum(['open', 'navigate', 'layout']), reader_id: readerId.nullable(), paper_id: id, status: z.string(),
   expires_at: z.number(), result: object.nullable(), replayed: z.boolean().optional()}).passthrough();
 const UI = {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false};
-const COMMAND_NOTE = ' Returns operation_id with status pending and expires_at: the reader page must take it within 30 seconds, and it only succeeds after the page applied it and sent its receipt, so poll paperdesk_get_operation. If the user has an unsaved draft the status becomes waiting_user (up to 10 minutes) and the user decides; a started command with no receipt after 60 seconds becomes execution_unknown. Send a new request_id (8-128 visible characters) per intended command; retrying the same request_id returns the same operation and never applies twice. MCP navigation does not count as the user\'s reading time or position.';
+const COMMAND_NOTE = ' Returns operation_id with status pending and expires_at: the reader page must take it within 30 seconds, and it only succeeds after the page applied it and sent its receipt, so poll paperdesk_get_operation. If the user has an unsaved draft the status becomes waiting_user (up to 10 minutes) and the user decides; a started command with no receipt after 60 seconds becomes execution_unknown. Send a new request_id (r1.<13-digit Unix milliseconds>.<32 lowercase random hex>; valid for new execution for 30 days) per intended command; retrying the same request_id returns the same operation and never applies twice. MCP navigation does not count as the user\'s reading time or position.';
 const target = {page: pageNumber.optional(), source_ref: sourceRef.optional()};
 // Background tasks (import/export) answer with their current state; short ones usually finish within the call.
 const TASK = {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false};
-const TASK_NOTE = ' Runs as a local task: the result is the task state (pending, running, succeeded; failed/cancelled carry an error with the partial result in details). Poll paperdesk_get_operation until it ends; paperdesk_cancel_operation stops it before the next unit. Send a new request_id (8-128 visible characters) per intended task; retrying the same request_id returns the same operation and never runs it twice.';
+const TASK_NOTE = ' Runs as a local task: the result is the task state (pending, running, succeeded; failed/cancelled carry an error with the partial result in details). Poll paperdesk_get_operation until it ends; paperdesk_cancel_operation stops it before the next unit. Send a new request_id (r1.<13-digit Unix milliseconds>.<32 lowercase random hex>; valid for new execution for 30 days) per intended task; retrying the same request_id returns the same operation and never runs it twice.';
 const progress = z.object({done: z.number().int().nonnegative(), total: z.number().int().nonnegative(), cancel_requested: z.boolean()}).strict();
 const task = z.object({kind: z.enum(['import', 'export', 'translation']), progress, task_status: z.string(), revision: z.string().optional(), replayed: z.boolean().optional()}).passthrough();
 // Translation tasks (PD-MCP-008): prepare shows exactly what would be sent; execute/retry may reach a remote service.
@@ -58,7 +58,7 @@ const MODES = ['dictionary', 'translate_selection', 'translate_page', 'translate
 const PREPARE = {readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false};
 const TRANSLATE = {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true};
 const TRANSLATION_NOTE = ' Only for a translation the user asked for. Needs the "read, control and organize" permission and "allow translation tasks" ticked for this connection in PaperDesk settings.';
-const TRANSLATION_TASK_NOTE = ' Status: pending or running (poll paperdesk_get_operation; paperdesk_cancel_operation stops before the next unit), succeeded, failed or cancelled (partial results in error.details), or execution_unknown when a request may have reached the service without a confirmed answer; such a unit is never re-sent automatically. Each item gives its unit status and, once saved, the result_id for paperdesk_get_translation. Send a new request_id (8-128 visible characters) per intended run; retrying the same request_id returns the same operation and never sends twice.';
+const TRANSLATION_TASK_NOTE = ' Status: pending or running (poll paperdesk_get_operation; paperdesk_cancel_operation stops before the next unit), succeeded, failed or cancelled (partial results in error.details), or execution_unknown when a request may have reached the service without a confirmed answer; such a unit is never re-sent automatically. Each item gives its unit status and, once saved, the result_id for paperdesk_get_translation. Send a new request_id (r1.<13-digit Unix milliseconds>.<32 lowercase random hex>; valid for new execution for 30 days) per intended run; retrying the same request_id returns the same operation and never sends twice.';
 const prepared = z.object({paper_id: id, mode: z.enum(MODES), snapshot_token: z.string().min(1), expires_at: z.number(), executed: z.literal(false),
   service: z.object({id: z.string(), remote: z.boolean()}).passthrough(), target_language: z.string(), source_pages: z.array(pageNumber), skipped_pages: z.array(pageNumber),
   characters: z.number().int().nonnegative(), requests_total: z.number().int().positive(), instructions: z.string().nullable(),
@@ -136,10 +136,10 @@ const definitions = [
     z.object({request_id: requestId, reader_id: readerId, expected_context_revision: z.string().min(1), ...target}).strict()
       .refine(value => (value.page === undefined) !== (value.source_ref === undefined), 'Give exactly one of page or source_ref'),
     command, UI],
-  ['set_reader_layout', 'Change one reader\'s zoom (40-400) or fit_width (true), left/right panel open state, left_width (180-360), right_width (280-480) or right_tab (notes, figures, references, ai, translation, info). Widths are limited further by the window. Switching or closing the right panel while the user edits something waits for the user (waiting_user).' + COMMAND_NOTE,
+  ['set_reader_layout', 'Change one reader\'s zoom (40-400) or fit_width (true), left/right panel open state, left_width (at least 180), right_width (at least 280) or right_tab (notes, figures, references, ai, translation, info). Widths use the same available window space as dragging; an unreachable request is not reported as applied. Switching or closing the right panel while the user edits something waits for the user (waiting_user).' + COMMAND_NOTE,
     z.object({request_id: requestId, reader_id: readerId, expected_context_revision: z.string().min(1),
       patch: nonEmpty(z.object({zoom: z.number().int().min(40).max(400).optional(), fit_width: z.literal(true).optional(), left_open: z.boolean().optional(),
-        right_open: z.boolean().optional(), left_width: z.number().int().min(180).max(360).optional(), right_width: z.number().int().min(280).max(480).optional(),
+        right_open: z.boolean().optional(), left_width: z.number().int().min(180).optional(), right_width: z.number().int().min(280).optional(),
         right_tab: z.enum(['notes', 'figures', 'references', 'ai', 'translation', 'info']).optional()}).strict())
         .refine(value => !(value.zoom !== undefined && value.fit_width !== undefined), 'Give zoom or fit_width, not both')}).strict(),
     command, UI],
@@ -177,7 +177,7 @@ const definitions = [
       folder_ids: uniqueIds.max(100).optional(), attach_to: id.optional()}).strict()
       .refine(value => value.attach_to === undefined || value.paths.length === 1, 'attach_to takes exactly one path'),
     task, TASK],
-  ['export', 'Export into a PaperDesk-managed artifact (never a caller-chosen path) that this connection reads back through the returned paperdesk://artifacts/ URI (or its part_uris, in order, when larger than one read). kind: original_pdf (imported bytes), annotated_pdf, notes_markdown, notes_html, bilingual_pdf (needs batch of this paper from list_translations), table_csv (needs figure_id of a table), bibtex (1-100 papers in the given order); every other kind takes exactly one paper. ris is not available yet and returns UNSUPPORTED_CAPABILITY. The result carries artifact_id, uri, filename, mime_type, bytes, sha256, the actual scope/completeness and expires_at (24 hours). Nothing is sent anywhere and the library is not changed.' + TASK_NOTE,
+  ['export', 'Export into a PaperDesk-managed artifact (never a caller-chosen path) that this connection reads back through the returned paperdesk://artifacts/ URI (or its part_uris, in order, when larger than one read). kind: original_pdf (imported bytes), annotated_pdf, notes_markdown, notes_html, bilingual_pdf (needs batch of this paper from list_translations), table_csv (needs figure_id of a table), bibtex (1-100 papers in the given order); every other kind takes exactly one paper. ris is not available yet and returns UNSUPPORTED_CAPABILITY. The result carries artifact_id, uri, filename, mime_type, bytes, sha256, the actual scope/completeness and expires_at (30 days). Nothing is sent anywhere and the library is not changed.' + TASK_NOTE,
     z.object({request_id: requestId, kind: z.enum(['original_pdf', 'annotated_pdf', 'notes_markdown', 'notes_html', 'bibtex', 'ris', 'bilingual_pdf', 'table_csv']),
       paper_ids: uniqueIds.min(1).max(100), batch: id.optional(), figure_id: id.optional()}).strict()
       .refine(value => (value.kind === 'bilingual_pdf') === (value.batch !== undefined), 'batch is required for bilingual_pdf and not accepted otherwise')

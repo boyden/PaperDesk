@@ -1,3 +1,4 @@
+import {canPersistPaper} from '../shared/paperPreferences.js';
 export const READER_DOCK_MIN=1024;
 export const READER_PANEL_GUTTER=8;
 export const READER_SIDE_DEFAULT=360;
@@ -89,6 +90,7 @@ export function readReaderLayout(storage,paperId){
 }
 /** Per-paper part only; widths live in READER_WIDTHS_KEY. */
 export function saveReaderLayout(storage,paperId,{leftWidth,rightWidth,...value}){
+  if(!canPersistPaper(paperId))return false;
   try{storage.setItem('paperdesk.reader.layout.'+paperId,JSON.stringify(value));}catch{}
 }
 export function actionableResume(opening,pages){

@@ -1,7 +1,7 @@
 .inline-edit{position:relative;display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%}
 /* List entries (PD-LIB-004): 12 px glyph in a 24x24 transparent hit area, 4 px from the text, no border or plate. */
-.inline-edit-pencil,.inline-edit-add{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:2px;width:24px;height:24px;padding:0;border-radius:5px;color:#64748b;background:none;border:0;cursor:pointer}
-.inline-edit-add{width:auto;min-width:24px;padding:0 4px;font-size:12px;color:#94a3b8}
+.inline-edit-pencil,.inline-edit-add{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:2px;width:24px;height:24px;padding:0;border-radius:5px;color:#5d6b7e;background:none;border:0;cursor:pointer}
+.inline-edit-add{width:auto;min-width:24px;padding:0 4px;font-size:var(--ui-font-small,12px);color:#5d6b7e}
 .inline-edit-pencil:hover,.inline-edit-add:hover{background:#eef2ff;color:#2563eb}
 .inline-edit-pencil:focus-visible,.inline-edit-add:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}
 /* Shown and hidden through opacity only: no layout shift, and Tab still reaches the hidden entry. */
@@ -14,30 +14,30 @@
 .paper-table td .inline-edit:not(.editing){display:flex;max-width:100%}
 .paper-table td .inline-edit-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .inline-edit.editing{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%}
-.inline-edit-input{width:100%;min-width:120px;box-sizing:border-box;border:1px solid #93c5fd;border-radius:6px;padding:4px 6px;font-size:13px;line-height:1.4;resize:vertical;background:#fff;color:#1f2937}
+.inline-edit-input{width:100%;min-width:120px;box-sizing:border-box;border:1px solid #93c5fd;border-radius:6px;padding:4px 6px;font-size:13px;line-height:var(--ui-line-height,1.5);resize:vertical;background:#fff;color:#1f2937}
 .inline-edit-input[aria-invalid="true"]{border-color:#dc2626}
 .inline-edit-actions{display:flex;gap:6px;justify-content:flex-end}
-.inline-edit-actions .btn{min-height:28px;padding:2px 10px;font-size:12px}
+.inline-edit-actions .btn{min-height:28px;padding:2px 10px;font-size:var(--ui-font-small,12px)}
 /* Simple fields: only the input (PD-LIB-004 r7). Touch devices get a compact cancel icon at its end. */
 .inline-edit-box{position:relative;display:flex;align-items:flex-start;gap:2px;width:100%;min-width:0}
 textarea.inline-edit-input{resize:none;overflow-y:auto}
-.inline-edit-touch-cancel{display:none;flex:none;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:5px;background:none;color:#64748b}
+.inline-edit-touch-cancel{display:none;flex:none;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:5px;background:none;color:#5d6b7e}
 @media (hover:none){.inline-edit-touch-cancel{display:inline-flex}}
-.inline-edit-status{position:absolute;right:4px;top:100%;margin-top:2px;z-index:5;padding:1px 6px;border-radius:4px;background:#eff6ff;color:#1d4ed8;font-size:11px;line-height:16px;white-space:nowrap}
-.inline-edit-error{color:#b91c1c;font-size:12px;line-height:1.4}
-.inline-edit-conflict{border:1px solid #fcd34d;background:#fffbeb;border-radius:8px;padding:8px;font-size:12px;display:flex;flex-direction:column;gap:6px}
+.inline-edit-status{position:absolute;right:4px;top:100%;margin-top:2px;z-index:5;padding:1px 6px;border-radius:4px;background:#eff6ff;color:#1d4ed8;font-size:var(--ui-font-small,12px);line-height:16px;white-space:nowrap}
+.inline-edit-error{color:#b91c1c;font-size:var(--ui-font-small,12px);line-height:var(--ui-line-height,1.5)}
+.inline-edit-conflict{border:1px solid #fcd34d;background:#fffbeb;border-radius:8px;padding:8px;font-size:var(--ui-font-small,12px);display:flex;flex-direction:column;gap:6px}
 .inline-edit-conflict dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 8px}
 .inline-edit-conflict dt{grid-column:1/-1;font-weight:600}
 .inline-edit-conflict dd{margin:0;display:contents}
 .inline-edit-conflict dd span{color:#92400e}
 .inline-edit-popover{position:fixed;z-index:1450;width:280px;max-width:calc(100vw - 16px);overflow:auto;box-sizing:border-box;background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.14);padding:10px;display:flex;flex-direction:column;gap:8px;text-align:left}
 .inline-edit-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
-.inline-edit-grid label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:#64748b}
+.inline-edit-grid label{display:flex;flex-direction:column;gap:2px;font-size:var(--ui-font-small,12px);color:#5d6b7e}
 .inline-edit-grid input{min-width:0;border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;font-size:13px}
 .tag-manager{display:flex;flex-direction:column;gap:8px}
 .tag-manager-list{display:flex;flex-wrap:wrap;gap:4px}
 .tag.removable{display:inline-flex;align-items:center;gap:2px;padding-right:2px}
-.tag.removable button{display:inline-flex;align-items:center;justify-content:center;min-width:20px;min-height:20px;border-radius:4px;color:#64748b}
+.tag.removable button{display:inline-flex;align-items:center;justify-content:center;min-width:20px;min-height:20px;border-radius:4px;color:#5d6b7e}
 .tag.removable button:hover{background:#fee2e2;color:#b91c1c}
 .tag-manager-input{border:1px solid #cbd5e1;border-radius:6px;padding:5px 8px;font-size:13px}
 .column-menu{position:relative;display:inline-flex}
@@ -70,9 +70,9 @@ textarea.inline-edit-input{resize:none;overflow-y:auto}
 .tag-filter{display:inline-flex;align-items:center;flex:none;max-width:220px;border:1px solid #dbe3ee;border-radius:8px;background:#fff}
 .tag-filter.active{border-color:#93c5fd;background:#eff6ff}
 /* PD-LIB-008 r29: compact, still a 28 px tall target with icon and text. */
-.tag-filter-button{display:inline-flex;align-items:center;gap:4px;min-width:0;min-height:28px;padding:0 8px;border:0;background:none;color:#334155;font-size:12px;cursor:pointer;border-radius:7px}
+.tag-filter-button{display:inline-flex;align-items:center;gap:4px;min-width:0;min-height:28px;padding:0 8px;border:0;background:none;color:#334155;font-size:var(--ui-font-small,12px);cursor:pointer;border-radius:7px}
 .tag-filter-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tag-filter-clear{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-right:2px;padding:0;border:0;border-radius:5px;background:none;color:#64748b;cursor:pointer}
+.tag-filter-clear{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-right:2px;padding:0;border:0;border-radius:5px;background:none;color:#5d6b7e;cursor:pointer}
 .tag-filter-clear:hover{background:#dbeafe;color:#1d4ed8}
 .tag-filter-button:focus-visible,.tag-filter-clear:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}
 .tag-filter-popover{position:fixed;z-index:1450;width:240px;max-width:calc(100vw - 16px);max-height:360px;display:flex;flex-direction:column;gap:6px;box-sizing:border-box;padding:8px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.14)}
@@ -83,7 +83,7 @@ textarea.inline-edit-input{resize:none;overflow-y:auto}
 .tag-filter-options [role="option"]:hover,.tag-filter-options [role="option"]:focus-visible{background:#f1f5f9;outline:none}
 .tag-filter-options [role="option"].current{color:#1d4ed8;font-weight:600}
 .tag-filter-spacer{display:inline-block;width:13px}
-.tag-filter-empty{margin:4px 8px;color:#94a3b8;font-size:12px}
+.tag-filter-empty{margin:4px 8px;color:#5d6b7e;font-size:var(--ui-font-small,12px)}
 /* Column alignment (PD-LIB-004 r28): header label, existing value and the empty-value "+ Add" share the cell's
    8 px left line. The add button keeps its 4 px padding (hit area, hover plate, focus ring) but is pulled left by
    that padding plus the 12-13 px Plus icon's own ~2 px inset, so the visible "+" starts where text starts.
@@ -94,3 +94,8 @@ textarea.inline-edit-input{resize:none;overflow-y:auto}
 .paper-table .pt-tags-cell>.paper-tags-inline:empty+.tag-manage{margin-left:var(--inline-add-shift)}
 /* An untagged paper renders an empty tag strip; it must not push "+ Add" right by the flex gap. */
 .paper-table .pt-tags-cell>.paper-tags-inline:empty{display:none}
+
+/* Empty values keep their existing editor and hit area, revealed at the cell. */
+.paper-table :is(.inline-edit-add,.tag-manage){opacity:0}
+.paper-table td:hover :is(.inline-edit-add,.tag-manage),.paper-table :is(.inline-edit-add,.tag-manage):focus-visible,.paper-table .inline-edit:focus-within>.inline-edit-add,.paper-table .pt-tags-cell:focus-within>.tag-manage{opacity:1}
+@media(hover:none){.paper-table :is(.inline-edit-add,.tag-manage){opacity:1}}

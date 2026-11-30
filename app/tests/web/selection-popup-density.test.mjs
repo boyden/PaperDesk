@@ -46,10 +46,10 @@ test('the source menu is compact: names, tick and unavailable reasons, 28 px row
   assert.match(read('../../backend/translation/transports.py'),/DICTIONARY_PROVIDERS = \('microsoft', 'youdao_dict', 'free_dictionary', 'merriam_webster', 'bing_dict'\)/);
 });
 
-test('translation text is 12/20 px and lookup sizes follow PD-STC-006; the card body is 12 px',()=>{
+test('translation prose follows the readable normal UI default while lookup keeps its explicit PD-STC-006 contract',()=>{
   const css=read('translation/selection-translation.css');
-  assert.match(css,/\.selection-translation-card:not\(\.dictionary-card\) \.selection-translation-result \.markdown\{font-size:12px;line-height:20px\}/);
-  assert.match(css,/\.selection-translation-card\{[^}]*font-size:12px\}/);
+  assert.match(css,/\.selection-translation-card:not\(\.dictionary-card\) \.selection-translation-result \.markdown\{font-size:var\(--ui-font-size,14px\);line-height:1\.65\}/);
+  assert.match(css,/\.selection-translation-card\{[^}]*font-size:var\(--ui-font-small,12px\)/);
   assert.match(css,/\.selection-translation-content\{padding:10px 12px;/);
   assert.match(css,/\.selection-translation-working\{[^}]*padding:6px 0;/);
 });

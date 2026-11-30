@@ -54,7 +54,7 @@ def test_single_paper_counts_and_folders_match_the_library_listing(library):
     assert [listed[p['id']]['note_count'] for p in papers] == [2, 3, 4]
     single = client.get('/api/papers/' + papers[0]['id']).json()
     assert single['folder_ids'] == folders, 'membership order must stay in insertion order'
-    assert client.get('/api/papers/' + papers[0]['short_id']).json()['note_count'] == 2
+    assert client.get('/api/papers/' + papers[0]['id']).json()['note_count'] == 2
 
 
 def test_opening_one_paper_only_evaluates_its_own_notes(library):

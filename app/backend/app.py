@@ -77,9 +77,11 @@ def create_app(ctx):
         # The data directory is created and upgraded when this app starts, never on import.
         ctx.initialize()
         ctx.analysis.start()
+        ctx.retention.start()
         try:
             yield
         finally:
+            ctx.retention.close()
             ctx.analysis.close()
 
     app = FastAPI(title='PaperDesk Local', docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -104,7 +106,7 @@ def create_app(ctx):
         def reader_page(pid: str):
             # Deep links need the SPA shell on refresh; assets and APIs keep their
             # normal routes and missing-file responses. The UI handles deleted IDs.
-            if not re.fullmatch(r'(?:[a-z]{6}|[a-f0-9]{32})', pid):
+            if not re.fullmatch(r'[a-f0-9]{32}', pid):
                 raise HTTPException(404, '文献地址无效')
             return FileResponse(dist / 'index.html', headers={'Cache-Control': 'no-cache'})
 

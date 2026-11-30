@@ -13,7 +13,6 @@ import zlib
 from pathlib import Path
 
 LIMIT_BYTES = 256 * 1024 * 1024
-QUARANTINE_ROWS = 20
 TOUCH_SECONDS = 60
 SCHEMA_VERSION = 1
 
@@ -36,9 +35,13 @@ class AnalysisCache:
         try:
             self._create()
         except sqlite3.DatabaseError:
-            self._isolate_file()
+            self._discard_file()
             self._create()
         self.ready = True
+
+    def clean_invalid(self):
+        with self.lock:
+            self._initialize()
 
     def _create(self):
         with self._open() as c:
@@ -52,20 +55,17 @@ class AnalysisCache:
               created REAL NOT NULL, accessed REAL NOT NULL,
               PRIMARY KEY(sha256, kind, algorithm, engine, options));
             CREATE INDEX IF NOT EXISTS results_accessed ON results(accessed);
-            CREATE TABLE IF NOT EXISTS quarantine(
-              sha256 TEXT, kind TEXT, algorithm TEXT, engine TEXT, options TEXT,
-              payload BLOB, checksum TEXT, reason TEXT, at REAL);
+            DROP TABLE IF EXISTS quarantine;
             ''')
             c.execute('PRAGMA user_version=%d' % SCHEMA_VERSION)
         c.close()
 
-    def _isolate_file(self):
-        # An unreadable cache file is moved aside (never deleted) and rebuilt empty.
-        stamp = time.strftime('%Y%m%d-%H%M%S')
+    def _discard_file(self):
+        # Reproducible, invalid cache bytes are not user recovery material.
         for suffix in ('', '-wal', '-shm'):
             source = Path(str(self.path) + suffix)
             if source.exists():
-                source.replace(Path(str(self.path) + '.corrupt-' + stamp + suffix))
+                source.unlink()
         self.ready = False
 
     def _guard(self, action):
@@ -74,12 +74,12 @@ class AnalysisCache:
             try:
                 return action()
             except sqlite3.DatabaseError:
-                self._isolate_file()
+                self._discard_file()
                 self._initialize()
                 return action()
 
     def get(self, key):
-        """Return the verified payload for `key`, or None. Damaged rows are quarantined."""
+        """Return the verified payload for `key`, or None. Damaged rows are removed."""
         def read():
             c = self._open()
             try:
@@ -94,7 +94,7 @@ class AnalysisCache:
                     payload = json.loads(raw)
                 except (zlib.error, ValueError, TypeError) as error:
                     with c:
-                        self._quarantine(c, key, blob, checksum, str(error)[:200])
+                        self._invalidate(c, key)
                     return None
                 now = time.time()
                 if now - accessed > TOUCH_SECONDS:
@@ -137,12 +137,9 @@ class AnalysisCache:
             try:
                 with c:
                     c.execute('DELETE FROM results WHERE sha256=?', (sha256,))
-                    c.execute('DELETE FROM quarantine WHERE sha256=?', (sha256,))
             finally:
                 c.close()
         self._guard(remove)
 
-    def _quarantine(self, c, key, blob, checksum, reason):
-        c.execute('INSERT INTO quarantine VALUES(?,?,?,?,?,?,?,?,?)', (*key, blob, checksum, reason, time.time()))
+    def _invalidate(self, c, key):
         c.execute('DELETE FROM results WHERE sha256=? AND kind=? AND algorithm=? AND engine=? AND options=?', key)
-        c.execute('DELETE FROM quarantine WHERE rowid NOT IN (SELECT rowid FROM quarantine ORDER BY at DESC LIMIT ?)', (QUARANTINE_ROWS,))

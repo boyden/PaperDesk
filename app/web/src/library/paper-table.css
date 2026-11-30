@@ -1,11 +1,11 @@
 /* Compact library table (READPAPER_BEHAVIOR_SPEC “文献列表改为紧凑表格”). */
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.paper-table-wrap{border:1px solid #e4e6e9;border-radius:7px;background:#fff;overflow-x:auto;overflow-y:hidden}
-.paper-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;color:#475569}
+.paper-table-wrap{border:1px solid #e4e6e9;border-radius:7px;background:#fff;overflow-x:auto;overflow-y:hidden;scroll-padding-inline:42px 48px}
+.paper-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:var(--ui-font-dense,13px);line-height:var(--ui-line-height,1.5);color:#475569}
 .paper-table col.c-check{width:34px}.paper-table col.c-tags{width:120px}.paper-table col.c-authors{width:160px}
 .paper-table col.c-year{width:88px}.paper-table col.c-journal{width:160px}.paper-table col.c-quartile{width:88px}
-.paper-table col.c-if{width:88px}.paper-table col.c-importance{width:128px}.paper-table col.c-date{width:104px}.paper-table col.c-state{width:88px}.paper-table col.c-actions{width:40px}
-.paper-table thead th{position:sticky;top:0;z-index:1;background:#f4f5f7;border-bottom:1px solid #e4e6e9;text-align:left;font-weight:500;font-size:11px;color:#64748b;padding:0 8px;height:34px;white-space:nowrap}
+.paper-table col.c-if{width:88px}.paper-table col.c-importance{width:128px}.paper-table col.c-date{width:104px}.paper-table col.c-state{width:112px}.paper-table col.c-actions{width:40px}
+.paper-table thead th{position:sticky;top:0;z-index:1;background:#f4f5f7;border-bottom:1px solid #e4e6e9;text-align:left;font-weight:600;font-size:inherit;color:#5d6b7e;padding:0 8px;height:34px;white-space:nowrap}
 .paper-table .sort-head{display:inline-flex;align-items:center;gap:3px;padding:4px 0;color:inherit;font-weight:inherit}
 .paper-table .sort-head:hover,.paper-table .sort-head.active{color:#1e293b}
 .paper-table .sort-head .sort-idle{opacity:0;transition:opacity .12s}.paper-table .sort-head:hover .sort-idle{opacity:.45}
@@ -16,23 +16,21 @@
 .paper-table .pt-check{padding-left:12px;padding-right:0}
 .paper-table td.pt-title{white-space:normal}
 .pt-title-cell{display:flex;align-items:flex-start;gap:8px}
-.pt-title-cell a{flex:1;min-width:0;color:#1f2937;font-size:13px;font-weight:550;line-height:1.38;text-decoration:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pt-title-cell a{flex:1;min-width:0;color:#1f2937;font-size:inherit;font-weight:550;line-height:inherit;overflow-wrap:anywhere;text-decoration:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pt-title-cell a:hover{color:#2563eb}
-.pt-status{flex:0 0 7px;height:7px;border-radius:50%;margin-top:6px;background:#e5484d}
-.pt-status.reading{background:#e5a50a}.pt-status.done{background:#30a46c}
-.pt-meta{display:flex;gap:10px;margin:2px 0 0;font-size:10px;color:#94a3b8}.pt-meta span{display:inline-flex;align-items:center;gap:3px}
-.paper-table .pt-tags .tag{font-size:10px;margin-right:4px;max-width:100%;vertical-align:middle}
-.pt-empty{color:#b0b7c1}
+.pt-meta{display:flex;gap:10px;margin:2px 0 0;font-size:var(--ui-font-small,12px);color:#5d6b7e}.pt-meta span{display:inline-flex;align-items:center;gap:3px}
+.paper-table .pt-tags .tag{font-size:var(--ui-font-small,12px);margin-right:4px;max-width:100%;vertical-align:middle}
+.pt-empty{color:#5d6b7e}
 .paper-table .pt-year,.paper-table .pt-quartile,.paper-table .pt-if,.paper-table .pt-date{font-variant-numeric:tabular-nums}
 .paper-table .pt-actions{text-align:center;padding:0 4px}
-.paper-table .pt-actions .icon-btn{width:26px;height:26px}
+.paper-table .pt-actions .icon-btn{width:28px;height:28px}
 
 .importance-input{display:inline-flex}
-.importance-input button{width:16px;height:22px;padding:0;font-size:14px;line-height:1;color:#d5d9df;transition:color .1s}
-.importance-input button.on{color:#f5b301}
-.importance-input:hover button{color:#f5b301}.importance-input button:hover~button{color:#d5d9df}
+ .importance-input button{width:20px;height:28px;padding:0;font-size:14px;line-height:1;color:#7c8798;transition:color .1s}
+.importance-input button.on{color:#946200}
+.importance-input:hover button{color:#946200}.importance-input button:hover~button{color:#7c8798}
 .importance-input button:focus-visible{outline:2px solid #2563eb;outline-offset:1px;border-radius:3px}
-.pagination{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:12px;margin:14px 0 4px;font-size:12px;color:#64748b}
+.pagination{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:12px;margin:14px 0 4px;font-size:var(--ui-font-small,12px);color:#5d6b7e}
 .pagination .page-range{margin-right:auto}
 .page-buttons{display:flex;align-items:center;gap:3px}
 .page-buttons>button:not(.icon-btn){min-width:28px;height:28px;padding:0 6px;border-radius:5px;border:1px solid transparent;color:#475569}
@@ -43,29 +41,17 @@
 .pagination select{height:28px;border:1px solid #e2e5e9;border-radius:5px;background:#fff;color:#475569;padding:0 6px}
 .page-jump{display:flex;align-items:center;gap:6px}.page-jump label{display:flex;align-items:center;gap:6px}
 .page-jump input{width:46px;height:28px;border:1px solid #e2e5e9;border-radius:5px;padding:0 6px;text-align:center}
-.folder-breadcrumb{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;color:#94a3b8}
-.folder-breadcrumb button{color:#64748b;padding:2px 0}.folder-breadcrumb button:hover{color:#2563eb;text-decoration:underline}
+.folder-breadcrumb{display:flex;align-items:center;gap:6px;min-width:0;font-size:var(--ui-font-small,12px);color:#5d6b7e}
+.folder-breadcrumb button{color:#5d6b7e;padding:2px 0}.folder-breadcrumb button:hover{color:#2563eb;text-decoration:underline}
 .folder-breadcrumb strong{color:#334155;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Pages without any quartile / impact-factor data do not spend width on them. */
 
-/* Hide secondary columns by the table's own width (the sidebar is resizable). Title always stays. */
-.paper-table-wrap{container-type:inline-size}
-/* Adaptive layout: each step hides a column once the title would fall below 240 px with default widths. */
-@container (max-width:1361px){.paper-table:not(.custom-widths):not(.pin-impact) .pt-if,.paper-table:not(.custom-widths):not(.pin-impact) col.c-if,.paper-table:not(.custom-widths):not(.pin-quartile) .pt-quartile,.paper-table:not(.custom-widths):not(.pin-quartile) col.c-quartile{display:none}}
-@container (max-width:1185px){.paper-table:not(.custom-widths):not(.pin-journal) .pt-journal,.paper-table:not(.custom-widths):not(.pin-journal) col.c-journal{display:none}}
-@container (max-width:1025px){.paper-table:not(.custom-widths):not(.pin-tags) .pt-tags,.paper-table:not(.custom-widths):not(.pin-tags) col.c-tags{display:none}}
-@container (max-width:905px){.paper-table:not(.custom-widths):not(.pin-authors) .pt-authors,.paper-table:not(.custom-widths):not(.pin-authors) col.c-authors{display:none}}
-@container (max-width:745px){.paper-table:not(.custom-widths):not(.pin-importance) .pt-importance,.paper-table:not(.custom-widths):not(.pin-importance) col.c-importance,.paper-table:not(.custom-widths):not(.pin-date) .pt-date,.paper-table:not(.custom-widths):not(.pin-date) col.c-date{display:none}}
-@container (max-width:401px){.paper-table:not(.custom-widths):not(.pin-status) .pt-state,.paper-table:not(.custom-widths):not(.pin-status) col.c-state{display:none}}
-@container (max-width:489px){.paper-table:not(.custom-widths):not(.pin-year) .pt-year,.paper-table:not(.custom-widths):not(.pin-year) col.c-year{display:none}}
+/* Keep selected fields reachable by horizontal scrolling at every library width. */
 @media(max-width:600px){.pagination .page-range{width:100%}}
-/* QA A30: a narrow library is a two-line list, title over "author · year · status"; the line is hidden otherwise. */
-.pt-narrow-line{display:none;margin-top:2px;font-size:11px;line-height:1.4;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@container (max-width:489px){.paper-table:not(.custom-widths) .pt-narrow-line{display:block}}
-.paper-takeaway{margin:5px 0 2px;color:#475569;font-size:12px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.metadata-title-preview{max-height:55vh;overflow:auto;padding:12px 12px 12px 28px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;line-height:1.6;white-space:normal;overflow-wrap:anywhere}
-.metadata-title-preview li{margin-bottom:8px}.metadata-candidate{padding:12px 0;border-bottom:1px solid #e2e8f0}.metadata-candidate label{display:flex;gap:8px;align-items:flex-start}.metadata-candidate p{margin:5px 0;font-size:12px}.notes-review-group h3{font-size:14px;margin:24px 0 12px}.notes-review-group h3 small{color:#64748b}
-.value-metrics{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 16px;color:#64748b;font-size:12px}.value-metrics span{padding:8px 12px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc}.value-metrics strong{color:#334155}
+.paper-takeaway{margin:5px 0 2px;color:#475569;font-size:var(--ui-font-dense,13px);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.metadata-title-preview{font-size:var(--ui-font-dense,13px);max-height:55vh;overflow:auto;padding:12px 12px 12px 28px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;line-height:1.6;white-space:normal;overflow-wrap:anywhere}
+.metadata-title-preview li{margin-bottom:8px}.metadata-candidate{font-size:var(--ui-font-dense,13px);line-height:var(--ui-line-height,1.5);overflow-wrap:anywhere;padding:12px 0;border-bottom:1px solid #e2e8f0}.metadata-candidate label{display:flex;gap:8px;align-items:flex-start}.metadata-candidate p{margin:5px 0;font-size:inherit}.notes-review-group h3{font-size:16px;line-height:1.4;margin:24px 0 12px}.notes-review-group h3 small{color:#5d6b7e}
+.value-metrics{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 16px;color:#5d6b7e;font-size:var(--ui-font-dense,13px)}.value-metrics span{padding:8px 12px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc}.value-metrics strong{color:#334155}
 
 /* One title line plus one takeaway line keeps the same text budget as a two-line title. */
 .paper-table .has-takeaway .pt-title-cell a{-webkit-line-clamp:1}
@@ -93,7 +79,7 @@
 .paper-table tbody tr:hover td.pt-check,.paper-table tbody tr:hover td.pt-actions{background:#f8fafc}
 .paper-table tbody tr.selected td.pt-check,.paper-table tbody tr.selected td.pt-actions{background:#eff5ff}
 .column-menu-reset{margin-top:4px;padding:6px;border-top:1px solid #e2e8f0;border-radius:0 0 6px 6px;text-align:left;font-size:13px;color:#2563eb}
-.column-menu-reset:disabled{color:#94a3b8;cursor:default}
+.column-menu-reset:disabled{color:#5d6b7e;cursor:default}
 
 /* Reading status column (PD-LIB-006/011 r12): its own column after importance; header does not sort. */
 .paper-table td.pt-state{white-space:nowrap}
@@ -103,9 +89,17 @@
 .pt-takeaway-row .takeaway-pencil{opacity:0}
 .paper-table tbody tr:hover .pt-takeaway-row .takeaway-pencil,.paper-table tbody tr:focus-within .pt-takeaway-row .takeaway-pencil,.pt-takeaway-row .takeaway-pencil:focus-visible{opacity:1}
 @media (hover:none){.pt-takeaway-row .takeaway-pencil{opacity:1}}
-.takeaway-add{font-size:11px;white-space:nowrap}
+.takeaway-add{font-size:var(--ui-font-small,12px);white-space:nowrap}
 .takeaway-popover{width:360px}
-.takeaway-popover-label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#64748b}
+.takeaway-popover-label{display:flex;flex-direction:column;gap:4px;font-size:var(--ui-font-small,12px);color:#5d6b7e}
 .takeaway-popover textarea{min-height:96px;max-height:40vh;resize:vertical;border:1px solid #cbd5e1;border-radius:6px;padding:6px 8px;font-size:13px;line-height:1.5;color:#1f2937}
 .takeaway-popover textarea[aria-invalid="true"]{border-color:#dc2626}
 .pt-takeaway-row .paper-takeaway{margin:0}
+
+/* Delineate pinned controls while data scrolls underneath, without covering their text. */
+.paper-table td.pt-check,.paper-table th.pt-check{box-shadow:1px 0 0 #e2e8f0}
+.paper-table td.pt-actions,.paper-table th.pt-actions{box-shadow:-1px 0 0 #e2e8f0}
+.paper-table td.pt-state{padding-left:8px;padding-right:8px}
+
+.paper-table-wrap:focus-visible{outline:2px solid var(--brand-focus,#2563eb);outline-offset:2px}
+.paper-table :is(a,button,input,select,[tabindex]){scroll-margin-inline:42px 48px}

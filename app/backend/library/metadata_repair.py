@@ -1,8 +1,8 @@
 """Literature discovery and multi-source metadata repair.
 
-Both are local preview -> explicit Send -> result. Discovery previews live in the data directory's request previews
-(`ctx.previews`, engine 'discovery'); pending repair batches (preview -> run -> review -> apply) in
-`ctx.repair_batches`. The web endpoints are in library/routes.py.
+A deliberate search/query action executes once. Metadata candidates remain in
+`ctx.repair_batches` for separate, conditional application; discovery is stateless.
+The web endpoints are in library/routes.py.
 
 Authors (PD-LIB-016, HOF-20261122-023): a paper is an author target when it has no authors, when it has exactly one
 author and a DOI (one name may be only the first author of an incomplete import). The reliable list (Crossref by DOI with matching DOI, title and
@@ -21,7 +21,7 @@ from xml.etree import ElementTree
 
 import httpx
 
-from backend.shared.errors import Busy, InvalidInput, PreconditionFailed, UpstreamFailed
+from backend.shared.errors import Busy, InvalidInput, UpstreamFailed
 from backend.library import rules as library_rules
 from backend.library import service as library_service
 
@@ -35,41 +35,24 @@ DOI_IN_TEXT = re.compile(r'10\.\d{4,9}/[-._;()/:A-Z0-9]+', re.I)
 CONFERENCE_HINT = re.compile(r'\b(proceedings|conference|conf\.?|cvpr|iccv|eccv|miccai|neurips|nips|icml|iclr|aaai|ijcai|acl|emnlp|naacl|midl|wacv)\b', re.I)
 
 
-def discovery_preview(ctx, body):
-    """Remember the reviewed search words for one explicit Send; returns the token and the exact endpoint."""
+async def discover(ctx, body):
+    """One explicit search sends only its bound input words to Crossref."""
     q = body.get('query')
     if not isinstance(q, str) or not q.strip() or len(q) > 500:
         raise InvalidInput('请输入 1–500 个字符的搜索词')
     q = q.strip()
-    for key in list(ctx.previews):
-        if ctx.previews[key]['expires'] < time.time():
-            ctx.previews.pop(key, None)
-    if len(ctx.previews) >= 100:
-        raise Busy('待确认请求过多，请关闭旧预览后重试')
-    token = secrets.token_urlsafe(28)
-    ctx.previews[token] = {'engine': 'discovery', 'query': q, 'expires': time.time()+900}
-    return {'token': token, 'query': q, 'endpoint': ENDPOINT}
-
-
-async def discovery_run(ctx, body):
-    """Send the previewed search words (only them) to Crossref after the explicit approval; up to 12 works."""
-    item = ctx.previews.get(body.get('token', ''))
-    if not item or item.get('engine') != 'discovery' or item['expires'] < time.time():
-        raise InvalidInput('搜索预览已过期，请重新准备')
-    if body.get('approval') not in {'Send', 'I approve submission'}:
-        raise PreconditionFailed('请核对完整搜索词后点击 Send')
-    ctx.previews.pop(body['token'], None)
-    q = item['query']
-    if not q.strip():
-        return []
     try:
         async with httpx.AsyncClient(timeout=25, trust_env=False, follow_redirects=False) as client:
-            r = await client.get(ENDPOINT, params={'query.bibliographic': q, 'rows': 12}, headers={'User-Agent': 'PaperDeskLocal/0.1 (local literature search)'})
-            r.raise_for_status()
-            items = r.json()['message']['items']
-    except Exception:
+            response = await client.get(ENDPOINT, params={'query.bibliographic': q, 'rows': 12},
+                                        headers={'User-Agent': 'PaperDeskLocal/0.1 (local literature search)'})
+            response.raise_for_status()
+            items = response.json()['message']['items']
+            return [{'title': (i.get('title') or ['Untitled'])[0],
+                     'authors': library_rules.authors_from_source(a.get('name') or ' '.join([a.get('given', ''), a.get('family', '')]) for a in i.get('author', [])),
+                     'year': str((i.get('published', {}).get('date-parts') or [['']])[0][0]),
+                     'doi': i.get('DOI', ''), 'journal': (i.get('container-title') or [''])[0], 'url': i.get('URL', '')} for i in items]
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError, AttributeError):
         raise UpstreamFailed('Crossref 暂时无法访问，请稍后重试；本地文献库仍可使用')
-    return [{'title': (i.get('title') or ['Untitled'])[0], 'authors': library_rules.authors_from_source(a.get('name') or ' '.join([a.get('given', ''), a.get('family', '')]) for a in i.get('author', [])), 'year': str((i.get('published', {}).get('date-parts') or [['']])[0][0]), 'doi': i.get('DOI', ''), 'journal': (i.get('container-title') or [''])[0], 'url': i.get('URL', '')} for i in items]
 
 
 def normalized(value):
@@ -214,61 +197,68 @@ async def _author_candidate(client, source, row):
         return None
 
 
-def get_preview(ctx, body, stage):
+def _review_batch(ctx, body):
     item = ctx.repair_batches.get(body.get('token', ''))
-    if not item or item['expires'] < time.time() or item['stage'] != stage:
-        raise InvalidInput('预览已过期或已使用，请重新预览')
+    if not item or item['expires'] < time.time() or item['stage'] != 'review':
+        raise InvalidInput('候选已过期或不可用，请重新查询')
     return item
 
 
-def preview(ctx, body):
-    previews = ctx.repair_batches
-    ids = body.get('ids')
-    if not isinstance(ids, list) or not ids or len(ids) > 50 or not all(isinstance(pid, str) for pid in ids):
-        raise InvalidInput('每批请选择 1–50 篇文献')
-    with ctx.connect() as c:
-        rows = [dict(r) for pid in dict.fromkeys(ids) for r in c.execute('SELECT id,title,authors,doi,year,journal FROM papers WHERE id=?', (pid,))]
+def _prepare_batch(ctx, body):
+    # Read and register atomically with deletion; provider awaits remain outside this lock.
+    with ctx.lock:
+        previews = ctx.repair_batches
+        ids = body.get('ids')
+        if not isinstance(ids, list) or not ids or len(ids) > 50 or not all(isinstance(pid, str) for pid in ids):
+            raise InvalidInput('每批请选择 1–50 篇文献')
+        with ctx.connect() as c:
+            rows = [dict(r) for pid in dict.fromkeys(ids) for r in c.execute('SELECT id,title,authors,doi,year,journal FROM papers WHERE id=?', (pid,))]
+            for row in rows:
+                row['authors_raw'] = row.get('authors')
+                row['authors'] = library_rules.author_names(row.get('authors'))
+                current = library_service.paper_source(c, row['id'])
+                row['source_urls'] = [current['url']] if current and current['kind'] == 'web' else []
+                row['check_authors'] = len(row['authors']) == 1 and bool(str(row['doi'] or '').strip())
+        rows = [r for r in rows if _standard_gap(r) or _author_target(r)]
+        if not rows:
+            raise InvalidInput('所选文献没有待补全字段')
+        for key in list(previews):
+            if previews[key]['expires'] < time.time():
+                previews.pop(key, None)
+        if len(previews) >= 30:
+            raise Busy('待确认批次过多，请稍后重试')
         for row in rows:
-            row['authors_raw'] = row.get('authors')
-            row['authors'] = library_rules.author_names(row.get('authors'))
-            current = library_service.paper_source(c, row['id'])
-            row['source_urls'] = [current['url']] if current and current['kind'] == 'web' else []
-            row['check_authors'] = len(row['authors']) == 1 and bool(str(row['doi'] or '').strip())
-    rows = [r for r in rows if _standard_gap(r) or _author_target(r)]
-    if not rows:
-        raise InvalidInput('所选文献没有待补全字段')
-    for key in list(previews):
-        if previews[key]['expires'] < time.time():
-            previews.pop(key, None)
-    if len(previews) >= 30:
-        raise Busy('待确认批次过多，请稍后重试')
-    for row in rows:
-        row['author_lookups'] = _author_lookup_plan(row, row['source_urls']) if _author_target(row) and not str(row['doi'] or '').strip() else []
-    token = secrets.token_urlsafe(28)
-    previews[token] = dict(rows=rows, expires=time.time()+1800, stage='preview')
+            row['author_lookups'] = _author_lookup_plan(row, row['source_urls']) if _author_target(row) and not str(row['doi'] or '').strip() else []
+        token = secrets.token_urlsafe(28)
+        previews[token] = dict(rows=rows, expires=time.time()+1800, stage='running')
+        return token, previews[token]
+
+
+def _query_details(token, item):
+    rows = item['rows']
     requests = []
     for row in rows:
         if str(row['doi'] or '').strip() and (_standard_gap(row) or _author_target(row)):
-            requests.append(dict(title=row['title'], source='Crossref（DOI 精确查询）', query=str(row['doi'] or '').strip()))
+            requests.append(dict(paper_id=row['id'], title=row['title'], source='Crossref（DOI 精确查询）', query=str(row['doi'] or '').strip()))
         elif _standard_gap(row):
-            requests.append(dict(title=row['title'], source='Crossref（标题查询）', query=row['title']))
+            requests.append(dict(paper_id=row['id'], title=row['title'], source='Crossref（标题查询）', query=row['title']))
         for lookup in row['author_lookups']:
-            requests.append(dict(title=row['title'], source=lookup['source'], query=lookup['query']))
-    unresolved_authors = [r['title'] for r in rows if _author_target(r) and not str(r['doi'] or '').strip() and not r['author_lookups']]
+            requests.append(dict(paper_id=row['id'], title=row['title'], source=lookup['source'], query=lookup['query']))
+    unresolved_authors = [dict(paper_id=r['id'], title=r['title']) for r in rows
+                          if _author_target(r) and not str(r['doi'] or '').strip() and not r['author_lookups']]
     return dict(token=token, endpoint=ENDPOINT, titles=[r['title'] for r in rows], requests=requests,
                 unresolved_authors=unresolved_authors, count=len(rows))
 
 
-async def run(ctx, body):
-    item = get_preview(ctx, body, 'preview')
-    if body.get('approval') not in {'Send', 'I approve submission'}:
-        raise PreconditionFailed('请先核对完整标题列表，再点击 Send')
-    item['stage'] = 'running'
+async def query(ctx, body):
+    token, item = _prepare_batch(ctx, body)
     results = []
     crossref_limited = False
-    # Send only reviewed titles, DOI values, or API identifiers. Authors, notes and PDF text stay local.
+    # Send only this selection's titles, DOI values, or API identifiers. Authors, notes and PDF text stay local.
     async with httpx.AsyncClient(timeout=25, trust_env=False, follow_redirects=False) as client:
-        for row in item['rows']:
+        for row in list(item['rows']):
+            if row['id'] not in {current['id'] for current in item['rows']}:
+                continue
             response = None
             best, safe = None, False
             author_candidate, author_reason = None, ''
@@ -325,38 +315,66 @@ async def run(ctx, body):
                                     author_source=(author_candidate or {}).get('source', ''), author_reason=author_reason))
             except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
                 results.append(dict(id=row['id'], title=row['title'], before=row, candidate=None, eligible=False,
-                                    reason='Crossref 查询失败，可重新预览并重试', author_candidate=None,
+                                    reason='Crossref 查询失败，可重试', author_candidate=None,
                                     authors_eligible=False, author_source='', author_reason='查询失败或未能确认，作者保持不变'))
             await asyncio.sleep(.2)
-    item.update(stage='review', results=results, expires=time.time()+3600)
-    return dict(token=body['token'], results=results)
+    with ctx.lock:
+        if ctx.repair_batches.get(token) is not item:
+            raise InvalidInput('查询对象已删除或批次已过期')
+        remaining = {row['id'] for row in item['rows']}
+        results = [row for row in results if row['id'] in remaining]
+        item.update(stage='review', results=results, expires=time.time()+3600)
+        return {**_query_details(token, item), 'results': results}
 
 
 def apply(ctx, body):
-    item = get_preview(ctx, body, 'review')
     ids = body.get('ids')
     if not isinstance(ids, list) or not all(isinstance(pid, str) for pid in ids):
         raise InvalidInput('请选择已核对的候选')
-    eligible = {r['id']: r for r in item['results'] if r['authors_eligible'] or r['eligible']}
-    if any(pid not in eligible for pid in ids):
-        raise InvalidInput('存在需要手工核对的候选')
-    updated, stale = 0, 0
-    with ctx.lock, ctx.connect() as c:
-        for pid in dict.fromkeys(ids):
-            r = eligible[pid]
-            current = c.execute('SELECT title,authors,doi,year,journal FROM papers WHERE id=?', (pid,)).fetchone()
-            if not current or any(current[k] != (r['before']['authors_raw'] if k == 'authors' else r['before'][k]) for k in ('title', *FIELDS, 'authors')):
-                stale += 1
-                continue
-            values = {k: r['candidate'][k] for k in FIELDS if r['eligible'] and not str(current[k] or '').strip() and r['candidate'] and r['candidate'][k]}
-            if r['authors_eligible']:
-                # The stored authors are still the previewed ones (checked above): the completed list keeps them.
-                values['authors'] = library_rules.encode_authors(r['author_candidate']['proposed'])
-            if 'journal' in values:
-                # A venue the user reviewed and applied is theirs: later imports only offer theirs (rules.venue_change).
-                values.update(journal_provenance='manual', journal_candidate='')
-            if values:
-                c.execute('UPDATE papers SET '+','.join(k+'=?' for k in values)+',updated=? WHERE id=?', [*values.values(), time.time(), pid])
-                updated += 1
-    item['stage'] = 'applied'
-    return dict(updated=updated, stale=stale)
+    ids = list(dict.fromkeys(ids))
+    with ctx.lock:
+        item = _review_batch(ctx, body)
+        eligible = {r['id']: r for r in item['results'] if r['authors_eligible'] or r['eligible']}
+        if any(pid not in eligible for pid in ids):
+            raise InvalidInput('存在需要手工核对的候选')
+        confirmed = item.get('applied', {})
+        outcomes = {}
+        with ctx.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            for pid in ids:
+                if pid in confirmed:
+                    continue
+                r = eligible[pid]
+                current = c.execute('SELECT title,authors,doi,year,journal FROM papers WHERE id=?', (pid,)).fetchone()
+                if not current or any(current[k] != (r['before']['authors_raw'] if k == 'authors' else r['before'][k]) for k in ('title', *FIELDS, 'authors')):
+                    outcomes[pid] = 'stale'
+                    continue
+                values = {k: r['candidate'][k] for k in FIELDS if r['eligible'] and not str(current[k] or '').strip() and r['candidate'] and r['candidate'][k]}
+                if r['authors_eligible']:
+                    # The frozen authors baseline still matches; keep the existing spellings.
+                    values['authors'] = library_rules.encode_authors(r['author_candidate']['proposed'])
+                if 'journal' in values:
+                    values.update(journal_provenance='manual', journal_candidate='')
+                if values:
+                    c.execute('UPDATE papers SET '+','.join(k+'=?' for k in values)+',updated=? WHERE id=?', [*values.values(), time.time(), pid])
+                outcomes[pid] = 'updated' if values else 'unchanged'
+        # Record only after the database commit. A lost response can reuse this
+        # batch's confirmation without consuming the other selected candidates.
+        confirmed.update(outcomes)
+        item['applied'] = confirmed
+        updated_ids = [pid for pid in ids if confirmed[pid] == 'updated']
+        stale_ids = [pid for pid in ids if confirmed[pid] == 'stale']
+        return dict(updated=len(updated_ids), stale=len(stale_ids), updated_ids=updated_ids,
+                    stale_ids=stale_ids, processed_ids=ids)
+
+
+def forget_paper(ctx, pid):
+    """After paper deletion commits, remove its query copies without renewing the batch."""
+    with ctx.lock:
+        for token, item in list(ctx.repair_batches.items()):
+            item['rows'] = [row for row in item.get('rows', []) if row.get('id') != pid]
+            if 'results' in item:
+                item['results'] = [row for row in item['results'] if row.get('id') != pid]
+            item.get('applied', {}).pop(pid, None)
+            if not item['rows']:
+                ctx.repair_batches.pop(token, None)

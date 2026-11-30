@@ -70,9 +70,8 @@ const EN = {
   '连接已在PaperDesk中撤销，请重新配对。': 'The connection was revoked in PaperDesk. Pair again.',
   '尚未连接PaperDesk。': 'Not connected to PaperDesk.',
   '网站要求登录（HTTP {0}）。请在浏览器中登录后重试，或下载后在PaperDesk手动导入。': 'The site requires sign-in (HTTP {0}). Sign in and retry, or download the file and import it in PaperDesk.',
-  '无法从此页面获取 PDF：网站拒绝了此次请求（HTTP {0}），不一定是未登录。请在浏览器中打开该 PDF 确认能查看或检查访问权限后重试。': 'Couldn’t get the PDF from this page: the site refused the request (HTTP {0}), which doesn’t necessarily mean you’re signed out. Open the PDF in the browser to check you can view it, or check your access, then retry.',
+  '网站拒绝下载PDF（{0}）。请在浏览器中确认PDF可打开后重试。': 'The site blocked the PDF download ({0}). Check that it opens in your browser, then retry.',
   '网站在 {0} 秒内没有响应，已停止获取，可重试。': 'The site did not respond within {0} seconds; fetching stopped. You can retry.',
-  '网站将请求转到 {0}，临时来源页仅设置在原地址。': 'The site redirected to {0}; the temporary referring page is set on the original address only.',
   '网站上找不到该文件（HTTP {0}）。': 'The file was not found on the site (HTTP {0}).',
   '网站返回错误（HTTP {0}）。': 'The site returned an error (HTTP {0}).',
   '无法从网站获取（网络错误或网站不允许读取）。': 'Could not fetch from the site (network error or the site does not allow reading).',
@@ -85,7 +84,6 @@ const EN = {
   'PaperDesk Importer · {0} 项待处理': 'PaperDesk Importer · {0} waiting for your decision',
   '待处理': 'Needs action', '已替换 PDF': 'PDF replaced', '已添加 PDF': 'PDF added', '未导入': 'Not imported',
   'PaperDesk 未保留待处理的文件，将重新获取后再检查。': 'PaperDesk no longer holds this file; it will be fetched and checked again.',
-  '保留了文献库中的原文献，此 PDF 未导入。': 'Kept the existing paper; this PDF was not imported.',
   'PaperDesk未运行或无法连接，选择未提交，可重试。': 'PaperDesk is not reachable; your choice was not sent. Try again.',
   'PaperDesk处理出错，选择未提交，可重试。': 'PaperDesk had an error; your choice was not sent. Try again.',
   '确认论文标题': 'Confirm the paper title',
@@ -102,7 +100,6 @@ const EN = {
   '作为新文献导入': 'Import as new paper', '不替换': 'Keep existing', '不导入': 'Don’t import',
   // update check of a paper in the library (PD-EXT-001 r25) and the empty list (PD-EXT-002 r26)
   '检查更新': 'Check for update', '正在检查更新': 'Checking for update', '文件相同': 'Same file', '取消检查': 'Cancel check',
-  '已保留文献库中的版本，未替换。': 'Kept the library copy; nothing was replaced.',
   '网站上的 PDF 与库中版本不同': 'The PDF on the site differs from the library copy',
   '文献库中的这篇文献已不存在': 'This paper is no longer in your library',
   '检查更新不会新增文献，可关闭此项。': 'Checking for an update never adds a paper; you can close this item.',
@@ -113,7 +110,6 @@ const EN = {
   '替换不会改动 PDF 内容和笔记，只把来源更新为此网页；不替换则保持原样。': 'Replacing changes neither the PDF nor your notes; only this page becomes its source. Keep leaves everything as it is.',
   '文献库中的文献已变化，请重新确认。': 'This paper changed in your library. Please check again.',
   '可重新检查后导入，或不导入。': 'You can check it again to import it, or not import it.',
-  '与库中文件相同：PDF 内容和笔记未改动，来源已更新为此网页。': 'Same file as in the library: the PDF and your notes are unchanged; this page is now its source.',
   '暂无最近的 PDF': 'No recent PDFs',
 };
 

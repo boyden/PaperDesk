@@ -15,9 +15,9 @@ const inLibrary = (status = 'existing', extra = {}) => {
   let task = createTask({url: URL_A, source: 'page', filename: 'PIIS153561082600471X.pdf', title: 'A Cell Paper', venue: 'Cancer Cell', pageUrl: PAGE}, {id: 'req-old-0001', now: 1});
   task = move(save(task, ['f1'], 2), 'fetching', {}, 3);
   task = move(task, 'importing', {}, 4);
-  return {...settle(task, {status, paper: {id: 'p1', short_id: 'abcdef', title: 'A Cell Paper'}}, 5), ...extra};
+  return {...settle(task, {status, paper: {id: 'p1',  title: 'A Cell Paper'}}, 5), ...extra};
 };
-const pendingResult = (titleMatch = 'same', papers = [{id: 'p1', short_id: 'abcdef', title: 'A Cell Paper', has_pdf: true, revision: 'r'}]) =>
+const pendingResult = (titleMatch = 'same', papers = [{id: 'p1',  title: 'A Cell Paper', has_pdf: true, revision: 'r'}]) =>
   ({status: 'pending', pending: {kind: 'same_title', title: 'A Cell Paper', papers, update_of: 'p1', title_match: titleMatch}});
 
 test('only a confirmed library row with a web URL offers "检查更新"', () => {
@@ -55,13 +55,13 @@ test('identical bytes kept on a check settle as "文件相同" on that paper and
   // PaperDesk offers Replace / Keep for the identical file; Keep answers `existing` for that paper.
   const waiting = settle(move(move(added, 'fetching'), 'importing'), {status: 'pending', pending: {...pendingResult().pending, same_file: true}});
   assert.equal(waiting.pending.sameFile, true);
-  const done = resolved(waiting, {status: 'existing', paper: {id: 'p1', short_id: 'abcdef', title: 'A Cell Paper'}}, 'keep');
+  const done = resolved(waiting, {status: 'existing', paper: {id: 'p1',  title: 'A Cell Paper'}}, 'keep');
   assert.equal(statusText(done), t('文件相同'));
   assert.deepEqual(done.update, {of: 'p1'}, 'the replaced row is no longer needed');
   assert.equal(canCheckUpdate(done), true);
   assert.equal(folderMode(done), 'add');
   // The same bytes belonging to another paper are "已在文献库" for that paper, never "文件相同".
-  const other = settle(move(move(added, 'fetching'), 'importing'), {status: 'existing', paper: {id: 'p9', short_id: 'zzzzzz', title: 'Other'}});
+  const other = settle(move(move(added, 'fetching'), 'importing'), {status: 'existing', paper: {id: 'p9',  title: 'Other'}});
   assert.equal(statusText(other), t('已在文献库'));
 });
 
@@ -84,10 +84,10 @@ test('changed bytes ask Replace / Keep for that paper; keep and cancel give the 
   // Keep: the old row with its id, status and folders' paper, plus a note.
   const kept = resolved(waiting, {status: 'discarded'}, 'keep');
   assert.deepEqual([kept.id, kept.status, kept.paper.id, kept.updateNote], [old.id, 'existing', 'p1', 'kept']);
-  assert.equal(reasonText(kept), t('已保留文献库中的版本，未替换。'));
+  assert.equal(reasonText(kept), '', 'the existing paper stays accessible without a second success explanation');
   assert.equal(canCheckUpdate(kept), true);
   // Replace confirmed by the user: replaced, on that paper.
-  const replaced = resolved(waiting, {status: 'replaced', paper: {id: 'p1', short_id: 'abcdef', title: 'A Cell Paper'}}, 'replace');
+  const replaced = resolved(waiting, {status: 'replaced', paper: {id: 'p1',  title: 'A Cell Paper'}}, 'replace');
   assert.deepEqual([replaced.status, replaced.paper.id, replaced.update], ['replaced', 'p1', {of: 'p1'}]);
   // Cancel while queued/fetching, or ✕ on a failed check: the row comes back; retry keeps it a check.
   assert.equal(cancel(added).id, old.id);
@@ -103,7 +103,7 @@ test('changed bytes ask Replace / Keep for that paper; keep and cancel give the 
 
 test('identical bytes (the user always gets Replace): "与库中文件相同" with Replace PDF / Keep existing; each choice settles the row', () => {
   const sameFile = (extra = {}) => ({status: 'pending', pending: {kind: 'same_title', title: 'A Cell Paper', same_file: true,
-    papers: [{id: 'p1', short_id: 'abcdef', title: 'A Cell Paper', authors: ['A. Author'], year: '2026', has_pdf: true, revision: 'r1'}], ...extra}});
+    papers: [{id: 'p1',  title: 'A Cell Paper', authors: ['A. Author'], year: '2026', has_pdf: true, revision: 'r1'}], ...extra}});
   let task = createTask({url: URL_A, source: 'page', filename: 'PIIS153561082600471X.pdf', title: 'A Cell Paper', pageUrl: PAGE}, {id: 'req-same-0001', now: 1});
   task = move(move(save(task, ['f1'], 2), 'fetching', {}, 3), 'importing', {}, 4);
   const waiting = settle(task, sameFile());
@@ -115,18 +115,18 @@ test('identical bytes (the user always gets Replace): "与库中文件相同" wi
   assert.deepEqual(pendingChoices(waiting), {target: waiting.pending.papers[0], actions: ['replace', 'keep']}, 'no import, no title step');
   assert.equal(rowView(waiting).pending, true);
   assert.equal(pendingText(settle(task, sameFile({changed: true}))).changed, t('文献库中的文献已变化，请重新确认。'));
-  // Replace PDF: PaperDesk records `replaced` without writing bytes; the row says so.
-  const replaced = resolved(waiting, {status: 'replaced', paper: {id: 'p1', short_id: 'abcdef', title: 'A Cell Paper'}}, 'replace');
+  // The protocol records `replaced`, while identical bytes have the truthful short label "Same file".
+  const replaced = resolved(waiting, {status: 'replaced', paper: {id: 'p1',  title: 'A Cell Paper'}}, 'replace');
   assert.deepEqual([replaced.status, replaced.identical, replaced.pending], ['replaced', true, null]);
-  assert.equal(statusText(replaced), t('已替换 PDF'));
-  assert.equal(reasonText(replaced), t('与库中文件相同：PDF 内容和笔记未改动，来源已更新为此网页。'));
+  assert.equal(statusText(replaced), t('文件相同'));
+  assert.equal(reasonText(replaced), '', 'the row already shows its settled state and source');
   // Keep existing: "已在文献库" as before (PaperDesk answers `existing`), and the row offers folders and a check.
-  const kept = resolved(waiting, {status: 'existing', paper: {id: 'p1', short_id: 'abcdef', title: 'A Cell Paper'}}, 'keep');
+  const kept = resolved(waiting, {status: 'existing', paper: {id: 'p1',  title: 'A Cell Paper'}}, 'keep');
   assert.deepEqual([kept.status, kept.identical, statusText(kept), reasonText(kept)], ['existing', undefined, t('已在文献库'), '']);
   assert.deepEqual([folderMode(kept), canCheckUpdate(kept)], ['add', true]);
   // A different-bytes replace is never marked identical.
   const normal = resolved(settle(task, {status: 'pending', pending: {kind: 'same_title', title: 'A Cell Paper', papers: sameFile().pending.papers}}),
-    {status: 'replaced', paper: {id: 'p1', short_id: 'abcdef', title: 'A Cell Paper'}}, 'replace');
+    {status: 'replaced', paper: {id: 'p1',  title: 'A Cell Paper'}}, 'replace');
   assert.equal(normal.identical, undefined);
   // The owning paper vanished: import (PaperDesk fetches and judges it again) or keep; an update check keeps only keep.
   const gone = settle(task, sameFile({papers: []}));

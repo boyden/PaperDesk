@@ -240,13 +240,6 @@ def citation(ctx, pid, style='plain'):
 BACKUP_TABLES = ('folders', 'folder_order', 'paper_folders', 'sidebar_order', 'readpaper_sources', 'readpaper_migrations', 'page_text', 'paper_sources', 'paper_citations')
 
 
-def restore_reservations(c, rows):
-    """Merge the backup's short-ID reservations; existing local addresses take precedence."""
-    for row in rows:
-        if library_rules.valid_short_id(row['short_id']) and re.fullmatch(r'[a-f0-9]{32}', row['paper_id'] or ''):
-            c.execute('INSERT OR IGNORE INTO paper_short_ids(short_id,paper_id) VALUES(?,?)', (row['short_id'], row['paper_id']))
-
-
 def merge_backup_rows(c, table, cols, rows):
     """Insert the backup rows (dicts) of one library table, columns `cols`, in order; a row already present is kept.
     Returns {'new', 'existing'}: how many rows were added and how many were already present."""
@@ -273,3 +266,8 @@ def restore_legacy_memberships(c, pairs):
     """Old packages kept a single folder in papers.folder_id: each (paper, folder) becomes a membership if the folder exists."""
     c.executemany('INSERT OR IGNORE INTO paper_folders(paper_id,folder_id) SELECT ?,? WHERE EXISTS(SELECT 1 FROM folders WHERE id=?)',
                   [(pid, fid, fid) for pid, fid in pairs])
+
+
+def library_identities(ctx):
+    with ctx.connect() as c:
+        return {'paper_ids': [r[0] for r in c.execute('SELECT id FROM papers')]}

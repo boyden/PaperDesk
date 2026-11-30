@@ -24,7 +24,7 @@ export const REASONS = {
   no_permission: '文件位于 {0}，尚未允许访问该站点。授权后可重试。',
   login: '网站要求登录（HTTP {0}）。请在浏览器中登录后重试，或下载后在PaperDesk手动导入。',
   // 403 is the site refusing the extension's request; it does not by itself mean the user is signed out (r1).
-  forbidden: '无法从此页面获取 PDF：网站拒绝了此次请求（HTTP {0}），不一定是未登录。请在浏览器中打开该 PDF 确认能查看或检查访问权限后重试。',
+  forbidden: '网站拒绝下载PDF（{0}）。请在浏览器中确认PDF可打开后重试。',
   timeout: '网站在 {0} 秒内没有响应，已停止获取，可重试。',
   not_found: '网站上找不到该文件（HTTP {0}）。',
   http: '网站返回错误（HTTP {0}）。',
@@ -42,17 +42,20 @@ export function statusText(task) {
   if (unconfirmed(task)) return t(UNCONFIRMED);
   // An update check (PD-EXT-001 r25): running, or settled with the library copy's exact bytes.
   if (task.update && ACTIVE.has(task.status)) return t('正在检查更新');
+  if (task.identical === true && task.status === 'replaced') return t('文件相同');
   if (sameFile(task)) return t('文件相同');
   return t(STATUS_LABEL[task.status] || task.status);
 }
 
 /** Reason shown under a task; PaperDesk's own rejection message is shown as PaperDesk wrote it. */
 export function reasonText(task) {
-  if (task.status === 'kept') return t('保留了文献库中的原文献，此 PDF 未导入。');
+  // Settled results already have a state beside their source. Only an actual
+  // problem or a pending choice needs another line beneath it.
+  if (task.status === 'kept') return '';
   if (task.status === 'deleted') return t('论文已从文献库删除，可重新导入；旧笔记和文件夹不会恢复。');
   if (unconfirmed(task)) return t('暂时无法确认论文是否仍在文献库，可重试。');
-  if (task.updateNote === 'kept' && IN_LIBRARY.has(task.status)) return t('已保留文献库中的版本，未替换。');
-  if (task.identical && task.status === 'replaced') return t('与库中文件相同：PDF 内容和笔记未改动，来源已更新为此网页。');
+  if (task.updateNote === 'kept' && IN_LIBRARY.has(task.status)) return '';
+  if (task.identical && task.status === 'replaced') return '';
   if (!task.reason || task.reason === 'cancelled') return '';
   // A folder chosen before saving was deleted in PaperDesk meanwhile: nothing was imported and the choice is kept (r18).
   if (task.reason === 'rejected' && task.detail === FOLDER_GONE) return t('所选文件夹已在PaperDesk中删除，未导入；请重新选择文件夹后重试。');
@@ -60,10 +63,7 @@ export function reasonText(task) {
   const template = REASONS[task.reason];
   const detail = task.reason === 'no_permission' ? hostOf(task.url) : task.detail || '';
   if (!template) return task.reason;
-  // The site sent the request on to another host: said so (host only), since the temporary Referer is set on the
-  // first address only.
-  const moved = task.redirectHost ? ' ' + t('网站将请求转到 {0}，临时来源页仅设置在原地址。', task.redirectHost) : '';
-  return t(template, detail) + moved;
+  return t(template, detail);
 }
 
 const PENDING_ERRORS = {

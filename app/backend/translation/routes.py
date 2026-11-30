@@ -18,9 +18,9 @@ def router(ctx):
         return chat_records.chats(ctx, pid)
 
     @api.delete('/api/papers/{pid}/chats/{cid}')
-    def delete_answer(pid: str, cid: str):
-        # One assistant answer of this paper only (PD-AI-001 删除单条回答); previews that ticked it become invalid.
-        return assistant.delete_answer(ctx, pid, cid)
+    def delete_message(pid: str, cid: str):
+        # Only the selected message ID; independent answers, notes and provenance remain.
+        return assistant.delete_message(ctx, pid, cid)
 
     @api.get('/api/papers/{pid}/translations')
     def translations(pid: str):
@@ -65,7 +65,7 @@ def router(ctx):
         if not str(item.get('mode', '')).startswith('translate'):
             # Every question uses the same progress, streaming and stop path, with or without an image.
             return await asking.run_question(ctx, item, body['token'], asking.run_id(body.get('run_id')))
-        return await translation.run_model_single(ctx, item, body['token'])
+        return await asking.run_inline_translation(ctx, item, body['token'])
 
     @api.get('/api/ai/runs/{rid}')
     def ai_run_progress(rid: str, start: int = Query(0, alias='from', ge=0)):

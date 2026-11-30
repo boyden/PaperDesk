@@ -10,7 +10,7 @@ demand, so neither is ever the only copy of anything:
   `version` grows by one per update: a run saves its new snapshot only over the version its preview read (or only
   when there was none), so two concurrent questions never overwrite a newer snapshot or count a message twice.
   A snapshot whose covered messages are not all still in `chats` is never used or saved (a deleted answer's text
-  must not reach a later request through an old summary); delete_answer removes it at once (`invalidate`).
+  must not reach a later request through an old summary); delete_message removes it at once (`invalidate`).
 - ai_paper_summaries: the page-segment summaries of a compacted paper text, keyed by paper and `content_key`, the
   hash of the PDF's sha256, the exact page sections sent (scope, page markers, extracted text) and SUMMARY_VERSION.
   A replaced PDF, another scope or changed page text gives another key, so a stale summary is never reused; rows of

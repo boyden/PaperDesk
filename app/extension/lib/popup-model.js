@@ -170,6 +170,7 @@ export function taskActions(task) {
  */
 export function folderMode(task) {
   if (canAddFolders(task)) return 'add';
+  if (task.reconcile) return null; // Receipt retry checks the original submitted folder choices, it cannot edit them.
   if (task.update) return null;  // an unsettled update check never changes folders
   return canStart(task) || canRetry(task) ? 'choose' : null;
 }
@@ -246,7 +247,7 @@ export function nextFocus(index, count, back = false) {
   return (index + (back ? count - 1 : 1)) % count;
 }
 
-export const opensPaper = task => IN_LIBRARY.has(task.status) && Boolean(task.paper?.short_id);
+export const opensPaper = task => IN_LIBRARY.has(task.status) && Boolean(task.paper?.id);
 
 /**
  * The choices a pending task offers (PD-EXT-001 冲突交互), given the candidate the user selected (`chosen`, a paper id):
@@ -278,7 +279,7 @@ export function decisionLayout(task) {
   const one = papers.length === 1 ? papers[0] : null;
   return {
     name: one?.title || displayName(task),
-    open: one?.short_id ? one : null,
+    open: one?.id ? one : null,
     pdfTitle: one && p.titleMatch === 'differs' && p.title && p.title !== one.title ? p.title : '',
     choices: papers.length > 1 ? papers : [],
   };

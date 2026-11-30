@@ -132,7 +132,7 @@ def bilingual_export(ctx, pid, batch):
     label = {'dictionary': '仅此词，非整页译文', 'translate_selection': '仅此选区，非整页译文',
              'translate_page': '本页翻译', 'translate_full': '全文任务原始请求范围', 'unknown': '任务类型未确认，仅导出已保存内容'}[mode]
     identity = '%s | %s | %s | %s | %s | %s' % (mode, batch, meta['provider_label'], meta['model'], meta['target'], status)
-    short = re.sub(r'[^A-Za-z0-9_-]', '', str(p.get('short_id') or p['id']))[:16]
+    short = re.sub(r'[^A-Za-z0-9_-]', '', str(p['id']))[:16]
     batch_name = re.sub(r'[^A-Za-z0-9_-]', '', batch)[:12]
     stem = 'paperdesk-%s-%s-%s%s' % (short, mode, batch_name, '-partial' if meta['partial'] else '')
     details = {'batch': batch, 'mode': mode, 'partial': meta['partial'], 'completeness_known': meta['completeness_known'],
@@ -483,6 +483,11 @@ def _notes_document(ctx, p, kind):
             provenance = '翻译来源：' + n['source_provider'] + ' · 目标语言：' + (n['translation_target'] or '未知')
             if n.get('translation_model'):
                 provenance += ' · 模型：' + n['translation_model']
+            source = n.get('translation_source') or {}
+            if source.get('partial'):
+                provenance += ' · 未完成（保存时）'
+            elif not source.get('completeness_known'):
+                provenance += ' · 保存时完整性未知'
             text += provenance + '\n\n'
             html_parts.append('<p class="translation-source">' + html.escape(provenance) + '</p>')
         quoted = '\n\n'.join('[第 %d 页] %s' % (seg['page'], seg['quote']) for seg in n['segments']) if n.get('segments') else n['quote']

@@ -38,9 +38,9 @@ test('the trigger shows the full short name and an arrow, without a "current mod
   assert.match(html,/aria-label="选择模型：DeepSeek"/,'the accessible name is the visible name (r5: no service, id or address)');
   assert.doesNotMatch(html,/deepseek-flash|api\.deepseek\.com|action-hint/,'a usable model has no hover/focus hint (r5)');
   const css=read('reader/ai-chat.css');
-  assert.match(css,/\.ai-model-trigger\{[^}]*white-space:nowrap/);
+  assert.match(css,/\.ai-model-trigger\{[^}]*white-space:normal/,'long names can reflow instead of overflowing a narrow panel');
   assert.ok(!/\.ai-model-(trigger|name)\{[^}]*text-overflow/.test(css),'the name is never cut with an ellipsis');
-  assert.match(css,/\.ai-model-trigger\{[^}]*flex:0 0 auto/,'the name does not shrink in a narrow panel');
+  assert.match(css,/\.ai-model-trigger\{[^}]*flex:0 1 auto[^}]*max-width:100%/,'the control stays bounded; text wraps without a smaller font or clipping');
 });
 
 test('same-service models have distinct short names; the accessible names carry no service, id or address (r5)',()=>{
@@ -134,10 +134,10 @@ test('menu placement (r4): below the button when it fits, above only when below 
   const low=modelMenuPosition({left:10,top:300,bottom:328},{width:200,height:400},{width:320,height:420});
   assert.equal(low.maxHeight,288);assert.equal(low.top,8,'above, from the top margin, when that side is larger');
   const css=read('reader/ai-chat.css');
-  assert.match(css,/\.ai-model-menu \[role=menuitemradio\],\.ai-model-menu>a\{[^}]*height:30px;white-space:nowrap/,'each option is a single line');
+  assert.match(css,/\.ai-model-menu \[role=menuitemradio\],\.ai-model-menu>a\{[^}]*font-size:var\(--ui-font-dense,13px\)[^}]*height:auto;white-space:normal[^}]*min-height:var\(--ui-control-height,32px\)[^}]*overflow-wrap:anywhere/,'normal readable rows grow for long names; actual placement and every action remain reachable');
 });
 
-test('each assistant answer has a delete control at its top with an accessible name; a question has none',()=>{
+test('each saved message has a delete control with an accessible name; questions keep their compact bubble',()=>{
   setLanguage('zh');
   const answer=renderToStaticMarkup(React.createElement(AiChatMessage,{message:{id:'a1',role:'assistant',content:'x'},onSave(){},onDelete:async()=>{}},React.createElement('div',{className:'markdown'},'Long answer')));
   const head=answer.indexOf('chat-message-head'),button=answer.indexOf('chat-delete'),body=answer.indexOf('Long answer');
@@ -145,7 +145,7 @@ test('each assistant answer has a delete control at its top with an accessible n
   assert.match(answer,/aria-label="删除这条回答"/);
   assert.match(answer,/存为笔记/);
   const question=renderToStaticMarkup(React.createElement(AiChatMessage,{message:{id:'q1',role:'user',content:'Q'},onDelete:async()=>{}},null));
-  assert.ok(!question.includes('chat-delete'));
+  assert.match(question,/aria-label="删除这个问题"/);assert.doesNotMatch(question,/chat-message-head/);
   setLanguage('en');
   assert.match(renderToStaticMarkup(React.createElement(AiChatMessage,{message:{id:'a1',role:'assistant',content:'x'},onDelete:async()=>{}},null)),/aria-label="Delete this answer"/);
   setLanguage('zh');

@@ -1,3 +1,4 @@
+from request_key_helpers import request_key
 """MCP reader control (PD-MCP-006): reader registration, commands, receipts and deadlines against a synthetic library."""
 import pytest
 
@@ -26,6 +27,7 @@ def mcp(tmp_path, monkeypatch):
     browser = {'Origin': str(client.base_url).rstrip('/'), 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors'}
 
     def call(tool, args=None, headers=auth):
+        if isinstance(args,dict) and 'request_id' in args:args={**args,'request_id':request_key(args['request_id'])}
         response = client.post('/api/mcp/tools/' + tool, headers=headers, json=args or {})
         assert response.status_code == 200, response.text
         return response.json()
@@ -93,7 +95,7 @@ def test_read_permission_discovers_reader_tools_and_no_reader_keeps_data_tools(m
     assert 'reader_control' not in ok(mcp.call('get_status'))['limitations']['unimplemented']
     assert ok(mcp.call('list_readers')) == {'items': [], 'total': 0}
     failed(mcp.call('get_reader', {'reader_id': 'a' * 32}), 'UI_UNAVAILABLE')
-    failed(mcp.call('navigate_reader', {'request_id': 'no-reader-1', 'reader_id': 'a' * 32, 'expected_context_revision': 'x', 'page': 1}), 'UI_UNAVAILABLE')
+    failed(mcp.call('navigate_reader', {'request_id': request_key('no-reader-1'), 'reader_id': 'a' * 32, 'expected_context_revision': 'x', 'page': 1}), 'UI_UNAVAILABLE')
     assert mcp.count('mcp_operations') == 0
     ok(mcp.call('get_paper', {'paper_id': mcp.pid}))  # no online reader never blocks data tools
 
@@ -128,7 +130,7 @@ def test_two_readers_listed_separately_selection_only_on_request_and_refs_usable
     assert ' '.join(text[ref['start']:ref['end']].split()) == quote
     assert ok(mcp.call('get_reader', {'reader_id': second.id, 'include_selection': True}))['selection'] is None
     organizer, organize_auth = pair(mcp.client, 'organize', name='Organizer', enable=False)
-    note = ok(mcp.call('create_note', {'request_id': 'selection-note-1', 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': 'mine', 'source_refs': [ref]}, organize_auth))
+    note = ok(mcp.call('create_note', {'request_id': request_key('selection-note-1'), 'paper_id': mcp.pid, 'kind': 'excerpt', 'content': 'mine', 'source_refs': [ref]}, organize_auth))
     web = next(item for item in mcp.client.get('/api/notes', params={'paper_id': mcp.pid}).json() if item['id'] == note['note_id'])
     assert ' '.join(web['quote'].split()) == quote
 
@@ -137,12 +139,12 @@ def test_navigate_needs_current_context_and_succeeds_only_on_receipt(mcp):
     first, second = mcp.Page(page=1), mcp.Page(page=1)
     revision = ok(mcp.call('get_reader', {'reader_id': first.id}))['context_revision']
     first.report(page=2)  # the user moved after the AI read the reader
-    error = failed(mcp.call('navigate_reader', {'request_id': 'stale-nav-1', 'reader_id': first.id, 'expected_context_revision': revision, 'page': 3}), 'CONTEXT_CHANGED')
+    error = failed(mcp.call('navigate_reader', {'request_id': request_key('stale-nav-1'), 'reader_id': first.id, 'expected_context_revision': revision, 'page': 3}), 'CONTEXT_CHANGED')
     assert mcp.count('mcp_operations') == 0 and error['details']['context_revision'] != revision
     revision = error['details']['context_revision']
-    failed(mcp.call('navigate_reader', {'request_id': 'both-nav-1', 'reader_id': first.id, 'expected_context_revision': revision, 'page': 3, 'source_ref': 'x'}), 'VALIDATION_ERROR')
-    failed(mcp.call('navigate_reader', {'request_id': 'range-nav-1', 'reader_id': first.id, 'expected_context_revision': revision, 'page': 99}), 'VALIDATION_ERROR')
-    args = {'request_id': 'navigate-1', 'reader_id': first.id, 'expected_context_revision': revision, 'page': 3}
+    failed(mcp.call('navigate_reader', {'request_id': request_key('both-nav-1'), 'reader_id': first.id, 'expected_context_revision': revision, 'page': 3, 'source_ref': 'x'}), 'VALIDATION_ERROR')
+    failed(mcp.call('navigate_reader', {'request_id': request_key('range-nav-1'), 'reader_id': first.id, 'expected_context_revision': revision, 'page': 99}), 'VALIDATION_ERROR')
+    args = {'request_id': request_key('navigate-1'), 'reader_id': first.id, 'expected_context_revision': revision, 'page': 3}
     created = mcp.call('navigate_reader', args)
     pending = ok(created, 'pending')
     op = created['operation_id']
@@ -170,7 +172,7 @@ def test_navigate_needs_current_context_and_succeeds_only_on_receipt(mcp):
 def test_page_rechecks_context_and_draft_wait_cancel_and_continue(mcp):
     page = mcp.Page()
     revision = ok(mcp.call('get_reader', {'reader_id': page.id}))['context_revision']
-    op = mcp.call('navigate_reader', {'request_id': 'raced-nav-1', 'reader_id': page.id, 'expected_context_revision': revision, 'page': 2})['operation_id']
+    op = mcp.call('navigate_reader', {'request_id': request_key('raced-nav-1'), 'reader_id': page.id, 'expected_context_revision': revision, 'page': 2})['operation_id']
     assert page.poll()['command']['operation_id'] == op
     page.state['zoom'] = 150  # the user zoomed while the command travelled
     assert page.act(op, 'start', state=page.state)['approved'] is False
@@ -178,7 +180,7 @@ def test_page_rechecks_context_and_draft_wait_cancel_and_continue(mcp):
     assert error['status'] == 'failed' and error['error']['code'] == 'CONTEXT_CHANGED'
 
     revision = page.report()
-    layout = {'request_id': 'layout-tab-1', 'reader_id': page.id, 'expected_context_revision': revision, 'patch': {'right_tab': 'figures'}}
+    layout = {'request_id': request_key('layout-tab-1'), 'reader_id': page.id, 'expected_context_revision': revision, 'patch': {'right_tab': 'figures'}}
     op = mcp.call('set_reader_layout', layout)['operation_id']
     assert page.poll()['command']['patch'] == {'right_tab': 'figures'}
     waiting = page.act(op, 'waiting')
@@ -187,7 +189,7 @@ def test_page_rechecks_context_and_draft_wait_cancel_and_continue(mcp):
     cancelled = mcp.call('set_reader_layout', layout)
     failed(cancelled, 'CANCELLED', status='cancelled')
 
-    op = mcp.call('set_reader_layout', layout | {'request_id': 'layout-tab-2'})['operation_id']
+    op = mcp.call('set_reader_layout', layout | {'request_id': request_key('layout-tab-2')})['operation_id']
     page.poll()
     page.act(op, 'waiting')
     assert page.act(op, 'start', state=page.state)['approved'] is True  # the user saved or discarded the draft
@@ -197,7 +199,7 @@ def test_page_rechecks_context_and_draft_wait_cancel_and_continue(mcp):
 
     # Closing the tab while the user still decides ends the command as not applied.
     revision = page.report()
-    op = mcp.call('set_reader_layout', layout | {'request_id': 'layout-tab-3', 'expected_context_revision': revision, 'patch': {'right_tab': 'notes'}})['operation_id']
+    op = mcp.call('set_reader_layout', layout | {'request_id': request_key('layout-tab-3'), 'expected_context_revision': revision, 'patch': {'right_tab': 'notes'}})['operation_id']
     page.poll()
     page.act(op, 'waiting')
     assert mcp.client.post(f'/api/mcp/readers/{page.id}/close', headers=page.headers).status_code == 200
@@ -210,24 +212,64 @@ def test_layout_patch_is_a_strict_whitelist(mcp):
     page = mcp.Page()
     revision = ok(mcp.call('get_reader', {'reader_id': page.id}))['context_revision']
     base = {'reader_id': page.id, 'expected_context_revision': revision}
-    for index, patch in enumerate([{'zoom': 120, 'fit_width': True}, {'left_tab': 'pages'}, {'right_width': 900}, {'zoom': 10},
+    for index, patch in enumerate([{'zoom': 120, 'fit_width': True}, {'left_tab': 'pages'}, {'right_width': 279}, {'zoom': 10},
                                    {'fit_width': False}, {'right_tab': 'chat'}, {'left_open': 'yes'}, {}]):
         failed(mcp.call('set_reader_layout', base | {'request_id': f'bad-layout-{index}', 'patch': patch}), 'VALIDATION_ERROR')
     assert mcp.count('mcp_operations') == 0
-    created = mcp.call('set_reader_layout', base | {'request_id': 'good-layout-1', 'patch': {'fit_width': True, 'left_open': True, 'left_width': 250}})
+    created = mcp.call('set_reader_layout', base | {'request_id': request_key('good-layout-1'), 'patch': {'fit_width': True, 'left_open': True, 'left_width': 250}})
     assert ok(created, 'pending')['patch'] == {'fit_width': True, 'left_open': True, 'left_width': 250}
+
+
+def test_layout_widths_beyond_old_caps_succeed_only_after_matching_reader_receipt(mcp):
+    page, other = mcp.Page(left_open=True, left_mode='docked'), mcp.Page()
+    revision = ok(mcp.call('get_reader', {'reader_id': page.id}))['context_revision']
+    patch = {'left_width': 400, 'right_width': 600}
+    created = mcp.call('set_reader_layout', {'request_id': 'larger-reader-layout', 'reader_id': page.id,
+                                           'expected_context_revision': revision, 'patch': patch})
+    assert ok(created, 'pending')['patch'] == patch
+    op = created['operation_id']
+    assert page.poll()['command']['patch'] == patch
+    assert page.act(op, 'start', state=page.state)['approved'] is True
+    page.state.update(patch)
+    assert page.act(op, 'receipt', ok=True, state=page.state)['status'] == 'succeeded'
+    result = operation(mcp, op)
+    assert result['committed'] is True and result['result']['layout']['left_width'] == 400
+    assert result['result']['layout']['right_width'] == 600
+    assert ok(mcp.call('get_reader', {'reader_id': other.id}))['layout']['right_width'] == 360
+
+
+def test_a_clamped_or_unapplied_layout_cannot_claim_success(mcp):
+    page = mcp.Page()
+    revision = ok(mcp.call('get_reader', {'reader_id': page.id}))['context_revision']
+    created = mcp.call('set_reader_layout', {'request_id': 'unreached-reader-width', 'reader_id': page.id,
+                                           'expected_context_revision': revision, 'patch': {'right_width': 600}})
+    op = created['operation_id'];page.poll()
+    assert page.act(op, 'start', state=page.state)['approved'] is True
+    page.state['right_width'] = 480
+    assert page.act(op, 'receipt', ok=True, state=page.state)['status'] == 'failed'
+    result = operation(mcp, op)
+    assert result['status'] == 'failed' and result['committed'] is False
+    assert result['error']['code'] == 'UI_FAILED'
+    assert result['result'] is None
+
+
+@pytest.mark.parametrize('patch', [{'left_width': 179}, {'right_width': 279}, {'left_width': True},
+                                  {'right_width': float('nan')}, {'right_width': float('inf')}])
+def test_layout_width_validation_retains_minimum_and_finite_number_rules(patch):
+    with pytest.raises(mcp_readers.ReadError):
+        mcp_readers.ReaderHub._layout(patch)
 
 
 def test_unclaimed_and_unstarted_commands_expire_and_running_becomes_unknown_then_reconciles(mcp, monkeypatch):
     page = mcp.Page()
     revision = ok(mcp.call('get_reader', {'reader_id': page.id}))['context_revision']
     monkeypatch.setattr(mcp_readers, 'CLAIM_SECONDS', -1)
-    op = mcp.call('navigate_reader', {'request_id': 'late-nav-1', 'reader_id': page.id, 'expected_context_revision': revision, 'page': 2})['operation_id']
+    op = mcp.call('navigate_reader', {'request_id': request_key('late-nav-1'), 'reader_id': page.id, 'expected_context_revision': revision, 'page': 2})['operation_id']
     expired = operation(mcp, op)
     assert expired['status'] == 'failed' and expired['error']['code'] == 'COMMAND_EXPIRED'
     monkeypatch.setattr(mcp_readers, 'CLAIM_SECONDS', 30)
     # A late page never receives an expired command (the queue only holds it; delivery re-checks).
-    op = mcp.call('navigate_reader', {'request_id': 'unknown-nav-1', 'reader_id': page.id, 'expected_context_revision': revision, 'page': 2})['operation_id']
+    op = mcp.call('navigate_reader', {'request_id': request_key('unknown-nav-1'), 'reader_id': page.id, 'expected_context_revision': revision, 'page': 2})['operation_id']
     assert page.poll()['command']['operation_id'] == op
     monkeypatch.setattr(mcp_readers, 'APPLY_SECONDS', -1)
     page.act(op, 'start', state=page.state)
@@ -237,15 +279,15 @@ def test_unclaimed_and_unstarted_commands_expire_and_running_becomes_unknown_the
     reconciled = operation(mcp, op, refresh=True)
     assert reconciled['status'] == 'succeeded' and reconciled['result']['reconciled'] is True
     # Retrying the same request only reads the same operation.
-    replay = mcp.call('navigate_reader', {'request_id': 'unknown-nav-1', 'reader_id': page.id, 'expected_context_revision': revision, 'page': 2})
+    replay = mcp.call('navigate_reader', {'request_id': request_key('unknown-nav-1'), 'reader_id': page.id, 'expected_context_revision': revision, 'page': 2})
     assert replay['operation_id'] == op and replay['status'] == 'succeeded'
 
 
 def test_open_reader_opens_only_its_own_route_and_completes_on_the_new_tab(mcp):
-    failed(mcp.call('open_reader', {'request_id': 'open-missing-1', 'paper_id': 'nope'}), 'NOT_FOUND')
-    created = mcp.call('open_reader', {'request_id': 'open-reader-1', 'paper_id': mcp.pid, 'page': 2})
+    failed(mcp.call('open_reader', {'request_id': request_key('open-missing-1'), 'paper_id': 'nope'}), 'NOT_FOUND')
+    created = mcp.call('open_reader', {'request_id': request_key('open-reader-1'), 'paper_id': mcp.pid, 'page': 2})
     data = ok(created, 'pending')
-    assert data['reader_url'] == '/papers/' + (mcp.paper['short_id'] or mcp.pid) and data['open_url'].endswith(data['reader_url'] + '?page=2')
+    assert data['reader_url'] == '/papers/' + (mcp.paper['id'] or mcp.pid) and data['open_url'].endswith(data['reader_url'] + '?page=2')
     assert len(mcp.opened) == 1 and mcp.opened[0].startswith(data['open_url'] + '&mcp_open=')
     launch = mcp.opened[0].split('mcp_open=')[1]
     tab = mcp.Page(page=2, launch=launch)
@@ -260,7 +302,7 @@ def test_open_reader_opens_only_its_own_route_and_completes_on_the_new_tab(mcp):
 
 def test_open_reader_blocked_returns_link_and_replays_the_same_failure(mcp):
     mcp.access.readers.opener = lambda url: False
-    args = {'request_id': 'open-blocked-1', 'paper_id': mcp.pid}
+    args = {'request_id': request_key('open-blocked-1'), 'paper_id': mcp.pid}
     error = failed(mcp.call('open_reader', args), 'UI_OPEN_BLOCKED')
     assert error['details']['reader_url'].startswith('/papers/') and error['details']['open_url'].startswith('http')
     again = mcp.call('open_reader', args)
@@ -271,7 +313,7 @@ def test_open_reader_blocked_returns_link_and_replays_the_same_failure(mcp):
 def test_revoking_the_connection_cancels_unstarted_commands_and_disabled_mcp_stops_polling(mcp):
     page = mcp.Page()
     revision = ok(mcp.call('get_reader', {'reader_id': page.id}))['context_revision']
-    op = mcp.call('navigate_reader', {'request_id': 'revoked-nav-1', 'reader_id': page.id, 'expected_context_revision': revision, 'page': 2})['operation_id']
+    op = mcp.call('navigate_reader', {'request_id': request_key('revoked-nav-1'), 'reader_id': page.id, 'expected_context_revision': revision, 'page': 2})['operation_id']
     assert page.poll()['command']['operation_id'] == op
     revoked = mcp.client.post(f'/api/mcp/connections/{mcp.connection["id"]}/revoke', headers=mcp.client.admin_headers,
                               json={'expected_revision': mcp.connection['scope_revision']})

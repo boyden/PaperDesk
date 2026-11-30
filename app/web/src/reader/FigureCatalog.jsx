@@ -10,6 +10,7 @@ import './figure-catalog.css';
 
 const sources=localizeLabels({grid:'网格表格',ruled:'三线表',raster:'嵌入图片',vector:'矢量图',mixed:'组合图',manual:'手动框选'});
 const cellText=value=>{const text=String(value??'').replace(/[\t\r\n]+/g,' ');return /^[\s]*[=+@-]/.test(text)?"'"+text:text;};
+const catalogLabel=figure=>figureLabel(figure)||(figure.manual?tr("手动框选"):tr("已校正图表"));
 
 function FigureMenu({figure,onPin,onEdit,onReframe,onRemove,busy}){
   const kind=figure.kind==='table'?tr("表格"):tr("图片 / 矢量图"),source=(sources[figure.source]||figure.source||tr("图表"))+(figure.corrected?tr(" · 已校正"):'');
@@ -34,20 +35,20 @@ function FigureCardText({figure:f}){
   </>;
 }
 
-export function FigureCatalog({pid,pdfSha,figures,onFigure,onLocate,onPin,onCapture,reload,notify,loading=false,analysis=null,onRetry}){
+export function FigureCatalog({pid,pdfSha,figures,onFigure,onLocate,onPin,onCapture,reload,notify,loading=false,analysis=null,analysisNoticeHidden=false,onRetry}){
   const [filter,setFilter]=useState('all'),[hidden,setHidden]=useState([]),[showHidden,setShowHidden]=useState(false),[busy,setBusy]=useState(false),[edit,setEdit]=useState(null),[deleting,setDeleting]=useState(null);
   const {active,chips,visible}=figureFilters(figures,filter);
   useEffect(()=>{let active=true;api(`/papers/${pid}/figures/hidden`).then(r=>{if(active)setHidden(r.items);}).catch(e=>notify(e.message));return()=>{active=false;};},[pid,figures]);
   async function restore(ids){setBusy(true);try{await api(`/papers/${pid}/figures/restore`,json({ids}));await reload();setHidden(v=>v.filter(item=>!ids.includes(item.id)));notify(tr("已恢复所选图表"));}catch(e){notify(e.message);}finally{setBusy(false);}}
   async function remove(f){setBusy(true);try{await api(`/papers/${pid}/figures/${f.id}`,{method:'DELETE'});await reload();setDeleting(null);notify(f.manual?tr("已删除手动图表"):tr("已隐藏，可恢复自动识别"));}catch(e){notify(e.message);}finally{setBusy(false);}}
   return <div className="figure-catalog"><div className="side-heading"><h3>{tr("图表与表格 ")}<small>{figures.length}</small></h3><button className="btn small" onClick={()=>onCapture(null)}><Plus size={14}/>{tr("添加")}</button></div>
-    <AnalysisStatus state={analysis} loading={loading} running={tr("正在识别图表与表格…首次分析整篇 PDF 可能需要片刻。")} onRetry={onRetry}/>
+    <AnalysisStatus state={analysis} loading={loading} hasContent={figures.length>0} hidden={analysisNoticeHidden} running={tr("正在识别图表与表格…首次分析整篇 PDF 可能需要片刻。")} onRetry={onRetry}/>
     {chips.length>0&&<div className="catalog-filters" role="group" aria-label={tr("图表类别")}>{chips.map(([key,label,count])=><button key={key} className={active===key?'active':''} aria-pressed={active===key} onClick={()=>setFilter(key)}>{tr(label)} <small>{count}</small></button>)}</div>}
     {!!hidden.length&&<button className="catalog-restore" aria-expanded={showHidden} disabled={busy} onClick={()=>setShowHidden(v=>!v)}>{tr("已隐藏图表")}（{hidden.length}）</button>}
     {showHidden&&hidden.length>0&&<section className="catalog-hidden-list" aria-label={tr("已隐藏图表")}><button className="btn small" disabled={busy} onClick={()=>restore(hidden.map(item=>item.id))}>{tr("恢复全部隐藏图表")}</button>{hidden.map(item=><article key={item.id}><img loading="lazy" src={cropURL(pid,item.page,item.rect)} alt={item.caption||tr("隐藏的图表")}/><p>{tr("第 ")}{item.page}{tr(" 页")} · {item.caption||tr("无图注")}</p><button className="btn small" disabled={busy} onClick={()=>restore([item.id])}>{tr("恢复此图表")}</button></article>)}</section>}
     {visible.map((f,i)=><article className="figure-card catalog-card" key={f.id||i}>
-      <header><strong className="catalog-label">{figureLabel(f)||(f.manual?tr("手动框选"):tr("已校正图表"))}</strong><button className="catalog-page" onClick={()=>onLocate(f.page,f.rect[1])}>{tr("第 ")}{f.page}{tr(" 页 ")}<ArrowUpRight size={12}/></button><FigureMenu figure={f} onPin={onPin} onEdit={setEdit} onReframe={item=>setEdit({...item,startReframe:true})} onRemove={item=>item.manual?setDeleting(item):remove(item)} busy={busy}/></header>
-      <button className="figure-preview-button" aria-label={tr`打开第 ${f.page} 页${f.kind==='table'?tr("表格"):tr("图表")} ${i+1}`} onClick={()=>onFigure(f,visible)}><img loading="lazy" src={cropURL(pid,f.page,f.rect)} alt={figureLabel(f)||tr`第 ${f.page} 页${f.kind==='table'?tr("表格"):tr("图表")}`}/></button>
+      <header><strong className="catalog-label">{catalogLabel(f)}</strong><button className="catalog-page" onClick={()=>onLocate(f.page,f.rect[1])}>{tr("第 ")}{f.page}{tr(" 页 ")}<ArrowUpRight size={12}/></button><FigureMenu figure={f} onPin={onPin} onEdit={setEdit} onReframe={item=>setEdit({...item,startReframe:true})} onRemove={item=>item.manual?setDeleting(item):remove(item)} busy={busy}/></header>
+      <button className="figure-preview-button" aria-label={tr`打开第 ${f.page} 页${''} ${catalogLabel(f)}`} onClick={()=>onFigure(f,visible)}><img loading="lazy" src={cropURL(pid,f.page,f.rect)} alt={catalogLabel(f)}/></button>
       <FigureCardText figure={f}/>
       {f.kind==='table'&&<details className="catalog-table"><summary>{tr("查看单元格")}{!!f.cells?.length&&<> · {f.cells.length}{tr(" 行 × ")}{Math.max(...f.cells.map(r=>r.length))}{tr(" 列")}</>}</summary>{f.cells?.length?<><div className="catalog-table-scroll"><table><tbody>{f.cells.slice(0,12).map((row,ri)=><tr key={ri}>{row.map((cell,ci)=><td key={ci}>{cell}</td>)}</tr>)}</tbody></table></div>{f.cells.length>12&&<small>{tr("预览前 12 行；复制与下载包含全部行。")}</small>}<p className="fineprint">{tr("请对照原表核对合并单元格、列顺序与数字。")}</p><div className="catalog-actions"><button className="btn small" onClick={()=>navigator.clipboard.writeText(f.cells.map(row=>row.map(cellText).join('\t')).join('\n')).then(()=>notify(tr("表格已复制，可粘贴到电子表格"))).catch(()=>notify(tr("复制失败，请使用 CSV 下载")))}><Copy size={13}/>{tr("复制表格")}</button><DownloadLink className="btn small" href={`/api/papers/${pid}/figures/${f.id}/table.csv`} file={{...exportFiles.csv,filename:`table-page-${f.page}.csv`}}><Download size={13}/>CSV</DownloadLink></div><small>{tr("以公式符号开头的文本会加单引号，避免电子表格执行公式。")}</small></>:<p className="fineprint">{tr("保留原表图像；未识别出可靠单元格，暂不能导出数据。可重新框选带网格的范围。")}</p>}</details>}
       {deleting?.id===f.id&&<div className="inline-confirm">{tr("只删除此目录条目，原 PDF 和已有截图笔记会保留。确认删除？")}<button disabled={busy} onClick={()=>remove(f)}>{tr("确认删除")}</button><button onClick={()=>setDeleting(null)}>{tr("取消")}</button></div>}

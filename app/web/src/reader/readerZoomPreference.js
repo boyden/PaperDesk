@@ -1,3 +1,4 @@
+import {canPersistPaper} from '../shared/paperPreferences.js';
 const key = id => 'paperdesk.reader.zoom.' + id;
 export function readReaderZoom(storage, id) {
   try {
@@ -8,5 +9,6 @@ export function readReaderZoom(storage, id) {
   return {mode:'fit',zoom:100};
 }
 export function writeReaderZoom(storage,id,mode,zoom) {
+  if(!canPersistPaper(id))return false;
   try { storage.setItem(key(id),JSON.stringify({mode,zoom:mode==='fit'?100:zoom}));return true; } catch { return false; }
 }

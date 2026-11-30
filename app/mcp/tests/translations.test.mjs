@@ -1,3 +1,4 @@
+import {requestKey} from './requestKey.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
@@ -42,7 +43,7 @@ test('prepare shows the text, execute runs it as a task and the schema rejects i
   assert.equal(prepared.isError, false);
   assert.equal(prepared.structuredContent.data.executed, false);
   assert.equal(prepared.structuredContent.data.requests[0].page, 1);
-  const executed = await client.callTool({name: 'paperdesk_execute_translation', arguments: {request_id: 'translate-request-1', snapshot_token: prepared.structuredContent.data.snapshot_token}});
+  const executed = await client.callTool({name: 'paperdesk_execute_translation', arguments: {request_id: requestKey('translate-request-1'), snapshot_token: prepared.structuredContent.data.snapshot_token}});
   assert.equal(executed.isError, false);
   assert.equal(executed.structuredContent.status, 'running');
   assert.equal(executed.structuredContent.data.kind, 'translation');
@@ -58,10 +59,10 @@ test('prepare shows the text, execute runs it as a task and the schema rejects i
     ['prepare_translation', {paper_id: 'paper-a', mode: 'chat'}],
     ['prepare_translation', {paper_id: 'paper-a', mode: 'translate_page', page_range: {start: 0, end: 0}}],
     ['execute_translation', {snapshot_token: 'snapshot-1'}],
-    ['execute_translation', {request_id: 'translate-request-2', snapshot_token: 'snapshot-1', approved: true}],
-    ['execute_translation', {request_id: 'translate-request-3', snapshot_token: 'snapshot-1', confirmation: 'Send'}],
-    ['retry_translation', {request_id: 'translate-retry-1', operation_id: 'operation-translation-1', expected_revision: 'revision-1', scope: 'everything'}],
-    ['retry_translation', {request_id: 'translate-retry-2', operation_id: 'operation-translation-1', expected_revision: 'revision-1', scope: 'failed_units', service: 'deepl'}],
+    ['execute_translation', {request_id: requestKey('translate-request-2'), snapshot_token: 'snapshot-1', approved: true}],
+    ['execute_translation', {request_id: requestKey('translate-request-3'), snapshot_token: 'snapshot-1', confirmation: 'Send'}],
+    ['retry_translation', {request_id: requestKey('translate-retry-1'), operation_id: 'operation-translation-1', expected_revision: 'revision-1', scope: 'everything'}],
+    ['retry_translation', {request_id: requestKey('translate-retry-2'), operation_id: 'operation-translation-1', expected_revision: 'revision-1', scope: 'failed_units', service: 'deepl'}],
   ]) {
     const result = await client.callTool({name: 'paperdesk_' + name, arguments: args});
     assert.equal(result.structuredContent.error.code, 'VALIDATION_ERROR', name + JSON.stringify(args));
@@ -69,14 +70,14 @@ test('prepare shows the text, execute runs it as a task and the schema rejects i
   assert.equal(toolCalls(backend), before);
   const dictionary = await client.callTool({name: 'paperdesk_prepare_translation', arguments: {paper_id: 'paper-a', mode: 'dictionary', source_refs: [{ref, start: 3, end: 8}]}});
   assert.equal(dictionary.isError, false);
-  const retried = await client.callTool({name: 'paperdesk_retry_translation', arguments: {request_id: 'translate-retry-3', operation_id: 'operation-translation-1', expected_revision: 'revision-1', scope: 'failed_units'}});
+  const retried = await client.callTool({name: 'paperdesk_retry_translation', arguments: {request_id: requestKey('translate-retry-3'), operation_id: 'operation-translation-1', expected_revision: 'revision-1', scope: 'failed_units'}});
   assert.equal(retried.structuredContent.data.retry_of, 'operation-translation-1');
 });
 
 test('an unknown outcome is a successful protocol answer, and a restarted sidecar polls the same operation', async t => {
   const {backend, client} = await connect(t, TRANSLATION_TOOLS);
   backend.state.translationStatus = 'execution_unknown';
-  const executed = await client.callTool({name: 'paperdesk_execute_translation', arguments: {request_id: 'translate-request-9', snapshot_token: 'snapshot-1'}});
+  const executed = await client.callTool({name: 'paperdesk_execute_translation', arguments: {request_id: requestKey('translate-request-9'), snapshot_token: 'snapshot-1'}});
   assert.equal(executed.isError, false);
   assert.equal(executed.structuredContent.status, 'execution_unknown');
   await client.close();

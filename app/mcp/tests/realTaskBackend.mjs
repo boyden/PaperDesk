@@ -1,3 +1,4 @@
+import {requestKey} from './requestKey.mjs';
 // Explicit integration runner (not part of npm test) for an already-running, isolated synthetic library and an
 // "organize" pairing with one import directory, both created by the parent harness. It drives the real stdio adapter
 // through the official SDK: import from the allowed directory (new, duplicate, outside, symlink escape) -> the web
@@ -39,7 +40,7 @@ try {
   for (const name of ['import_pdf', 'export', 'cancel_operation']) expect(tools.includes('paperdesk_' + name), 'NOT_DISCOVERED_' + name);
   const before = (await (await fetch(origin + '/api/library')).json()).papers.length;
   const paths = [allowed + '/new paper.pdf', allowed + '/duplicate.pdf', outside + '/secret.pdf', allowed + '/escape.pdf'];
-  const args = {request_id: 'e2e-import-' + run, paths};
+  const args = {request_id: requestKey('e2e-import-' + run), paths};
   const started = await call('import_pdf', args);
   expect(started.ok && started.operation_id, 'IMPORT_NOT_STARTED');
   const task = await settle(started.operation_id);
@@ -52,7 +53,7 @@ try {
   const paperId = task.result.items[0].paper_id;
   const artifacts = {};
   for (const kind of ['original_pdf', 'notes_markdown', 'annotated_pdf']) {
-    const result = await call('export', {request_id: 'e2e-export-' + kind + '-' + run, kind, paper_ids: [paperId]});
+    const result = await call('export', {request_id: requestKey('e2e-export-' + kind + '-' + run), kind, paper_ids: [paperId]});
     const data = result.status === 'succeeded' ? result.data : (await settle(result.operation_id)).result;
     const read = await client.readResource({uri: data.artifact.uri});
     const bytes = Buffer.from(read.contents[0].blob, 'base64');
@@ -63,7 +64,7 @@ try {
   const webNotes = Buffer.from(await (await fetch(origin + '/api/papers/' + paperId + '/export/md')).arrayBuffer());
   expect(sha(webOriginal) === artifacts.original_pdf.sha256, 'ORIGINAL_DIFFERS_FROM_WEB');
   expect(sha(webNotes) === artifacts.notes_markdown.sha256, 'NOTES_DIFFER_FROM_WEB');
-  const ris = await call('export', {request_id: 'e2e-ris-' + run, kind: 'ris', paper_ids: [paperId]});
+  const ris = await call('export', {request_id: requestKey('e2e-ris-' + run), kind: 'ris', paper_ids: [paperId]});
   expect(ris.error?.code === 'UNSUPPORTED_CAPABILITY', 'RIS_NOT_REFUSED');
   const cancel = await call('cancel_operation', {operation_id: started.operation_id});
   expect(cancel.data.operation_status === 'succeeded' && cancel.data.cancelled === false, 'CANCEL_FINISHED_TASK');

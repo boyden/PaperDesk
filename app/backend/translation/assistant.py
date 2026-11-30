@@ -479,23 +479,23 @@ def require_history_current(ctx, item):
         found = {r['id'] for r in c.execute('SELECT id FROM chats WHERE paper_id=? AND id IN (SELECT value FROM json_each(?))', (item['pid'], json.dumps(wanted)))}
     # A message the saved conversation summary covers counts too: its text must not be sent through the old summary.
     if found != set(wanted):
-        raise Conflict('问题所用的聊天记录已有回答被删除，请重新发送问题')
+        raise Conflict('问题所用的聊天记录已有消息被删除，请重新发送问题')
 
 
-def delete_answer(ctx, pid, cid):
-    """Delete exactly one assistant answer of this paper (PD-AI-001 删除单条回答); the question before it, other
-    answers, translations and saved notes stay. A prepared preview whose history ticked it, or whose saved
+def delete_message(ctx, pid, cid):
+    """Delete exactly the selected user question or assistant answer (PD-AI-001). Other
+    messages, translations and saved notes stay. A prepared preview whose history ticked it, or whose saved
     conversation summary covers it, becomes invalid, and so does that saved summary."""
     ctx.paper(pid)
     with ctx.lock, ctx.connect() as c:
         row = c.execute('SELECT role FROM chats WHERE paper_id=? AND id=?', (pid, cid)).fetchone()
         if row is None:
-            raise NotFound('这条回答已不存在，请刷新聊天记录')
-        if row['role'] != 'assistant':
-            raise InvalidInput('只能删除阅读助手的回答')
-        c.execute('DELETE FROM chats WHERE paper_id=? AND id=? AND role=?', (pid, cid, 'assistant'))
+            raise NotFound('这条消息已不存在，请刷新聊天记录')
+        if row['role'] not in ('assistant','user'):
+            raise InvalidInput('只能删除用户问题或阅读助手的回答')
+        c.execute('DELETE FROM chats WHERE paper_id=? AND id=?', (pid, cid))
         from backend.translation import chat_records
-        chat_records.mark_deleted(c, pid, cid)
+        if row['role']=='assistant':chat_records.mark_deleted(c, pid, cid)
         # A saved conversation summary that covers it is removed with it (HOF-20261122-007); the next question that
         # does not fit compacts the remaining conversation again.
         context_memory.invalidate(c, pid, cid)

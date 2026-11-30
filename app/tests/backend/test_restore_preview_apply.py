@@ -260,13 +260,14 @@ def test_start_up_finishes_a_committed_apply_and_removes_stale_staging(libraries
     # A stale preview, a half-written one and a stray file are removed at the same start.
     old = preview(target, backup).json()
     meta = json.loads((ctx.data / restore.STAGING_DIR / old['id'] / 'preview.json').read_text())
-    meta['created'] = time.time() - restore.PREVIEW_SECONDS - 1
+    meta['created'] = time.time() - 31 * 86400
     (ctx.data / restore.STAGING_DIR / old['id'] / 'preview.json').write_text(json.dumps(meta))
     (ctx.data / restore.STAGING_DIR / ('b' * 32)).mkdir()
     (ctx.data / restore.STAGING_DIR / 'stray.tmp').write_text('x')
     counts = AppContext(APP, ctx.data)
     counts.initialize()
-    assert staged(ctx) == []
+    assert staged(ctx) == [old['id']]
+    assert (ctx.data / restore.STAGING_DIR / old['id'] / 'backup.zip').is_file()
     assert (ctx.files / (p['id'] + '.pdf')).is_file()
     report = target.get('/api/restore/reports').json()['reports'][0]
     assert report['status'] == 'completed' and report['note'] and report['files'] == ['pdfs/' + p['id'] + '.pdf']
@@ -468,7 +469,7 @@ def test_invalid_packages_are_refused_with_their_reason_and_leave_nothing(librar
     p = upload(source, 'Refused')
     backup = source.get('/api/backup').content
     before = state(ctx)
-    newer = rebuilt(backup, lambda m: m.update({'manifest.json': json.dumps({'app': 'PaperDesk', 'format_version': 3}).encode()}))
+    newer = rebuilt(backup, lambda m: m.update({'manifest.json': json.dumps({'app': 'PaperDesk', 'format_version': restore.FORMAT_VERSION + 1}).encode()}))
     traversal = rebuilt(backup, lambda m: m.update({'../outside.txt': b'x'}))
     damaged = rebuilt(backup, lambda m: m.update({'pdfs/' + p['id'] + '.pdf': b'%PDF-1.4 changed'}))
     missing = rebuilt(backup, lambda m: m.pop('pdfs/' + p['id'] + '.pdf'))
@@ -480,20 +481,20 @@ def test_invalid_packages_are_refused_with_their_reason_and_leave_nothing(librar
     assert state(ctx) == before and staged(ctx) == []
 
 
-def test_restore_points_keep_only_the_newest(tmp_path):
-    ctx = AppContext(APP, tmp_path / 'points')
-    ctx.initialize()
-    folder = ctx.data / restore.POINTS_DIR
-    folder.mkdir()
-    for n in range(restore.POINTS_KEPT + 2):
-        old = folder / f'before-restore-2026010{n}-000000-{n:08d}.sqlite3'
-        old.write_bytes(b'')
-        os.utime(old, (time.time() - 1000 + n, time.time() - 1000 + n))
-    point = restore._restore_point(ctx, 'd' * 32)
-    kept = sorted(folder.glob('before-restore-*.sqlite3'))
-    assert len(kept) == restore.POINTS_KEPT and point in kept
-    with sqlite3.connect(point) as c:
-        assert c.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='papers'").fetchone()[0] == 1
+def test_restore_points_keep_unverified_ones_and_expire_verified_ones_by_original_time(tmp_path):
+    ctx=AppContext(APP,tmp_path/'points');ctx.initialize();folder=ctx.data/restore.POINTS_DIR;folder.mkdir()
+    originals=[]
+    for n in range(7):
+        old=folder/f'before-restore-2026010{n}-000000-{n:08d}.sqlite3';old.write_bytes(b'unknown recovery material');originals.append(old)
+    point=restore._restore_point(ctx,'d'*32)
+    assert len(list(folder.glob('*.sqlite3')))==8
+    completed=time.time()
+    # A marker alone no longer proves completion; exercise the actual report writer.
+    with patch.object(restore.time, 'time', return_value=completed):
+        restore._report(ctx, {'id': 'd'*32, 'source': {}}, 'completed', point)
+    restore.cleanup_retention(ctx,completed+30*86400-.001);assert point.exists()
+    restore.cleanup_retention(ctx,completed+30*86400);assert not point.exists()
+    assert all(p.read_bytes()==b'unknown recovery material' for p in originals)
 
 
 @pytest.mark.parametrize('point_state', ['missing', 'empty'])

@@ -1,3 +1,4 @@
+from request_key_helpers import request_key
 """Paper sources: one current source tied to the current PDF (PD-LIB-001 / PD-EXT-001 来源记录, PD-RDR-002;
 HOF-20261121-002 r2/r3) on isolated data directories.
 
@@ -54,12 +55,14 @@ def server(tmp_path):
 
 
 def upload(client, raw, name='paper.pdf', request_id=None):
+    request_id = request_key(request_id)
     response = client.post('/api/import', data={'request_id': request_id} if request_id else {}, files={'file': (name, raw, 'application/pdf')})
     assert response.status_code == 200, response.text
     return response.json()
 
 
 def submit(client, secret, raw, request_id, page_url=None, extra=None):
+    request_id = request_key(request_id)
     data = {'request_id': request_id} | ({'page_url': page_url} if page_url is not None else {}) | (extra or {})
     response = client.post('/api/extension/v1/imports', data=data, files={'file': ('p.pdf', raw, 'application/pdf')}, headers=ext(secret))
     assert response.status_code == 200, response.text
@@ -67,6 +70,7 @@ def submit(client, secret, raw, request_id, page_url=None, extra=None):
 
 
 def resolve(client, secret, request_id, action, **extra):
+    request_id = request_key(request_id)
     response = client.post('/api/extension/v1/imports/resolve', json={'request_id': request_id, 'action': action, **extra}, headers=ext(secret))
     assert response.status_code == 200, response.text
     return response.json()
@@ -184,7 +188,7 @@ def test_local_same_title_replace_shows_uploaded(server):
     held = upload(server, titled_pdf('Local Replace Title', 'two'), request_id='local-lr-0001')
     assert held['status'] == 'pending'
     [candidate] = held['pending']['papers']
-    done = server.post('/api/imports/pending/local-lr-0001', json={'action': 'replace', 'paper_id': pid, 'revision': candidate['revision']}).json()
+    done = server.post('/api/imports/pending/'+request_key('local-lr-0001'), json={'action': 'replace', 'paper_id': pid, 'revision': candidate['revision']}).json()
     assert done['status'] == 'replaced' and source(server, pid) == {'kind': 'local'}
 
 

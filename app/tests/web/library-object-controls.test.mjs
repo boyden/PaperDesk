@@ -9,7 +9,7 @@ const require=createRequire(new URL('../../package.json',import.meta.url));
 async function component(file){const result=await build({entryPoints:[fileURLToPath(new URL('../../web/src/'+file,import.meta.url))],bundle:true,write:false,format:'cjs',platform:'node',packages:'external',loader:{'.css':'empty'},logLevel:'silent'});const module={exports:{}};Function('require','module','exports',result.outputFiles[0].text)(require,module,module.exports);return module.exports;}
 const [{FolderEditor,FolderDeleteConfirm},{paperMoveMessage},{PaperTags,PaperTagsPopup,paperTagsPosition},{FolderTree}]=await Promise.all([component('library/LibraryTools.jsx'),component('library/folderMoves.js'),component('library/PaperTags.jsx'),component('library/FolderTree.jsx')]);
 const render=(C,props)=>renderToStaticMarkup(React.createElement(C,props));
-const noop=()=>{},folder={id:'a',name:'A'},folders=[folder,{id:'b',name:'B'}],paper={id:'abcdef',title:'Synthetic paper',folder_ids:['a','b']};
+const noop=()=>{},folder={id:'a',name:'A'},folders=[folder,{id:'b',name:'B'}],paper={id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',title:'Synthetic paper',folder_ids:['a','b']};
 
 test('folder editor offers deletion without initiating a write or deleting child or paper objects',()=>{
   let calls=0;const html=render(FolderEditor,{folder,folders,papers:[paper],onClose(){calls++;},onDeleted(){calls++;},reload(){calls++;},notify(){calls++;}});
@@ -27,7 +27,7 @@ test('a committed move reports its actual count, target and that it replaced the
 });
 test('folder paper links retain real new-tab paths while folder drag code stays mounted',()=>{
   const html=render(FolderTree,{folders:[],papers:[{...paper,folder_ids:[]}],view:'library',selected:[],onNavigate:noop,reload:noop,notify:noop});
-  assert.match(html,/class="folder-tree"/);assert.match(html,/href="\/papers\/abcdef" target="_blank" rel="noopener noreferrer"/);
+  assert.match(html,/class="folder-tree"/);assert.match(html,/href="\/papers\/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" target="_blank" rel="noopener noreferrer"/);
 });
 test('extra tags are a native named button, never a hover-only small or an unexpected navigation link',()=>{
   let calls=0;const html=render(PaperTags,{tags:['one','two','three','four'],onTag(){calls++;}});

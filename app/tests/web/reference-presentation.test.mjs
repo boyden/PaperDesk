@@ -48,7 +48,7 @@ test('compact row keeps one primary open action with its real domain and origina
  let selected;const tree=ReferenceRow({item,onDetails:value=>{selected=value;},onLocate(){}});
  const title=nodes(tree,node=>node.type==='button'&&node.props.className==='reference-row-title')[0];title.props.onClick();assert.equal(selected,item);
  const primary=nodes(tree,node=>node.type==='a')[0];assert.equal(primary.props.href,item.links[0].url);assert.equal(primary.props.target,'_blank');assert.equal(primary.props.rel,'noopener noreferrer');assert.match(text(primary),/nature\.com/);
- const local=render(ReferenceRow,{item:{...item,local_matches:[{id:'abcdef'}]},onDetails(){},onLocate(){}});assert.match(local,/href="\/papers\/abcdef"/);assert.doesNotMatch(local,/reference-row-domain/,'local priority and single primary action are preserved');
+ const local=render(ReferenceRow,{item:{...item,local_matches:[{id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}]},onDetails(){},onLocate(){}});assert.match(local,/href="\/papers\/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"/);assert.doesNotMatch(local,/reference-row-domain/,'local priority and single primary action are preserved');
 });
 
 test('English keeps source honesty and exact locator semantics without standing generic warnings',()=>{

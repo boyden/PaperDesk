@@ -16,12 +16,12 @@ def reads(tmp_path):
     path = tmp_path / 'synthetic.sqlite3'
     with sqlite3.connect(path) as c:
         c.executescript('''
-          CREATE TABLE papers(id TEXT PRIMARY KEY,short_id TEXT,title TEXT,authors TEXT,year TEXT,journal TEXT,doi TEXT,
+          CREATE TABLE papers(id TEXT PRIMARY KEY,title TEXT,authors TEXT,year TEXT,journal TEXT,doi TEXT,
             tags TEXT,status TEXT,importance INTEGER,updated REAL,created REAL,last_read_at REAL,pages INTEGER,
             filename TEXT,fulltext TEXT,abstract TEXT,takeaway TEXT,folder_id TEXT,page INTEGER,read_offset REAL,reading_progress REAL);
           CREATE TABLE notes(id TEXT PRIMARY KEY,paper_id TEXT,page INTEGER,kind TEXT,content TEXT,quote TEXT,
             rects TEXT,segments TEXT,geometry TEXT,tags TEXT,color TEXT,created REAL,updated REAL,sort_order REAL,anchor_sha TEXT);
-          CREATE TABLE translation_task_notes(note_id TEXT,paper_id TEXT,task_token TEXT,provider TEXT,target TEXT,model TEXT);
+          CREATE TABLE translation_task_notes(note_id TEXT,paper_id TEXT,task_token TEXT,provider TEXT,target TEXT,model TEXT,source_json TEXT DEFAULT '{}');
           CREATE TABLE note_history(seq INTEGER PRIMARY KEY,paper_id TEXT,before_json TEXT,after_json TEXT,undone INTEGER);
           CREATE TABLE folders(id TEXT PRIMARY KEY,name TEXT,parent_id TEXT);
           CREATE TABLE paper_folders(paper_id TEXT,folder_id TEXT);
@@ -29,10 +29,10 @@ def reads(tmp_path):
         c.execute('INSERT INTO folders VALUES(?,?,?)', ('folder', 'Synthetic folder', None))
         for index in range(25):
             pid = f'{index:032x}'
-            c.execute('INSERT INTO papers VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', (pid, 'abcdef' if index == 0 else None, f'Title {index:02}', 'Researcher', str(2020+index%3), 'Journal', f'10.0/{index}', json.dumps(['a', 'b'] if index%2 == 0 else ['a']), 'reading' if index%2 == 0 else 'unread', int(index%2 == 0), index//2, index, index, 5, 'private-name.pdf', 'NEVER RETURN PDF FULLTEXT', 'Long abstract', 'Why read it', '', 2, .5, 30))
+            c.execute('INSERT INTO papers VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', (pid, f'Title {index:02}', 'Researcher', str(2020+index%3), 'Journal', f'10.0/{index}', json.dumps(['a', 'b'] if index%2 == 0 else ['a']), 'reading' if index%2 == 0 else 'unread', int(index%2 == 0), index//2, index, index, 5, 'private-name.pdf', 'NEVER RETURN PDF FULLTEXT', 'Long abstract', 'Why read it', '', 2, .5, 30))
             c.execute('INSERT INTO notes(id,paper_id,page,kind,content,quote,rects,segments,geometry,tags,color,created,updated,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', (f'note-{index:02}', pid, 2, 'excerpt', ('personal analysis '+str(index)+' ') * 30, 'Real stored source '+str(index), json.dumps([[.1,.2,.3,.04]]), '[]', '{}', json.dumps(['tag']), 'yellow', index//2, index, 0))
         c.execute('INSERT INTO paper_folders VALUES(?,?)', ('0'*32, 'folder'))
-        c.execute('INSERT INTO translation_task_notes VALUES(?,?,?,?,?,?)', ('note-00','0'*32,'saved-task','microsoft','zh',''))
+        c.execute('INSERT INTO translation_task_notes VALUES(?,?,?,?,?,?,?)', ('note-00','0'*32,'saved-task','microsoft','zh','','{}'))
         c.execute('INSERT INTO note_history VALUES(?,?,?,?,?)', (1,'0'*32,'[]','[]',0))
         c.execute('ALTER TABLE papers ADD COLUMN sha256 TEXT')  # the current PDF a note anchor is compared with (PD-REF-003)
     state = {'writes': [], 'calls': {'library': 0, 'memberships': 0, 'unpack': 0}, 'path': path}
@@ -62,7 +62,7 @@ def reads(tmp_path):
 
     def library_rows(c,identifier=None):
         state['calls']['library'] += 1
-        rows = [unpack(row) for row in c.execute('SELECT * FROM papers' + (' WHERE id=? OR short_id=?' if identifier else ''), (identifier,identifier) if identifier else ())]
+        rows = [unpack(row) for row in c.execute('SELECT * FROM papers' + (' WHERE id=?' if identifier else ''), (identifier,) if identifier else ())]
         for row in rows:
             row['note_count'] = c.execute('SELECT count(*) FROM notes WHERE paper_id=?',(row['id'],)).fetchone()[0]
             row['secret'] = 'MUST NOT EXPOSE UNKNOWN FIELDS'
@@ -103,6 +103,24 @@ def test_status_whitelists_runtime_and_connection_without_opening_database(reads
     assert result['limitations']['implemented_tools'] == ['paperdesk_get_status']
     assert reads['calls']['library'] == 0
     assert 'SECRET' not in json.dumps(result) and '/private' not in json.dumps(result)
+
+
+@pytest.mark.parametrize('organize', [False, True])
+def test_status_reports_current_bounded_request_identity_without_changing_permissions_or_reading_library(reads, organize):
+    connection = {**CONNECTION, 'scopes': ['read', 'organize'] if organize else ['read']}
+    result = data(reads['call']('get_status', {}, connection, RUNTIME))
+    writes = result['limitations']['writes']
+    if organize:
+        assert writes == {
+            'request_id': 'r1.<13-digit Unix milliseconds>.<32 lowercase random hex>; generate once per intended action and reuse only for the same payload; unknown keys dated in the future or at least 30 days ago cannot start new execution',
+            'operation_retention_days': 30,
+            'ui_refresh': 'not_pushed; open pages show the change after their next reload',
+        }
+        assert '8-128' not in writes['request_id']
+    else:
+        assert writes is None
+    assert reads['calls'] == {'library': 0, 'memberships': 0, 'unpack': 0}
+    assert reads['writes'] == []
 
 
 @pytest.mark.parametrize('scopes',[[],['write'],'read',None])
@@ -181,10 +199,10 @@ def test_cursor_rejects_query_sort_connection_scope_or_installation_changes_and_
         assert reads['call']('list_papers',{'cursor':invalid})['error']['code']=='VALIDATION_ERROR'
 
 
-def test_get_paper_resolves_current_short_id_and_never_returns_path_fulltext_or_unknown_columns(reads):
-    result=data(reads['call']('get_paper',{'paper_id':'abcdef'}))
-    assert result['paper']['paper_id']=='0'*32 and result['paper']['short_id']=='abcdef'
-    assert result['reader_url']=='/papers/abcdef' and result['paper']['folder_ids']==['folder']
+def test_get_paper_resolves_stable_id_and_never_returns_path_fulltext_or_unknown_columns(reads):
+    result=data(reads['call']('get_paper',{'paper_id':('0'*32)}))
+    assert result['paper']['paper_id']=='0'*32 and 'short_id' not in result['paper']
+    assert result['reader_url']=='/papers/'+('0'*32) and result['paper']['folder_ids']==['folder']
     assert result['paper']['abstract']=='Long abstract' and result['paper']['has_pdf'] is True
     assert result['ref'].startswith('paperdesk://papers/'+'0'*32+'/metadata?revision=')
     assert result['revision']==revision(result['paper']) and result['history_revision']
@@ -195,7 +213,7 @@ def test_get_paper_resolves_current_short_id_and_never_returns_path_fulltext_or_
 
 def test_getters_only_unpack_the_requested_paper_or_note_not_every_note_body(reads):
     before=reads['calls']['unpack']
-    data(reads['call']('get_paper',{'paper_id':'abcdef'}))
+    data(reads['call']('get_paper',{'paper_id':('0'*32)}))
     assert reads['calls']['unpack']-before==1
     before=reads['calls']['unpack']
     data(reads['call']('get_note',{'note_id':'note-00'}))
@@ -203,7 +221,7 @@ def test_getters_only_unpack_the_requested_paper_or_note_not_every_note_body(rea
 
 
 def test_note_lists_are_lightweight_while_get_note_returns_body_and_real_sources(reads):
-    result=data(reads['call']('list_notes',{'paper_id':'abcdef','kinds':['excerpt'],'tags':['tag'],'color':'yellow','query':'personal analysis'}))
+    result=data(reads['call']('list_notes',{'paper_id':('0'*32),'kinds':['excerpt'],'tags':['tag'],'color':'yellow','query':'personal analysis'}))
     assert result['sort']=='created_desc' and result['filters']['paper_id']=='0'*32 and result['total']==1
     item=result['items'][0]
     assert item['note_id']=='note-00' and len(item['summary'])==240 and item['summary_truncated'] is True
@@ -215,7 +233,7 @@ def test_note_lists_are_lightweight_while_get_note_returns_body_and_real_sources
     assert full['refs'][0]['paper_id']=='0'*32 and full['refs'][0]['page']==2 and full['refs'][0]['quote']=='Real stored source 0'
     assert full['refs'][0]['rects']==[[.1,.2,.3,.04]] and full['refs'][0]['precision']=='region'
     assert full['refs'][0]['ref'].startswith('note-source:'+'0'*32+':note-00:2:0:')
-    assert full['history_revision']==data(reads['call']('get_paper',{'paper_id':'abcdef'}))['history_revision']
+    assert full['history_revision']==data(reads['call']('get_paper',{'paper_id':('0'*32)}))['history_revision']
 
 
 def test_note_pagination_is_stable_and_body_changes_invalidate_revision_and_cursor(reads):
@@ -266,7 +284,7 @@ def test_every_supported_read_leaves_all_database_rows_and_timestamps_unchanged(
         with sqlite3.connect(reads['path']) as c:
             return {table:list(c.execute('SELECT * FROM '+table)) for table in ['papers','notes','folders','paper_folders','note_history','translation_task_notes']}
     before=snapshot()
-    for name,args in [('get_status',{}),('list_papers',{}),('get_paper',{'paper_id':'abcdef'}),('list_notes',{}),('get_note',{'note_id':'note-00'})]:
+    for name,args in [('get_status',{}),('list_papers',{}),('get_paper',{'paper_id':('0'*32)}),('list_notes',{}),('get_note',{'note_id':'note-00'})]:
         data(reads['call'](name,args))
     assert snapshot()==before and reads['writes']==[]
 

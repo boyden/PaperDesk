@@ -30,6 +30,10 @@ def router(ctx):
     def library():
         return library_service.library_view(ctx)
 
+    @api.get('/api/library/identities')
+    def identities():
+        return library_service.library_identities(ctx)
+
     @api.get('/api/value-metrics')
     def value_metrics(tz: str = 'America/New_York'):
         return library_service.value_metrics(ctx, tz)
@@ -68,9 +72,9 @@ def router(ctx):
     def replaced_backups(pid: str):
         return records.replaced_backups(ctx, pid)
 
-    @api.delete('/api/papers/{pid}/replaced-pdfs')
-    def retry_replaced_cleanup(pid: str):
-        return records.retry_replaced_cleanup(ctx, pid)
+    @api.post('/api/papers/{pid}/cleanup')
+    def retry_deleted_cleanup(pid: str):
+        return records.retry_deleted_cleanup(ctx, pid)
 
     @api.post('/api/sidebar-order')
     def arrange_sidebar(body: dict):
@@ -124,17 +128,9 @@ def router(ctx):
     def export_bibtex(ids: str = ''):
         return download(library_service.library_bibtex(ctx, ids))
 
-    @api.get('/api/discover')
-    async def discover(q: str):
-        raise HTTPException(403, '请先预览搜索词，再点击 Send')
-
-    @api.post('/api/discover/preview')
-    def discovery_preview(body: dict):
-        return metadata_repair.discovery_preview(ctx, body)
-
-    @api.post('/api/discover/run')
-    async def discovery_run(body: dict):
-        return await metadata_repair.discovery_run(ctx, body)
+    @api.post('/api/discover')
+    async def discover(body: dict):
+        return await metadata_repair.discover(ctx, body)
 
     @api.post('/api/metadata')
     def add_metadata(body: dict):
@@ -144,14 +140,10 @@ def router(ctx):
     def demo():
         return paper_import.demo(ctx)
 
-    # Metadata repair (Crossref fields plus DOI/clue-based author lookup): preview -> explicit Send -> review -> apply.
-    @api.post('/api/metadata-repair/preview')
-    def preview(body: dict):
-        return metadata_repair.preview(ctx, body)
-
-    @api.post('/api/metadata-repair/run')
-    async def run(body: dict):
-        return await metadata_repair.run(ctx, body)
+    # Query once, then separately apply the reviewed candidate fields.
+    @api.post('/api/metadata-repair/query')
+    async def query_metadata(body: dict):
+        return await metadata_repair.query(ctx, body)
 
     @api.post('/api/metadata-repair/apply')
     def apply(body: dict):
